@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { win32 } from "node:path";
 import {
   SessionManager,
   SettingsManager,
@@ -71,6 +73,19 @@ export function createSettingsManagerWithoutNpmPackages(
   });
 }
 
+export function findGitBashOnWindowsPath(
+  searchPath: string,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  for (const entry of searchPath.split(";")) {
+    const directory = entry.trim().replace(/^"(.*)"$/, "$1");
+    if (!win32.isAbsolute(directory) || !exists(win32.join(directory, "git.exe"))) continue;
+    const bash = win32.resolve(directory, "..", "bin", "bash.exe");
+    if (exists(bash)) return bash;
+  }
+  return undefined;
+}
+
 async function createAgentSessionServicesWithNpmFallback(
   cwd: string,
   agentDir: string,
@@ -128,6 +143,10 @@ async function createAgentSessionResultWithNpmFallback(
   options?: PiCreateAgentSessionOptions,
 ): Promise<CreateAgentSessionRuntimeResult> {
   const services = await createAgentSessionServicesWithNpmFallback(cwd, agentDir, options);
+  if (process.platform === "win32" && !services.settingsManager.getShellPath()) {
+    const gitBash = findGitBashOnWindowsPath(process.env.PATH ?? "");
+    if (gitBash) services.settingsManager.applyOverrides({ shellPath: gitBash });
+  }
   const model = options?.model ?? options?.resolveInitialModel?.(services.modelRuntime);
   return {
     ...(await createAgentSessionFromServices({
