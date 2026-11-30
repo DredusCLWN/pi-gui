@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { repairJsonStringFields } from "@pi-gui/pi-sdk-driver";
 import {
   assertScheduledTaskSchedule,
   assertScheduledTaskTarget,
@@ -285,6 +286,7 @@ function createCreateScheduledTaskTool(
       "Use repeat once, daily, weekly, or interval. Weekly needs days like ['mon','wed','fri'] and time '21:00'. Interval uses every_minutes.",
       "Omit session_id to start a new thread on each run. Pass session_id to keep using the current thread.",
     ],
+    prepareArguments: (args) => repairJsonStringFields(args, ["days"]),
     parameters: {
       type: "object",
       properties: {
@@ -363,6 +365,7 @@ function createUpdateScheduledTaskTool(
       "Use a task_id returned by list_scheduled_tasks or create_scheduled_task.",
       "Set status to paused, active, or completed.",
     ],
+    prepareArguments: (args) => repairJsonStringFields(args, ["days"]),
     parameters: {
       type: "object",
       properties: {
@@ -422,8 +425,18 @@ export function createScheduledTaskRuntimeExtension(
   fallbackWorkspaceId: (ctx: ExtensionContext) => string | undefined,
 ): ExtensionFactory {
   return (pi: ExtensionAPI) => {
-    for (const tool of createScheduledTaskRuntimeTools(bridge, fallbackWorkspaceId)) {
-      pi.registerTool(tool);
+    const tools = createScheduledTaskRuntimeTools(bridge, fallbackWorkspaceId);
+    for (const tool of tools) {
+      pi.registerTool({ ...tool, exposure: "deferred" });
     }
+    pi.on("session_start", () => {
+      const names = new Set(tools.map((tool) => tool.name));
+      const active = pi.getActiveTools();
+      const base = active.filter((name) => !names.has(name));
+      const next = active.includes("tool_search") ? base : [...base, ...names];
+      if (next.length !== active.length || next.some((name, index) => name !== active[index])) {
+        pi.setActiveTools(next);
+      }
+    });
   };
 }

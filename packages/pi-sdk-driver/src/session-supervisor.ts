@@ -1,3 +1,29 @@
+import { withLocalRamGuard, type LocalRamGuardOptions } from "./local-ram-guard.js";
+import {
+  assertLocalModel,
+  isLocalOnly,
+  limitRepeatedLocalTools,
+  localResourceOptions,
+} from "./local-only.js";
+import { localOverflowCompactionExtension } from "./local-context-budget.js";
+import { strataRecoveryExtension } from "./local-autonomy.js";
+import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
+import { projectPointersExtension } from "./project-pointers.js";
+import { taskReadinessExtension } from "./task-readiness.js";
+import { taskRecoveryExtension } from "./task-recovery.js";
+import { projectVerificationExtension } from "./project-verification.js";
+import { localToolGuidanceExtension } from "./local-tool-guidance.js";
+import { createLocalOperationSafetyExtension } from "./local-operation-safety.js";
+import { shellOutputCapExtension } from "./local-shell-output-cap.js";
+import {
+  createAgentPermissionPolicy,
+  installPermissionShellTools,
+  type AgentPermissionOptions,
+} from "./agent-permissions.js";
+import { projectNotesExtension } from "./project-notes-extension.js";
+import { projectDocsExtension } from "./project-docs.js";
+import { researchDelegateExtension, researcherToolLimiter } from "./research-delegate.js";
+import { createPathRulesExtension } from "./path-rules.js";
 import { access, realpath, stat, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -60,7 +86,7 @@ import {
   type BuiltinExtension,
   type BuiltinExtensionEnabled,
 } from "./builtin-extensions.js";
-import { piAddonExtensions } from "./pi-addon-extensions.js";
+import { localToolSearchExtension, piAddonExtensions } from "./pi-addon-extensions.js";
 import {
   acquireLeaseFile,
   currentLeaseIdentity,
@@ -83,8 +109,16 @@ import {
   createUnsupportedHostUiError,
   parseUnsupportedHostUiErrorMessage,
 } from "./unsupported-host-ui.js";
-import { normalizeRuntimeCommandName, skillCommandName } from "./runtime-command-utils.js";
 import {
+  matchKnownSkillName,
+  matchSkillSlashCommand,
+  normalizeRuntimeCommandName,
+  skillCommandName,
+} from "./runtime-command-utils.js";
+import { createLifecycleAudit, type LifecycleAudit } from "./lifecycle-audit.js";
+import { createSkillUsageTracker, type SkillUsageTracker } from "./skill-usage.js";
+import {
+  assistantResponseDetails,
   buildSnapshot,
   chainRecoveringEventQueue,
   createWorkspaceRef,
@@ -164,6 +198,14 @@ async function requireSessionModel(
 }
 
 export interface PiSdkDriverOptions {
+  readonly getAgentPermissionMode?: AgentPermissionOptions["getMode"];
+  readonly sandboxHelperPath?: string;
+  readonly sandboxRuntimeRoots?: readonly string[];
+  /** Append-only JSONL audit of permission/sandbox events; absent disables auditing. */
+  readonly lifecycleAuditPath?: string;
+  /** Sidecar JSON with skill usage counters; absent disables telemetry. */
+  readonly skillUsagePath?: string;
+  readonly modelRamGuard?: LocalRamGuardOptions;
   readonly catalogFilePath?: string;
   /** Existing owner for catalog state. Takes precedence over catalogFilePath when provided. */
   readonly catalogStorage?: SessionFileCatalogStorage;
@@ -213,6 +255,8 @@ interface ManagedSessionRecord {
   preview: string | undefined;
   config: SessionConfig | undefined;
   runningRunId: string | undefined;
+  responseStartedMs?: number;
+  firstResponseChunkMs?: number;
   cancellationRequested: boolean;
   /** A prompt is in Pi's pre-run steps (input handlers, auth, before_agent_start). */
   promptStarting: boolean;
@@ -326,6 +370,11 @@ export class SessionSupervisor {
   /** Each session's latest stopped-run mark write still in flight; the archive waits on it. */
   private readonly stopMarkWrites = new Map<string, Promise<void>>();
   private readonly catalogs: SessionFileCatalogStorage;
+  private readonly modelRamGuard: LocalRamGuardOptions | undefined;
+  private readonly ramGuardSessions = new WeakSet<AgentSession>();
+  private readonly permissionOptions: AgentPermissionOptions;
+  private readonly lifecycleAudit: LifecycleAudit | undefined;
+  private readonly skillUsage: SkillUsageTracker | undefined;
   private readonly createAgentSessionRuntimeImpl: (
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
@@ -348,6 +397,19 @@ export class SessionSupervisor {
   private leaseHeartbeat: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: PiSdkDriverOptions = {}) {
+    this.lifecycleAudit = options.lifecycleAuditPath
+      ? createLifecycleAudit(options.lifecycleAuditPath)
+      : undefined;
+    this.skillUsage = options.skillUsagePath
+      ? createSkillUsageTracker(options.skillUsagePath)
+      : undefined;
+    this.permissionOptions = {
+      ...(options.getAgentPermissionMode ? { getMode: options.getAgentPermissionMode } : {}),
+      ...(options.sandboxHelperPath ? { helperPath: options.sandboxHelperPath } : {}),
+      ...(options.sandboxRuntimeRoots ? { runtimeRoots: options.sandboxRuntimeRoots } : {}),
+      ...(this.lifecycleAudit ? { audit: this.lifecycleAudit } : {}),
+    };
+    this.modelRamGuard = options.modelRamGuard;
     this.catalogs =
       options.catalogStorage ??
       (options.catalogFilePath
@@ -380,6 +442,7 @@ export class SessionSupervisor {
     sessionManager: SessionManager,
     extensionFlagValues: ExtensionFlagValues | undefined,
   ): PiCreateAgentSessionOptions {
+    const permissionPolicy = createAgentPermissionPolicy(workspace.path, this.permissionOptions);
     const createOptions: PiCreateAgentSessionOptions = {
       cwd: workspace.path,
       sessionManager,
@@ -387,9 +450,83 @@ export class SessionSupervisor {
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
       resourceLoaderOptions: {
+        ...localResourceOptions(),
         extensionFactories: [
-          ...this.piAddons,
-          ...this.builtinExtensions,
+          {
+            name: "pi-gui-local-operation-safety",
+            hidden: true,
+            factory: async (pi) => {
+              installPermissionShellTools(pi, permissionPolicy);
+              await createLocalOperationSafetyExtension(permissionPolicy)(pi);
+            },
+          },
+          ...(isLocalOnly()
+            ? [
+                {
+                  name: "pi-gui-local-tool-repeats",
+                  hidden: true,
+                  factory: limitRepeatedLocalTools,
+                },
+                {
+                  name: "pi-gui-local-tool-search",
+                  hidden: true,
+                  factory: localToolSearchExtension,
+                },
+              ]
+            : [...this.piAddons, ...this.builtinExtensions]),
+          {
+            name: "pi-gui-local-overflow-compaction",
+            hidden: true,
+            factory: localOverflowCompactionExtension,
+          },
+          { name: "pi-gui-strata-recovery", hidden: true, factory: strataRecoveryExtension },
+          {
+            name: "pi-gui-project-pointers",
+            hidden: true,
+            factory: projectPointersExtension(workspace.path),
+          },
+          {
+            name: "pi-gui-shell-output-cap",
+            hidden: true,
+            factory: shellOutputCapExtension,
+          },
+          { name: "pi-gui-local-tool-guidance", hidden: true, factory: localToolGuidanceExtension },
+          { name: "pi-gui-edit-recovery-hint", hidden: true, factory: editRecoveryHintExtension },
+          { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
+          {
+            name: "pi-gui-task-recovery",
+            hidden: true,
+            factory: taskRecoveryExtension(workspace.path),
+          },
+          {
+            name: "pi-gui-project-verification",
+            hidden: true,
+            factory: projectVerificationExtension(workspace.path, permissionPolicy),
+          },
+          {
+            name: "pi-gui-project-notes",
+            hidden: true,
+            factory: projectNotesExtension(workspace.path),
+          },
+          {
+            name: "pi-gui-project-docs",
+            hidden: true,
+            factory: projectDocsExtension(workspace.path),
+          },
+          {
+            name: "pi-gui-research-delegate",
+            hidden: true,
+            factory: researchDelegateExtension({
+              root: workspace.path,
+              createResearcherRuntime: (sessionManager) =>
+                this.createResearcherRuntime(workspace, sessionManager),
+            }),
+          },
+          {
+            name: "pi-gui-path-rules",
+            hidden: true,
+            factory: createPathRulesExtension(workspace.path),
+          },
           {
             name: "pi-gui-plan-limits",
             hidden: true,
@@ -418,6 +555,7 @@ export class SessionSupervisor {
                   ],
                   { persistSnapshot: false },
                 );
+                return record.firstResponseChunkMs;
               },
             }),
           },
@@ -462,6 +600,28 @@ export class SessionSupervisor {
         observer: this.desktopExtensions,
       }).mergeResourceLoaderOptions(createOptions.resourceLoaderOptions ?? {}),
     };
+  }
+
+  /**
+   * Fresh nested runtime for the read-only researcher (future-ideas #9): same
+   * local extensions, temp session dir supplied by the caller, plus a limiter
+   * that keeps the nested session on read-only tools.
+   */
+  private async createResearcherRuntime(
+    workspace: WorkspaceRef,
+    sessionManager: SessionManager,
+  ): Promise<AgentSessionRuntime> {
+    const base = this.baseCreateOptions(workspace, sessionManager, undefined);
+    return this.createAgentSessionRuntimeImpl({
+      ...base,
+      resourceLoaderOptions: {
+        ...base.resourceLoaderOptions,
+        extensionFactories: [
+          ...(base.resourceLoaderOptions?.extensionFactories ?? []),
+          { name: "pi-gui-researcher-limiter", hidden: true, factory: researcherToolLimiter },
+        ],
+      },
+    });
   }
 
   listWorkspaces(): Promise<WorkspaceCatalogSnapshot> {
@@ -1072,6 +1232,7 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
+    assertLocalModel(session.model);
     const isExtensionCommand = this.isExtensionCommand(session, input.text);
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
@@ -1148,6 +1309,17 @@ export class SessionSupervisor {
             : [],
       );
       const promptText = injectFileAttachmentPreamble(input.text, input.attachments);
+      // Skill usage telemetry (future-ideas #11): count skill slash-command
+      // sends, but only for skills the session actually has (R9: unknown names
+      // must not create junk sidecar records).
+      const skillName = matchSkillSlashCommand(input.text);
+      if (skillName) {
+        const knownSkill = matchKnownSkillName(
+          skillName,
+          getSkills(session).map((skill) => skill.name),
+        );
+        if (knownSkill) this.skillUsage?.recordUse(knownSkill);
+      }
       if (isQueuedMessage) {
         // The queued-vs-prompt decision was made before the persistSnapshot/emit
         // awaits above; the agent may have finished its turn in that window. A
@@ -1493,6 +1665,7 @@ export class SessionSupervisor {
       selection.provider,
       selection.modelId,
     );
+    assertLocalModel(model);
     const registry = new ModelRegistry(session.modelRuntime);
     const auth = await registry.getApiKeyAndHeaders(model);
     if (!auth.ok) {
@@ -1546,6 +1719,7 @@ export class SessionSupervisor {
       throw new Error(`Session ${sessionKey(sessionRef)} is not active.`);
     }
 
+    assertLocalModel(record.session.model);
     await record.session.compact(customInstructions);
     record.runningRunId = undefined;
     record.status = "idle";
@@ -1611,7 +1785,21 @@ export class SessionSupervisor {
       .catch(() => undefined)
       .then(async () => {
         this.resetExtensionUi(record);
-        await this.requireSession(record).reload();
+        const session = this.requireSession(record);
+        await session.reload();
+        const model = session.model;
+        if (model?.provider === "lmstudio") {
+          await session.modelRuntime.refresh({ allowNetwork: false });
+          const refreshedModel = session.modelRuntime.getModel(model.provider, model.id);
+          if (
+            refreshedModel &&
+            (refreshedModel.contextWindow !== model.contextWindow ||
+              refreshedModel.maxTokens !== model.maxTokens)
+          ) {
+            // Keep the model selection and use the current token budgets from models.json.
+            session.agent.state.model = refreshedModel;
+          }
+        }
         await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
       })
       .finally(() => {
@@ -1678,6 +1866,63 @@ export class SessionSupervisor {
     };
   }
 
+  private readonly deletingSessionKeys = new Set<string>();
+
+  async trashSession(
+    sessionRef: SessionRef,
+    trash: (path: string) => Promise<void>,
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const key = sessionKey(sessionRef);
+    await record.eventQueue;
+    if (
+      this.deletingSessionKeys.has(key) ||
+      isRecordBusy(record) ||
+      record.runAwaitingSettle ||
+      record.queuedMessages.length > 0 ||
+      record.sendsSettling > 0 ||
+      record.queueStepsPending > 0 ||
+      record.pendingHostUiRequests.size > 0 ||
+      record.reloadInFlight ||
+      record.startingQueuedMessage ||
+      record.queuedStartScheduled
+    ) {
+      throw new Error("Stop the chat and clear queued messages before deleting it.");
+    }
+
+    this.deletingSessionKeys.add(key);
+    try {
+      const path = record.sessionFile ?? record.session?.sessionManager.getSessionFile();
+      if (path) {
+        const file = await stat(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return undefined;
+          throw error;
+        });
+        if (file) {
+          if (!file.isFile() || !path.toLowerCase().endsWith(".jsonl")) {
+            throw new Error("The chat history path is not a session file.");
+          }
+          await trash(path);
+        }
+      }
+      record.closed = true;
+      record.unsubscribeAgent?.();
+      record.unsubscribeAgent = undefined;
+      this.clearExtensionUiState(record);
+      await this.disposeRecordRuntimeSafely(record);
+      await this.catalogs.sessions.deleteSession(sessionRef);
+      this.records.delete(key);
+      await this.emit(record, {
+        type: "sessionClosed",
+        sessionRef,
+        timestamp: nowIso(),
+        reason: "manual",
+      });
+    } finally {
+      this.deletingSessionKeys.delete(key);
+    }
+  }
+
   async closeSession(sessionRef: SessionRef): Promise<void> {
     const record = this.records.get(sessionKey(sessionRef));
     if (!record) {
@@ -1714,6 +1959,7 @@ export class SessionSupervisor {
 
   private async ensureRecord(sessionRef: SessionRef): Promise<ManagedSessionRecord> {
     const key = sessionKey(sessionRef);
+    if (this.deletingSessionKeys.has(key)) throw new Error("This chat is being deleted.");
     const existing = this.records.get(key);
     if (existing && existing.session && !existing.closed) {
       return existing;
@@ -2056,6 +2302,47 @@ export class SessionSupervisor {
     }
 
     record.session = session;
+    if (this.modelRamGuard && !this.ramGuardSessions.has(session)) {
+      this.ramGuardSessions.add(session);
+      session.agent.streamFunction = withLocalRamGuard(
+        session.agent.streamFunction,
+        this.modelRamGuard,
+        (text) => {
+          const card = {
+            title: "RAM protection",
+            subtitle: text,
+            tone: "neutral" as const,
+            rows: [],
+            actions: [],
+          };
+          const id = session.sessionManager.appendCustomEntry("pi-gui.card", card);
+          const timestamp = nowIso();
+          this.queueDriverEvents(
+            record,
+            [
+              {
+                type: "transcriptItemAppended",
+                sessionRef: record.ref,
+                timestamp,
+                item: { kind: "card", id, createdAt: timestamp, card },
+              },
+            ],
+            { persistSnapshot: false },
+          );
+        },
+        (contextWindow) => {
+          const current = session.model;
+          if (current) session.agent.state.model = { ...current, contextWindow };
+        },
+        (active) => {
+          this.queueDriverEvents(
+            record,
+            [{ type: "assistantThinking", sessionRef: record.ref, timestamp: nowIso(), active }],
+            { persistSnapshot: false },
+          );
+        },
+      );
+    }
     // The old session's agent_settled will not reach this record any more.
     record.runAwaitingSettle = session.isStreaming;
     record.stopBeforeSettle = false;
@@ -2766,6 +3053,8 @@ export class SessionSupervisor {
           });
         }
         record.runningRunId ??= crypto.randomUUID();
+        record.responseStartedMs = Date.parse(timestamp);
+        delete record.firstResponseChunkMs;
         record.pendingRunOutcome = undefined;
         this.markStoppedReply(record, undefined);
         record.runAwaitingSettle = true;
@@ -2783,6 +3072,8 @@ export class SessionSupervisor {
             takeStartingQueuedMessage(record, timestamp) ??
             reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
           if (queuedMessage) {
+            record.responseStartedMs = Date.parse(timestamp);
+            delete record.firstResponseChunkMs;
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
             return [
@@ -2802,17 +3093,49 @@ export class SessionSupervisor {
         }
         if (event.type === "message_end" && event.message.role === "assistant") {
           return toDriverEvents(
-            { type: "assistantMessageEnded", sessionRef: record.ref, timestamp },
+            {
+              type: "assistantMessageEnded",
+              sessionRef: record.ref,
+              timestamp,
+              response: {
+                ...assistantResponseDetails(event.message as unknown as Record<string, unknown>),
+                ...(record.firstResponseChunkMs !== undefined
+                  ? { firstChunkMs: record.firstResponseChunkMs }
+                  : {}),
+              },
+            },
             record,
           );
         }
         return [sessionUpdatedEvent(record)];
       case "message_update":
+        if (
+          event.assistantMessageEvent.type === "thinking_start" ||
+          event.assistantMessageEvent.type === "thinking_end"
+        ) {
+          return [
+            {
+              type: "assistantThinking",
+              sessionRef: record.ref,
+              timestamp,
+              active: event.assistantMessageEvent.type === "thinking_start",
+            },
+          ];
+        }
         this.updatePreviewFromMessage(record, event.message);
         if (
           event.message.role === "assistant" &&
           event.assistantMessageEvent.type === "text_delta"
         ) {
+          const elapsed = Date.parse(timestamp) - (record.responseStartedMs ?? NaN);
+          if (
+            event.assistantMessageEvent.delta &&
+            record.firstResponseChunkMs === undefined &&
+            Number.isFinite(elapsed) &&
+            elapsed >= 0
+          ) {
+            record.firstResponseChunkMs = elapsed;
+          }
           return toDriverEvents(
             {
               type: "assistantDelta" as const,

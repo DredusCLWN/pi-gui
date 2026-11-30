@@ -1,0 +1,192 @@
+import { access, readFile, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { repairJsonStringFields } from "./argument-repair.js";
+import { approveLocalCommand } from "./local-operation-safety.js";
+import type { AgentPermissionPolicy } from "./agent-permissions.js";
+import {
+  createBashTool,
+  createPowerShellTool,
+  createLocalPowerShellOperations,
+  createLocalBashOperations,
+  type ExtensionFactory,
+} from "@earendil-works/pi-coding-agent";
+
+const checks = ["build", "test", "typecheck", "lint"] as const;
+type Check = (typeof checks)[number];
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+export async function planProjectCheck(root: string, check: Check): Promise<string> {
+  if (!checks.includes(check)) throw new Error("Unknown project check.");
+  if (await exists(join(root, "package.json"))) {
+    const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
+      packageManager?: string;
+      scripts?: Record<string, unknown>;
+    };
+    if (typeof manifest.scripts?.[check] !== "string" || !manifest.scripts[check].trim())
+      throw new Error(
+        `${check} is not declared in package.json. Choose another check or run a specific verification command with bash.`,
+      );
+    const declaredManager = /^(npm|pnpm|yarn|bun)@/.exec(manifest.packageManager ?? "")?.[1];
+    const manager =
+      declaredManager ??
+      ((await exists(join(root, "pnpm-lock.yaml")))
+        ? "pnpm"
+        : (await exists(join(root, "yarn.lock")))
+          ? "yarn"
+          : (await exists(join(root, "bun.lock"))) || (await exists(join(root, "bun.lockb")))
+            ? "bun"
+            : "npm");
+    return `${manager} run ${check}`;
+  }
+  if (await exists(join(root, "Cargo.toml")))
+    return `cargo ${check === "typecheck" ? "check" : check === "lint" ? "clippy" : check}`;
+  throw new Error(
+    "No supported check manifest at workspace root. Use bash for this project's verification command.",
+  );
+}
+
+export async function verifyProjectFiles(
+  root: string,
+  files: readonly { path: string; contains?: string }[],
+  signal?: AbortSignal,
+): Promise<string[]> {
+  if (!Array.isArray(files) || files.length < 1 || files.length > 16)
+    throw new Error("Provide 1–16 files.");
+  const base = await realpath(root);
+  const verified: string[] = [];
+  for (const file of files as readonly { path: string; contains?: string }[]) {
+    signal?.throwIfAborted();
+    if (!file || typeof file.path !== "string" || !file.path.trim() || file.path.length > 512)
+      throw new Error("Each file needs a workspace-relative path.");
+    const path = resolve(base, file.path);
+    const inside = (target: string) => {
+      const rel = relative(base, target);
+      return rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
+    };
+    if (isAbsolute(file.path) || !inside(path))
+      throw new Error("File must stay inside the workspace.");
+    if (!inside(await realpath(path))) throw new Error("File symlink leaves the workspace.");
+    const info = await stat(path);
+    if (!info.isFile() || info.size === 0)
+      throw new Error(`${file.path} is missing, empty or not a regular file.`);
+    if (file.contains !== undefined) {
+      if (typeof file.contains !== "string" || !file.contains || file.contains.length > 200)
+        throw new Error("contains must be 1–200 characters.");
+      if (info.size > 1024 * 1024)
+        throw new Error("Text assertions are limited to 1 MiB; use grep for larger files.");
+      const content = await readFile(path, { encoding: "utf8", signal });
+      if (!content.includes(file.contains))
+        throw new Error(`${file.path} does not contain the expected text.`);
+    }
+    verified.push(file.path);
+  }
+  return verified;
+}
+
+export function projectVerificationExtension(
+  root: string,
+  policy?: AgentPermissionPolicy,
+): ExtensionFactory {
+  return (pi) => {
+    pi.registerTool({
+      name: "project_verify",
+      label: "Project verification",
+      exposure: "deferred",
+      defaultActive: false,
+      description:
+        'Run a declared Node/Rust build, test, typecheck or lint, or assert nonempty workspace files. Real checks; no model judge. Example: {"check":"files","files":[{"path":"dist/main.js","contains":"export"}]}. Use its successful call ID as checklist evidence; choose checks relevant to the task.',
+      prepareArguments: (args) => repairJsonStringFields(args, ["files"]) as never,
+      parameters: {
+        type: "object",
+        required: ["check"],
+        properties: {
+          check: { type: "string", enum: [...checks, "files"] },
+          timeout: {
+            type: "integer",
+            minimum: 1,
+            maximum: 1800,
+            description: "Seconds; default 300",
+          },
+          files: {
+            type: "array",
+            minItems: 1,
+            maxItems: 16,
+            items: {
+              type: "object",
+              required: ["path"],
+              properties: {
+                path: { type: "string", minLength: 1, maxLength: 512 },
+                contains: { type: "string", minLength: 1, maxLength: 200 },
+              },
+            },
+          },
+        },
+      },
+      async execute(id, input, signal, onUpdate, ctx) {
+        const params = input as unknown as {
+          check: Check | "files";
+          timeout?: number;
+          files?: { path: string; contains?: string }[];
+        };
+        if (params.check === "files") {
+          if (policy)
+            for (const file of params.files ?? [])
+              await policy.authorizeFile(ctx, file.path, false);
+          const files = await verifyProjectFiles(root, params.files ?? [], signal);
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Verified ${files.length} nonempty files: ${files.join(", ")}`,
+              },
+            ],
+            details: { verification: { success: true, check: "files", files } },
+          };
+        }
+        const timeout = params.timeout ?? 300;
+        if (!Number.isInteger(timeout) || timeout < 1 || timeout > 1800)
+          throw new Error("timeout must be an integer from 1 to 1800 seconds.");
+        const command = await planProjectCheck(root, params.check);
+        if (!policy) await approveLocalCommand(ctx, command, signal);
+        signal?.throwIfAborted();
+        const host =
+          process.platform === "win32"
+            ? createLocalPowerShellOperations()
+            : createLocalBashOperations();
+        const operations = policy
+          ? {
+              exec: (cmd: string, cwd: string, opts: Parameters<typeof host.exec>[2]) =>
+                policy.execute(cmd, cwd, opts, ctx, host),
+            }
+          : undefined;
+        const shell =
+          process.platform === "win32"
+            ? createPowerShellTool(root, { ...(operations ? { operations } : {}) })
+            : createBashTool(root, { ...(operations ? { operations } : {}) });
+        const result = await shell.execute(id, { command, timeout }, signal, onUpdate);
+        const success = result.isError !== true;
+        return {
+          ...result,
+          content: result.content.map((part, index) =>
+            part.type === "text" && index === 0
+              ? {
+                  ...part,
+                  text: `${success ? "Passed" : "Failed"} ${command}\n${part.text}`,
+                }
+              : part,
+          ),
+          details: { ...result.details, verification: { success, check: params.check, command } },
+        };
+      },
+    });
+  };
+}
