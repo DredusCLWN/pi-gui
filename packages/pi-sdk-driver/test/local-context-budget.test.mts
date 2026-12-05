@@ -358,26 +358,29 @@ await test("a large local window is compacted at the working budget, not the ser
     api: "openai-completions",
     contextWindow: 204_800,
   };
-  assert.equal(localWorkingTokens(204_800, undefined), DEFAULT_LOCAL_CONTEXT_BUDGET);
-  assert.equal(localWorkingTokens(24_576, undefined), 24_576);
-  assert.equal(localWorkingTokens(204_800, "48000"), 48_000);
-  assert.equal(localWorkingTokens(204_800, "garbage"), DEFAULT_LOCAL_CONTEXT_BUDGET);
-
-  const settings = SettingsManager.fromStorage({
-    withLock(_scope, callback) {
-      callback("{}");
-    },
-  });
-  configureLocalCompaction(settings, model);
-  assert.deepEqual(settings.getCompactionSettings(model), {
-    enabled: true,
-    reserveTokens: 204_800 - DEFAULT_LOCAL_CONTEXT_BUDGET,
-    keepRecentTokens: Math.floor(DEFAULT_LOCAL_CONTEXT_BUDGET / 4),
-  });
-
-  const previous = process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
-  process.env.PI_GUI_LOCAL_CONTEXT_BUDGET = "48000";
+  // This host may carry an ambient override (1000000 was set once); the default path must be
+  // tested without it, otherwise the test measures the machine, not the code.
+  const ambient = process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
+  delete process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
   try {
+    assert.equal(localWorkingTokens(204_800, undefined), DEFAULT_LOCAL_CONTEXT_BUDGET);
+    assert.equal(localWorkingTokens(24_576, undefined), 24_576);
+    assert.equal(localWorkingTokens(204_800, "48000"), 48_000);
+    assert.equal(localWorkingTokens(204_800, "garbage"), DEFAULT_LOCAL_CONTEXT_BUDGET);
+
+    const settings = SettingsManager.fromStorage({
+      withLock(_scope, callback) {
+        callback("{}");
+      },
+    });
+    configureLocalCompaction(settings, model);
+    assert.deepEqual(settings.getCompactionSettings(model), {
+      enabled: true,
+      reserveTokens: 204_800 - DEFAULT_LOCAL_CONTEXT_BUDGET,
+      keepRecentTokens: Math.floor(DEFAULT_LOCAL_CONTEXT_BUDGET / 4),
+    });
+
+    process.env.PI_GUI_LOCAL_CONTEXT_BUDGET = "48000";
     const wider = SettingsManager.fromStorage({
       withLock(_scope, callback) {
         callback("{}");
@@ -387,8 +390,8 @@ await test("a large local window is compacted at the working budget, not the ser
     assert.equal(wider.getCompactionSettings(model).reserveTokens, 204_800 - 48_000);
     assert.equal(wider.getCompactionSettings(model).keepRecentTokens, 12_000);
   } finally {
-    if (previous === undefined) delete process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
-    else process.env.PI_GUI_LOCAL_CONTEXT_BUDGET = previous;
+    if (ambient === undefined) delete process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
+    else process.env.PI_GUI_LOCAL_CONTEXT_BUDGET = ambient;
   }
 });
 

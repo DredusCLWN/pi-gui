@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { updateTaskReadiness } from "../dist/task-readiness.js";
+import { clampChecklistText, updateTaskReadiness } from "../dist/task-readiness.js";
 
 const request = {
   id: "request",
@@ -371,4 +371,19 @@ await test("independent checks remain usable when the runtime observed unchanged
     result.criteria.map((row) => row.status),
     ["verified", "verified"],
   );
+});
+
+// Session 01a247f7: a 200+ character stage and next were rejected twice and the run stalled on
+// discovery. The limit is cosmetic; clamping keeps the checkpoint update valid.
+await test("over-long checkpoint text is clamped instead of rejecting the call", () => {
+  const long = "Discovery of the temperature widget ".repeat(8).trim();
+  const clamped = clampChecklistText({ stage: long, next: long }) as {
+    stage: string;
+    next: string;
+  };
+  assert.equal(clamped.stage.length, 180);
+  assert.equal(clamped.next.length, 180);
+  assert.match(clamped.stage, /…$/);
+  assert.deepEqual(clampChecklistText({ stage: "fix", next: "" }), { stage: "fix", next: "" });
+  assert.equal(clampChecklistText(null), null);
 });

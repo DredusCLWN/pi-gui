@@ -236,6 +236,22 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   return { taskId, requestId, criteria: [...rows.values()], ...checkpoint };
 }
 
+/**
+ * Session 01a247f7: the model answered the checkpoint gate with a 200+ character stage and next,
+ * both calls were rejected, and it kept exploring for 16 minutes without a single edit. The text
+ * limit is cosmetic, so clamp it before validation instead of failing the whole call.
+ */
+export function clampChecklistText(args: unknown): unknown {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+  const clamped: Record<string, unknown> = { ...(args as Record<string, unknown>) };
+  for (const key of ["stage", "next"] as const) {
+    const value = clamped[key];
+    if (typeof value === "string" && value.length > 180)
+      clamped[key] = `${value.slice(0, 179).trimEnd()}…`;
+  }
+  return clamped;
+}
+
 export const taskReadinessExtension: ExtensionFactory = (pi) => {
   const setReference = installTurnReference(pi);
   const show = (state: Readiness) => {
@@ -274,7 +290,8 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     exposure: "deferred",
     defaultActive: false,
     description: `Record or read completion criteria for the current request. Verified requires a successful check tool-call ID after final edits. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} using the ID of your successful check.`,
-    prepareArguments: (args) => repairJsonStringFields(args, ["criteria"]) as never,
+    prepareArguments: (args) =>
+      clampChecklistText(repairJsonStringFields(args, ["criteria"])) as never,
     parameters: {
       type: "object",
       properties: {
