@@ -12,7 +12,12 @@ import type {
   ThemePresetId,
   ThreadGrouping,
 } from "../../contracts/desktop-state";
-import { isThemeMode, isThemePresetId, isThreadGrouping } from "../../contracts/desktop-state";
+import {
+  clampUiScalePercent,
+  isThemeMode,
+  isThemePresetId,
+  isThreadGrouping,
+} from "../../contracts/desktop-state";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
@@ -55,6 +60,7 @@ export interface PersistedUiState {
   readonly collapsedWorkspaceIds?: readonly string[];
   readonly allowMultiple?: boolean;
   readonly enableTransparency?: boolean;
+  readonly uiScalePercent?: number;
   readonly themeMode?: ThemeMode;
   readonly themePresetId?: ThemePresetId;
   readonly orchestrationChildren?: readonly OrchestrationChildThread[];
@@ -139,6 +145,10 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       typeof candidate.allowMultiple === "boolean" ? candidate.allowMultiple : undefined,
     enableTransparency:
       typeof candidate.enableTransparency === "boolean" ? candidate.enableTransparency : undefined,
+    uiScalePercent:
+      typeof candidate.uiScalePercent === "number" && Number.isFinite(candidate.uiScalePercent)
+        ? clampUiScalePercent(candidate.uiScalePercent)
+        : undefined,
     themeMode: toThemeMode(candidate.themeMode),
     themePresetId: toThemePresetId(candidate.themePresetId),
     orchestrationChildren: toPersistedOrchestrationChildren(candidate.orchestrationChildren),
@@ -234,6 +244,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "collapsedWorkspaceIds",
       "allowMultiple",
       "enableTransparency",
+      "uiScalePercent",
       "themeMode",
       "themePresetId",
       "orchestrationChildren",
@@ -291,6 +302,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "threadGrouping", isThreadGrouping);
   optional(root, "themeMode", isThemeMode);
   optional(root, "themePresetId", isThemePresetId);
+  optional(root, "uiScalePercent", (v) => typeof v === "number" && Number.isFinite(v));
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
   optional(root, "agentPermissionMode", (v) => v === "ask" || v === "auto" || v === "full");
   if (root.notificationPreferences !== undefined) {

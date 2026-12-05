@@ -1,9 +1,4 @@
-import {
-  useMemo,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { AppView, DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
 import { updateSnapshot } from "./desktop-app-state";
@@ -328,6 +323,12 @@ export function SecondarySurfaces({
     });
   };
 
+  const handleSetUiScalePercent = (percent: number) => {
+    void saveSetting(() => api.setUiScalePercent(percent)).catch((error: unknown) => {
+      console.error("[renderer] setUiScalePercent failed", error);
+    });
+  };
+
   const customizeTab = activeView === "settings" ? undefined : activeView;
   const customizeWorkspace = customizeTab === "extensions" ? extensionsWorkspace : skillsWorkspace;
   const workspacePicker = (
@@ -432,6 +433,8 @@ export function SecondarySurfaces({
           }}
           onSetNotificationPreferences={handleSetNotificationPreferences}
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
+          uiScalePercent={snapshot.uiScalePercent}
+          onSetUiScalePercent={handleSetUiScalePercent}
           onSetScopedModelPatterns={handleSetScopedModelPatterns}
           onSetThinkingLevel={handleSetThinkingLevel}
           onToggleSkillCommands={handleToggleSkillCommands}

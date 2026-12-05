@@ -69,6 +69,7 @@ import {
   type TranscriptMessage,
   type WorkspaceRecord,
   type WorkspaceSessionTarget,
+  clampUiScalePercent,
   isThemeMode,
   isThemePresetId,
   type CreateScheduledTaskInput,
@@ -1533,6 +1534,22 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  async setUiScalePercent(percent: number): Promise<DesktopAppState> {
+    await this.initialize();
+    const uiScalePercent = clampUiScalePercent(percent);
+    if (this.state.uiScalePercent === uiScalePercent) {
+      return structuredClone(this.state);
+    }
+    this.state = {
+      ...this.state,
+      uiScalePercent,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.persistUiState();
+    return this.emit();
+  }
+
   async setThemeMode(requestedMode: ThemeMode): Promise<DesktopAppState> {
     await this.initialize();
     if (!isThemeMode(requestedMode)) {
@@ -2393,6 +2410,7 @@ export class DesktopAppStore {
         persisted.threadGrouping === "time" ? "projects" : (persisted.threadGrouping ?? "projects"),
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
       enableTransparency: false,
+      uiScalePercent: persisted.uiScalePercent ?? this.state.uiScalePercent,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
 
@@ -4449,6 +4467,7 @@ export class DesktopAppStore {
       collapsedWorkspaceIds:
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
+      uiScalePercent: this.state.uiScalePercent,
       orchestrationChildren: orchestration.toPersistedOrchestrationChildren(
         this.state.orchestrationChildren,
       ),

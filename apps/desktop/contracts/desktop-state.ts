@@ -59,6 +59,15 @@ export function isThemeMode(value: unknown): value is ThemeMode {
 export function isThemePresetId(value: unknown): value is ThemePresetId {
   return typeof value === "string" && themePresetIds.includes(value as ThemePresetId);
 }
+
+export const UI_SCALE_MIN_PERCENT = 80;
+export const UI_SCALE_MAX_PERCENT = 150;
+
+/** Interface zoom in percent; keeps out-of-range values inside the supported 80–150% band. */
+export function clampUiScalePercent(value: number): number {
+  if (!Number.isFinite(value)) return 100;
+  return Math.min(UI_SCALE_MAX_PERCENT, Math.max(UI_SCALE_MIN_PERCENT, Math.round(value)));
+}
 export type ComposerDraftSyncSource =
   | "state"
   | "selection"
@@ -523,6 +532,8 @@ export interface DesktopAppState {
   /** Folder groups the user collapsed in the sidebar, by workspace id. */
   readonly collapsedWorkspaceIds: readonly string[];
   readonly enableTransparency: boolean;
+  /** Interface zoom in percent (80–150), applied to every window through Electron zoom. */
+  readonly uiScalePercent: number;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
   readonly revision: number;
   readonly lastError?: string;
@@ -583,6 +594,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadGrouping: "projects",
     collapsedWorkspaceIds: [],
     enableTransparency: false,
+    uiScalePercent: 100,
     startupDiagnostics: [],
     revision: 0,
   };

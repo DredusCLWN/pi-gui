@@ -8,7 +8,7 @@ import {
   makeWorkspace,
 } from "../helpers/electron-app";
 
-test("always uses VS Code dark and migrates saved appearance choices", async () => {
+test("migrates saved appearance choices and exposes the Appearance page", async () => {
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("fixed-vscode-style");
   await writeFile(
@@ -36,13 +36,18 @@ test("always uses VS Code dark and migrates saved appearance choices", async () 
       expect(state.themeMode).toBe("dark");
       expect(state.themePresetId).toBe("vscode");
       expect(state.enableTransparency).toBe(false);
+      expect(state.uiScalePercent).toBe(100);
       if (!(await window.getByTestId("settings-surface").isVisible())) {
         await window.getByRole("button", { name: "Settings", exact: true }).click();
       }
-      await window.getByRole("button", { name: "General", exact: true }).click();
-      await expect(window.getByRole("button", { name: "Appearance", exact: true })).toHaveCount(0);
-      await expect(window.getByRole("combobox", { name: "Language", exact: true })).toBeVisible();
-      await window.screenshot({ path: test.info().outputPath(`fixed-style-${run}.png`) });
+      // The Appearance page is back, now hosting the interface size control.
+      const appearance = window.getByRole("button", { name: "Appearance", exact: true });
+      await expect(appearance).toBeVisible();
+      await appearance.click();
+      await expect(window.getByTestId("settings-scale-slider")).toBeVisible();
+      await expect(window.getByTestId("settings-scale-value")).toHaveText("100%");
+      await expect(window.getByTestId("settings-scale-reset")).toBeDisabled();
+      await window.screenshot({ path: test.info().outputPath(`appearance-${run}.png`) });
     } finally {
       await harness.close();
     }

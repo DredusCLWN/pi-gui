@@ -482,6 +482,19 @@ function refreshWindowBackgrounds(): void {
   }
 }
 
+// Interface zoom lives in the app store, so every window (including windows
+// created later) picks it up immediately without a restart.
+function applyUiScaleToWindow(window: BrowserWindow): void {
+  const zoomFactor = (store?.snapshot().uiScalePercent ?? 100) / 100;
+  if (!window.isDestroyed() && window.webContents.getZoomFactor() !== zoomFactor) {
+    window.webContents.setZoomFactor(zoomFactor);
+  }
+}
+
+function applyUiScaleToAllWindows(): void {
+  for (const window of BrowserWindow.getAllWindows()) applyUiScaleToWindow(window);
+}
+
 function createWindow(): BrowserWindow {
   const backgroundTestMode = windowTestMode === "background";
   const secondaryDisplay =
@@ -690,6 +703,8 @@ function createWindow(): BrowserWindow {
     opaqueAppWindows.add(window);
     window.once("closed", () => opaqueAppWindows.delete(window));
   }
+
+  applyUiScaleToWindow(window);
 
   return window;
 }
@@ -1026,11 +1041,16 @@ app
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
     let windowBackgroundPresetId = store.snapshot().themePresetId;
+    let lastUiScalePercent = store.snapshot().uiScalePercent;
     stopPruningTerminals = store.subscribe((state) => {
       integratedTerminalShell = state.integratedTerminalShell;
       if (state.themePresetId !== windowBackgroundPresetId) {
         windowBackgroundPresetId = state.themePresetId;
         refreshWindowBackgrounds();
+      }
+      if (state.uiScalePercent !== lastUiScalePercent) {
+        lastUiScalePercent = state.uiScalePercent;
+        applyUiScaleToAllWindows();
       }
       const workspacePaths = state.workspaces.map((workspace) => workspace.path);
       const workspacePathSignature = workspacePaths.join("\0");

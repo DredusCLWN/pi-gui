@@ -10,6 +10,7 @@ import type {
 } from "../../../contracts/desktop-state";
 import type { CustomProviderConfig } from "../../../contracts/ipc";
 import { useTranslation } from "../../i18n";
+import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
 import { SettingsModelsSection } from "./settings-models-section";
@@ -53,6 +54,8 @@ interface SettingsViewProps {
   readonly onDeleteCustomProvider: (providerId: string) => Promise<string | undefined>;
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
+  readonly uiScalePercent: number;
+  readonly onSetUiScalePercent: (percent: number) => void;
   readonly mcpActions: McpSettingsActions;
 }
 
@@ -81,6 +84,8 @@ export function SettingsView({
   onDeleteCustomProvider,
   onSetNotificationPreferences,
   onSetIntegratedTerminalShell,
+  uiScalePercent,
+  onSetUiScalePercent,
   mcpActions,
 }: SettingsViewProps) {
   const { t } = useTranslation();
@@ -133,6 +138,13 @@ export function SettingsView({
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
               onToggleSkillCommands={onToggleSkillCommands}
+            />
+          ) : null}
+
+          {section === "appearance" ? (
+            <SettingsAppearanceSection
+              uiScalePercent={uiScalePercent}
+              onSetUiScalePercent={onSetUiScalePercent}
             />
           ) : null}
 

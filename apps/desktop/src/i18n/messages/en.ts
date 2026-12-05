@@ -272,6 +272,12 @@ export const en = {
   "settings.appearance.colorPreset.title": "Color preset",
   "settings.appearance.colorPreset.label": "Color preset",
   "settings.appearance.transparency.title": "Window transparency",
+  "settings.appearance.groupInterface": "Interface",
+  "settings.appearance.scale.title": "Interface size",
+  "settings.appearance.scale.description":
+    "Zoom the whole interface. Applies immediately, from 80% to 150%.",
+  "settings.appearance.scale.label": "Interface size",
+  "settings.appearance.scale.reset": "Reset",
   "settings.appearance.transparency.description":
     "Let desktop colors show through supported surfaces.",
   "settings.appearance.transparency.label": "Window transparency",

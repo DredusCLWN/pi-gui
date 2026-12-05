@@ -78,6 +78,7 @@ import {
   expectTerminalSize,
   expectThemeMode,
   expectThemePresetId,
+  expectUiScalePercent,
   expectThreadGrouping,
   expectThinkingLevel,
   expectWorkspaceFileListOptions,
@@ -98,6 +99,7 @@ type StateOwner = Pick<
   | "setWorkspaceCollapsed"
   | "setThemeMode"
   | "setThemePresetId"
+  | "setUiScalePercent"
 >;
 
 type WorkspaceOwner = Pick<
@@ -420,6 +422,11 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.setThemePresetId, (event, rawPresetId: unknown) => {
     const presetId = expectThemePresetId(rawPresetId);
     return run(event, () => owners.state.setThemePresetId(presetId));
+  });
+  ipcMain.handle(desktopIpc.setUiScalePercent, (event, rawPercent: unknown) => {
+    windows.windowForSender(event.sender);
+    const percent = expectUiScalePercent(rawPercent);
+    return run(event, () => owners.state.setUiScalePercent(percent));
   });
   ipcMain.handle(desktopIpc.openExternal, (event, rawUrl: unknown) => {
     windows.windowForSender(event.sender);

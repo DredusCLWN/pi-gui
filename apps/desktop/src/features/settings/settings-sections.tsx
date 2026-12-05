@@ -9,6 +9,7 @@ import {
   PlugIcon,
   SettingsIcon,
   SkillIcon,
+  SunIcon,
 } from "../../ui/icons";
 
 export interface SettingsSectionDefinition {
@@ -44,6 +45,15 @@ export const SETTINGS_SECTIONS = [
       "language",
     ],
     descriptionKey: "settings.section.general.description",
+    needsWorkspace: false,
+  },
+  {
+    id: "appearance",
+    titleKey: "settings.nav.appearance",
+    groupKey: "settings.group.app",
+    icon: <SunIcon />,
+    keywords: ["interface size", "zoom", "scale", "interface scaling"],
+    descriptionKey: "settings.section.appearance.description",
     needsWorkspace: false,
   },
   {

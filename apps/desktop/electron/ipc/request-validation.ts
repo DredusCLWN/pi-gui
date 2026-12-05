@@ -29,6 +29,7 @@ import {
   type ThemePresetId,
   type ThreadGrouping,
   type WorkspaceSessionTarget,
+  clampUiScalePercent,
   isThreadGrouping,
 } from "../../contracts/desktop-state";
 import type {
@@ -177,6 +178,13 @@ export function expectThemePresetId(value: unknown, name = "presetId"): ThemePre
     throw new TypeError(`${name} must be a supported theme preset`);
   }
   return value;
+}
+
+export function expectUiScalePercent(value: unknown, name = "uiScalePercent"): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TypeError(`${name} must be a number`);
+  }
+  return clampUiScalePercent(value);
 }
 
 export function expectModelSettingsScopeMode(
