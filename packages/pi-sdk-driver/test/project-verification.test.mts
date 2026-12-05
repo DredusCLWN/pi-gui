@@ -97,3 +97,38 @@ await test("project checks use declared scripts and file assertions inspect actu
   await writeFile(join(rust, "Cargo.toml"), "[package]");
   assert.equal(await planProjectCheck(rust, "typecheck"), "cargo check");
 });
+
+// Session 01a246f1: the model could not see the check's call ID, invented one, and the
+// checklist rejected the evidence. The result must name the ID it can cite.
+await test("a successful check names its call ID so checklist evidence is not invented", async () => {
+  const { projectVerificationExtension } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-verify-id-"));
+  await writeFile(join(root, "package.json"), JSON.stringify({ scripts: { test: "node -e \"process.exit(0)\"" } }));
+  await writeFile(join(root, "artifact.txt"), "export {}");
+  let tool: ToolDefinition | undefined;
+  await projectVerificationExtension(root)({
+    registerTool(value: ToolDefinition) {
+      tool = value;
+    },
+  } as unknown as Parameters<ExtensionFactory>[0]);
+  assert.ok(tool);
+
+  const files = await tool.execute(
+    "call_verify_files_1",
+    { check: "files", files: [{ path: "artifact.txt", contains: "export" }] },
+    undefined,
+    undefined,
+    {} as never,
+  );
+  assert.match(JSON.stringify(files.content), /Check ID: call_verify_files_1/);
+
+  const command = await tool.execute(
+    "call_verify_test_1",
+    { check: "test", timeout: 30 },
+    undefined,
+    undefined,
+    {} as never,
+  );
+  assert.notEqual(command.isError, true);
+  assert.match(JSON.stringify(command.content), /Check ID: call_verify_test_1/);
+});

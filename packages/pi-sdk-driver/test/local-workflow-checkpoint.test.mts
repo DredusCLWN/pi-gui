@@ -246,6 +246,12 @@ await test("observed PowerShell failures get specific lessons without inventing 
   );
   assert.match(toolFailureLesson("ParserError TerminatorExpectedAtEndOfString")!, /quoting once/);
   assert.match(toolFailureLesson("PathNotFound: src/missing.ts")!, /actual returned path/);
+  assert.match(
+    toolFailureLesson(
+      'Select-String : Не удается найти параметр, соответствующий имени параметра "Recurse". строка:2 знак:118',
+    )!,
+    /has no -Recurse parameter/,
+  );
   assert.equal(toolFailureLesson("Tests passed"), undefined);
 });
 

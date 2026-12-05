@@ -146,7 +146,7 @@ export function projectVerificationExtension(
             content: [
               {
                 type: "text",
-                text: `Verified ${files.length} nonempty files: ${files.join(", ")}`,
+                text: `Verified ${files.length} nonempty files: ${files.join(", ")}\nCheck ID: ${id}`,
               },
             ],
             details: { verification: { success: true, check: "files", files } },
@@ -180,7 +180,8 @@ export function projectVerificationExtension(
             part.type === "text" && index === 0
               ? {
                   ...part,
-                  text: `${success ? "Passed" : "Failed"} ${command}\n${part.text}`,
+                  // The checklist needs this exact ID; without it the model guesses and gets rejected.
+                  text: `${success ? "Passed" : "Failed"} ${command}\nCheck ID: ${id}\n${part.text}`,
                 }
               : part,
           ),
