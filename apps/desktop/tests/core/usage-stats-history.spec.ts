@@ -30,7 +30,7 @@ async function seedSavedChat(agentDir: string) {
       content: [{ type: "text", text: "ok" }],
       api: "openai-completions",
       provider: "fixture",
-      model: "fixture-model",
+      model: "history-model",
       usage: { input, output: 0, cacheRead: 0, cacheWrite: 0 },
     },
   }));
@@ -75,7 +75,7 @@ test("usage statistics show the history of saved chats and keep it after a chat 
     const total = () => surface(window).getByLabel(`${en("usage.card.total")}: 2.0M`);
     let view = await openUsagePage(window);
     await expect(total()).toBeVisible();
-    await expect(view.getByText("fixture-model")).toBeVisible();
+    await expect(view.getByText("history-model")).toBeVisible();
     await expect(view.getByText(en("usage.empty"))).toBeHidden();
     await window.screenshot({ path: test.info().outputPath("usage-stats-history.png") });
 
@@ -84,7 +84,7 @@ test("usage statistics show the history of saved chats and keep it after a chat 
     await window.reload();
     view = await openUsagePage(window);
     await expect(total()).toBeVisible();
-    await expect(view.getByText("fixture-model")).toBeVisible();
+    await expect(view.getByText("history-model")).toBeVisible();
   } finally {
     await harness.close();
   }
