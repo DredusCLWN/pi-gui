@@ -27,6 +27,7 @@ import { completedResponseMessageIds } from "./timeline-turns";
 import type { LoadTurnFileDiff, OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
 import { SparkIcon } from "../../ui/icons";
+import { StatusPill } from "../../ui/status-pill";
 
 interface ThreadSearchModel {
   readonly isOpen: boolean;
@@ -42,6 +43,8 @@ interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
+  /** The run is paused on a confirm dialog; surfaced as a "Waiting for permission" banner. */
+  readonly waitingForPermission?: boolean;
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
   readonly onRetryTranscript?: () => void;
@@ -64,6 +67,7 @@ const NO_MARKERS: readonly AnnotationMarker[] = [];
 export function ConversationTimeline({
   transcript,
   running,
+  waitingForPermission = false,
   isTranscriptLoading,
   transcriptFailed = null,
   onRetryTranscript,
@@ -159,6 +163,17 @@ export function ConversationTimeline({
     <ExtensionToolLabelsContext.Provider value={extensionToolLabels}>
       <div className="timeline-surface" ref={surfaceRef}>
         <div className="timeline-column">
+          {waitingForPermission ? (
+            <div
+              className="timeline-status-banner"
+              role="status"
+              data-testid="timeline-permission-banner"
+            >
+              <StatusPill tone="warning" pulse testId="permission-status-pill">
+                Waiting for permission
+              </StatusPill>
+            </div>
+          ) : null}
           {threadSearch.isOpen ? (
             <ThreadSearchBar
               query={threadSearch.query}

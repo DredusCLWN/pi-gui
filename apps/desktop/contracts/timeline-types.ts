@@ -101,9 +101,18 @@ export interface TimelineToolGroup {
   readonly calls: readonly TimelineToolCall[];
 }
 
+/** A terminal run-status row appended after the transcript (e.g. an interrupted run). */
+export interface TimelineRunStatus {
+  readonly kind: "run-status";
+  readonly id: string;
+  readonly tone: "warning" | "error";
+  readonly label: string;
+}
+
 export type DisplayTimelineItem =
   | TimelineTranscriptItem
   | TimelineTurnMarker
   | TimelineTurnChanges
   | TimelineWorkingIndicator
+  | TimelineRunStatus
   | TimelineToolGroup;

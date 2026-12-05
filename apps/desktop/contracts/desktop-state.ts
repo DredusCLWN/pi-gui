@@ -116,6 +116,8 @@ export interface SessionRecord {
   readonly preview: string;
   readonly status: SessionStatus;
   readonly runningSince?: string;
+  /** Outcome of the session's last run; surfaced as an "Interrupted"/"failed" status row. */
+  readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   readonly hasUnseenUpdate: boolean;
   readonly config?: SessionConfig;
 }

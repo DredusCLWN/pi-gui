@@ -706,29 +706,40 @@
   user-select: none;
 }
 
-.timeline-working__label {
-  color: transparent;
-  background: linear-gradient(
-      90deg,
-      var(--muted-soft) 0%,
-      var(--muted-soft) 35%,
-      var(--text-strong) 50%,
-      var(--muted-soft) 65%,
-      var(--muted-soft) 100%
-    )
-    0 0 / 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: working-shimmer 2s linear infinite;
+/* The elapsed seconds tick next to the status pill; keep the width steady. */
+.timeline-working__elapsed {
+  margin-left: 2px;
+  color: var(--muted-soft);
 }
 
-@keyframes working-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0% 0;
-  }
+/* Terminal run status row ("Interrupted", "Last run failed") after the transcript. */
+.timeline-run-status {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  font-size: 13px;
+  user-select: none;
+}
+
+/* "Waiting for permission" banner pinned above the transcript while a confirm dialog is open. */
+.timeline-status-banner {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border: 1px solid color-mix(in srgb, var(--status-warning) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--status-warning) 10%, transparent);
+  font-size: 13px;
+  user-select: none;
+}
+
+/* Tool name inside the tool row header, next to its status pill. */
+.timeline-tool__tool-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- Loading skeleton --------------------------------------------------- */
@@ -1046,9 +1057,7 @@
   }
 
   /* The ticking elapsed time still shows the run is alive. */
-  .timeline-working__label {
-    color: var(--muted-soft);
-    background: none;
+  .timeline-working__elapsed {
     animation: none;
   }
 

@@ -717,6 +717,15 @@
   animation: session-row-spin 900ms linear infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .session-row__status--running {
+    animation: none;
+  }
+  .project-group__running-dot {
+    animation: none;
+  }
+}
+
 .session-row__status--failed {
   width: 8px;
   height: 8px;
@@ -1145,6 +1154,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Live-run badge on a project group header: pulsing dot + count of running chats. */
+.project-group__running {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--status-running) 14%, transparent);
+  color: var(--status-running);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.project-group__running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-running);
+  animation: status-pill-pulse 1.4s ease-in-out infinite;
 }
 .project-group__time {
   margin-left: auto;

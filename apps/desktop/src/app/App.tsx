@@ -306,9 +306,16 @@ export default function App() {
       buildDisplayTimelineItems(pins.timeline, {
         lastTurnRunning: selectedSessionRunning,
         runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
+        lastRunOutcome: selectedSessionRunning ? undefined : selectedSession?.lastRunOutcome,
         turnChanges: turnChanges.turns,
       }),
-    [pins.timeline, selectedSessionRunning, selectedSession?.runningSince, turnChanges.turns],
+    [
+      pins.timeline,
+      selectedSessionRunning,
+      selectedSession?.runningSince,
+      selectedSession?.lastRunOutcome,
+      turnChanges.turns,
+    ],
   );
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
@@ -1160,6 +1167,9 @@ export default function App() {
                     key={selectedSessionKey}
                     transcript={pins.timeline}
                     running={selectedSessionRunning}
+                    waitingForPermission={
+                      selectedSessionRunning && activeExtensionDialog?.kind === "confirm"
+                    }
                     isTranscriptLoading={isTranscriptLoading}
                     transcriptFailed={transcriptFailed}
                     onRetryTranscript={desktop.retry}

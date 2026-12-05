@@ -473,7 +473,7 @@ test("a drag past the end of a streaming reply skips the Working line", async ()
     const reply = page.locator(".timeline-item--assistant [data-annotation-root]").last();
     await expect(reply).toHaveText(STREAMING_REPLY);
     const working = page.getByTestId("timeline-working");
-    await expect(working).toContainText("Working");
+    await expect(working).toContainText(/Thinking|Working/);
 
     // Hold the clock so the label stops ticking: a tick rewrites its text and would drop it
     // from a selection that should never have taken it.
@@ -486,7 +486,7 @@ test("a drag past the end of a streaming reply skips the Working line", async ()
       const rect = range.getClientRects()[0]!;
       return { x: rect.left + 1, y: rect.top + rect.height / 2 };
     });
-    const end = await working.locator(".timeline-working__label").boundingBox();
+    const end = await working.locator(".status-pill").boundingBox();
     if (!end) throw new Error("Missing Working line");
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();

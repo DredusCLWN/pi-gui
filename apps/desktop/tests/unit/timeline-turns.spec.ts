@@ -5,6 +5,24 @@ import {
   completedResponseMessageIds,
 } from "../../src/features/conversation/timeline-turns";
 
+test("a stopped or failed last run appends a run-status row after the transcript", () => {
+  const transcript = [message("u1", "user", 0), message("a1", "assistant", 2)];
+  const stopped = buildDisplayTimelineItems(transcript, { lastRunOutcome: "stopped" });
+  expect(stopped.at(-1)).toMatchObject({
+    kind: "run-status",
+    tone: "warning",
+    label: "Interrupted — stopped by user",
+  });
+  const failed = buildDisplayTimelineItems(transcript, { lastRunOutcome: "failed" });
+  expect(failed.at(-1)).toMatchObject({
+    kind: "run-status",
+    tone: "error",
+    label: "Last run failed",
+  });
+  const completed = buildDisplayTimelineItems(transcript, { lastRunOutcome: "completed" });
+  expect(completed.at(-1)?.kind).not.toBe("run-status");
+});
+
 const base = Date.parse("2026-09-24T12:00:00.000Z");
 const at = (seconds: number) => new Date(base + seconds * 1000).toISOString();
 

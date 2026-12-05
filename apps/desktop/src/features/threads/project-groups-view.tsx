@@ -10,6 +10,7 @@ import type { ThreadMenuState } from "./hooks/use-thread-actions";
 import { ChatIcon, ChevronDownIcon, FolderIcon, PlusIcon, PinIcon } from "../../ui/icons";
 import {
   PROJECT_HISTORY_PREVIEW_LIMIT,
+  countRunningThreads,
   projectHistoryExpansionKey,
   threadHistoryPreview,
 } from "./thread-groups";
@@ -65,6 +66,7 @@ export function ProjectGroupsSection({
   // preview limit with a "Show N more" expander for the rest.
   const preview = threadHistoryPreview(threads, historyFullyExpanded, PROJECT_HISTORY_PREVIEW_LIMIT);
   const newest = threads[0]?.session;
+  const runningCount = countRunningThreads(threads);
   return (
     <section className="project-group" data-project-id={project.id}>
       <div
@@ -91,6 +93,16 @@ export function ProjectGroupsSection({
         >
           <FolderIcon />
           <span className="project-group__name">{project.name}</span>
+          {runningCount > 0 ? (
+            <span
+              className="project-group__running"
+              data-testid="project-group-running-badge"
+              title={`${runningCount} chat${runningCount === 1 ? "" : "s"} running`}
+            >
+              <span className="project-group__running-dot" aria-hidden="true" />
+              {runningCount}
+            </span>
+          ) : null}
           {project.pinnedAt ? (
             <span className="project-group__pin" aria-label="Pinned project">
               <PinIcon filled />

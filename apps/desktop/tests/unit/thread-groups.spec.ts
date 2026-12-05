@@ -9,6 +9,7 @@ import {
 } from "../../contracts/desktop-state";
 import {
   buildThreadSidebarModel,
+  countRunningThreads,
   flattenThreadTrees,
   projectHistoryExpansionKey,
   projectHistoryFullKey,
@@ -69,6 +70,22 @@ function state(
     ...extra,
   };
 }
+
+test("countRunningThreads counts only chats with a run in flight", () => {
+  const model = buildThreadSidebarModel(
+    state([
+      workspace("alpha", "Alpha", [
+        session("s1", "One", { updatedAt: isoDaysAgo(0), status: "running" }),
+        session("s2", "Two", { updatedAt: isoDaysAgo(1), status: "idle" }),
+        session("s3", "Three", { updatedAt: isoDaysAgo(2), status: "failed" }),
+      ]),
+    ]),
+    nowMs,
+  );
+  const group = model.workspaceGroups.find((entry) => entry.workspace.id === "alpha");
+  expect(group).toBeDefined();
+  expect(countRunningThreads(group?.threads ?? [])).toBe(1);
+});
 
 test("omits empty date buckets and mixed-folder threads share one recency list", () => {
   const model = buildThreadSidebarModel(

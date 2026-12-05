@@ -10,8 +10,10 @@ import type {
   TimelineSummary,
   TimelineTurnMarker,
   TimelineWorkingIndicator,
+  TimelineRunStatus,
   TimelineToolGroup,
 } from "../../../contracts/timeline-types";
+import { StatusPill } from "../../ui/status-pill";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
@@ -103,6 +105,8 @@ export function TimelineItem({
       return <TimelineTurnMarkerItem item={item} />;
     case "working":
       return <TimelineWorkingItem item={item} />;
+    case "run-status":
+      return <TimelineRunStatusItem item={item} />;
     case "turn-changes":
       return (
         <TurnChangesCard
@@ -280,7 +284,13 @@ function TimelineMessage({
     return (
       <article className="timeline-item timeline-item--summary-card">
         <div className="timeline-item__summary-eyebrow">
-          {item.role === "branchSummary" ? "Branch summary" : "Compaction summary"}
+          {item.role === "branchSummary" ? (
+            "Branch summary"
+          ) : (
+            <StatusPill tone="neutral" testId="compaction-status-pill">
+              Compacted context
+            </StatusPill>
+          )}
         </div>
         {item.compaction && (
           <div className="timeline-item__compaction-stats">
@@ -587,8 +597,16 @@ function TimelineToolCallItem({
             </span>
           ) : null}
           <span className="timeline-tool__meta-inline">
-            <span className="timeline-tool__status-pip" aria-hidden="true" />
-            <span className="timeline-tool__status-label">{`${item.toolName} \u00b7 ${statusLabel(item.status)}`}</span>
+            <StatusPill
+              tone={
+                item.status === "success" ? "success" : item.status === "error" ? "error" : "running"
+              }
+              pulse={item.status === "running"}
+              testId="tool-status-pill"
+            >
+              {statusLabel(item.status)}
+            </StatusPill>
+            <span className="timeline-tool__tool-name">{item.toolName}</span>
             {item.durationMs !== undefined && (
               <span data-testid="tool-duration"> · {(item.durationMs / 1000).toFixed(1)} s</span>
             )}
@@ -823,9 +841,9 @@ function formatToolContent(input: unknown, output: unknown): string {
 }
 
 function statusLabel(status: "running" | "success" | "error") {
-  if (status === "running") return "running";
-  if (status === "success") return "done";
-  return "failed";
+  if (status === "running") return "Running";
+  if (status === "success") return "Done";
+  return "Failed";
 }
 
 function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker }) {
@@ -837,11 +855,29 @@ function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker })
 }
 
 function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator }) {
-  const label = useRunningLabel(item.startedAt);
-  const phaseLabel = item.phase === "responding" ? "Responding…" : "Waiting for the model…";
+  const elapsed = useRunningLabel(item.startedAt);
+  const phaseLabel =
+    item.phase === "responding"
+      ? "Thinking…"
+      : item.phase === "waiting"
+        ? "Waiting for the model…"
+        : "Working…";
   return (
     <div className="timeline-working" data-testid="timeline-working" role="status">
-      <span className="timeline-working__label">{`${phaseLabel} ${label}`}</span>
+      <StatusPill tone="running" pulse testId="timeline-working-pill">
+        {phaseLabel}
+      </StatusPill>
+      {elapsed ? <span className="timeline-working__elapsed">{elapsed}</span> : null}
+    </div>
+  );
+}
+
+function TimelineRunStatusItem({ item }: { readonly item: TimelineRunStatus }) {
+  return (
+    <div className="timeline-run-status" data-testid="timeline-run-status" role="status">
+      <StatusPill tone={item.tone} testId="run-status-pill">
+        {item.label}
+      </StatusPill>
     </div>
   );
 }

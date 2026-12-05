@@ -1,5 +1,6 @@
 import type { ComposerAttachment, QueuedComposerMessage } from "../../../contracts/desktop-state";
 import { FileIcon } from "../../ui/icons";
+import { StatusPill } from "../../ui/status-pill";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
@@ -52,6 +53,12 @@ export function QueuedComposerMessages({
           key={message.id}
         >
           <div className="queued-composer-message__header">
+            <StatusPill
+              tone="neutral"
+              testId="queued-composer-message-status"
+            >
+              {`Queued · ${message.mode === "steer" ? "steer" : "follow-up"}`}
+            </StatusPill>
             {message.text ? (
               <div className="queued-composer-message__text">{queuedPreview(message.text)}</div>
             ) : null}

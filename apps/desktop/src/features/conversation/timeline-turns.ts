@@ -40,6 +40,8 @@ export function buildDisplayTimelineItems(
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
+    /** The session's last run outcome; a stopped/failed run appends a status row. */
+    readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   } = {},
 ): readonly DisplayTimelineItem[] {
   // Marker to emit immediately before the transcript item at that index.
@@ -130,11 +132,13 @@ export function buildDisplayTimelineItems(
   }
 
   const cardsAfter = turnChangeCardPositions(transcript, options.turnChanges ?? []);
+  const runStatus = runStatusItem(options.lastRunOutcome);
   if (
     markersBefore.size === 0 &&
     cardsAfter.size === 0 &&
     toolEditsBefore.size === 0 &&
-    !options.lastTurnRunning
+    !options.lastTurnRunning &&
+    !runStatus
   ) {
     return groupCompletedTools(transcript);
   }
@@ -163,7 +167,33 @@ export function buildDisplayTimelineItems(
       phase: workingPhase(transcript),
     });
   }
+  if (runStatus) {
+    result.push(runStatus);
+  }
   return groupCompletedTools(result);
+}
+
+/** A terminal status row for the session's last run outcome, or null while it is uneventful. */
+function runStatusItem(
+  outcome: "completed" | "stopped" | "failed" | "incomplete" | undefined,
+): DisplayTimelineItem | undefined {
+  if (outcome === "stopped") {
+    return {
+      kind: "run-status",
+      id: "run-status:last",
+      tone: "warning",
+      label: "Interrupted — stopped by user",
+    };
+  }
+  if (outcome === "failed") {
+    return {
+      kind: "run-status",
+      id: "run-status:last",
+      tone: "error",
+      label: "Last run failed",
+    };
+  }
+  return undefined;
 }
 
 /**

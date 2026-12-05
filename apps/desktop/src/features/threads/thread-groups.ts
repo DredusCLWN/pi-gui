@@ -359,6 +359,14 @@ export function sessionThreadKey(thread: ThreadListEntry): string {
   return `${thread.workspaceId}:${thread.session.id}`;
 }
 
+/** How many of a group's chats have a run in flight; drives the sidebar group badge. */
+export function countRunningThreads(threads: readonly ThreadListEntry[]): number {
+  return threads.reduce(
+    (count, thread) => count + (thread.session.status === "running" ? 1 : 0),
+    0,
+  );
+}
+
 const EMPTY_EXPANDED_HISTORY: ReadonlySet<string> = new Set();
 
 export function workspaceHistoryExpansionKey(workspaceId: string): string {

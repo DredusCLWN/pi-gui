@@ -3702,3 +3702,75 @@ mark.thread-find-active {
   font-size: 12px;
   color: var(--status-error);
 }
+
+/* ---- Shared status pill -------------------------------------------------- */
+
+/* One status vocabulary (src/ui/status-pill.tsx): a colored dot + label.
+   Tones map to the --status-* tokens; pulse is reserved for live states. */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: inherit;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.status-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--status-neutral, var(--muted-soft));
+}
+.status-pill__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-pill--neutral .status-pill__label {
+  color: var(--muted-soft);
+}
+.status-pill--running .status-pill__dot {
+  background: var(--status-running);
+}
+.status-pill--running .status-pill__label {
+  color: var(--status-running);
+}
+.status-pill--success .status-pill__dot {
+  background: var(--status-success);
+}
+.status-pill--success .status-pill__label {
+  color: var(--status-success);
+}
+.status-pill--warning .status-pill__dot {
+  background: var(--status-warning);
+}
+.status-pill--warning .status-pill__label {
+  color: var(--status-warning);
+}
+.status-pill--error .status-pill__dot {
+  background: var(--status-error);
+}
+.status-pill--error .status-pill__label {
+  color: var(--status-error);
+}
+.status-pill--pulse .status-pill__dot {
+  animation: status-pill-pulse 1.4s ease-in-out infinite;
+}
+@keyframes status-pill-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-pill--pulse .status-pill__dot {
+    animation: none;
+  }
+}
