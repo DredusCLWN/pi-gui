@@ -20,6 +20,7 @@ interface Readiness {
   next?: string;
 }
 function evidenceRelevance(row: Criterion, check: string | undefined, command: string): boolean {
+  if (check?.startsWith("GUI ")) return row.check === check;
   const kind = /\b(build|builds|test|tests|lint|typecheck|file|files)\b/i
     .exec(row.check)?.[1]
     ?.toLowerCase()
@@ -58,16 +59,18 @@ function object(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function criterion(value: unknown): Criterion {
+/** A saved criterion may be updated by id alone, which keeps its check rather than a recalled one. */
+function criterion(value: unknown, knownCheck?: unknown): Criterion {
   const row = object(value);
   const status = row?.status ?? "pending";
+  const check = row?.check === undefined ? knownCheck : row?.check;
   if (
     !row ||
     typeof row.id !== "string" ||
     !/^[\w-]{1,24}$/.test(row.id) ||
-    typeof row.check !== "string" ||
-    !row.check.trim() ||
-    row.check.length > 180 ||
+    typeof check !== "string" ||
+    !check.trim() ||
+    check.length > 180 ||
     typeof status !== "string" ||
     !STATES.includes(status)
   ) {
@@ -82,7 +85,7 @@ function criterion(value: unknown): Criterion {
     throw new Error("A blocked or not_applicable criterion needs a reason.");
   return {
     id: row.id,
-    check: row.check.trim(),
+    check: check.trim(),
     status: status as Status,
     ...(typeof row.evidence === "string" ? { evidence: row.evidence.slice(0, 200) } : {}),
     ...(typeof row.reason === "string" ? { reason: row.reason.slice(0, 240) } : {}),
@@ -111,6 +114,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const rows = new Map<string, Criterion>();
   let lastEdit = entries.findIndex((entry) => entry?.id === taskId);
   const calls = new Map<string, string>();
+  const latestGuiChecks = new Map<string, number>();
   const results = new Map<
     string,
     { index: number; success: boolean; verified: boolean; check?: string }
@@ -131,7 +135,15 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       }
     }
     if (message?.role !== "toolResult") return;
+    const guiCheck = object(object(message.details)?.verification)?.check;
+    if (message.toolName === "computer_use" && typeof guiCheck === "string")
+      latestGuiChecks.set(guiCheck, index);
     if (["edit", "write"].includes(String(message.toolName))) lastEdit = Math.max(lastEdit, index);
+    if (
+      message.toolName === "computer_use" &&
+      object(object(message.details)?.computerUse)?.mutated === true
+    )
+      lastEdit = Math.max(lastEdit, index);
     // A shell command can write before failing. Its own result may verify the new
     // state, but evidence from earlier commands must no longer be trusted.
     if (toolMayChangeSource(String(message.toolName), message.details))
@@ -144,7 +156,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           ? { check: String(object(object(message.details)?.verification)?.check) }
           : {}),
         verified:
-          message.toolName === "project_verify" &&
+          (message.toolName === "project_verify" || message.toolName === "computer_use") &&
           object(object(message.details)?.verification)?.success === true,
       });
   });
@@ -156,6 +168,8 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         row.status === "verified" &&
         (!result?.success ||
           result.index <= lastEdit ||
+          (result.check?.startsWith("GUI ") &&
+            (latestGuiChecks.get(result.check) ?? 0) > result.index) ||
           !evidenceRelevance(row, result.check, calls.get(row.evidence ?? "") ?? "") ||
           (!result.verified && !checkCommand(calls.get(row.evidence ?? "") ?? "", row.reason)))
       ) {
@@ -178,7 +192,12 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   }
   if (Array.isArray(updates)) {
     for (const value of updates) {
-      const row = criterion(value);
+      const original = rows.get(String(object(value)?.id));
+      const row = criterion(value, original?.check);
+      if (original && original.check !== row.check)
+        throw new Error(
+          "Keep the original acceptance contract unchanged. Fix the implementation or report a blocked criterion; a new user request can define new acceptance criteria.",
+        );
       if (row.status === "verified") {
         const result = results.get(row.evidence ?? "");
         if (
@@ -189,7 +208,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
             "Verified requires evidence from a successful check tool-call ID. Use a standalone build/test/lint/typecheck command. For a custom verification command, add reason explaining what it checks. Run compound commands separately so the exit status is observable.",
           );
         }
-        if (result.index <= lastEdit)
+        if (
+          result.index <= lastEdit ||
+          (result.check?.startsWith("GUI ") &&
+            (latestGuiChecks.get(result.check) ?? 0) > result.index)
+        )
           throw new Error(
             "Run a successful check after the last edit before marking this criterion verified.",
           );
@@ -250,7 +273,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     label: "Task checks",
     exposure: "deferred",
     defaultActive: false,
-    description: `Record or read completion criteria for the current request. Verified requires a successful check tool-call ID after final edits. Omit criteria to read. Updates merge by id. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} using the ID of your successful check.`,
+    description: `Record or read completion criteria for the current request. Verified requires a successful check tool-call ID after final edits. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} using the ID of your successful check.`,
     prepareArguments: (args) => repairJsonStringFields(args, ["criteria"]) as never,
     parameters: {
       type: "object",
@@ -267,7 +290,8 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
           maxItems: 8,
           items: {
             type: "object",
-            required: ["id", "check"],
+            // check is required for a new criterion; an update names only the id.
+            required: ["id"],
             properties: {
               id: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,24}$" },
               check: { type: "string", minLength: 1, maxLength: 180 },

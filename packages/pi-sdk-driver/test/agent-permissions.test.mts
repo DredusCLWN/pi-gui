@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import {
+  createAgentPermissionPolicy,
+  installPermissionShellTools,
+} from "../dist/agent-permissions.js";
+import { createLocalOperationSafetyExtension } from "../dist/local-operation-safety.js";
+
+await test("a declined operation blocks GUI mutation across tool names but leaves observation available", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-gui-denial-"));
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "ask" });
+  const ctx = { cwd: root, hasUI: true, ui: { confirm: async () => false } } as never;
+  await assert.rejects(
+    policy.confirmOnce(ctx, "shell:denied", "Host", "Denied host operation"),
+    /declined/i,
+  );
+  const hooks = new Map<string, (e: unknown, c: unknown) => unknown>();
+  await createLocalOperationSafetyExtension(
+    policy,
+    new Set(["computer_use"]),
+  )({ on: (name: string, handler: unknown) => hooks.set(name, handler as never) } as never);
+  const invoke = async (action: string) =>
+    hooks.get("tool_call")!(
+      { toolName: "computer_use", toolCallId: action, input: { action } },
+      ctx,
+    );
+  assert.equal(((await invoke("click")) as { block?: boolean })?.block, true);
+  assert.equal(await invoke("observe"), undefined);
+  hooks.get("before_agent_start")!({}, ctx);
+  assert.equal(
+    await invoke("start"),
+    undefined,
+    "A new user request may authorize unrelated window work; exact declined commands remain declined.",
+  );
+});
+
+await test(
+  "Windows bash compatibility name runs PowerShell in full access without WSL",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "pi-windows-shell-"));
+    const tools = new Map<string, ToolDefinition>();
+    installPermissionShellTools(
+      {
+        on() {},
+        registerTool(tool: ToolDefinition) {
+          tools.set(tool.name, tool);
+        },
+      } as never,
+      createAgentPermissionPolicy(root, { getMode: () => "full" }),
+    );
+    const result = await tools
+      .get("bash")!
+      .execute(
+        "list",
+        { command: "[Console]::WriteLine('POWERSHELL_OK'); Get-ChildItem -Name", timeout: 10 },
+        undefined,
+        undefined,
+        {
+          cwd: root,
+          sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined },
+        } as never,
+      );
+    assert.match(JSON.stringify(result.content), /POWERSHELL_OK/);
+    assert.doesNotMatch(JSON.stringify(result.content), /wsl\.exe/i);
+  },
+);
+
+await test("SDK path aliases and changed tool cwd cannot bypass workspace approval", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-policy-path-"));
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "auto" });
+  const ctx = { hasUI: true, ui: { confirm: async () => false } } as never;
+  for (const path of [
+    "~/private.txt",
+    "@~/private.txt",
+    pathToFileURL(join(tmpdir(), "private.txt")).href,
+  ])
+    await assert.rejects(() => policy.authorizeFile(ctx, path, true), /approval|declined/);
+  await assert.rejects(
+    () => policy.authorizeFile(ctx, "private.txt", true, tmpdir()),
+    /approval|declined/,
+  );
+});
+
+await test("auto uses the workspace sandbox; full access uses the host; escalation always requires approval", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-policy-"));
+  let mode: "ask" | "auto" | "full" = "auto";
+  const observed: string[] = [];
+  const ctx = {
+    hasUI: true,
+    ui: {
+      confirm: async () => {
+        observed.push("confirm");
+        return false;
+      },
+    },
+  };
+  const policy = createAgentPermissionPolicy(root, {
+    getMode: () => mode,
+    sandboxExec: async () => {
+      observed.push("sandbox");
+      return { exitCode: 0 };
+    },
+  });
+  const host = {
+    exec: async () => {
+      observed.push("host");
+      return { exitCode: 0 };
+    },
+  };
+  const options = { onData() {} };
+  await policy.execute("npm test", root, options, ctx as never, host);
+  assert.deepEqual(observed, ["sandbox"]);
+  await assert.rejects(
+    () => policy.execute("npm test", root, options, ctx as never, host, true),
+    /approval|declined/,
+  );
+  assert.deepEqual(observed, ["sandbox", "confirm"]);
+  mode = "full";
+  policy.captureMode();
+  await policy.execute("npm test", root, options, ctx as never, host);
+  assert.equal(observed.at(-1), "host");
+});
+
+await test("ask mode cannot modify a workspace file after a declined confirmation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-policy-write-"));
+  const path = join(root, "keep.txt");
+  await writeFile(path, "keep");
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "ask" });
+  await assert.rejects(
+    () =>
+      policy.authorizeFile(
+        { hasUI: true, ui: { confirm: async () => false } } as never,
+        path,
+        true,
+      ),
+    /approval|declined/,
+  );
+  assert.equal(await readFile(path, "utf8"), "keep");
+});
+
+await test("a declined command is refused without a second dialog, including host_access retries", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-policy-denied-"));
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "ask" });
+  let confirmCalls = 0;
+  const ctx = {
+    hasUI: true,
+    ui: { confirm: async () => (confirmCalls++, false) },
+  } as never;
+  const command = 'Add-Content -Path approval-check.txt -Value "second line"';
+  await assert.rejects(
+    () => policy.execute(command, root, {} as never, ctx, { exec: async () => ({ exitCode: 0 }) }),
+    /declined/,
+  );
+  assert.equal(confirmCalls, 1, "the first attempt asks the user once");
+  // Same command via the host_access flag must not raise a second dialog.
+  await assert.rejects(
+    () =>
+      policy.execute(
+        command,
+        root,
+        {} as never,
+        ctx,
+        { exec: async () => ({ exitCode: 0 }) },
+        true,
+      ),
+    /already declined/,
+  );
+  assert.equal(confirmCalls, 1, "no second dialog for a declined command");
+});

@@ -1,3 +1,6 @@
+import { isLocalOnly, isLoopbackModel, localResourceOptions } from "./local-only.js";
+import { modelCapabilities } from "./model-capabilities.js";
+import { localSessionFlagsRecord } from "./session-flags.js";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import {
@@ -148,7 +151,29 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     return this.buildSnapshot(context);
   }
 
-  async refreshRuntime(workspace: WorkspaceRef): Promise<RuntimeSnapshot> {
+  async refreshRuntime(
+    workspace: WorkspaceRef,
+    discoverLocalModels = false,
+  ): Promise<RuntimeSnapshot> {
+    if (discoverLocalModels) {
+      try {
+        await this.customProviderStore.refreshStrataCapabilities();
+      } catch (error) {
+        console.warn(
+          `Strata vision discovery failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      // LM Studio being off must not fail the whole runtime refresh for every provider.
+      try {
+        await this.customProviderStore.refreshLmStudioModels();
+      } catch (error) {
+        console.warn(
+          `LM Studio model discovery failed; continuing without local models: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     const context = await this.ensureContext(workspace);
     await context.settingsManager.reload();
     await this.reloadResources(context);
@@ -522,8 +547,10 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
    */
   private inventoryExtensionFactories(): InlineExtension[] {
     return [
-      ...piAddonExtensions(),
-      ...this.builtinExtensions.map(({ name, factory }) => ({ name, factory })),
+      ...(isLocalOnly() ? [] : piAddonExtensions()),
+      ...this.builtinExtensions
+        .filter((extension) => !isLocalOnly() || extension.allowLocalOnly)
+        .map(({ name, factory }) => ({ name, factory })),
     ];
   }
 
@@ -545,6 +572,24 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     if (existing) {
       return existing;
     }
+    // An endpoint model saved without a window falls to pi's 128000 default; restore the
+    // catalog's declared window before Pi constructs its model registry.
+    try {
+      await this.customProviderStore.backfillCatalogModels();
+    } catch (error) {
+      console.warn(
+        `Endpoint context backfill failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    // Populate missing vision metadata before Pi constructs its model registry, including
+    // normal startup (which does not request the optional LM Studio model discovery).
+    try {
+      await this.customProviderStore.refreshStrataCapabilities();
+    } catch (error) {
+      console.warn(
+        `Strata vision discovery failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
 
     let settingsManager = SettingsManager.create(workspace.path, this.agentDir);
     let packageManager = this.createPackageManager(workspace.path, settingsManager);
@@ -552,6 +597,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       cwd: workspace.path,
       agentDir: this.agentDir,
       settingsManager,
+      ...localResourceOptions(),
       extensionFactories: this.inventoryExtensionFactories(),
     });
     try {
@@ -578,6 +624,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
         cwd: workspace.path,
         agentDir: this.agentDir,
         settingsManager,
+        ...localResourceOptions(),
         extensionFactories: this.inventoryExtensionFactories(),
       });
       await resourceLoader.reload();
@@ -719,6 +766,14 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       this.buildProviderRecords(context),
       this.buildModelRecords(context),
     ]);
+    // The driver's session factories register their flags only inside sessions,
+    // so the resource loader never reports them; append the known record so the
+    // New thread flags selector can offer them (R13/R14).
+    const extensionsWithSessionFlags = extensions.some(
+      (extension) => extension.path === localSessionFlagsRecord.path,
+    )
+      ? extensions
+      : [...extensions, localSessionFlagsRecord];
 
     const defaultProvider = context.settingsManager.getDefaultProvider();
     const defaultModelId = context.settingsManager.getDefaultModel();
@@ -736,7 +791,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       providers,
       models,
       skills,
-      extensions,
+      extensions: extensionsWithSessionFlags,
       settings,
     };
   }
@@ -774,6 +829,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     context: RuntimeContext,
   ): Promise<readonly RuntimeProviderRecord[]> {
     const runtime = context.modelRuntime;
+    const configuredProviders = await this.customProviderStore.listEndpoints();
     const credentials = await runtime.listCredentials();
     const credentialByProvider = new Map(
       credentials.map((credential) => [credential.providerId, credential.type] as const),
@@ -785,12 +841,22 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
         .map((provider) => [provider.id, provider] as const),
     );
     const providerIds = new Set<string>([
+      ...configuredProviders.map((provider) => provider.providerId),
       ...runtime.getModels().map((model) => model.provider),
       ...oauthProviders.keys(),
       ...credentialByProvider.keys(),
     ]);
 
+    const localProviderIds = new Set(
+      runtime
+        .getModels()
+        .filter(isLoopbackModel)
+        .map((model) => model.provider),
+    );
+    for (const provider of configuredProviders)
+      if (isLoopbackModel(provider)) localProviderIds.add(provider.providerId);
     return [...providerIds]
+      .filter((id) => !isLocalOnly() || localProviderIds.has(id))
       .sort((left, right) => left.localeCompare(right))
       .map((providerId) => {
         const storedType = credentialByProvider.get(providerId);
@@ -825,6 +891,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
     return runtime
       .getModels()
+      .filter((model) => !isLocalOnly() || isLoopbackModel(model))
       .map<RuntimeModelRecord>((model) => {
         const provider = providers.get(model.provider);
         return {
@@ -837,6 +904,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
           reasoning: Boolean(model.reasoning),
           supportsImages: model.input.includes("image"),
           scope: scopeOf({ providerId: model.provider, modelId: model.id }),
+          ...modelCapabilities(model),
         };
       })
       .sort((left, right) =>

@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { messageText as sessionMessageText } from "./session-supervisor-utils.js";
+import { assertLocalModel, isLoopbackModel } from "./local-only.js";
 
 export interface GenerateThreadTitleOptions {
   readonly prompt: string;
@@ -37,7 +38,7 @@ export async function generateThreadTitle(
   options: GenerateThreadTitleOptions,
   deps: ThreadTitleGeneratorDeps,
 ): Promise<string | null> {
-  const prompt = options.prompt.trim();
+  const prompt = options.prompt.trim().slice(0, 800);
   if (!prompt || options.signal?.aborted) {
     return null;
   }
@@ -62,18 +63,14 @@ export async function generateThreadTitle(
     settingsManager,
     sessionManager: SessionManager.inMemory(),
     tools: [],
+    thinkingLevel: "off",
   };
   if (options.model) {
     const selectedModel = modelRuntime.getModel(options.model.provider, options.model.modelId);
     if (!selectedModel) {
       return null;
     }
-    createOptions.model = selectedModel;
-  }
-  if (options.thinkingLevel) {
-    createOptions.thinkingLevel = options.thinkingLevel as NonNullable<
-      CreateAgentSessionOptions["thinkingLevel"]
-    >;
+    createOptions.model = { ...selectedModel, maxTokens: 48, reasoning: false };
   }
 
   const { session } = await createAgentSession(createOptions);
@@ -81,6 +78,7 @@ export async function generateThreadTitle(
     void session.abort().catch(() => undefined);
   };
   options.signal?.addEventListener("abort", handleAbort, { once: true });
+  const timeout = setTimeout(handleAbort, 30_000);
   try {
     if (options.signal?.aborted) {
       return null;
@@ -88,14 +86,19 @@ export async function generateThreadTitle(
     if (!session.model) {
       return null;
     }
+    assertLocalModel(session.model);
+    if (session.model.maxTokens > 48 || session.model.reasoning)
+      await session.setModel({ ...session.model, maxTokens: 48, reasoning: false });
     const auth = await session.modelRuntime.getAuth(session.model.provider);
     if (!auth?.auth.apiKey) {
-      return null;
+      if (!isLoopbackModel(session.model)) return null;
+      await session.modelRuntime.setRuntimeApiKey(session.model.provider, "local");
     }
 
     await session.prompt(buildTitlePrompt(prompt), { source: "interactive" });
     return normalizeThreadTitle(extractLastAssistantText(session));
   } finally {
+    clearTimeout(timeout);
     options.signal?.removeEventListener("abort", handleAbort);
     session.dispose();
   }

@@ -71,6 +71,10 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.openSession(sessionRef);
   }
 
+  trashSession(sessionRef: SessionRef, trash: (path: string) => Promise<void>): Promise<void> {
+    return this.supervisor.trashSession(sessionRef, trash);
+  }
+
   archiveSession(sessionRef: SessionRef): Promise<void> {
     return this.supervisor.archiveSession(sessionRef);
   }
@@ -107,6 +111,13 @@ export class PiSdkDriver implements SessionDriver {
 
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
     return this.supervisor.setSessionThinkingLevel(sessionRef, thinkingLevel);
+  }
+
+  startAgentSelfCheck(
+    sessionRef: SessionRef,
+    input: { action: "run" | "baseline" | "red" | "verify"; changeId?: string } = { action: "run" },
+  ): Promise<void> {
+    return this.supervisor.startAgentSelfCheck(sessionRef, input);
   }
 
   renameSession(sessionRef: SessionRef, title: string): Promise<void> {

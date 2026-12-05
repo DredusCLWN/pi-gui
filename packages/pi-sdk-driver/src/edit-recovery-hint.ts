@@ -22,7 +22,7 @@ const collapse = (text: string): string => normalize(text).replace(/\s+/g, " ").
 function textOf(content: readonly unknown[]): string {
   const part = content.find((item) => (item as { type?: string })?.type === "text");
   return typeof (part as { text?: unknown })?.text === "string"
-    ? ((part as { text: string }).text)
+    ? (part as { text: string }).text
     : "";
 }
 
@@ -40,9 +40,7 @@ export const editRecoveryHintExtension: ExtensionFactory = (pi) => {
     const edit = input.edits[editIndex] as { oldText?: unknown; newText?: unknown } | undefined;
     if (typeof edit?.oldText !== "string" || typeof edit?.newText !== "string") return;
 
-    const label = original.includes(SINGLE_NOT_FOUND)
-      ? "This edit"
-      : `edits[${editIndex}]`;
+    const label = original.includes(SINGLE_NOT_FOUND) ? "This edit" : `edits[${editIndex}]`;
     let file: string;
     try {
       const absolute = path.resolve(ctx.cwd, input.path);
@@ -55,8 +53,7 @@ export const editRecoveryHintExtension: ExtensionFactory = (pi) => {
     const replacement = normalize(edit.newText);
     const alreadyApplied =
       file.includes(replacement) ||
-      (replacement.length >= MIN_FUZZY_LENGTH &&
-        collapse(file).includes(collapse(replacement)));
+      (replacement.length >= MIN_FUZZY_LENGTH && collapse(file).includes(collapse(replacement)));
     if (!alreadyApplied) return;
     return {
       content: [

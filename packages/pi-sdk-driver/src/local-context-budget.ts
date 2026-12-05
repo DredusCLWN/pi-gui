@@ -1,8 +1,6 @@
-import { appendFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { messageText } from "./session-supervisor-utils.js";
 import { protectCompactionSummary } from "./local-compaction-state.js";
+import { compactHistoricalAssets } from "./context-assets.js";
 import type {
   AgentSessionRuntime,
   ExtensionFactory,
@@ -137,6 +135,11 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
     }
     if (message.role !== "toolResult") return message;
     const limit = remaining-- > RECENT_TOOL_RESULTS ? OLD_RESULT_CHARS : CURRENT_RESULT_CHARS;
+    // The current GUI result is already bounded by the capture backend. Its JSON
+    // contains the frame ID and exact element coordinates: cutting text blocks
+    // after adding a vision description corrupts actionable metadata.
+    if (message.toolName === "computer_use" && message === messages.at(-1) && !message.isError)
+      return message;
     const [onlyPart] = message.content;
     if (
       message === messages.at(-1) &&
@@ -682,6 +685,24 @@ export function isLocalCompletions(model: { api: unknown; baseUrl: string }): bo
   }
 }
 
+/**
+ * Local mini models lose speed and quality well before the server's maximum window: measured
+ * turns take ~7 s below 20k tokens and 2-3 min past 110k. Keep the working budget below that;
+ * the server window stays the hard limit. Override for measurement with PI_GUI_LOCAL_CONTEXT_BUDGET.
+ */
+export const DEFAULT_LOCAL_CONTEXT_BUDGET = 32_000;
+
+/** The compaction threshold for a local model: its window, capped by the working budget. */
+export function localWorkingTokens(window: number, configured?: string): number {
+  if (!(window > 0)) return window;
+  const parsed = configured?.trim();
+  const budget =
+    parsed && /^\d+$/.test(parsed) && Number(parsed) > 0
+      ? Number(parsed)
+      : DEFAULT_LOCAL_CONTEXT_BUDGET;
+  return Math.min(window, budget);
+}
+
 export function configureLocalCompaction(
   settings: SettingsManager,
   model: Pick<
@@ -695,10 +716,21 @@ export function configureLocalCompaction(
   const global = settings.getGlobalSettings().compaction;
   const project = settings.getProjectSettings().compaction;
   const smallWindow = window <= 12_288;
-  const defaults = {
-    reserveTokens: Math.ceil(window * (smallWindow ? 0.4 : 0.3)),
-    keepRecentTokens: Math.floor(window * (smallWindow ? 0.1 : 0.18)),
-  };
+  const budget = localWorkingTokens(window, process.env.PI_GUI_LOCAL_CONTEXT_BUDGET);
+  const defaults =
+    budget < window
+      ? {
+          // The reserve holds the threshold at the working budget instead of the server window.
+          reserveTokens: window - budget,
+          keepRecentTokens: Math.min(
+            Math.floor(window * (smallWindow ? 0.1 : 0.18)),
+            Math.floor(budget / 4),
+          ),
+        }
+      : {
+          reserveTokens: Math.ceil(window * (smallWindow ? 0.4 : 0.3)),
+          keepRecentTokens: Math.floor(window * (smallWindow ? 0.1 : 0.18)),
+        };
   const overrides: Partial<typeof defaults> = {};
   for (const field of ["reserveTokens", "keepRecentTokens"] as const) {
     if (
@@ -739,6 +771,7 @@ export function withLocalContextBudget(
   stream: StreamFunction,
   settings?: SettingsManager,
   isSummarizing: () => boolean = () => false,
+  diagnostic?: (event: Record<string, unknown>) => void,
 ): StreamFunction {
   return (model, context, options) => {
     if (!isLocalCompletions(model)) return stream(model, context, options);
@@ -765,21 +798,19 @@ export function withLocalContextBudget(
         Math.max(512, Math.floor(model.contextWindow / 4)),
       );
     }
-    return stream(
-      model,
-      {
-        ...context,
-        messages: compactBuiltinRules(
-          compactToolPrompt(
-            compactPiDocs(
-              compactToolResults(
-                compactResolvedCargoChecks(compactRepeatedReads(messages)),
-                model.contextWindow,
-              ),
-            ),
+    const projectedMessages = compactBuiltinRules(
+      compactToolPrompt(
+        compactPiDocs(
+          compactToolResults(
+            compactResolvedCargoChecks(compactRepeatedReads(compactHistoricalAssets(messages))),
+            model.contextWindow,
           ),
         ),
-      },
+      ),
+    );
+    return stream(
+      model,
+      { ...context, messages: projectedMessages },
       {
         ...effectiveOptions,
         async onPayload(payload, resolvedModel) {
@@ -799,7 +830,48 @@ export function withLocalContextBudget(
               request = { ...request, chat_template_kwargs: { ...prior, enable_thinking: false } };
             }
           }
-          guardLocalOutputBudget(request, options?.maxTokens ?? model.maxTokens);
+          if (diagnostic) {
+            // JSON byte counts are reproducible sizes, not provider tokenizer estimates.
+            // Include the measurement itself in the fail-safe boundary as well.
+            try {
+              const bytes = (value: unknown) =>
+                Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+              const originalTools =
+                payload && typeof payload === "object" && "tools" in payload ? payload.tools : [];
+              const finalTools =
+                request && typeof request === "object" && "tools" in request ? request.tools : [];
+              diagnostic({
+                event: "context_projection",
+                measurement: "json_utf8_bytes",
+                summarizing: summary,
+                contextWindow: model.contextWindow,
+                messagesBeforeBytes: bytes(context.messages),
+                messagesAfterBytes: bytes(projectedMessages),
+                systemMessagesBytes: bytes(
+                  context.messages.filter((message) => message.role === "system"),
+                ),
+                toolSchemasBeforeBytes: bytes(originalTools),
+                toolSchemasAfterBytes: bytes(finalTools),
+              });
+            } catch {
+              /* Measurement must not break a model request. */
+            }
+          }
+          try {
+            guardLocalOutputBudget(request, options?.maxTokens ?? model.maxTokens);
+          } catch (error) {
+            try {
+              diagnostic?.({
+                event: "context_request_rejected",
+                reason: "output_budget",
+                summarizing: summary,
+                contextWindow: model.contextWindow,
+              });
+            } catch {
+              /* Diagnostics cannot replace the original overflow error. */
+            }
+            throw error;
+          }
           return request === payload ? undefined : request;
         },
       },
@@ -808,14 +880,6 @@ export function withLocalContextBudget(
 }
 
 export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
-  // Temporary S11 diagnostics: file append survives even when stdout is not captured.
-  const overflowTrace = (line: string): void => {
-    try {
-      appendFileSync(path.join(tmpdir(), "pigui-v3-live", "overflow-trace.log"), `${new Date().toISOString()} ${line}\n`);
-    } catch {
-      /* diagnostics must never break compaction */
-    }
-  };
   let failedThresholdModel: string | undefined;
   let checkpointId: string | undefined;
   let protectedSummary: string | undefined;
@@ -841,9 +905,6 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
   });
   pi.on("session_compact_failed", (event, ctx) => {
     if (!ctx.model || !isLocalCompletions(ctx.model)) return;
-    overflowTrace(
-      `compact_failed reason=${event.reason} aborted=${event.aborted} fromExtension=${event.fromExtension} error=${event.errorMessage ?? "none"}`,
-    );
     if (
       event.reason === "threshold" &&
       !event.aborted &&
@@ -857,10 +918,11 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
     if (!ctx.model || !isLocalCompletions(ctx.model)) return;
     const modelKey = `${ctx.model.provider}/${ctx.model.id}`;
     const retryThreshold = event.reason === "threshold" && failedThresholdModel === modelKey;
-    if (event.reason !== "overflow" && !retryThreshold) return;
-    overflowTrace(
-      `before_compact reason=${event.reason} summarize=${event.preparation.messagesToSummarize.length} prefix=${event.preparation.turnPrefixMessages?.length ?? "missing"} tokensBefore=${event.preparation.tokensBefore}`,
-    );
+    const smallThreshold =
+      event.reason === "threshold" &&
+      ctx.model.contextWindow > 0 &&
+      ctx.model.contextWindow <= 12_288;
+    if (event.reason !== "overflow" && !retryThreshold && !smallThreshold) return;
     event.signal.throwIfAborted();
     if (failedThresholdModel === modelKey) failedThresholdModel = undefined;
     const preparation = event.preparation;
@@ -919,7 +981,6 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
       .filter(Boolean)
       .join("\n\n")
       .slice(0, smallWindow ? 1500 : 5800);
-    overflowTrace(`before_compact provided deterministic summary len=${summary.length}`);
     return {
       compaction: {
         summary,

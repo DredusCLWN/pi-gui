@@ -1,3 +1,5 @@
+import { RESPONSE_TIMING_ENTRY } from "./transcript-identity.js";
+import { accumulateResponseUsage, type AssistantResponseDetails } from "@pi-gui/session-driver";
 import { basename } from "node:path";
 import {
   sessionEntryToContextMessages,
@@ -250,6 +252,9 @@ export function extractPreview(message: unknown): string | undefined {
     return truncate(text);
   }
 
+  // A stopped reply keeps what the thread said; the stop is visible in the timeline and status.
+  if (message.stopReason === "aborted") return undefined;
+
   if (typeof message.stopReason === "string" && typeof message.errorMessage === "string") {
     return truncate(message.errorMessage);
   }
@@ -272,6 +277,16 @@ export function determineRunOutcome(
     const stopReason = typeof message.stopReason === "string" ? message.stopReason : undefined;
     if (stopReason === "aborted" && cancellationRequested) {
       return { status: "cancelled" };
+    }
+    if (stopReason === "length") {
+      return {
+        status: "failed",
+        error: {
+          message:
+            "The model reached its response token limit. Increase the output token budget or ask it to continue with a shorter response.",
+          code: "LENGTH",
+        },
+      };
     }
     if (stopReason === "error" || stopReason === "aborted") {
       const messageText =
@@ -380,6 +395,8 @@ function transcriptFromSources(
   const transcript: SessionTranscriptItem[] = [];
   const toolIndexByCallId = new Map<string, number>();
   const cardIndexById = new Map<string, number>();
+  let response: AssistantResponseDetails | undefined;
+  let userTimestamp: number | undefined;
 
   for (const [index, source] of sources.entries()) {
     if (source.kind === "card") {
@@ -426,6 +443,23 @@ function transcriptFromSources(
       continue;
     }
 
+    if (role === "user") {
+      response = undefined;
+      userTimestamp = typeof message.timestamp === "number" ? message.timestamp : undefined;
+    }
+    if (role === "assistant") {
+      const details = assistantResponseDetails(message);
+      const durationMs =
+        typeof message.persistedAt === "string" && userTimestamp !== undefined
+          ? Date.parse(message.persistedAt) - userTimestamp
+          : undefined;
+      response = accumulateResponseUsage(response, {
+        ...details,
+        ...(durationMs !== undefined && Number.isFinite(durationMs) && durationMs >= 0
+          ? { durationMs }
+          : {}),
+      });
+    }
     const text = messageText(message);
     const attachments = messageAttachments(message);
     if (text || attachments.length > 0) {
@@ -435,6 +469,15 @@ function transcriptFromSources(
         ...(typeof message.id === "string" ? { sourceMessageId: message.id } : {}),
         role,
         text,
+        ...(role === "compactionSummary" && typeof message.tokensBefore === "number"
+          ? {
+              compaction: {
+                tokensBefore: message.tokensBefore,
+                summaryTokens: Math.ceil(text.length / 4),
+              },
+            }
+          : {}),
+        ...(role === "assistant" && response ? { response } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         createdAt,
       });
@@ -489,7 +532,22 @@ export function displayMessagesFromSession(
 function displaySourcesFromSession(
   sessionManager: Pick<SessionManager, "buildContextEntries">,
 ): DisplaySource[] {
-  return sessionManager.buildContextEntries().flatMap((entry, index): DisplaySource[] => {
+  const entries = sessionManager.buildContextEntries();
+  const firstChunkByMessage = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.type !== "custom" || entry.customType !== RESPONSE_TIMING_ENTRY) continue;
+    const data: unknown = entry.data;
+    if (
+      isRecord(data) &&
+      typeof data.messageId === "string" &&
+      typeof data.firstChunkMs === "number" &&
+      Number.isFinite(data.firstChunkMs) &&
+      data.firstChunkMs >= 0
+    ) {
+      firstChunkByMessage.set(data.messageId, data.firstChunkMs);
+    }
+  }
+  return entries.flatMap((entry, index): DisplaySource[] => {
     if (isExtensionCardEntry(entry)) {
       return [{ kind: "card", item: transcriptItemFromCardEntry(entry) }];
     }
@@ -503,7 +561,12 @@ function displaySourcesFromSession(
     if (entry.type === "compaction" && index > 0) return [];
     return sessionEntryToContextMessages(entry).map((message) => ({
       kind: "message",
-      message: { ...message, id: entry.id },
+      message: {
+        ...message,
+        id: entry.id,
+        persistedAt: entry.timestamp,
+        firstChunkMs: firstChunkByMessage.get(entry.id),
+      },
     }));
   });
 }
@@ -925,4 +988,31 @@ export function singleFlight<T>(
   });
   inFlight.set(key, promise);
   return promise;
+}
+
+export function assistantResponseDetails(
+  message: Record<string, unknown>,
+): AssistantResponseDetails {
+  const usage = isRecord(message.usage) ? message.usage : undefined;
+  const startedAt = typeof message.timestamp === "number" ? message.timestamp : NaN;
+  const endedAt = typeof message.persistedAt === "string" ? Date.parse(message.persistedAt) : NaN;
+  return {
+    ...(Number.isFinite(endedAt - startedAt) && endedAt >= startedAt
+      ? { durationMs: endedAt - startedAt }
+      : {}),
+    ...(typeof message.firstChunkMs === "number" ? { firstChunkMs: message.firstChunkMs } : {}),
+    ...(typeof message.model === "string" ? { model: message.model } : {}),
+    ...(typeof message.stopReason === "string" ? { stopReason: message.stopReason } : {}),
+    ...(usage ? { reports: 1 } : {}),
+    ...(Array.isArray(message.content)
+      ? {
+          toolCount: message.content.filter(
+            (part: unknown) => isRecord(part) && part.type === "toolCall",
+          ).length,
+        }
+      : {}),
+    ...(typeof usage?.input === "number" ? { input: usage.input } : {}),
+    ...(typeof usage?.output === "number" ? { output: usage.output } : {}),
+    ...(typeof usage?.cacheRead === "number" ? { cacheRead: usage.cacheRead } : {}),
+  };
 }

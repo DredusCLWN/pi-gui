@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { ToolDefinition, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+
+await test("local-only project scripts cannot bypass shell confirmation", async () => {
+  const { projectVerificationExtension } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-check-policy-"));
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ scripts: { test: 'node -e "process.exit(0)"' } }),
+  );
+  let tool: ToolDefinition | undefined;
+  await projectVerificationExtension(root)({
+    registerTool(value: ToolDefinition) {
+      tool = value;
+    },
+  } as never);
+  const prior = process.env.PI_GUI_LOCAL_ONLY;
+  process.env.PI_GUI_LOCAL_ONLY = "1";
+  try {
+    await assert.rejects(
+      () =>
+        tool!.execute("denied", { check: "test" }, undefined, undefined, {
+          hasUI: true,
+          ui: { confirm: async () => false },
+        } as never),
+      /approval|approved|confirmation/i,
+    );
+  } finally {
+    if (prior === undefined) delete process.env.PI_GUI_LOCAL_ONLY;
+    else process.env.PI_GUI_LOCAL_ONLY = prior;
+  }
+});
+
+await test("a failing declared check cannot be reported as passed", async () => {
+  const { projectVerificationExtension } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-failed-check-"));
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ scripts: { test: 'node -e "process.exit(7)"' } }),
+  );
+  let tool: ToolDefinition | undefined;
+  await projectVerificationExtension(root)({
+    registerTool(value: ToolDefinition) {
+      tool = value;
+    },
+  } as unknown as Parameters<ExtensionFactory>[0]);
+  assert.ok(tool);
+  const result = await tool.execute(
+    "fail",
+    { check: "test", timeout: 10 },
+    undefined,
+    undefined,
+    {} as never,
+  );
+  assert.equal(result.isError, true);
+  assert.ok((result.structuredContent as { exit_code: number }).exit_code > 0);
+  assert.match(JSON.stringify(result.content), /process.exit\(7\)/);
+  assert.doesNotMatch(JSON.stringify(result.content), /Passed/);
+  assert.equal(
+    (result.details as { verification: { success: boolean } }).verification.success,
+    false,
+  );
+});
+
+await test("project checks use declared scripts and file assertions inspect actual files", async () => {
+  const { planProjectCheck, verifyProjectFiles } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-verify-"));
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ packageManager: "pnpm@10", scripts: { build: "node build.js" } }),
+  );
+  assert.equal(await planProjectCheck(root, "build"), "pnpm run build");
+  await writeFile(join(root, "pnpm-lock.yaml"), "stale lock");
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ packageManager: "yarn@4", scripts: { build: "node build.js" } }),
+  );
+  assert.equal(await planProjectCheck(root, "build"), "yarn run build");
+  await assert.rejects(planProjectCheck(root, "test"), /not declared/);
+  await writeFile(join(root, "result.txt"), "compiled result");
+  assert.deepEqual(await verifyProjectFiles(root, [{ path: "result.txt", contains: "compiled" }]), [
+    "result.txt",
+  ]);
+  await assert.rejects(
+    verifyProjectFiles(root, [{ path: "result.txt", contains: "missing" }]),
+    /expected text/,
+  );
+  await assert.rejects(verifyProjectFiles(root, [{ path: "../outside.txt" }]), /workspace/);
+  await writeFile(join(root, "empty.txt"), "");
+  await assert.rejects(verifyProjectFiles(root, [{ path: "empty.txt" }]), /empty/);
+  const rust = join(root, "rust");
+  await mkdir(rust);
+  await writeFile(join(rust, "Cargo.toml"), "[package]");
+  assert.equal(await planProjectCheck(rust, "typecheck"), "cargo check");
+});

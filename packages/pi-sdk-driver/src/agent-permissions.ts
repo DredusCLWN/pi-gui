@@ -1,0 +1,293 @@
+import { stat, lstat, readdir } from "node:fs/promises";
+import { resolve, relative, isAbsolute, dirname, join } from "node:path";
+import type { AgentPermissionMode } from "@pi-gui/session-driver";
+import {
+  createBashToolDefinition,
+  createPowerShellToolDefinition,
+  createLocalBashOperations,
+  createLocalPowerShellOperations,
+  type BashOperations,
+  type ExtensionContext,
+  type ExtensionFactory,
+} from "@earendil-works/pi-coding-agent";
+import { assertWorkspacePath } from "./local-operation-safety.js";
+import { isLocalOnly } from "./local-only.js";
+import { windowsSandboxOperations } from "./windows-sandbox.js";
+import { permissionPath } from "./permission-path.js";
+import { hashForAudit, type LifecycleAudit } from "./lifecycle-audit.js";
+
+export interface AgentPermissionOptions {
+  readonly getMode?: () => AgentPermissionMode;
+  readonly helperPath?: string;
+  readonly runtimeRoots?: readonly string[];
+  readonly sandboxExec?: BashOperations["exec"];
+  /** Local JSONL lifecycle audit sink; absent disables auditing. */
+  readonly audit?: LifecycleAudit;
+}
+type Ui = Pick<ExtensionContext, "hasUI" | "ui">;
+const DECLINED_NOTE =
+  "Do not retry this action (including with host_access or another tool name) and do not ask for it again; report the refusal and continue without it.";
+
+export function createAgentPermissionPolicy(root: string, options: AgentPermissionOptions = {}) {
+  let mode: AgentPermissionMode = options.getMode?.() ?? (isLocalOnly() ? "ask" : "full");
+  let auditedMode: AgentPermissionMode | undefined;
+  const auditMode = () => {
+    if (options.audit && mode !== auditedMode) {
+      auditedMode = mode;
+      options.audit.record({ event: "permission-mode", mode });
+    }
+  };
+  const sandbox =
+    options.sandboxExec ?? windowsSandboxOperations(options.helperPath, options.runtimeRoots).exec;
+  const shellAuditMeta = (decision: string, command: string, hostAccess: boolean) => ({
+    event: "shell-exec",
+    decision,
+    hostAccess,
+    // Correlate repeated commands without storing their text (audit holds no payloads).
+    commandHash: hashForAudit(command),
+    commandChars: command.length,
+  });
+  // Actions the user declined stay declined for this session; a retry of the
+  // same action (same command, different permission flag or tool name) is
+  // refused without another dialog.
+  const declinedActions = new Set<string>();
+  let guiMutationDenied = false;
+  return {
+    root,
+    get mode() {
+      return mode;
+    },
+    assertComputerUseAllowed(action: string) {
+      if (guiMutationDenied && !["list", "observe", "verify", "finish", "release"].includes(action))
+        throw new Error(
+          "GUI mutation is blocked after a declined operation in this run. Do not bypass the refusal through another tool; wait for a new user request.",
+        );
+    },
+    recordComputerUseDecline() {
+      declinedActions.add("gui:declined");
+      guiMutationDenied = true;
+    },
+    captureMode() {
+      guiMutationDenied = false;
+      mode = options.getMode?.() ?? (isLocalOnly() ? "ask" : "full");
+      auditMode();
+      if (mode === "full") return;
+      if (dirname(resolve(root)) === resolve(root))
+        throw new Error("Choose a project folder, not a whole drive, for the Pi sandbox.");
+      for (const protectedPath of [options.helperPath, ...(options.runtimeRoots ?? [])]) {
+        if (!protectedPath) continue;
+        const rel = relative(resolve(root), resolve(protectedPath));
+        if (!isAbsolute(rel) && rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\"))
+          throw new Error(
+            "The sandbox folder includes Pi's private executable/cache. Choose a narrower project folder.",
+          );
+      }
+    },
+    async confirmOnce(ctx: Ui, key: string, title: string, text: string, signal?: AbortSignal) {
+      const auditKey = {
+        kind: key.slice(0, Math.max(0, key.indexOf(":"))),
+        hash: hashForAudit(key),
+      };
+      if (declinedActions.has(key)) {
+        guiMutationDenied = true;
+        options.audit?.record({ event: "approval", decision: "repeat-blocked", ...auditKey });
+        throw new Error(`This action was declined earlier in this session. ${DECLINED_NOTE}`);
+      }
+      signal?.throwIfAborted();
+      const granted =
+        !!ctx.hasUI &&
+        !!ctx.ui &&
+        (await ctx.ui.confirm(title, text, signal ? { signal } : undefined));
+      options.audit?.record({
+        event: "approval",
+        decision: granted ? "granted" : "denied",
+        ...auditKey,
+      });
+      if (!granted) {
+        guiMutationDenied = true;
+        declinedActions.add(key);
+        throw new Error(
+          `Explicit user approval was declined or unavailable. No action was authorized. ${DECLINED_NOTE}`,
+        );
+      }
+      signal?.throwIfAborted();
+    },
+    async authorizeExternalTool(ctx: Ui, name: string) {
+      if (mode !== "full")
+        await this.confirmOnce(
+          ctx,
+          `ext:${name}`,
+          "Allow an external tool?",
+          `${name} can act outside the Pi command sandbox. Approve only this tool invocation.`,
+        );
+    },
+    async authorizeSearch(ctx: Ui, path: string, cwd = root) {
+      path = await permissionPath(path, cwd);
+      await this.authorizeFile(ctx, path, false);
+      if (mode === "full") return;
+      const pending = [resolve(root, path)];
+      let count = 0;
+      while (pending.length) {
+        const current = pending.pop()!;
+        const info = await lstat(current);
+        if (info.isSymbolicLink()) continue;
+        if (info.isFile() && info.nlink > 1)
+          throw new Error(
+            "Search scope contains hard-linked files; narrow the path or request host access.",
+          );
+        if (info.isDirectory())
+          for (const entry of await readdir(current)) {
+            if (++count > 200000)
+              throw new Error("Search scope is too large to validate; narrow the path.");
+            pending.push(join(current, entry));
+          }
+      }
+    },
+    async authorizeFile(ctx: Ui, path: string, write: boolean, cwd = root, readVariants = false) {
+      if (mode === "full") return;
+      path = await permissionPath(path, cwd, readVariants);
+      let outside = false;
+      try {
+        await assertWorkspacePath(root, path);
+      } catch {
+        outside = true;
+      }
+      if (!outside) {
+        try {
+          if ((await stat(resolve(root, path))).nlink > 1)
+            throw new Error("Hard-linked file requires explicit host access.");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+      }
+      if (outside || (mode === "ask" && write))
+        await this.confirmOnce(
+          ctx,
+          `${write ? "change" : "read"}:${path}`,
+          outside ? "Allow access outside the sandbox?" : "Allow file changes?",
+          `${write ? "Change" : "Read"}: ${path}\n\nSandbox folder: ${root}${outside ? "\nThis action uses your host permissions outside the sandbox." : ""}`,
+        );
+    },
+    async execute(
+      command: string,
+      cwd: string,
+      execOptions: Parameters<BashOperations["exec"]>[2],
+      ctx: Ui,
+      host: BashOperations,
+      hostAccess = false,
+    ) {
+      const auditShell = (decision: string, run: ReturnType<BashOperations["exec"]>) => {
+        if (!options.audit) return run;
+        const meta = shellAuditMeta(decision, command, hostAccess);
+        const started = Date.now();
+        return run.then(
+          (result) => {
+            options.audit?.record({ ...meta, ok: true, durationMs: Date.now() - started });
+            return result;
+          },
+          (error: unknown) => {
+            options.audit?.record({
+              ...meta,
+              ok: false,
+              durationMs: Date.now() - started,
+              error: error instanceof Error ? error.name : "Error",
+            });
+            throw error;
+          },
+        );
+      };
+      if (mode === "full") return auditShell("host-full", host.exec(command, cwd, execOptions));
+      if (declinedActions.has(`command:${command}`)) {
+        options.audit?.record(shellAuditMeta("repeat-blocked", command, hostAccess));
+        throw new Error(
+          `This exact command was already declined in this session. ${DECLINED_NOTE}`,
+        );
+      }
+      if (hostAccess) {
+        await this.confirmOnce(
+          ctx,
+          `command:${command}`,
+          "Run outside the Pi sandbox?",
+          `This command can change files outside ${root} and access the network with your permissions. Approval applies only to this command.\n\n${command}`,
+          execOptions.signal,
+        );
+        return auditShell("host", host.exec(command, cwd, execOptions));
+      }
+      if (mode === "ask")
+        await this.confirmOnce(
+          ctx,
+          `command:${command}`,
+          "Run in the Pi sandbox?",
+          `Folder: ${root}\nNetwork: blocked\n\n${command}`,
+          execOptions.signal,
+        );
+      await assertWorkspacePath(root, cwd);
+      return auditShell("sandbox", sandbox(command, root, execOptions));
+    },
+  };
+}
+export type AgentPermissionPolicy = ReturnType<typeof createAgentPermissionPolicy>;
+
+export function installPermissionShellTools(
+  pi: Parameters<ExtensionFactory>[0],
+  policy: AgentPermissionPolicy,
+) {
+  pi.on("user_bash", (_event, ctx) => ({
+    operations: {
+      exec: (command, cwd, execOptions) =>
+        policy.execute(
+          command,
+          cwd,
+          execOptions,
+          ctx,
+          process.platform === "win32"
+            ? createLocalPowerShellOperations()
+            : createLocalBashOperations(),
+        ),
+    },
+  }));
+  for (const name of process.platform === "win32" ? ["bash", "powershell"] : ["bash"]) {
+    pi.registerTool({
+      name,
+      label: name === "powershell" ? "PowerShell" : "Shell",
+      description: `Execute a command. ${process.platform === "win32" ? "Use PowerShell syntax in every permission mode; bash is a compatibility name for PowerShell on Windows, not WSL." : "Use the configured shell."} Sandbox mode restricts files to the workspace and blocks network. If access outside is required, set host_access:true and explain the need in the command context; this requires explicit user approval. Never retry a denied approval via another tool.`,
+      parameters: {
+        type: "object",
+        required: ["command"],
+        properties: {
+          command: { type: "string" },
+          timeout: { type: "number", minimum: 1, maximum: 1800 },
+          host_access: {
+            type: "boolean",
+            description: "Request explicit permission to run outside the sandbox; default false",
+          },
+        },
+      },
+      async execute(id, input, signal, onUpdate, ctx) {
+        const params = input as { command: string; timeout?: number; host_access?: boolean };
+        const host =
+          process.platform === "win32"
+            ? createLocalPowerShellOperations()
+            : createLocalBashOperations();
+        const operations: BashOperations = {
+          exec: (command, cwd, execOptions) =>
+            policy.execute(command, cwd, execOptions, ctx, host, params.host_access === true),
+        };
+        const tool =
+          process.platform !== "win32"
+            ? createBashToolDefinition(policy.root, { operations })
+            : createPowerShellToolDefinition(policy.root, { operations });
+        return tool.execute(
+          id,
+          {
+            command: params.command,
+            ...(params.timeout === undefined ? {} : { timeout: params.timeout }),
+          },
+          signal,
+          onUpdate,
+          ctx,
+        );
+      },
+    });
+  }
+}

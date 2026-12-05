@@ -30,15 +30,152 @@ interface ModelsJson extends Record<string, unknown> {
   providers?: Record<string, unknown>;
 }
 
+/** What pi's built-in catalog declares about a model; absent fields stay undefined. */
+export interface CatalogModel {
+  readonly contextWindow?: number;
+  readonly cost?: Readonly<Record<string, unknown>>;
+  readonly reasoning?: boolean;
+  readonly thinkingLevelMap?: Readonly<Record<string, string | null>>;
+}
+
+/**
+ * pi's built-in catalog entry for a provider/model, undefined when unknown. An endpoint
+ * model saved without these fields overrides the catalog model and falls to pi's defaults
+ * (128000 window, zero price, no reasoning), so the declared values are taken from here.
+ */
+export type CatalogLookup = (
+  providerId: string,
+  modelId: string,
+  baseUrl?: string,
+) => CatalogModel | undefined | Promise<CatalogModel | undefined>;
+
 export class CustomProviderStore {
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly modelsJsonPath: string) {}
+  constructor(
+    private readonly modelsJsonPath: string,
+    private readonly catalog: CatalogLookup = () => undefined,
+  ) {}
+
+  /** Gives saved endpoint models the window, price and effort levels pi's catalog declares. */
+  async backfillCatalogModels(): Promise<void> {
+    await this.enqueue(async () => {
+      const data = await readModelsJson(this.modelsJsonPath);
+      let changed = false;
+      for (const [providerId, config] of Object.entries(data.providers ?? {})) {
+        if (!isRecord(config) || !isPiGuiCustomProviderConfig(providerId, config)) continue;
+        for (const model of Array.isArray(config.models) ? config.models : []) {
+          if (!isRecord(model) || typeof model.id !== "string") continue;
+          if (
+            applyCatalogModel(
+              model,
+              await this.catalog(
+                providerId,
+                model.id,
+                typeof config.baseUrl === "string" ? config.baseUrl : undefined,
+              ),
+            )
+          )
+            changed = true;
+        }
+      }
+      if (changed) await atomicWriteJson(this.modelsJsonPath, data);
+    });
+  }
+
+  async refreshStrataCapabilities(request = fetch): Promise<void> {
+    await this.enqueue(async () => {
+      const data = await readModelsJson(this.modelsJsonPath);
+      const provider = data.providers?.strata;
+      if (
+        !isRecord(provider) ||
+        typeof provider.baseUrl !== "string" ||
+        !Array.isArray(provider.models)
+      )
+        return;
+      const endpoint = new URL(provider.baseUrl.replace(/\/$/, "") + "/models");
+      if (
+        !["http:", "https:"].includes(endpoint.protocol) ||
+        endpoint.username ||
+        endpoint.password ||
+        !["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)
+      )
+        return;
+      const response = await request(endpoint, {
+        signal: AbortSignal.timeout(5000),
+        redirect: "error",
+      });
+      if (!response.ok)
+        throw new Error(`Strata capability discovery failed (HTTP ${response.status}).`);
+      const catalog: unknown = await response.json();
+      if (!isRecord(catalog) || !Array.isArray(catalog.data))
+        throw new Error("Invalid Strata model catalog.");
+      const vision = new Set(
+        catalog.data
+          .filter(isRecord)
+          .filter((model) => {
+            if (!isRecord(model.architecture)) return false;
+            const modalities = model.architecture.input_modalities;
+            return (
+              Array.isArray(modalities)
+                ? modalities
+                : typeof modalities === "string"
+                  ? modalities.split(/[\s,]+/)
+                  : []
+            ).includes("image");
+          })
+          .map((model) => model.id),
+      );
+      const efforts = new Map(
+        catalog.data
+          .filter(isRecord)
+          .filter((entry) => typeof entry.id === "string")
+          .map((entry) => [entry.id as string, reasoningEffortsOf(entry)]),
+      );
+      const windows = new Map(
+        catalog.data
+          .filter(isRecord)
+          .map((entry) => [entry.id, positiveContextLength(entry.context_length)]),
+      );
+      let changed = false;
+      for (const model of provider.models) {
+        if (!isRecord(model)) continue;
+        const loadedWindow = windows.get(model.id);
+        if (
+          loadedWindow !== undefined &&
+          loadedWindow >= 2 &&
+          model.contextWindow !== loadedWindow
+        ) {
+          model.contextWindow = loadedWindow;
+          changed = true;
+        }
+        if (model.input === undefined && vision.has(model.id)) {
+          model.input = ["text", "image"];
+          changed = true;
+        }
+        const reported = typeof model.id === "string" ? (efforts.get(model.id) ?? []) : [];
+        if (applyServerEfforts(model, reported)) changed = true;
+      }
+      if (changed) await atomicWriteJson(this.modelsJsonPath, data);
+    });
+  }
 
   async list(): Promise<readonly CustomProviderEntry[]> {
     return this.enqueue(async () => {
       const data = await readModelsJson(this.modelsJsonPath);
       return readCustomProviders(data);
+    });
+  }
+
+  /** Read-only identities, including offline built-ins and configs this app must not edit. */
+  async listEndpoints(): Promise<readonly { providerId: string; baseUrl: string }[]> {
+    return this.enqueue(async () => {
+      const data = await readModelsJson(this.modelsJsonPath);
+      return Object.entries(data.providers ?? {}).flatMap(([providerId, config]) =>
+        isRecord(config) && typeof config.baseUrl === "string"
+          ? [{ providerId, baseUrl: config.baseUrl }]
+          : [],
+      );
     });
   }
 
@@ -56,8 +193,88 @@ export class CustomProviderStore {
           `Provider ID "${input.providerId}" already exists in models.json and is not managed by pi-gui.`,
         );
       }
-      providers[input.providerId] = toProviderConfig(input);
+      providers[input.providerId] = await toProviderConfig(input, this.catalog);
       await atomicWriteJson(this.modelsJsonPath, data);
+    });
+  }
+
+  async refreshLmStudioModels(request = fetch): Promise<void> {
+    await this.enqueue(async () => {
+      const data = await readModelsJson(this.modelsJsonPath);
+      const provider = data.providers?.lmstudio;
+      if (!isRecord(provider) || typeof provider.baseUrl !== "string") return;
+      const endpoint = new URL("/api/v0/models", provider.baseUrl);
+      if (
+        !["http:", "https:"].includes(endpoint.protocol) ||
+        !["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)
+      ) {
+        throw new Error("LM Studio model discovery requires a loopback endpoint.");
+      }
+      const response = await request(endpoint, {
+        signal: AbortSignal.timeout(5000),
+        redirect: "error",
+      });
+      if (!response.ok)
+        throw new Error(`LM Studio model discovery failed (HTTP ${response.status}).`);
+      const catalog: unknown = await response.json();
+      if (!isRecord(catalog) || !Array.isArray(catalog.data)) {
+        throw new Error("LM Studio returned an invalid model list.");
+      }
+      if (provider.models !== undefined && !Array.isArray(provider.models)) {
+        throw new Error("LM Studio models.json configuration has an invalid model list.");
+      }
+      const models: unknown[] = provider.models ?? [];
+      const existing = new Map(models.filter(isRecord).map((model) => [model.id, model]));
+      let updatedContext = false;
+      const additions = [];
+      for (const entry of catalog.data) {
+        if (
+          !isRecord(entry) ||
+          typeof entry.id !== "string" ||
+          !entry.id.trim() ||
+          (entry.type !== "llm" && entry.type !== "vlm")
+        )
+          continue;
+        const loaded = positiveContextLength(entry.loaded_context_length);
+        const maximum = positiveContextLength(entry.max_context_length);
+        const current = existing.get(entry.id);
+        if (current) {
+          if (loaded !== undefined && loaded >= 2) {
+            if (current.contextWindow !== loaded) {
+              current.contextWindow = loaded;
+              updatedContext = true;
+            }
+            if (
+              typeof current.maxTokens === "number" &&
+              current.maxTokens > Math.floor(loaded / 2)
+            ) {
+              current.maxTokens = Math.floor(loaded / 2);
+              updatedContext = true;
+            }
+          }
+          if (applyServerEfforts(current, reasoningEffortsOf(entry))) updatedContext = true;
+          continue;
+        }
+
+        const contextWindow = Math.min(loaded ?? 24576, maximum ?? Infinity);
+        if (contextWindow < 2) continue;
+        const model: Record<string, unknown> = {
+          id: entry.id,
+          name: entry.id,
+          input: entry.type === "vlm" ? ["text", "image"] : ["text"],
+          reasoning: false,
+          contextWindow,
+          maxTokens: Math.min(4096, Math.floor(contextWindow / 2)),
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        };
+        applyServerEfforts(model, reasoningEffortsOf(entry));
+        additions.push(model);
+        existing.set(entry.id, model);
+      }
+      if (updatedContext || additions.length) {
+        provider.models = [...models, ...additions];
+        await atomicWriteJson(this.modelsJsonPath, data);
+      }
     });
   }
 
@@ -109,21 +326,96 @@ function validateInput(input: CustomProviderInput): void {
   }
 }
 
-function toProviderConfig(input: CustomProviderInput): Record<string, unknown> {
+async function toProviderConfig(
+  input: CustomProviderInput,
+  catalog: CatalogLookup,
+): Promise<Record<string, unknown>> {
   const trimmedKey = input.apiKey?.trim();
   return {
     baseUrl: input.baseUrl,
     api: OPENAI_COMPLETIONS_API,
     apiKey: trimmedKey ? trimmedKey : CUSTOM_PROVIDER_PLACEHOLDER_API_KEY,
     [PI_GUI_CUSTOM_PROVIDER_MARKER]: true,
-    models: input.models.map((model) => {
-      const entry: Record<string, unknown> = { id: model.id };
-      if (model.contextWindow !== undefined) {
-        entry.contextWindow = model.contextWindow;
-      }
-      return entry;
-    }),
+    models: await Promise.all(
+      input.models.map(async (model) => {
+        const entry: Record<string, unknown> = { id: model.id };
+        if (model.contextWindow !== undefined) {
+          entry.contextWindow = model.contextWindow;
+        }
+        applyCatalogModel(entry, await catalog(input.providerId, model.id, input.baseUrl));
+        return entry;
+      }),
+    ),
   };
+}
+
+/** Fills only what the saved model does not declare; explicit values always win. */
+function applyCatalogModel(
+  model: Record<string, unknown>,
+  catalog: CatalogModel | undefined,
+): boolean {
+  if (!catalog) return false;
+  const before = JSON.stringify(model);
+  if (
+    positiveContextLength(model.contextWindow) === undefined &&
+    catalog.contextWindow !== undefined
+  ) {
+    model.contextWindow = catalog.contextWindow;
+  }
+  if (!isRecord(model.cost) && catalog.cost !== undefined) {
+    model.cost = { ...catalog.cost };
+  }
+  if (typeof model.reasoning !== "boolean" && typeof catalog.reasoning === "boolean") {
+    model.reasoning = catalog.reasoning;
+  }
+  if (
+    model.reasoning === true &&
+    model.thinkingLevelMap === undefined &&
+    catalog.thinkingLevelMap
+  ) {
+    model.thinkingLevelMap = { ...catalog.thinkingLevelMap };
+  }
+  if (model.reasoning === true) enableReasoningEffort(model);
+  return JSON.stringify(model) !== before;
+}
+
+/**
+ * pi sends `reasoning_effort` to an OpenAI-compatible endpoint only when this is set;
+ * without it a chosen effort level would change nothing.
+ */
+function enableReasoningEffort(model: Record<string, unknown>): void {
+  const compat = isRecord(model.compat) ? model.compat : {};
+  if (compat.supportsReasoningEffort !== undefined) return;
+  model.compat = { ...compat, supportsReasoningEffort: true };
+}
+
+const PI_EFFORTS: ReadonlySet<string> = new Set([
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+
+/** Effort names a local server reports that pi knows how to send. */
+function reasoningEffortsOf(entry: Record<string, unknown>): string[] {
+  const reported = entry.supported_reasoning_efforts;
+  return Array.isArray(reported)
+    ? reported.filter(
+        (effort): effort is string => typeof effort === "string" && PI_EFFORTS.has(effort),
+      )
+    : [];
+}
+
+/** Gives a server-synced model the effort levels its server reports. */
+function applyServerEfforts(model: Record<string, unknown>, efforts: readonly string[]): boolean {
+  if (efforts.length === 0) return false;
+  const before = JSON.stringify(model);
+  model.reasoning = true;
+  model.thinkingLevelMap = Object.fromEntries(efforts.map((effort) => [effort, effort]));
+  enableReasoningEffort(model);
+  return JSON.stringify(model) !== before;
 }
 
 function readCustomProviders(data: ModelsJson): readonly CustomProviderEntry[] {
@@ -239,4 +531,8 @@ async function readModelsJson(path: string): Promise<ModelsJson> {
 
 async function atomicWriteJson(path: string, data: Record<string, unknown>): Promise<void> {
   await writeJsonFileAtomic(path, data);
+}
+
+function positiveContextLength(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }

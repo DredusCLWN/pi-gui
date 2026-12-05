@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { isOmissionNotice } from "../dist/context-assets.js";
+import { withLocalContextBudget } from "../dist/local-context-budget.js";
+
+const large = "historical file contents\n".repeat(500);
+const image = { type: "image", mimeType: "image/png", data: "x".repeat(6000) };
+const system = {
+  role: "system",
+  toolsAdded: [{ name: "tool_search", description: "Load tools", parameters: { type: "object" } }],
+};
+const call = (id: string, name = "write") => ({
+  role: "assistant",
+  content: [
+    {
+      type: "toolCall",
+      id,
+      name,
+      arguments:
+        name === "edit"
+          ? { path: "a.ts", edits: [{ oldText: large, newText: large }] }
+          : { path: "a.ts", content: large },
+    },
+  ],
+});
+const result = (id: string, isError = false, images = false) => ({
+  role: "toolResult",
+  toolCallId: id,
+  toolName: "write",
+  isError,
+  content: images
+    ? [{ type: "text", text: "historical capture" }, image]
+    : [{ type: "text", text: "Done" }],
+});
+const model = {
+  api: "openai-completions",
+  baseUrl: "http://127.0.0.1:1235/v1",
+  contextWindow: 32768,
+  maxTokens: 4096,
+};
+async function project(messages: unknown[], local = true): Promise<unknown[]> {
+  let received: unknown[] = [];
+  const stream = ((_model: unknown, context: { messages: unknown[] }) => {
+    received = context.messages;
+    return {};
+  }) as never;
+  await withLocalContextBudget(stream)(
+    { ...model, baseUrl: local ? model.baseUrl : "https://example.com" } as never,
+    { messages } as never,
+    {},
+  );
+  return received;
+}
+
+await test("only old successful write/edit strings shrink; pending, failed, latest two and other tools stay intact", async () => {
+  const messages = [
+    system,
+    call("old-edit", "edit"),
+    result("old-edit"),
+    call("old-write"),
+    result("old-write"),
+    call("failure"),
+    result("failure", true),
+    call("other", "custom"),
+    result("other"),
+    call("recent-1"),
+    result("recent-1"),
+    call("recent-2"),
+    result("recent-2"),
+    call("pending"),
+  ];
+  const original = structuredClone(messages);
+  const projected = await project(messages);
+  assert.ok(JSON.stringify(projected).length < JSON.stringify(messages).length - 20000);
+  assert.match(JSON.stringify(projected[1]), /transcript_output.*arguments/);
+  assert.match(JSON.stringify(projected[1]), /\/edits\/0\/newText/);
+  assert.match(JSON.stringify(projected[3]), /old-write/);
+  for (const index of [5, 7, 9, 11, 13]) assert.deepEqual(projected[index], messages[index]);
+  assert.deepEqual(messages, original);
+  assert.deepEqual(await project(messages, false), messages);
+  assert.deepEqual(await project(messages.slice(1)), messages.slice(1));
+  assert.deepEqual(await project(projected), projected);
+});
+
+await test("old result images have recovery notices while newest two image results and user images stay exact", async () => {
+  const messages = [
+    system,
+    result("image-old", false, true),
+    result("text-only"),
+    result("image-recent-1", false, true),
+    result("more-text"),
+    result("image-recent-2", false, true),
+    { role: "user", content: [image] },
+  ];
+  const original = structuredClone(messages);
+  const projected = await project(messages);
+  assert.doesNotMatch(JSON.stringify(projected[1]), /"type":"image"/);
+  assert.match(JSON.stringify(projected[1]), /image-old.*source.*image.*imageIndex/);
+  for (const index of [3, 5, 6]) assert.deepEqual(projected[index], messages[index]);
+  assert.deepEqual(messages, original);
+  assert.deepEqual(await project(messages.slice(1)), messages.slice(1));
+});
+
+await test("the omission notice is recognized only as a whole argument: projected and copied notices yes, quoted notices and code no", async () => {
+  const projected = (await project([
+    system,
+    call("old-write"),
+    result("old-write"),
+    call("recent-1"),
+    result("recent-1"),
+    call("recent-2"),
+    result("recent-2"),
+  ])) as { content: { arguments: { content: unknown } }[] }[];
+  const notice = projected[1].content[0].arguments.content;
+  assert.equal(typeof notice, "string");
+  assert.equal(isOmissionNotice(notice), true);
+  assert.equal(isOmissionNotice(`${notice}\n`), true);
+  // Copied from a session where the model wrote the notice into a new file with an invented ID.
+  assert.equal(
+    isOmissionNotice(
+      '[Historical data omitted from this request. Recover with transcript_output({"id":"call_2e36bddcfbe047a1a6c97d2d","source":"arguments","field":"/content","offset":0}); load it with tool_search first.]',
+    ),
+    true,
+  );
+  assert.equal(isOmissionNotice(`export const notice = ${JSON.stringify(notice)};`), false);
+  assert.equal(isOmissionNotice(`${notice}\nexport const x = 1;`), false);
+  assert.equal(isOmissionNotice(large), false);
+  assert.equal(isOmissionNotice(undefined), false);
+});

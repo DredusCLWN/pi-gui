@@ -1,0 +1,164 @@
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { isLoopbackModel } from "./local-only.js";
+
+/** Short workflow hints. Parameter examples stay in tool descriptions loaded on demand. */
+export function buildLocalToolGuidance(
+  tools: readonly string[],
+  options: { clarify?: boolean; tdd?: boolean; compact?: boolean } = {},
+): string {
+  const has = (name: string) => tools.includes(name);
+  const lines: string[] = [];
+  if (has("computer_use"))
+    lines.push(
+      "computer_use can inspect/control a selected application window when useful for the task; discover it with tool_search. Desktop and full-monitor targets are unavailable. Never bypass denied permissions via a GUI.",
+    );
+  if (tools.length > 0)
+    lines.push(
+      options.compact
+        ? "Before tools, briefly state the next action in the user's language. Updates need a new finding and next step. Report completion only with verification."
+        : "For work using tools, write a brief plain-text progress message in the user's language before the first tool batch: what you will check or change and why. Between batches, update only after a meaningful finding, failure or change of approach: what the results show and the next step. Use 1-2 short sentences, not internal reasoning or narration of every command. Keep commentary alongside tool calls in the normal run; do not wait until the final report. Claim success only after verification; simple questions need only a direct answer.",
+    );
+  if (tools.length > 0)
+    lines.push(
+      options.compact
+        ? "Evidence: cite verified sources; bytes are not lines; tests listed are not tests passed. Label estimates, metadata and unknowns. Context estimates are not upper bounds. Do not invent counts, absent fields or build failures. Use latest answered requirements."
+        : "Reports: verify technical claims against the installed version's implementation; cite the source and separate observation from inference. Keep units distinct: bytes are not lines; tests exist does not mean tests passed. Report counts only from explicit measurements or read line markers, never from imagined formatting (minified JSON can be one line); label supplied metadata as reported, not independently measured. Context estimates are not an upper bound, and configured model capacity is not discovered from usage. State unknowns instead of inventing numbers or declaring a universal best. Each progress update needs a new finding and next concrete action, not another promise to investigate. When the user already answered the questions, do not ask for the same authorization again; continue within the agreed scope.",
+    );
+  if (has("read")) {
+    lines.push(
+      options.compact
+        ? "Known paths: use read(path,offset,limit), not shell reads. Skip tree enumeration. Preserve scope and explicit tool restrictions. Change files with edit/write; shell is for checks/processing."
+        : "Known file: use read with path, offset and limit, not Get-Content/cat through the shell. This preserves encoding and read-file tracking. Use the shell for commands or processing. After a path error, list the actual parent once and use a returned path. A failed command is not evidence that the file or product is broken.",
+    );
+    if (!options.compact)
+      lines.push(
+        "Answer the requested questions only; omit unsupported extra defects. Negative claims about missing manifest keys require checking those exact keys. Do not infer compilation failure from a missing import or a snippet alone: transforms and runtime settings may supply it. Report build behavior as unknown until an actual check or a verified version-specific contract supports it.",
+      );
+  }
+  if (has("project_pointers") && has("read"))
+    lines.push(
+      "Unknown code location: project_pointers, then read the returned range. Start with a specific folder or symbol; broaden only when needed. Known location: read directly.",
+    );
+  if (has("read") && (has("edit") || has("write")))
+    lines.push(
+      "Before changing code, state the original public contract: exact inputs, outputs, export/API shape and error cases. Save observable acceptance checks with task_checklist when available. Derive verification from the user's requirement and existing callers, never from the implementation you just wrote; keep that contract unchanged. For example, a direct CommonJS function export must pass typeof require('./solution.cjs') === 'function', not a destructured import you invented.",
+    );
+  if (has("read") && (has("edit") || has("write")))
+    lines.push(
+      "Before editing existing files, read current affected ranges; preserve existing user changes and unrelated code. Make the change with edit or write, not shell string replacement, heredocs or redirection; do not probe files with shell commands to re-derive text you already hold.",
+    );
+  if (has("edit") || has("write"))
+    lines.push(
+      "User-visible feature (flag, command, setting): update usage/help text and README in the same change.",
+    );
+  const search = [
+    has("grep")
+      ? "Exact text: grep."
+      : has("tool_search") &&
+        "Finding code: load grep with tool_search, or use project_pointers; do not search through shell pipelines and never scan the user profile, temp or session stores for project code.",
+    process.platform === "win32" && (has("powershell") || has("bash"))
+      ? "Commands/listing: powershell (Get-ChildItem); bash is also PowerShell syntax on Windows. Prefer read/write tools for UTF-8 files. Windows PowerShell 5.1 -Encoding UTF8 adds a BOM; JSON must be UTF-8 without BOM. When shell-generated output must be saved, use [IO.File]::WriteAllText(path, text, [Text.UTF8Encoding]::new($false)), not Set-Content -Encoding UTF8 or redirection. Read UTF-8 with -Encoding UTF8; report garbled file content as garbled, never as the intended text."
+      : has("bash") && "Commands/listing: bash.",
+  ].filter(Boolean);
+  if (search.length) lines.push(search.join(" "));
+  if (process.platform === "win32" && (has("bash") || has("powershell")))
+    lines.push(
+      "Inside the Windows sandbox, PiWorkspace: is a virtual PowerShell drive. For Remove-Item -LiteralPath and native file commands use the full filesystem path, e.g. Join-Path $PWD.ProviderPath 'scratch.txt'; relative deletion can fail even when writing works. This path correction does not require host_access or wider permissions. Only delete the intended workspace files.",
+    );
+  if (has("bash") || has("powershell"))
+    lines.push(
+      "Local-only selects a loopback model endpoint. Permissions are set by the user: ask confirms changes, auto runs inside Pi's workspace sandbox, full uses host permissions. Sandbox network is blocked; host_access:true requests explicit escalation. Never bypass a denied approval; after one, report the refusal and stop instead of asking again. On Windows all shell modes use PowerShell syntax. An unchanged infrastructure failure needs a different available tool, not rewritten commands in the same broken shell. If the result says the Pi sandbox is unavailable, re-run with host_access:true; switching shell tools does not fix the sandbox. A network or DNS failure inside the sandbox is the sandbox itself; escalate with host_access instead of switching tools. Sandbox IPC is limited: test runners that spawn child processes (node --test, npm test) can hang there; run them with host_access:true.",
+    );
+  if (has("read"))
+    lines.push(
+      "For inspection-only requests, do not create scratch files or change project files. List paths in tool output, then read existing files; do not guess missing README/package files repeatedly.",
+    );
+  if (has("read"))
+    lines.push(
+      options.compact
+        ? "Unknown locations only: enumerate once, excluding generated/build output, then read entry points. Supplied paths need no discovery; obey user restrictions."
+        : "Studying a project with unknown locations: enumerate the tree once with generated and build output excluded (bin, obj, target, dist, build); go early from structure to known entry points (README, manifests, main files); do not re-list known structure. For supplied file paths, read directly and skip enumeration. Obey explicit restrictions on tools and shell commands; generic exploration advice never expands the user's scope.",
+    );
+  if (has("read"))
+    lines.push(
+      "In project-study reports, every key conclusion must be verified against implementation or docs: cite the supporting files, separate current delivery from legacy and data directories from build directories, and state assumptions as assumptions. Verify absences too: search with a targeted listing before claiming a file does not exist, and read found README/docs before describing build and check commands.",
+    );
+  if (has("tool_search"))
+    lines.push(
+      "Load inactive tools with tool_search before calling them; do not search again for active tools or invent tools.",
+    );
+  if (has("transcript_output"))
+    lines.push(
+      "Recover omitted saved output with transcript_output using id and offset, not another command run. Prefer concise results; request details only when needed.",
+    );
+  if (has("task_checklist"))
+    lines.push(
+      "General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion's check as one concrete observable check, not prose. Mark verified only with evidence set to the tool-call ID of a successful standalone check command (run compound commands separately); for a custom verification command add reason explaining what it verifies.",
+    );
+  if (has("project_verify"))
+    lines.push(
+      `After final edits, verify with project_verify${has("bash") ? " or a specific shell check" : ""}. Mark verified only with successful evidence; blocked/not_applicable need reasons. Report unchecked work.`,
+    );
+  if (has("project_notes"))
+    lines.push(
+      "project_notes: query missing setup facts; save only checked facts or explicit decisions, with evidence. No secrets or routine chat. Recheck old facts after project changes.",
+    );
+  lines.push(
+    "Self-repair is bounded: if a tool call is rejected as malformed or schema-invalid, resend it once with corrected arguments; after a second rejection, change approach or report the blocker. When the harness stops your run (no progress, blocked tool, budget), the next message is final: state what is done, what remains" +
+      (has("task_checklist") ? " (name the unfinished task_checklist criteria)" : "") +
+      ", and how the user should continue.",
+  );
+  if (has("project_docs"))
+    lines.push(
+      "A library API recalled from memory is a guess: project_docs reads the installed package's README and .d.ts symbols at the pinned version; check it before writing code against unfamiliar APIs.",
+    );
+  if (has("delegate_research"))
+    lines.push(
+      "delegate_research runs a read-only subagent (read/grep/ls only) and returns its report: delegate one focused question per call and use the report as evidence; it is slow, so prefer direct reads for known locations.",
+    );
+  if (options.clarify)
+    lines.push(
+      "Clarify mode is on: before a non-trivial multi-step task, ask the questions that change the approach in ONE short message (at most three), state the assumptions you will proceed on, then start.",
+    );
+  if (options.tdd)
+    lines.push(
+      "TDD mode is on: for behavior changes, write the failing test first and run it to see the exact failure, then implement and show the same test passing (project_verify or a specific shell check); report the red and green evidence separately.",
+    );
+  return lines.join("\n");
+}
+
+export const localToolGuidanceExtension: ExtensionFactory = (pi) => {
+  pi.registerFlag("clarify-first", {
+    type: "boolean",
+    default: false,
+    description:
+      "Ask up to three approach-changing questions before non-trivial tasks (local sessions)",
+  });
+  pi.registerFlag("tdd-first", {
+    type: "boolean",
+    default: false,
+    description: "Write the failing test first for behavior changes (local sessions)",
+  });
+  // Byte-stable prompt caching (future-ideas #3): the appended block depends only
+  // on the active tool set, context-window profile and opt-in behavior flags, so rebuild it solely
+  // when those change and keep the appended bytes identical across turns to
+  // preserve the backend's prompt-prefix cache.
+  let lastKey: string | undefined;
+  let lastGuidance = "";
+  pi.on("before_agent_start", (event, ctx) => {
+    if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+    const tools = pi.getAllTools().map((tool) => tool.name);
+    const compact = ctx.model.contextWindow > 0 && ctx.model.contextWindow <= 12_288;
+    const key = `${[...tools].sort().join("\n")}\u0000${pi.getFlag("clarify-first") === true ? 1 : 0}${pi.getFlag("tdd-first") === true ? 1 : 0}${compact ? 1 : 0}`;
+    if (key !== lastKey) {
+      lastKey = key;
+      lastGuidance = buildLocalToolGuidance(tools, {
+        clarify: pi.getFlag("clarify-first") === true,
+        tdd: pi.getFlag("tdd-first") === true,
+        compact,
+      });
+    }
+    if (lastGuidance)
+      event.systemPromptOptions.appendSystemPrompt += `\nTool choice:\n${lastGuidance}`;
+  });
+};

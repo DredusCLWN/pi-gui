@@ -6,13 +6,19 @@ import {
   localResourceOptions,
 } from "./local-only.js";
 import { localOverflowCompactionExtension } from "./local-context-budget.js";
+import { unparsedToolCallExtension } from "./unparsed-tool-call.js";
+import { contextDiagnosticsExtension } from "./context-diagnostics.js";
 import { strataRecoveryExtension } from "./local-autonomy.js";
+import { visionHelperExtension } from "./vision-helper.js";
+import { defaultVisionAnalyzer } from "./vision-helper-backend.js";
 import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { taskReadinessExtension } from "./task-readiness.js";
 import { taskRecoveryExtension } from "./task-recovery.js";
+import { executeAgentSelfCheck } from "./agent-self-check.js";
 import { projectVerificationExtension } from "./project-verification.js";
 import { localToolGuidanceExtension } from "./local-tool-guidance.js";
+import { localWorkflowCheckpointExtension } from "./local-workflow-checkpoint.js";
 import { createLocalOperationSafetyExtension } from "./local-operation-safety.js";
 import { shellOutputCapExtension } from "./local-shell-output-cap.js";
 import {
@@ -257,6 +263,9 @@ interface ManagedSessionRecord {
   runningRunId: string | undefined;
   responseStartedMs?: number;
   firstResponseChunkMs?: number;
+  // The last ended message's value: pi persists the timing entry at turn_end, after the
+  // per-message field is cleared for the next message.
+  lastResponseChunkMs?: number;
   cancellationRequested: boolean;
   /** A prompt is in Pi's pre-run steps (input handlers, auth, before_agent_start). */
   promptStarting: boolean;
@@ -380,6 +389,7 @@ export class SessionSupervisor {
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
   private readonly builtinExtensions: readonly InlineExtension[];
+  private readonly permissionOwnedTools: () => ReadonlySet<string>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
@@ -418,9 +428,21 @@ export class SessionSupervisor {
     this.createAgentSessionRuntimeImpl =
       options.createAgentSessionRuntimeImpl ?? createAgentSessionRuntimeWithNpmFallback;
     this.builtinExtensions = gatedBuiltinExtensions(
-      options.builtinExtensions ?? [],
+      (options.builtinExtensions ?? []).filter(
+        (extension) => !isLocalOnly() || extension.allowLocalOnly,
+      ),
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
+    this.permissionOwnedTools = () =>
+      new Set(
+        (options.builtinExtensions ?? [])
+          .filter(
+            (extension) =>
+              (!isLocalOnly() || extension.allowLocalOnly) &&
+              (options.isBuiltinExtensionEnabled?.(extension.name) ?? true),
+          )
+          .flatMap((extension) => extension.permissionOwnedTools ?? []),
+      );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
@@ -446,6 +468,7 @@ export class SessionSupervisor {
     const createOptions: PiCreateAgentSessionOptions = {
       cwd: workspace.path,
       sessionManager,
+      ...(this.lifecycleAudit ? { contextAudit: this.lifecycleAudit } : {}),
       ...(extensionFlagValues && Object.keys(extensionFlagValues).length > 0
         ? { extensionFlagValues: new Map(Object.entries(extensionFlagValues)) }
         : {}),
@@ -457,7 +480,10 @@ export class SessionSupervisor {
             hidden: true,
             factory: async (pi) => {
               installPermissionShellTools(pi, permissionPolicy);
-              await createLocalOperationSafetyExtension(permissionPolicy)(pi);
+              await createLocalOperationSafetyExtension(
+                permissionPolicy,
+                this.permissionOwnedTools(),
+              )(pi);
             },
           },
           ...(isLocalOnly()
@@ -473,13 +499,29 @@ export class SessionSupervisor {
                   factory: localToolSearchExtension,
                 },
               ]
-            : [...this.piAddons, ...this.builtinExtensions]),
+            : this.piAddons),
+          ...this.builtinExtensions,
           {
             name: "pi-gui-local-overflow-compaction",
             hidden: true,
             factory: localOverflowCompactionExtension,
           },
+          { name: "pi-gui-unparsed-tool-call", hidden: true, factory: unparsedToolCallExtension },
+          ...(this.lifecycleAudit
+            ? [
+                {
+                  name: "pi-gui-context-diagnostics",
+                  hidden: true,
+                  factory: contextDiagnosticsExtension(this.lifecycleAudit),
+                },
+              ]
+            : []),
           { name: "pi-gui-strata-recovery", hidden: true, factory: strataRecoveryExtension },
+          {
+            name: "pi-gui-vision-helper",
+            hidden: true,
+            factory: visionHelperExtension(defaultVisionAnalyzer(this.agentDir)),
+          },
           {
             name: "pi-gui-project-pointers",
             hidden: true,
@@ -491,6 +533,11 @@ export class SessionSupervisor {
             factory: shellOutputCapExtension,
           },
           { name: "pi-gui-local-tool-guidance", hidden: true, factory: localToolGuidanceExtension },
+          {
+            name: "pi-gui-local-workflow-checkpoint",
+            hidden: true,
+            factory: localWorkflowCheckpointExtension,
+          },
           { name: "pi-gui-edit-recovery-hint", hidden: true, factory: editRecoveryHintExtension },
           { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
           {
@@ -555,7 +602,7 @@ export class SessionSupervisor {
                   ],
                   { persistSnapshot: false },
                 );
-                return record.firstResponseChunkMs;
+                return record.firstResponseChunkMs ?? record.lastResponseChunkMs;
               },
             }),
           },
@@ -1698,6 +1745,20 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
+  async startAgentSelfCheck(
+    sessionRef: SessionRef,
+    input: { action: "run" | "baseline" | "red" | "verify"; changeId?: string } = { action: "run" },
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    await executeAgentSelfCheck(crypto.randomUUID(), input, undefined, {
+      model: session.model,
+      modelRegistry: new ModelRegistry(session.modelRuntime),
+      sessionManager: session.sessionManager,
+      thinkingLevel: session.thinkingLevel,
+    });
+  }
+
   async renameSession(sessionRef: SessionRef, title: string): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const nextTitle = title.trim();
@@ -1788,7 +1849,7 @@ export class SessionSupervisor {
         const session = this.requireSession(record);
         await session.reload();
         const model = session.model;
-        if (model?.provider === "lmstudio") {
+        if (model) {
           await session.modelRuntime.refresh({ allowNetwork: false });
           const refreshedModel = session.modelRuntime.getModel(model.provider, model.id);
           if (
@@ -1825,7 +1886,20 @@ export class SessionSupervisor {
   ): Promise<NavigateSessionTreeResult> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
-    const result = await session.navigateTree(targetId, options);
+    const { sourceMessageIndex, ...treeOptions } = options;
+    if (!targetId && sourceMessageIndex !== undefined) {
+      if (!Number.isInteger(sourceMessageIndex) || sourceMessageIndex < 0)
+        throw new Error("Replay requires a valid rendered message index.");
+      const selectedEntry = resolveForkSourceEntry(
+        session.sessionManager.getBranch(),
+        displayMessagesFromSession(session.sessionManager),
+        { sourceMessageIndex },
+      );
+      if (!selectedEntry || selectedEntry.message.role !== "user")
+        throw new Error("The replayed user message is not available in the saved session.");
+      targetId = selectedEntry.id;
+    }
+    const result = await session.navigateTree(targetId, treeOptions);
     if (result.cancelled || result.aborted) {
       return {
         cancelled: result.cancelled,
@@ -1835,6 +1909,10 @@ export class SessionSupervisor {
       };
     }
 
+    // Pi changes the leaf in memory. Persist a hidden entry on that branch so a
+    // disk-tail refresh or restart cannot restore the abandoned response.
+    session.sessionManager.appendCustomEntry("pi-gui.tree-selection.v1", { targetId });
+    record.transcriptDiskMtimeMs = await this.statMtimeMs(record.sessionFile);
     record.updatedAt = nowIso();
     await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
     return {
@@ -3055,6 +3133,7 @@ export class SessionSupervisor {
         record.runningRunId ??= crypto.randomUUID();
         record.responseStartedMs = Date.parse(timestamp);
         delete record.firstResponseChunkMs;
+        delete record.lastResponseChunkMs;
         record.pendingRunOutcome = undefined;
         this.markStoppedReply(record, undefined);
         record.runAwaitingSettle = true;
@@ -3074,6 +3153,7 @@ export class SessionSupervisor {
           if (queuedMessage) {
             record.responseStartedMs = Date.parse(timestamp);
             delete record.firstResponseChunkMs;
+            delete record.lastResponseChunkMs;
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
             return [
@@ -3088,11 +3168,20 @@ export class SessionSupervisor {
           }
         }
         this.updatePreviewFromMessage(record, event.message);
+        // Each assistant message is timed from its own stream start; the first keeps the
+        // user's request as its origin, which the previous message_end cleared.
+        if (
+          event.type === "message_start" &&
+          event.message.role === "assistant" &&
+          record.responseStartedMs === undefined
+        ) {
+          record.responseStartedMs = Date.parse(timestamp);
+        }
         if (event.type === "message_end" && event.message.role === "custom") {
           this.appendCustomMessageItem(record, event.message);
         }
         if (event.type === "message_end" && event.message.role === "assistant") {
-          return toDriverEvents(
+          const events = toDriverEvents(
             {
               type: "assistantMessageEnded",
               sessionRef: record.ref,
@@ -3106,6 +3195,12 @@ export class SessionSupervisor {
             },
             record,
           );
+          delete record.responseStartedMs;
+          if (record.firstResponseChunkMs !== undefined) {
+            record.lastResponseChunkMs = record.firstResponseChunkMs;
+          }
+          delete record.firstResponseChunkMs;
+          return events;
         }
         return [sessionUpdatedEvent(record)];
       case "message_update":
@@ -3123,19 +3218,31 @@ export class SessionSupervisor {
           ];
         }
         this.updatePreviewFromMessage(record, event.message);
-        if (
-          event.message.role === "assistant" &&
-          event.assistantMessageEvent.type === "text_delta"
-        ) {
+        if (event.message.role === "assistant") {
+          const type = event.assistantMessageEvent.type;
+          const delta =
+            type === "text_delta"
+              ? event.assistantMessageEvent.delta
+              : type === "thinking_delta"
+                ? event.assistantMessageEvent.delta
+                : type === "toolcall_start"
+                  ? "call"
+                  : undefined;
           const elapsed = Date.parse(timestamp) - (record.responseStartedMs ?? NaN);
+          // Reasoning and tool-call arguments are generated tokens too.
           if (
-            event.assistantMessageEvent.delta &&
+            delta &&
             record.firstResponseChunkMs === undefined &&
             Number.isFinite(elapsed) &&
             elapsed >= 0
           ) {
             record.firstResponseChunkMs = elapsed;
           }
+        }
+        if (
+          event.message.role === "assistant" &&
+          event.assistantMessageEvent.type === "text_delta"
+        ) {
           return toDriverEvents(
             {
               type: "assistantDelta" as const,
@@ -3607,7 +3714,7 @@ type SessionMessageBranchEntry = Extract<SessionBranchEntry, { type: "message" }
 function resolveForkSourceEntry(
   branch: readonly SessionBranchEntry[],
   renderedMessages: readonly unknown[],
-  options: ForkSessionOptions,
+  options: Pick<ForkSessionOptions, "sourceMessageId" | "sourceMessageIndex" | "userMessageIndex">,
 ): SessionMessageBranchEntry | undefined {
   const messageEntries = branch.filter(
     (entry): entry is SessionMessageBranchEntry => entry.type === "message",
