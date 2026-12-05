@@ -2,6 +2,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import type { AppView, WorkspaceRecord, WorktreeRecord } from "../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../contracts/ipc";
 import { HeaderMemory } from "./header-memory";
+import { HeaderTemperatures } from "./header-temperatures";
 import { SidePanelIcon } from "../ui/icons";
 
 interface TopbarProps {
@@ -73,6 +74,7 @@ export function Topbar({
         ) : null}
       </div>
       <HeaderMemory api={api} />
+      <HeaderTemperatures api={api} />
       <div className="topbar__actions">
         {children}
         {editorControl}

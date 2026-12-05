@@ -255,6 +255,7 @@ export const desktopIpc = {
   windowFocused: "pi-gui:window-focused",
   ping: "app:ping",
   readMemoryUsage: "app:read-memory-usage",
+  readSystemTemperature: "app:read-system-temperature",
   readUsageStats: "app:read-usage-stats",
   saveDiagnosticReport: "app:save-diagnostic-report",
   getNotificationSound: "app:get-notification-sound",
@@ -753,6 +754,7 @@ export interface PiDesktopApi {
   versions: NodeJS.ProcessVersions;
   ping(): Promise<string>;
   readMemoryUsage(): Promise<DesktopMemoryUsage>;
+  readSystemTemperature(): Promise<SystemTemperatureSample>;
   readUsageStats(): Promise<UsageStatsSnapshot>;
   saveDiagnosticReport(json: string): Promise<boolean>;
   getNotificationSound(): Promise<NotificationSoundClip>;
@@ -991,6 +993,18 @@ export interface DesktopMemoryUsage {
   readonly systemUsedBytes: number;
   readonly llamaServerPrivateWorkingSetBytes: number | undefined;
   readonly strataPrivateWorkingSetBytes?: number;
+}
+
+/**
+ * Best-effort hardware temperatures in degrees Celsius for the status bar.
+ * A sensor that reports nothing plausible stays null and the UI shows an
+ * em-dash instead of a number.
+ */
+export interface SystemTemperatureSample {
+  readonly gpuCelsius: number | null;
+  readonly cpuCelsius: number | null;
+  readonly ramCelsius: number | null;
+  readonly ssdCelsius: number | null;
 }
 
 export interface NotificationSoundClip {

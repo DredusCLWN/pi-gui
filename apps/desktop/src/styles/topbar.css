@@ -53,7 +53,6 @@
 .topbar__memory {
   -webkit-app-region: no-drag;
   display: flex;
-  margin-right: auto;
   align-items: center;
   gap: 10px;
   flex: none;
@@ -78,8 +77,32 @@
   color: #df5757;
 }
 
+/* Temperature chips sit right of the RAM chip; they carry the auto margin
+   that keeps the action cluster pinned to the right edge. */
+.topbar__temps {
+  -webkit-app-region: no-drag;
+  display: flex;
+  margin-right: auto;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.topbar__temps strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 @media (max-width: 680px) {
   .topbar__memory span:not(:last-child) {
+    display: none;
+  }
+
+  .topbar__temps {
     display: none;
   }
 }

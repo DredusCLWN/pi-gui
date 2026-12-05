@@ -136,9 +136,13 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setModelRamLimit, { modelId, limit }) as Promise<void>,
   saveDiagnosticReport: (json) =>
     ipcRenderer.invoke(desktopIpc.saveDiagnosticReport, json) as Promise<boolean>,
-  readMemoryUsage: () =>                                           
+  readMemoryUsage: () =>
     ipcRenderer.invoke(desktopIpc.readMemoryUsage) as ReturnType<PiDesktopApi["readMemoryUsage"]>,
-  readUsageStats: () =>                                             
+  readSystemTemperature: () =>
+    ipcRenderer.invoke(desktopIpc.readSystemTemperature) as ReturnType<
+      PiDesktopApi["readSystemTemperature"]
+    >,
+  readUsageStats: () =>
     ipcRenderer.invoke(desktopIpc.readUsageStats) as ReturnType<PiDesktopApi["readUsageStats"]>,
   getNotificationSound: () =>
     ipcRenderer.invoke(desktopIpc.getNotificationSound) as ReturnType<

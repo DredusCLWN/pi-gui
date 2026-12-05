@@ -35,6 +35,7 @@ import { registerReviewRequests, type ReviewRequestsOwner } from "./review-reque
 import { getModelRamLimits, setModelRamLimit } from "../platform/model-ram-limits";
 import { saveDiagnosticReport, validateDiagnosticReport } from "../platform/diagnostic-report";
 import { readDesktopMemoryUsage } from "../platform/desktop-memory";
+import { readSystemTemperature } from "../platform/system-temperature";
 import type { NotificationSoundService } from "../platform/notification-sound";
 import { mainFrameHandler } from "./main-frame-ipc";
 import {
@@ -337,6 +338,11 @@ export function registerDesktopIpc({
     desktopIpc.readMemoryUsage,
     () => undefined,
     (_, { window }) => readDesktopMemoryUsage(window.isVisible() && !window.isMinimized()),
+  );
+  handleMainFrame(
+    desktopIpc.readSystemTemperature,
+    () => undefined,
+    () => readSystemTemperature(),
   );
   handleMainFrame(desktopIpc.saveDiagnosticReport, validateDiagnosticReport, (json, { window }) =>
     saveDiagnosticReport(window, json),
