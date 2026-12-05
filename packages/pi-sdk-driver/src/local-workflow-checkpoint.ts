@@ -115,6 +115,13 @@ export const localWorkflowCheckpointExtension: ExtensionFactory = (pi) => {
       }
       const terminate = blocked >= 3;
       if (terminate) {
+        // The abort itself surfaces as "This operation was aborted"; leave the real reason in the thread.
+        pi.sendMessage({
+          customType: "pi-gui.run-stopped",
+          display: true,
+          content:
+            "Run stopped: exploration continued without a changed task checkpoint after three reminders. Completed findings and unfinished criteria stay in the thread; send a new message to continue.",
+        });
         ctx.ui?.notify(
           "Exploration stopped after three ignored task-checkpoint reminders. Unfinished work remains available in the thread.",
           "warning",

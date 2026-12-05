@@ -21,12 +21,16 @@ async function setup(
   branch: unknown[] = [],
 ) {
   const hooks = new Map<string, Handler>();
+  const messages: unknown[] = [];
   await localWorkflowCheckpointExtension({
     on(name: string, handler: Handler) {
       hooks.set(name, handler);
     },
     getActiveTools: () => active,
     getAllTools: () => registered.map((name) => ({ name })),
+    sendMessage(message: unknown) {
+      messages.push(message);
+    },
   } as unknown as Parameters<ExtensionFactory>[0]);
   const ctx = {
     model: { baseUrl },
@@ -35,6 +39,7 @@ async function setup(
   };
   return {
     ctx,
+    messages,
     call: (event: unknown) => hooks.get("tool_call")!(event, ctx) as HookResult,
     result: (event: unknown) => hooks.get("tool_result")!(event, ctx) as HookResult,
     reset: () => hooks.get("before_agent_start")!({}, ctx),
@@ -154,6 +159,10 @@ await test("unchanged timestamps do not fake checkpoint progress, and ignored re
   assert.equal(h.call({ toolName: "grep", input: {} }).terminate, undefined);
   h.nextTurn();
   assert.equal(h.call({ toolName: "ls", input: {} }).terminate, true);
+  const stopped = h.messages.at(-1) as { customType: string; display: boolean; content: string };
+  assert.equal(stopped.customType, "pi-gui.run-stopped");
+  assert.equal(stopped.display, true);
+  assert.match(stopped.content, /without a changed task checkpoint/);
 });
 
 await test("rewording next keeps ignored-reminder strikes; a new stage or criterion status clears them", async () => {

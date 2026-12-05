@@ -82,6 +82,21 @@ function isDefaultApp(): boolean {
   return (process as NodeJS.Process & { defaultApp?: boolean }).defaultApp === true;
 }
 
+/**
+ * Electron dev runs as `electron .`, so argv[1] is the app folder, not the main script.
+ * The main module knows the real entry; argv[1] is only a fallback when it is a file.
+ */
+export function pickDevEntry(
+  argv1: string | undefined,
+  mainModulePath: string | undefined,
+  isFile: (file: string) => boolean,
+): string | undefined {
+  if (mainModulePath && isFile(mainModulePath)) return mainModulePath;
+  if (!argv1) return undefined;
+  const resolved = path.resolve(argv1);
+  return isFile(resolved) ? resolved : undefined;
+}
+
 function detectIsPackaged(): boolean {
   if (!process.versions.electron) return false;
   // Electron sets defaultApp only when started with a script path (`electron .`).
@@ -103,7 +118,18 @@ export const buildStateTool: ToolDefinition = {
     const electron = Boolean(process.versions.electron);
     const isPackaged = detectIsPackaged();
     const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-    const entryPath = electron && isDefaultApp() ? process.argv[1] : undefined;
+    const mainModule = (process as NodeJS.Process & { mainModule?: { filename?: string } })
+      .mainModule;
+    const entryPath =
+      electron && isDefaultApp()
+        ? pickDevEntry(process.argv[1], mainModule?.filename, (file) => {
+            try {
+              return statSync(file).isFile();
+            } catch {
+              return false;
+            }
+          })
+        : undefined;
     const report = describeBuildState({
       isPackaged,
       execPath: process.execPath,
