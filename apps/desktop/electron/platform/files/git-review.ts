@@ -12,7 +12,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   ChangeReviewFileStageResult,
@@ -190,6 +190,7 @@ async function readWorkingFile(
   root: string,
   path: string,
   maxBytes = MAX_CONTENT_BYTES,
+  reserve?: (bytes: number) => boolean,
 ): Promise<WorkingFile> {
   const absolute = safePath(root, path);
   // A replaced ancestor must not redirect a review read outside the checkout.
@@ -223,7 +224,7 @@ async function readWorkingFile(
         digest: "special-file",
         note: "Special file content is not supported.",
       };
-    if (before.size > maxBytes)
+    if (before.size > maxBytes || (!before.isSymbolicLink() && reserve && !reserve(before.size)))
       return {
         mode,
         digest: `large:${before.size}:${before.mtimeMs}:${before.ctimeMs}`,
@@ -235,6 +236,12 @@ async function readWorkingFile(
     const bytes = before.isSymbolicLink()
       ? Buffer.from(await readlink(absolute))
       : await readFile(absolute);
+    if (before.isSymbolicLink() && reserve && !reserve(bytes.length))
+      return {
+        mode,
+        digest: `omitted:${before.mtimeMs}:${before.ctimeMs}`,
+        note: "File content was omitted because review preparation reached its byte budget.",
+      };
     const after = await lstat(absolute);
     if (
       before.ino !== after.ino ||
@@ -471,17 +478,34 @@ export async function createGitReview(
       const counts = await workingLineCounts(checkoutPath, scope.kind, headOid, maxGitBytes);
       const files: GitReviewFile[] = [];
       let remainingBytes = MAX_PREPARATION_BYTES;
-      for (const entry of included) {
-        // Staged never shows the working tree, so it does not spend the read budget on it.
-        const working =
-          scope.kind === "staged"
-            ? undefined
-            : await readWorkingFile(
-                checkoutPath,
+      const workingFiles = new Map<string, WorkingFile>();
+      if (scope.kind !== "staged") {
+        // Reserve actual file sizes before reading. Eight concurrent reads share the
+        // same hard byte/deadline limits, including on slow Windows filesystems.
+        const reserve = (bytes: number) => {
+          if (bytes > remainingBytes) return false;
+          remainingBytes -= bytes;
+          return true;
+        };
+        for (let start = 0; start < included.length; start += 8) {
+          await Promise.all(
+            included.slice(start, start + 8).map(async (entry) => {
+              workingFiles.set(
                 entry.path,
-                Date.now() < deadline ? Math.min(remainingBytes, MAX_CONTENT_BYTES) : 0,
+                await readWorkingFile(
+                  checkoutPath,
+                  entry.path,
+                  Date.now() < deadline ? MAX_CONTENT_BYTES : 0,
+                  reserve,
+                ),
               );
-        remainingBytes -= working?.bytes?.length ?? 0;
+            }),
+          );
+        }
+      }
+      for (const entry of included) {
+        const working = workingFiles.get(entry.path);
+        workingFiles.delete(entry.path);
         const source: FileSource = {
           base: baseBlobs.get(entry.previousPath ?? entry.path)?.[0],
           index: indexBlobs.get(entry.path) ?? [],
@@ -963,7 +987,8 @@ async function readPatch(
   const scratch = await mkdtemp(join(tmpdir(), "pi-gui-review-"));
   try {
     const materialize = async (side: string, name: string, file: WorkingFile) => {
-      if (file.mode === "missing") return devNull;
+      // Git uses its portable /dev/null sentinel even on Windows, not Node's \\.\nul device path.
+      if (file.mode === "missing") return "/dev/null";
       const relative = `${side}/${name}`;
       const target = safePath(scratch, relative);
       await mkdir(dirname(target), { recursive: true });
@@ -992,7 +1017,7 @@ async function readPatch(
       notes.push("Binary file contents are not rendered; the patch reports whether they differ.");
     return { patch, coverage: notes.length ? partial(...notes) : COMPLETE };
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   }
 }
 

@@ -1,0 +1,471 @@
+import {
+  actionSignature,
+  significantAction,
+  targetIsCurrent,
+  verifyComputerExpectation,
+  visualChange,
+  type ComputerExpectation,
+} from "./computer-use-observation";
+import { setTimeout as delay } from "node:timers/promises";
+
+export interface ComputerTarget {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: "pigui" | "paint" | "browser" | "application";
+  readonly identity: string;
+  readonly app?: string;
+  readonly minimized?: boolean;
+}
+export interface ComputerObservation {
+  readonly target: ComputerTarget;
+  readonly geometry: string;
+  readonly width: number;
+  readonly height: number;
+  readonly image: string;
+  readonly elements: readonly unknown[];
+  readonly visual?: string;
+  readonly settled?: boolean;
+}
+export interface ComputerFrame extends ComputerObservation {
+  readonly id: string;
+}
+export interface ComputerAction {
+  readonly action: "click" | "drag" | "type" | "key" | "scroll";
+  readonly frame: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly points?: readonly { readonly x: number; readonly y: number }[];
+  readonly text?: string;
+  readonly key?: string;
+  readonly delta?: number;
+}
+export interface ComputerUseBackend {
+  list(owner: string, query?: string, targetId?: string): Promise<readonly ComputerTarget[]>;
+  prepare?(target: ComputerTarget): Promise<void>;
+  inspect(
+    target: ComputerTarget,
+    signal?: AbortSignal,
+    includeImage?: boolean,
+  ): Promise<ComputerObservation>;
+  sample?(target: ComputerTarget, signal: AbortSignal): Promise<ComputerObservation>;
+  perform(
+    target: ComputerTarget,
+    action: ComputerAction,
+    frame: ComputerFrame,
+    signal: AbortSignal,
+  ): Promise<void>;
+  show(target: ComputerTarget, observation: ComputerObservation): Promise<void>;
+  hide(): void;
+  waitUntilReady?(
+    target: ComputerTarget,
+    signal: AbortSignal,
+    action?: ComputerAction,
+    frame?: ComputerFrame,
+  ): Promise<void>;
+}
+export class ComputerUsePausedError extends Error {}
+interface Lease {
+  owner: string;
+  target: ComputerTarget;
+  abort: AbortController;
+  frame?: ComputerFrame;
+  unlink?: () => void;
+}
+interface RunBudget {
+  actions: number;
+  remaining: number;
+  since?: number;
+  timer?: ReturnType<typeof setTimeout>;
+  abortRun?: () => void;
+  history: string[];
+  verification?: { success: boolean; check: string };
+  expected?: ComputerExpectation;
+}
+export interface ComputerUseLimits {
+  maxActions?: number;
+  activeMs?: number;
+  now?: () => number;
+}
+class StaleComputerTargetError extends Error {}
+export class ComputerUsePermissionError extends Error {}
+
+/** Global input ownership; independent of Electron and model/provider implementations. */
+export class ComputerUseController {
+  private lease?: Lease;
+  private busy = false;
+  private sequence = 0;
+  private readonly stopped = new Map<string, string>();
+  private readonly budgets = new Map<string, RunBudget>();
+  constructor(
+    private readonly backend: ComputerUseBackend,
+    private readonly limits: ComputerUseLimits = {},
+  ) {}
+  get owner(): string | undefined {
+    return this.lease?.owner;
+  }
+  beginRun(owner: string, abortRun?: () => void): void {
+    const old = this.budgets.get(owner);
+    if (old?.timer) clearTimeout(old.timer);
+    this.stopped.delete(owner);
+    this.budgets.set(owner, {
+      actions: 0,
+      remaining: this.limits.activeMs ?? 600_000,
+      history: [],
+      abortRun,
+    });
+  }
+  endRun(owner: string): void {
+    this.stop("agent-ended", owner);
+    this.budgets.delete(owner);
+    this.stopped.delete(owner);
+  }
+  private budget(owner: string): RunBudget {
+    if (!this.budgets.has(owner)) this.beginRun(owner);
+    return this.budgets.get(owner)!;
+  }
+  setPaused(owner: string, paused: boolean): void {
+    const budget = this.budgets.get(owner);
+    if (!budget) return;
+    const now = (this.limits.now ?? Date.now)();
+    if (budget.timer) clearTimeout(budget.timer);
+    budget.timer = undefined;
+    if (budget.since !== undefined) budget.remaining -= Math.max(0, now - budget.since);
+    budget.since = undefined;
+    if (!paused && this.lease?.owner === owner) {
+      budget.since = now;
+      budget.timer = setTimeout(
+        () => this.exhaust(owner, "Computer Use active time budget exhausted."),
+        Math.max(0, budget.remaining),
+      );
+      budget.timer.unref?.();
+    }
+  }
+  private exhaust(owner: string, reason: string): void {
+    const budget = this.budgets.get(owner);
+    this.stop(reason, owner);
+    budget?.abortRun?.();
+  }
+  verification(owner: string): { success: boolean; check: string } | undefined {
+    return this.budgets.get(owner)?.verification;
+  }
+  list(owner: string, query?: string): Promise<readonly ComputerTarget[]> {
+    return this.backend.list(owner, query);
+  }
+
+  stop(reason: string, owner?: string): void {
+    const lease = this.lease;
+    if (!lease || (owner !== undefined && owner !== lease.owner)) return;
+    this.setPaused(lease.owner, true);
+    this.lease = undefined;
+    if (reason !== "released" && reason !== "finished") this.stopped.set(lease.owner, reason);
+    lease.abort.abort(reason);
+    lease.unlink?.();
+    this.backend.hide();
+  }
+
+  private current(owner: string): Lease {
+    if (!this.lease || this.lease.owner !== owner || this.lease.abort.signal.aborted)
+      throw new Error(
+        `Computer Use is stopped or this session does not own the selected window.${this.stopped.has(owner) ? ` Reason: ${this.stopped.get(owner)}` : ""}`,
+      );
+    return this.lease;
+  }
+
+  async start(
+    owner: string,
+    targetId: string,
+    approve: (target: ComputerTarget) => Promise<boolean>,
+    signal?: AbortSignal,
+  ): Promise<ComputerFrame> {
+    if (this.stopped.has(owner) || signal?.aborted)
+      throw new Error("Computer Use was stopped. Wait for a new user turn.");
+    if (this.busy || this.lease)
+      throw new Error("Another Computer Use operation owns input. Finish it first.");
+    this.busy = true;
+    try {
+      const target = (await this.backend.list(owner, undefined, targetId)).find(
+        (entry) => entry.id === targetId,
+      );
+      if (!target) throw new Error("Selected window is unavailable or not allowed.");
+      if (signal?.aborted) throw new Error("Computer Use was stopped.");
+      this.budget(owner);
+      const lease: Lease = { owner, target, abort: new AbortController() };
+      this.lease = lease;
+      const onAbort = () => this.stop("abort", owner);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      lease.unlink = () => signal?.removeEventListener("abort", onAbort);
+      if (!(await approve(target)))
+        throw new Error("Window access declined. Do not retry without a new user request.");
+      this.current(owner);
+      this.setPaused(owner, false);
+      await this.backend.prepare?.(target);
+      this.current(owner);
+      const frame = await this.capture(lease);
+      await this.backend.show(target, frame);
+      this.current(owner);
+      return frame;
+    } catch (error) {
+      this.stop("start-failed", owner);
+      this.backend.hide();
+      throw error;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async capture(lease: Lease): Promise<ComputerFrame> {
+    let settled = true;
+    if (this.backend.sample) {
+      let before = await this.backend.sample(lease.target, lease.abort.signal);
+      const deadline = performance.now() + 2000;
+      let stable = 0;
+      settled = false;
+      for (let i = 0; i < 12 && performance.now() < deadline; i++) {
+        await delay(80, undefined, { signal: lease.abort.signal });
+        this.current(lease.owner);
+        const next = await this.backend.sample(lease.target, lease.abort.signal);
+        stable =
+          next.geometry === before.geometry &&
+          visualChange(next.visual ?? next.image, before.visual ?? before.image) <= 0.08
+            ? stable + 1
+            : 0;
+        if (stable >= 2) {
+          settled = true;
+          break;
+        }
+        before = next;
+      }
+    }
+    const observation = await this.backend.inspect(lease.target, lease.abort.signal);
+    this.current(lease.owner);
+    if (observation.target.identity !== lease.target.identity)
+      throw new Error("Window identity changed; Computer Use must stop.");
+    if (
+      !Number.isFinite(observation.width) ||
+      observation.width < 1 ||
+      observation.width > 4096 ||
+      !Number.isFinite(observation.height) ||
+      observation.height < 1 ||
+      observation.height > 4096
+    )
+      throw new Error("Invalid window image dimensions.");
+    const frame = { ...observation, settled, id: String(++this.sequence) };
+    lease.frame = frame;
+    return frame;
+  }
+
+  async observe(owner: string): Promise<ComputerFrame> {
+    if (this.busy) throw new Error("Computer Use operation is still pending.");
+    const lease = this.current(owner);
+    this.busy = true;
+    try {
+      await this.backend.waitUntilReady?.(lease.target, lease.abort.signal);
+      this.current(owner);
+      return await this.capture(lease);
+    } catch (error) {
+      if (!(error instanceof ComputerUsePausedError)) this.stop("observation-failed", owner);
+      throw error;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async verify(
+    owner: string,
+    expected: ComputerExpectation,
+  ): Promise<{ frame: ComputerFrame; verification: { success: boolean; check: string } }> {
+    let frame = await this.observe(owner);
+    let verification = verifyComputerExpectation(frame, expected);
+    const deadline = performance.now() + 2000;
+    for (let i = 0; !verification.success && i < 4 && performance.now() < deadline; i++) {
+      await delay(120, undefined, { signal: this.current(owner).abort.signal });
+      frame = await this.observe(owner);
+      verification = verifyComputerExpectation(frame, expected);
+    }
+    this.budget(owner).verification = verification;
+    this.budget(owner).expected = { ...expected };
+    return { frame, verification };
+  }
+  async finish(
+    owner: string,
+  ): Promise<{ frame: ComputerFrame; verification: { success: boolean; check: string } }> {
+    const frame = await this.observe(owner);
+    const expected = this.budget(owner).expected;
+    const verification = expected
+      ? verifyComputerExpectation(frame, expected)
+      : { success: false, check: "GUI result unverified: no exact condition was checked." };
+    this.stop("finished", owner);
+    return { frame, verification };
+  }
+  async act(
+    owner: string,
+    action: ComputerAction,
+    approve?: (description: string, signal: AbortSignal) => Promise<boolean>,
+  ): Promise<ComputerFrame> {
+    if (this.busy) throw new Error("Computer Use operation is still pending.");
+    const lease = this.current(owner);
+    const frame = lease.frame;
+    if (!frame || action.frame !== frame.id)
+      throw new Error("Stale frame. Observe the selected window again.");
+    validateComputerAction(action, frame);
+    const budget = this.budget(owner);
+    if (budget.actions >= (this.limits.maxActions ?? 120) || budget.remaining <= 0) {
+      const reason = "Computer Use action/time budget exhausted.";
+      this.exhaust(owner, reason);
+      throw new Error(reason);
+    }
+    this.busy = true;
+    try {
+      await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+      this.current(owner);
+      let now = await this.backend.inspect(lease.target, lease.abort.signal, false);
+      this.current(owner);
+      if (now.target.identity !== lease.target.identity)
+        throw new Error("Window identity changed.");
+      if (
+        now.geometry !== frame.geometry ||
+        now.width !== frame.width ||
+        now.height !== frame.height
+      ) {
+        lease.frame = undefined;
+        throw new StaleComputerTargetError(
+          "Window geometry changed. Observe again before using coordinates.",
+        );
+      }
+      if (!targetIsCurrent(frame, now, action)) {
+        lease.frame = undefined;
+        throw new StaleComputerTargetError(
+          "Window content/target changed. Observe again before input.",
+        );
+      }
+      const signature = actionSignature(now, action);
+      if (budget.history.filter((s) => s === signature).length >= 3) {
+        this.stop("No GUI progress: repeated action or short cycle.", owner);
+        throw new Error(
+          "No GUI progress: repeated action or short cycle. Report the unfinished result.",
+        );
+      }
+      const risk = significantAction(now, action);
+      if (risk) {
+        this.setPaused(owner, true);
+        let allowed = false;
+        try {
+          allowed = Boolean(await approve?.(risk, lease.abort.signal));
+        } finally {
+          if (this.lease === lease) this.setPaused(owner, false);
+        }
+        this.current(owner);
+        if (!allowed)
+          throw new ComputerUsePermissionError(
+            "Significant window action declined. Do not retry via another tool.",
+          );
+        await this.backend.prepare?.(lease.target);
+        await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+        now = await this.backend.inspect(lease.target, lease.abort.signal, false);
+        this.current(owner);
+        if (now.geometry !== frame.geometry || !targetIsCurrent(frame, now, action)) {
+          lease.frame = undefined;
+          throw new StaleComputerTargetError(
+            "Window target changed during approval. Observe again.",
+          );
+        }
+      }
+      budget.actions++;
+      budget.verification = undefined;
+      budget.expected = undefined;
+      budget.history.push(signature);
+      if (budget.history.length > 32) budget.history.shift();
+      lease.frame = undefined;
+      await this.backend.perform(lease.target, action, frame, lease.abort.signal);
+      this.current(owner);
+      return await this.capture(lease);
+    } catch (error) {
+      // Geometry changes are recoverable by observing; failures during input are not replayed.
+      if (
+        !(error instanceof ComputerUsePausedError) &&
+        !(error instanceof StaleComputerTargetError)
+      )
+        this.stop("input-failed", owner);
+      throw error;
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+export const COMPUTER_KEYS = [
+  "Enter",
+  "Tab",
+  "Backspace",
+  "Delete",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Space",
+  "Ctrl+A",
+  "Ctrl+Z",
+  "Ctrl+Y",
+  "Ctrl+L",
+  "Ctrl+T",
+] as const;
+
+export function validateComputerAction(action: ComputerAction, frame: ComputerFrame): void {
+  const point = (x: unknown, y: unknown) => {
+    if (
+      typeof x !== "number" ||
+      typeof y !== "number" ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      x < 0 ||
+      y < 0 ||
+      x >= frame.width ||
+      y >= frame.height
+    )
+      throw new Error("Coordinates must be inside the selected window image.");
+  };
+  switch (action.action) {
+    case "click":
+      point(action.x, action.y);
+      break;
+    case "drag":
+      if (!Array.isArray(action.points) || action.points.length < 2 || action.points.length > 256)
+        throw new Error("A drag requires 2–256 points.");
+      for (const p of action.points as readonly unknown[]) {
+        if (!p || typeof p !== "object" || !("x" in p) || !("y" in p))
+          throw new Error("Invalid stroke point.");
+        point(p.x, p.y);
+      }
+      break;
+    case "type":
+      if (
+        typeof action.text !== "string" ||
+        !action.text.length ||
+        action.text.length > 1000 ||
+        /[\x00-\x08\x0b-\x1f]/.test(action.text)
+      )
+        throw new Error("Text must contain 1–1000 printable characters.");
+      break;
+    case "key":
+      if (["Ctrl+L", "Ctrl+T"].includes(action.key ?? "") && frame.target.kind !== "browser")
+        throw new Error("Navigation shortcuts require a selected browser window.");
+      if (!(COMPUTER_KEYS as readonly string[]).includes(action.key ?? ""))
+        throw new Error("Unsupported key. OS shortcuts and Escape are reserved.");
+      break;
+    case "scroll":
+      point(action.x, action.y);
+      if (
+        typeof action.delta !== "number" ||
+        !Number.isFinite(action.delta) ||
+        Math.abs(action.delta) > 1200
+      )
+        throw new Error("Scroll delta must be between -1200 and 1200.");
+      break;
+    default:
+      throw new Error("Unknown Computer Use action.");
+  }
+}

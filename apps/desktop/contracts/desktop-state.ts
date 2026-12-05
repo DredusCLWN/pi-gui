@@ -1,9 +1,11 @@
 import type {
+  AgentPermissionMode,
   ExtensionFlagValues,
   HostUiRequest,
   SessionConfig,
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
+export type { AgentPermissionMode } from "@pi-gui/session-driver";
 import type {
   ModelSettingsSnapshot,
   RuntimeCommandRecord,
@@ -25,6 +27,8 @@ export type {
   UpdateScheduledTaskInput,
 } from "./scheduled-tasks";
 
+import type { ProjectRecord } from "./projects";
+
 export type AppView = "threads" | "new-thread" | "scheduled" | "skills" | "extensions" | "settings";
 export type WorkspaceKind = "primary" | "worktree";
 export type WorktreeStatus = "ready" | "missing" | "error";
@@ -42,10 +46,10 @@ export const themePresetIds = [
 ] as const;
 export type ThemePresetId = (typeof themePresetIds)[number];
 export type ModelSettingsScopeMode = "app-global" | "per-repo";
-export type ThreadGrouping = "time" | "workspace";
+export type ThreadGrouping = "projects" | "time" | "workspace";
 
 export function isThreadGrouping(value: unknown): value is ThreadGrouping {
-  return value === "time" || value === "workspace";
+  return value === "projects" || value === "time" || value === "workspace";
 }
 
 export function isThemeMode(value: unknown): value is ThemeMode {
@@ -68,6 +72,7 @@ export interface NotificationPreferences {
   readonly backgroundCompletion: boolean;
   readonly backgroundFailure: boolean;
   readonly attentionNeeded: boolean;
+  readonly soundVolume?: number;
 }
 
 export interface ComposerImageAttachment {
@@ -469,6 +474,7 @@ export interface StartupDiagnostic {
 
 export interface DesktopAppState {
   readonly workspaces: readonly WorkspaceRecord[];
+  readonly projects: readonly ProjectRecord[];
   readonly worktreesByWorkspace: Readonly<Record<string, readonly WorktreeRecord[]>>;
   readonly selectedWorkspaceId: string;
   readonly selectedSessionId: string;
@@ -506,6 +512,7 @@ export interface DesktopAppState {
   readonly pinnedSessionOrder: readonly string[];
   readonly workspaceOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
+  readonly agentPermissionMode: AgentPermissionMode;
   readonly globalModelSettings: ModelSettingsSnapshot;
   readonly themeMode: ThemeMode;
   readonly themePresetId: ThemePresetId;
@@ -532,6 +539,7 @@ export interface WorkspaceSessionTarget {
 export function createEmptyDesktopAppState(): DesktopAppState {
   return {
     workspaces: [],
+    projects: [],
     worktreesByWorkspace: {},
     selectedWorkspaceId: "",
     selectedSessionId: "",
@@ -563,13 +571,14 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     pinnedSessionOrder: [],
     workspaceOrder: [],
     modelSettingsScopeMode: "app-global",
+    agentPermissionMode: "ask",
     globalModelSettings: {
       enabledModelPatterns: [],
     },
-    themeMode: "system",
-    themePresetId: "default",
+    themeMode: "dark",
+    themePresetId: "vscode",
     sidebarCollapsed: false,
-    threadGrouping: "time",
+    threadGrouping: "projects",
     collapsedWorkspaceIds: [],
     enableTransparency: false,
     startupDiagnostics: [],

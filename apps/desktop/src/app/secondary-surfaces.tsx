@@ -25,6 +25,7 @@ import { SettingsSelect } from "../features/settings/settings-controls";
 import type { McpSettingsActions } from "../features/settings/settings-mcp-section";
 import { useTranslation } from "../i18n";
 import { SecondarySurface } from "./secondary-surface";
+import { showActionFeedback } from "../ui/action-feedback";
 
 interface SecondarySurfacesProps {
   readonly api: NonNullable<typeof window.piApp>;
@@ -123,15 +124,30 @@ export function SecondarySurfaces({
     });
   }, [activeView, refreshNotificationPermissionStatus, settingsSection]);
 
+  const saveSetting = (action: () => Promise<DesktopAppState>) =>
+    updateSnapshot(setSnapshot, action).then(
+      (state) => {
+        showActionFeedback(
+          state.lastError ? "Could not save changes. Try again." : "Changes saved",
+          state.lastError ? "error" : "success",
+        );
+        return state;
+      },
+      (error: unknown) => {
+        showActionFeedback("Could not save changes. Try again.", "error");
+        throw error;
+      },
+    );
+
   const handleSetDefaultModel = (provider: string, modelId: string) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setDefaultModel(settingsWorkspace.id, provider, modelId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setDefaultModel failed", error);
-    });
+    void saveSetting(() => api.setDefaultModel(settingsWorkspace.id, provider, modelId)).catch(
+      (error: unknown) => {
+        console.error("[renderer] setDefaultModel failed", error);
+      },
+    );
   };
 
   const handleSetThinkingLevel = (
@@ -140,63 +156,79 @@ export function SecondarySurfaces({
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setDefaultThinkingLevel(settingsWorkspace.id, thinkingLevel),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setDefaultThinkingLevel failed", error);
-    });
+    void saveSetting(() => api.setDefaultThinkingLevel(settingsWorkspace.id, thinkingLevel)).catch(
+      (error: unknown) => {
+        console.error("[renderer] setDefaultThinkingLevel failed", error);
+      },
+    );
   };
 
   const handleToggleSkillCommands = (enabled: boolean) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setEnableSkillCommands(settingsWorkspace.id, enabled),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setEnableSkillCommands failed", error);
-    });
+    void saveSetting(() => api.setEnableSkillCommands(settingsWorkspace.id, enabled)).catch(
+      (error: unknown) => {
+        console.error("[renderer] setEnableSkillCommands failed", error);
+      },
+    );
   };
 
   const handleSetScopedModelPatterns = (patterns: readonly string[]) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.setScopedModelPatterns(settingsWorkspace.id, patterns),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setScopedModelPatterns failed", error);
-    });
-  };
-
-  const handleSetModelSettingsScopeMode = (mode: "app-global" | "per-repo") => {
-    void updateSnapshot(setSnapshot, () => api.setModelSettingsScopeMode(mode)).catch(
+    void saveSetting(() => api.setScopedModelPatterns(settingsWorkspace.id, patterns)).catch(
       (error: unknown) => {
-        console.error("[renderer] setModelSettingsScopeMode failed", error);
+        console.error("[renderer] setScopedModelPatterns failed", error);
       },
     );
   };
 
+  const handleSetModelSettingsScopeMode = (mode: "app-global" | "per-repo") => {
+    void saveSetting(() => api.setModelSettingsScopeMode(mode)).catch((error: unknown) => {
+      console.error("[renderer] setModelSettingsScopeMode failed", error);
+    });
+  };
+
+  // Login/logout progress or failure stays inside the provider card (design.md matrix).
+  const [providerAction, setProviderAction] = useState<{
+    providerId: string;
+    phase: "busy" | "error";
+    message?: string;
+  } | null>(null);
   const handleLoginProvider = (providerId: string) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.loginProvider(settingsWorkspace.id, providerId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] loginProvider failed", error);
-    });
+    setProviderAction({ providerId, phase: "busy", message: "Connecting…" });
+    void updateSnapshot(setSnapshot, () => api.loginProvider(settingsWorkspace.id, providerId))
+      .then(() => setProviderAction(null))
+      .catch((error: unknown) => {
+        console.error("[renderer] loginProvider failed", error);
+        setProviderAction({
+          providerId,
+          phase: "error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
   };
 
   const handleLogoutProvider = (providerId: string) => {
     if (!settingsWorkspace) {
       return;
     }
-    void updateSnapshot(setSnapshot, () =>
-      api.logoutProvider(settingsWorkspace.id, providerId),
-    ).catch((error: unknown) => {
-      console.error("[renderer] logoutProvider failed", error);
-    });
+    setProviderAction({ providerId, phase: "busy", message: "Signing out…" });
+    void updateSnapshot(setSnapshot, () => api.logoutProvider(settingsWorkspace.id, providerId))
+      .then(() => setProviderAction(null))
+      .catch((error: unknown) => {
+        console.error("[renderer] logoutProvider failed", error);
+        setProviderAction({
+          providerId,
+          phase: "error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
   };
 
   const handleSetProviderApiKey = async (
@@ -287,15 +319,27 @@ export function SecondarySurfaces({
     });
   };
 
+  // Toggle failures stay next to the switch (design.md matrix).
+  const [extensionToggleError, setExtensionToggleError] = useState<{
+    filePath: string;
+    message: string;
+  } | null>(null);
   const handleToggleExtension = (filePath: string, enabled: boolean) => {
     if (!extensionsWorkspace) {
       return;
     }
+    setExtensionToggleError(null);
     void updateSnapshot(setSnapshot, () =>
       api.setExtensionEnabled(extensionsWorkspace.id, filePath, enabled),
-    ).catch((error: unknown) => {
-      console.error("[renderer] setExtensionEnabled failed", error);
-    });
+    )
+      .then(() => setExtensionToggleError(null))
+      .catch((error: unknown) => {
+        console.error("[renderer] setExtensionEnabled failed", error);
+        setExtensionToggleError({
+          filePath,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
   };
 
   const handleOpenExtensionFolder = (filePath: string) => {
@@ -307,36 +351,18 @@ export function SecondarySurfaces({
     });
   };
 
-  const handleSetThemeMode = (mode: "system" | "light" | "dark") => {
-    void updateSnapshot(setSnapshot, () => api.setThemeMode(mode)).catch((error: unknown) => {
-      console.error("[renderer] setThemeMode failed", error);
-    });
-  };
-
-  const handleSetThemePresetId = (presetId: DesktopAppState["themePresetId"]) => {
-    void updateSnapshot(setSnapshot, () => api.setThemePresetId(presetId)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setThemePresetId failed", error);
-      },
-    );
-  };
-
   const handleSetNotificationPreferences = (
     preferences: Partial<DesktopAppState["notificationPreferences"]>,
   ) => {
-    void updateSnapshot(setSnapshot, () => api.setNotificationPreferences(preferences)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setNotificationPreferences failed", error);
-      },
-    );
+    void saveSetting(() => api.setNotificationPreferences(preferences)).catch((error: unknown) => {
+      console.error("[renderer] setNotificationPreferences failed", error);
+    });
   };
 
   const handleSetIntegratedTerminalShell = (shellPath: string) => {
-    void updateSnapshot(setSnapshot, () => api.setIntegratedTerminalShell(shellPath)).catch(
-      (error: unknown) => {
-        console.error("[renderer] setIntegratedTerminalShell failed", error);
-      },
-    );
+    void saveSetting(() => api.setIntegratedTerminalShell(shellPath)).catch((error: unknown) => {
+      console.error("[renderer] setIntegratedTerminalShell failed", error);
+    });
   };
 
   const handleRequestNotificationPermission = () => {
@@ -432,6 +458,7 @@ export function SecondarySurfaces({
           }}
           onSelectTab={onSelectView}
           onToggleExtension={handleToggleExtension}
+          toggleError={extensionToggleError}
           onToggleSkill={handleToggleSkill}
           onTryCommand={onTrySkill}
         />
@@ -459,10 +486,8 @@ export function SecondarySurfaces({
           notificationPermissionPending={notificationPermissionPending}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
           integratedTerminalShell={snapshot.integratedTerminalShell}
-          themeMode={snapshot.themeMode}
-          themePresetId={snapshot.themePresetId}
-          enableTransparency={snapshot.enableTransparency}
           onLoginProvider={handleLoginProvider}
+          providerAction={providerAction ?? undefined}
           onSelectSection={onSelectSettingsSection}
           onLogoutProvider={handleLogoutProvider}
           onSetProviderApiKey={handleSetProviderApiKey}
@@ -471,23 +496,20 @@ export function SecondarySurfaces({
           onDeleteCustomProvider={handleDeleteCustomProvider}
           onSetModelSettingsScopeMode={handleSetModelSettingsScopeMode}
           onSetDefaultModel={handleSetDefaultModel}
+          onRefreshModels={async () => {
+            const state = await updateSnapshot(setSnapshot, () =>
+              api.refreshRuntime(settingsWorkspace?.id, true),
+            );
+            if (state.lastError) throw new Error(state.lastError);
+          }}
           onSetNotificationPreferences={handleSetNotificationPreferences}
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
           onRequestNotificationPermission={handleRequestNotificationPermission}
           onOpenSystemNotificationSettings={handleOpenSystemNotificationSettings}
           onSetScopedModelPatterns={handleSetScopedModelPatterns}
-          onSetThemeMode={handleSetThemeMode}
-          onSetThemePresetId={handleSetThemePresetId}
           onSetThinkingLevel={handleSetThinkingLevel}
           onToggleSkillCommands={handleToggleSkillCommands}
           mcpActions={mcpActions}
-          onSetEnableTransparency={(enabled) => {
-            void updateSnapshot(setSnapshot, () => api.setEnableTransparency(enabled)).catch(
-              (error: unknown) => {
-                console.error("[renderer] setEnableTransparency failed", error);
-              },
-            );
-          }}
         />
       )}
     </SecondarySurface>

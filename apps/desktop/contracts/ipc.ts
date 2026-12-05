@@ -51,6 +51,9 @@ import type {
   CreateScheduledTaskInput,
   UpdateScheduledTaskInput,
 } from "./desktop-state";
+import type { CreateProjectInput, RenameProjectInput, SetProjectFoldersInput } from "./projects";
+import type { AgentTestRequest, AgentTestReply } from "./agent-test";
+import type { UsageStatsSnapshot } from "./usage-stats";
 
 export type DesktopNotificationPermissionStatus =
   "granted" | "denied" | "default" | "unsupported" | "unknown";
@@ -108,6 +111,7 @@ export type NewMcpServerInput = { readonly name: string; readonly description?: 
 );
 
 export const desktopIpc = {
+  agentTest: "pi-gui:agent-test",
   extensionViewOpenFile: "pi-gui:extension-view-open-file",
   listExtensionViews: "pi-gui:list-extension-views",
   openExtensionView: "pi-gui:open-extension-view",
@@ -129,6 +133,12 @@ export const desktopIpc = {
   clipboardImagePasted: "pi-gui:clipboard-image-pasted",
   addWorkspacePath: "pi-gui:add-workspace-path",
   pickWorkspace: "pi-gui:pick-workspace",
+  createProject: "pi-gui:create-project",
+  deleteProject: "pi-gui:delete-project",
+  renameProject: "pi-gui:rename-project",
+  setProjectPinned: "pi-gui:set-project-pinned",
+  setProjectFolders: "pi-gui:set-project-folders",
+  pickFolder: "pi-gui:pick-folder",
   selectWorkspace: "pi-gui:select-workspace",
   renameWorkspace: "pi-gui:rename-workspace",
   removeWorkspace: "pi-gui:remove-workspace",
@@ -145,6 +155,7 @@ export const desktopIpc = {
   syncCurrentWorkspace: "pi-gui:sync-current-workspace",
   selectSession: "pi-gui:select-session",
   renameSession: "pi-gui:rename-session",
+  trashSession: "pi-gui:trash-session",
   archiveSession: "pi-gui:archive-session",
   unarchiveSession: "pi-gui:unarchive-session",
   markSessionRead: "pi-gui:mark-session-read",
@@ -165,6 +176,7 @@ export const desktopIpc = {
   setWorkspaceCollapsed: "pi-gui:set-workspace-collapsed",
   refreshRuntime: "pi-gui:refresh-runtime",
   setModelSettingsScopeMode: "pi-gui:set-model-settings-scope-mode",
+  setAgentPermissionMode: "pi-gui:set-agent-permission-mode",
   setDefaultModel: "pi-gui:set-default-model",
   setDefaultThinkingLevel: "pi-gui:set-default-thinking-level",
   setSessionModel: "pi-gui:set-session-model",
@@ -242,6 +254,15 @@ export const desktopIpc = {
   themeChanged: "pi-gui:theme-changed",
   windowFocused: "pi-gui:window-focused",
   ping: "app:ping",
+  readMemoryUsage: "app:read-memory-usage",
+  readUsageStats: "app:read-usage-stats",
+  saveDiagnosticReport: "app:save-diagnostic-report",
+  getNotificationSound: "app:get-notification-sound",
+  chooseNotificationSound: "app:choose-notification-sound",
+  resetNotificationSound: "app:reset-notification-sound",
+  notificationSound: "app:notification-sound",
+  getModelRamLimits: "app:get-model-ram-limits",
+  setModelRamLimit: "app:set-model-ram-limit",
   openExternal: "app:open-external",
   relaunchApplication: "pi-gui:relaunch-application",
 } as const;
@@ -423,6 +444,7 @@ export type ChangedFilesResult =
     };
 
 export interface WorkspaceFilePreview {
+  readonly directory?: boolean;
   readonly path: string;
   readonly content: string;
   readonly truncated: boolean;
@@ -720,12 +742,27 @@ export function isCloseFocusedSurfaceShortcut(input: {
  */
 export const drawWindowControlsArgument = "--pi-draw-window-controls";
 
+export const localOnlyArgument = "--pi-local-only";
+
 export interface PiDesktopApi {
+  agentTest(request: AgentTestRequest): Promise<AgentTestReply>;
+  readonly localOnly: boolean;
   platform: NodeJS.Platform;
   /** True when the window has no native title bar and the app draws its own. */
   drawsWindowControls: boolean;
   versions: NodeJS.ProcessVersions;
   ping(): Promise<string>;
+  readMemoryUsage(): Promise<DesktopMemoryUsage>;
+  readUsageStats(): Promise<UsageStatsSnapshot>;
+  saveDiagnosticReport(json: string): Promise<boolean>;
+  getNotificationSound(): Promise<NotificationSoundClip>;
+  chooseNotificationSound(): Promise<NotificationSoundClip | undefined>;
+  resetNotificationSound(): Promise<NotificationSoundClip>;
+  onNotificationSound(
+    callback: (sound: NotificationSoundClip & { readonly volume: number }) => void,
+  ): () => void;
+  getModelRamLimits(): Promise<Record<string, number>>;
+  setModelRamLimit(modelId: string, limit: number | null): Promise<void>;
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
@@ -739,6 +776,12 @@ export interface PiDesktopApi {
   onClipboardImagePasted(listener: (result: ClipboardImageRead) => void): () => void;
   getPathForFile(file: File): string;
   addWorkspacePath(path: string): Promise<DesktopAppState>;
+  createProject(input: CreateProjectInput): Promise<DesktopAppState>;
+  deleteProject(projectId: string, deleteChats?: boolean): Promise<DesktopAppState>;
+  setProjectPinned(projectId: string, pinned: boolean): Promise<DesktopAppState>;
+  renameProject(input: RenameProjectInput): Promise<DesktopAppState>;
+  setProjectFolders(input: SetProjectFoldersInput): Promise<DesktopAppState>;
+  pickFolder(): Promise<string | undefined>;
   pickWorkspace(): Promise<DesktopAppState>;
   selectWorkspace(workspaceId: string): Promise<DesktopAppState>;
   renameWorkspace(workspaceId: string, displayName: string): Promise<DesktopAppState>;
@@ -756,6 +799,7 @@ export interface PiDesktopApi {
   syncCurrentWorkspace(): Promise<DesktopAppState>;
   selectSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   renameSession(target: WorkspaceSessionTarget, title: string): Promise<DesktopAppState>;
+  trashSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   markSessionRead(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -774,8 +818,9 @@ export interface PiDesktopApi {
   setSidebarCollapsed(collapsed: boolean): Promise<DesktopAppState>;
   setThreadGrouping(grouping: ThreadGrouping): Promise<DesktopAppState>;
   setWorkspaceCollapsed(workspaceId: string, collapsed: boolean): Promise<DesktopAppState>;
-  refreshRuntime(workspaceId?: string): Promise<DesktopAppState>;
+  refreshRuntime(workspaceId?: string, discoverLocalModels?: boolean): Promise<DesktopAppState>;
   setModelSettingsScopeMode(mode: ModelSettingsScopeMode): Promise<DesktopAppState>;
+  setAgentPermissionMode(mode: DesktopAppState["agentPermissionMode"]): Promise<DesktopAppState>;
   setDefaultModel(workspaceId: string, provider: string, modelId: string): Promise<DesktopAppState>;
   setDefaultThinkingLevel(
     workspaceId: string,
@@ -939,4 +984,16 @@ export interface PiDesktopApi {
   /** The window came back to the foreground, so outside changes (edits, git) may need rereading. */
   onWindowFocused(listener: () => void): () => void;
   relaunchApplication(): Promise<void>;
+}
+
+export interface DesktopMemoryUsage {
+  readonly systemTotalBytes: number;
+  readonly systemUsedBytes: number;
+  readonly llamaServerPrivateWorkingSetBytes: number | undefined;
+  readonly strataPrivateWorkingSetBytes?: number;
+}
+
+export interface NotificationSoundClip {
+  readonly name?: string;
+  readonly dataUrl: string;
 }

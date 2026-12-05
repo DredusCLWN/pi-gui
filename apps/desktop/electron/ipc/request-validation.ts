@@ -4,6 +4,11 @@ import {
   type HostUiResponse,
 } from "@pi-gui/session-driver";
 import type { ExtensionActionRequest } from "../../contracts/extension-actions";
+import type {
+  CreateProjectInput,
+  RenameProjectInput,
+  SetProjectFoldersInput,
+} from "../../contracts/projects";
 import type { NavigateSessionTreeOptions } from "@pi-gui/session-driver/types";
 import type { RuntimeSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -71,6 +76,13 @@ export function expectString(value: unknown, name: string): string {
     throw new TypeError(`${name} must be a string`);
   }
   return value;
+}
+
+function expectInputRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Expected an object payload");
+  }
+  return value as Record<string, unknown>;
 }
 
 export function expectNonEmptyString(value: unknown, name: string): string {
@@ -327,6 +339,13 @@ export function expectNotificationPreferences(value: unknown): Partial<Notificat
       preferences = { ...preferences, [key]: expectBoolean(record[key], `preferences.${key}`) };
     }
   }
+  if (Object.hasOwn(record, "soundVolume")) {
+    const volume = record.soundVolume;
+    if (typeof volume !== "number" || !Number.isFinite(volume) || volume < 0 || volume > 1) {
+      throw new TypeError("Sound volume must be between 0 and 1.");
+    }
+    preferences = { ...preferences, soundVolume: volume };
+  }
   return preferences;
 }
 
@@ -422,6 +441,10 @@ export function expectNavigateSessionTreeOptions(value: unknown): NavigateSessio
   const record = expectRecord(value, "options");
   return {
     summarize: expectOptionalBoolean(record.summarize, "options.summarize"),
+    sourceMessageIndex: expectOptionalNonNegativeInteger(
+      record.sourceMessageIndex,
+      "options.sourceMessageIndex",
+    ),
     customInstructions: expectOptionalString(
       record.customInstructions,
       "options.customInstructions",
@@ -545,4 +568,38 @@ export function expectExtensionActionRequest(raw: unknown): ExtensionActionReque
   const action = parseExtensionAction(input.action);
   if (!action) throw new Error("pi-gui does not support this button's action");
   return { target: expectSessionTarget(input.target), action };
+}
+
+export function decodeCreateProjectInput(value: unknown): CreateProjectInput {
+  const record = expectInputRecord(value);
+  if (!Array.isArray(record.folderPaths) || record.folderPaths.length === 0) {
+    throw new Error("input.folderPaths must contain at least one folder");
+  }
+  return {
+    ...(typeof record.name === "string" ? { name: record.name } : {}),
+    folderPaths: record.folderPaths.map((entry) =>
+      expectNonEmptyString(entry, "input.folderPaths[]"),
+    ),
+  };
+}
+
+export function decodeRenameProjectInput(value: unknown): RenameProjectInput {
+  const record = expectInputRecord(value);
+  return {
+    projectId: expectNonEmptyString(record.projectId, "input.projectId"),
+    name: expectNonEmptyString(record.name, "input.name"),
+  };
+}
+
+export function decodeSetProjectFoldersInput(value: unknown): SetProjectFoldersInput {
+  const record = expectInputRecord(value);
+  if (!Array.isArray(record.folderPaths) || record.folderPaths.length === 0) {
+    throw new Error("input.folderPaths must contain at least one folder");
+  }
+  return {
+    projectId: expectNonEmptyString(record.projectId, "input.projectId"),
+    folderPaths: record.folderPaths.map((entry) =>
+      expectNonEmptyString(entry, "input.folderPaths[]"),
+    ),
+  };
 }

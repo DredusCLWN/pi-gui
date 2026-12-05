@@ -8,6 +8,7 @@ import {
   expectMcpServerScope,
   expectModelSettingsScopeMode,
   expectNewMcpServerInput,
+  expectNavigateSessionTreeOptions,
   expectNotificationPreferences,
   expectOptionalDeliverOptions,
   expectSessionTarget,
@@ -19,6 +20,18 @@ import {
   expectThemePresetId,
   expectThinkingLevel,
 } from "../../electron/ipc/request-validation";
+
+test("tree replay preserves a validated rendered user-message index", () => {
+  expect(
+    expectNavigateSessionTreeOptions({ summarize: false, sourceMessageIndex: 0 })
+      .sourceMessageIndex,
+  ).toBe(0);
+  for (const sourceMessageIndex of [-1, 0.5, "0", Number.NaN]) {
+    expect(() => expectNavigateSessionTreeOptions({ sourceMessageIndex })).toThrow(
+      /non-negative integer/,
+    );
+  }
+});
 
 test("IPC request validation returns a fresh trusted session target", () => {
   const request = { workspaceId: " workspace-a ", sessionId: " session-a " };

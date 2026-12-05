@@ -16,7 +16,14 @@ import type {
 } from "../../../contracts/review";
 import { isWorkingReviewScope, reviewStageActions } from "../../../contracts/review";
 import { InlineDiff } from "../../ui/diff-inline";
-import { ChevronDownIcon, FileIcon, MoreIcon, RefreshIcon, SidePanelIcon } from "../../ui/icons";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  FileIcon,
+  MoreIcon,
+  RefreshIcon,
+  SidePanelIcon,
+} from "../../ui/icons";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 import { formatPathForDisplay, ReviewFileTree, reviewTreeOrder } from "./review-file-tree";
 import { ReviewMenu } from "./review-menu";
@@ -533,6 +540,7 @@ export function DiffPanel({
         <div className="diff-panel__viewer review-panel__viewer">
           {loading || !result ? (
             <div className="diff-panel__empty" role="status">
+              <RefreshIcon />
               Loading comparison…
             </div>
           ) : result.state !== "available" ? (
@@ -547,7 +555,8 @@ export function DiffPanel({
               </button>
             </div>
           ) : result.files.length === 0 ? (
-            <div className="diff-panel__empty">
+            <div className="diff-panel__empty" role="status">
+              <CheckIcon />
               {result.coverage.state === "partial"
                 ? "No changes in the captured files."
                 : "No changes"}

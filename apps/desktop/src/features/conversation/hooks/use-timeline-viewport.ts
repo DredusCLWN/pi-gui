@@ -287,7 +287,7 @@ export function useTimelineViewport({
     // The Working line is always last while a run goes; new activity is the content above it.
     const contentCount = rows.at(-1)?.kind === "working" ? rows.length - 1 : rows.length;
     const last = rows[contentCount - 1];
-    const marker = `${contentCount}:${last?.id ?? ""}:${last?.kind === "message" ? last.text.length : last?.kind === "tool" ? last.status : ""}`;
+    const marker = `${contentCount}:${last?.id ?? ""}:${last?.kind === "message" ? last.text.length : last?.kind === "tool" ? last.status : last?.kind === "tool-group" ? last.calls.length : ""}`;
     if (destination(current.state).kind === "following") current.newActivity = false;
     else if (current.activityMarker && marker !== current.activityMarker)
       current.newActivity = true;

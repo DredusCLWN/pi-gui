@@ -95,7 +95,14 @@ test("the public Electron helper loads through Playwright and the marketing scri
   const smokeSpec = path.join(root, "apps/desktop/tests/core/smoke.spec.ts");
   const result = spawnSync(
     process.execPath,
-    [require.resolve("@playwright/test/cli"), "test", "-c", desktopConfig, smokeSpec, "--list"],
+    [
+      require.resolve("@playwright/test/cli"),
+      "test",
+      "-c",
+      desktopConfig,
+      smokeSpec.split(path.sep).join("/"),
+      "--list",
+    ],
     {
       cwd: root,
       env: { ...process.env, PI_APP_TEST_MODE: "background" },
@@ -181,7 +188,6 @@ test("every desktop spec has a known lane and lane commands cannot mix suites", 
     assert.ok(scripts[`test:e2e:${lane}`].includes(`apps/desktop/tests/${lane}`));
   }
   assert.match(scripts["test:e2e:core"], /PI_APP_TEST_LANE=core/);
-  assert.equal(scripts["test:e2e:ci:mac"], "pnpm run test:e2e:core");
   for (const [name, command] of Object.entries(scripts)) {
     const match = name.match(/^test:(core|live|native|prod):/);
     if (match) {

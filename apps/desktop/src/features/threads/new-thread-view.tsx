@@ -5,6 +5,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type RefObject,
+  type ReactNode,
 } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
@@ -32,6 +33,7 @@ import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
 
 interface NewThreadViewProps {
+  readonly permissionControl?: ReactNode;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly selectedWorkspaceId: string;
   readonly runtime?: RuntimeSnapshot;
@@ -80,6 +82,7 @@ interface NewThreadViewProps {
 }
 
 export function NewThreadView({
+  permissionControl,
   workspaces,
   selectedWorkspaceId,
   runtime,
@@ -227,6 +230,7 @@ export function NewThreadView({
               textareaPlaceholder="Ask pi anything, use / for commands and skills"
               footer={
                 <NewThreadComposerFooter
+                  permissionControl={permissionControl}
                   runtime={runtime}
                   environment={environment}
                   provider={provider}
@@ -253,6 +257,7 @@ export function NewThreadView({
 }
 
 interface NewThreadComposerFooterProps {
+  readonly permissionControl?: ReactNode;
   readonly runtime?: RuntimeSnapshot;
   readonly environment: NewThreadEnvironment;
   readonly provider: string | undefined;
@@ -271,6 +276,7 @@ interface NewThreadComposerFooterProps {
 }
 
 function NewThreadComposerFooter({
+  permissionControl,
   runtime,
   environment,
   provider,
@@ -327,6 +333,7 @@ function NewThreadComposerFooter({
               values={extensionFlags}
               onSetFlag={onSetExtensionFlag}
             />
+            {permissionControl}
           </div>
 
           <div className="composer__actions">

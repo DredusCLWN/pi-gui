@@ -158,6 +158,20 @@ export function CloseIcon() {
   );
 }
 
+export function TrashIcon() {
+  return (
+    <Icon>
+      <path
+        d="M3.5 5.5h13M7.5 5.5v-2h5v2M5 5.5l.7 10a1 1 0 0 0 1 1h6.6a1 1 0 0 0 1-1l.7-10M8 8.5v5M12 8.5v5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}
+
 export function ArrowUpIcon() {
   return (
     <Icon>
@@ -729,6 +743,26 @@ export function MinusIcon() {
   return (
     <Icon>
       <path d="M4.25 10h11.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7" />
+    </Icon>
+  );
+}
+
+export function ChartIcon() {
+  return (
+    <Icon>
+      <path
+        d="M4 13.5V9.2M8 13.5V6.4M12 13.5V4.6M16 13.5V8.4"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.6"
+      />
+      <path
+        d="M3.5 16h13"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.2"
+        opacity="0.45"
+      />
     </Icon>
   );
 }

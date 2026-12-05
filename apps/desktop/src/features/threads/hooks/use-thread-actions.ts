@@ -6,6 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { dismissMenu } from "../../../ui/overlay-motion";
 import type { DesktopAppState, WorkspaceSessionTarget } from "../../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import {
@@ -44,6 +45,15 @@ export interface ThreadMenuState {
   readonly renameSessionId: string | null;
   readonly renameDraft: string;
   readonly setRenameDraft: Dispatch<SetStateAction<string>>;
+  readonly renameSaving: boolean;
+  readonly renameError: string | null;
+  readonly deleteSubject: ThreadActionSubject | null;
+  readonly deleteSaving: boolean;
+  readonly deleteError: string | null;
+  readonly confirmDelete: () => void;
+  readonly cancelDelete: () => void;
+  readonly rowError: { key: string; text: string } | null;
+  readonly copyNotice: { sessionId: string; text: string } | null;
   readonly menuWrapRef: RefObject<HTMLDivElement | null>;
   readonly renamePanelRef: RefObject<HTMLFormElement | null>;
   readonly openSidebarMenu: (sessionId: string) => void;
@@ -72,21 +82,42 @@ export function useThreadActions({
   const [openMenu, setOpenMenu] = useState<OpenThreadMenu | null>(null);
   const [renameSessionId, setRenameSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  // Rename stays open while saving (design.md matrix): close only on success.
+  const [renameSaving, setRenameSaving] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [deleteSubject, setDeleteSubject] = useState<ThreadActionSubject | null>(null);
+  const [deleteSaving, setDeleteSaving] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
+  // Row-scoped action errors (archive/pin/trash) surface near the row.
+  const [rowError, setRowError] = useState<{ key: string; text: string } | null>(null);
+  const [copyNotice, setCopyNotice] = useState<{ sessionId: string; text: string } | null>(null);
+  useEffect(() => {
+    if (!copyNotice) return;
+    const timer = window.setTimeout(() => setCopyNotice(null), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copyNotice]);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const renamePanelRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
+    const closeMenu = () =>
+      dismissMenu(
+        menuWrapRef.current?.querySelector<HTMLElement>('[role="menu"]') ??
+          document.querySelector<HTMLElement>(".session-row__menu:not([data-motion-ghost])"),
+        () => setOpenMenu(null),
+      );
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (!menuWrapRef.current?.contains(target) && !renamePanelRef.current?.contains(target)) {
-        setOpenMenu(null);
+        closeMenu();
         setRenameSessionId(null);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpenMenu(null);
+        closeMenu();
         setRenameSessionId(null);
       }
     };
@@ -102,21 +133,42 @@ export function useThreadActions({
     workspaceId: subject.workspaceId,
     sessionId: subject.session.id,
   });
-  const mutate = (action: (desktopApi: PiDesktopApi) => Promise<DesktopAppState>) => {
+  const mutate = (
+    action: (desktopApi: PiDesktopApi) => Promise<DesktopAppState>,
+    rowKey?: string,
+  ) => {
     if (!api) return;
-    void updateSnapshot(setSnapshot, () => action(api)).catch((error: unknown) => {
-      console.error("[renderer] updateSnapshot failed", error);
-    });
+    void updateSnapshot(setSnapshot, () => action(api))
+      .then(() => {
+        if (rowKey) setRowError((current) => (current?.key === rowKey ? null : current));
+      })
+      .catch((error: unknown) => {
+        console.error("[renderer] updateSnapshot failed", error);
+        if (rowKey)
+          setRowError({
+            key: rowKey,
+            text: error instanceof Error ? error.message : String(error),
+          });
+      });
   };
   // Archiving the open thread selects another one, which drops a draft still in its debounce.
+  const rowKeyFor = (target: WorkspaceSessionTarget): string =>
+    `${target.workspaceId}:${target.sessionId}`;
   const archive = (target: WorkspaceSessionTarget) => {
     flushComposerDraft();
-    mutate((desktopApi) => desktopApi.archiveSession(target));
+    mutate((desktopApi) => desktopApi.archiveSession(target), rowKeyFor(target));
   };
   const restore = (target: WorkspaceSessionTarget) =>
-    mutate((desktopApi) => desktopApi.unarchiveSession(target));
+    mutate((desktopApi) => desktopApi.unarchiveSession(target), rowKeyFor(target));
   const setPinned = (target: WorkspaceSessionTarget, pinned: boolean) =>
-    mutate((desktopApi) => desktopApi.setSessionPinned(target, pinned));
+    mutate((desktopApi) => desktopApi.setSessionPinned(target, pinned), rowKeyFor(target));
+  const closeDelete = () => {
+    setDeleteSubject(null);
+    setDeleteError(null);
+    const previous = deleteReturnFocusRef.current;
+    const fallback = document.querySelector<HTMLElement>('[data-testid="thread-header-menu"]');
+    (previous?.isConnected ? previous : fallback)?.focus();
+  };
 
   const platform = api?.platform ?? "linux";
   const handlers: ThreadActionHandlers = {
@@ -131,6 +183,16 @@ export function useThreadActions({
     },
     setPinned: (subject, pinned) => setPinned(targetFor(subject), pinned),
     archive: (subject) => archive(targetFor(subject)),
+    trash: (subject) => {
+      deleteReturnFocusRef.current =
+        menuWrapRef.current
+          ?.closest("[data-session-id]")
+          ?.querySelector<HTMLElement>(".session-row__select") ??
+        menuWrapRef.current?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ??
+        document.querySelector<HTMLElement>('[data-testid="thread-header-menu"]');
+      setDeleteError(null);
+      setDeleteSubject(subject);
+    },
     restore: (subject) => restore(targetFor(subject)),
     markRead: (subject) => mutate((desktopApi) => desktopApi.markSessionRead(targetFor(subject))),
     openScheduledTask: (subject) => {
@@ -151,9 +213,10 @@ export function useThreadActions({
       );
     },
     copySessionId: (subject) => {
-      void navigator.clipboard.writeText(subject.session.id).catch((error: unknown) => {
-        console.error("[renderer] navigator.clipboard.writeText failed", error);
-      });
+      navigator.clipboard.writeText(subject.session.id).then(
+        () => setCopyNotice({ sessionId: subject.session.id, text: "Copied" }),
+        () => setCopyNotice({ sessionId: subject.session.id, text: "Could not copy" }),
+      );
     },
   };
 
@@ -163,6 +226,36 @@ export function useThreadActions({
     renameSessionId,
     renameDraft,
     setRenameDraft,
+    renameSaving,
+    renameError,
+    deleteSubject,
+    deleteSaving,
+    deleteError,
+    cancelDelete: () => {
+      if (!deleteSaving) closeDelete();
+    },
+    confirmDelete: () => {
+      if (!api || !deleteSubject || deleteSaving) return;
+      setDeleteSaving(true);
+      setDeleteError(null);
+      flushComposerDraft();
+      void updateSnapshot(setSnapshot, () => api.trashSession(targetFor(deleteSubject)))
+        .then((state) => {
+          const remains = state.workspaces.some(
+            (workspace) =>
+              workspace.id === deleteSubject.workspaceId &&
+              workspace.sessions.some((session) => session.id === deleteSubject.session.id),
+          );
+          if (remains) setDeleteError(state.lastError || "Could not delete the chat. Try again.");
+          else closeDelete();
+        })
+        .catch((error: unknown) => {
+          setDeleteError(error instanceof Error ? error.message : String(error));
+        })
+        .finally(() => setDeleteSaving(false));
+    },
+    rowError,
+    copyNotice,
     menuWrapRef,
     renamePanelRef,
     openSidebarMenu: (sessionId) => {
@@ -175,10 +268,24 @@ export function useThreadActions({
     },
     submitRename: (subject) => {
       const nextTitle = renameDraft.trim();
-      setRenameSessionId(null);
-      setRenameDraft("");
-      if (!nextTitle || nextTitle === subject.session.title) return;
-      mutate((desktopApi) => desktopApi.renameSession(targetFor(subject), nextTitle));
+      if (!nextTitle || nextTitle === subject.session.title) {
+        setRenameSessionId(null);
+        setRenameDraft("");
+        return;
+      }
+      if (!api || renameSaving) return;
+      // Keep the form open with the draft until the save lands (design.md matrix).
+      setRenameSaving(true);
+      setRenameError(null);
+      void updateSnapshot(setSnapshot, () => api.renameSession(targetFor(subject), nextTitle))
+        .then(() => {
+          setRenameSessionId(null);
+          setRenameDraft("");
+        })
+        .catch((error: unknown) => {
+          setRenameError(error instanceof Error ? error.message : String(error));
+        })
+        .finally(() => setRenameSaving(false));
     },
     cancelRename: () => {
       setRenameSessionId(null);
@@ -188,7 +295,8 @@ export function useThreadActions({
       buildThreadActions(subject, handlers).map((action) => ({
         ...action,
         run: () => {
-          setOpenMenu(null);
+          // Copy keeps the menu open so its confirmation stays visible.
+          if (action.id !== "copy-session-id") setOpenMenu(null);
           action.run();
         },
       })),

@@ -45,6 +45,7 @@ export interface QueuedComposerEditState {
  */
 export class SessionStateMap {
   readonly transcriptCache = new Map<string, readonly TranscriptMessage[]>();
+  readonly transcriptAccessAtBySession = new Map<string, number>();
   readonly composerDraftsBySession = new Map<string, string>();
   readonly composerAttachmentsBySession = new Map<string, ComposerAttachment[]>();
   readonly queuedComposerMessagesBySession = new Map<string, QueuedComposerMessage[]>();
@@ -179,8 +180,40 @@ export class SessionStateMap {
     this.extensionUiBySession.delete(key);
     this.pendingAutoTitleBySession.delete(key);
     pendingAutoTitle?.cancel();
+    this.transcriptAccessAtBySession.delete(key);
     this.loadedTranscriptKeys.delete(key);
     this.transcriptCache.delete(key);
+  }
+
+  /** Touch the resident-transcript clock used by evictIdleTranscripts. */
+  touchTranscript(key: string): void {
+    this.transcriptAccessAtBySession.set(key, Date.now());
+  }
+
+  /** Drop the heavy transcript payload only; light per-session state stays. */
+  evictTranscript(key: string): void {
+    this.transcriptAccessAtBySession.delete(key);
+    this.loadedTranscriptKeys.delete(key);
+    this.transcriptCache.delete(key);
+  }
+
+  /**
+   * Resident-memory guard: transcripts for sessions that were not viewed or run
+   * recently are dropped; they reload from the driver on next view. `keep` holds
+   * keys that must stay resident (selected session, running sessions).
+   */
+  evictIdleTranscripts(activeKeys: Set<string>, keep: Set<string>, maxIdleMs: number): string[] {
+    const evicted: string[] = [];
+    const now = Date.now();
+    for (const key of this.loadedTranscriptKeys) {
+      if (keep.has(key) || !activeKeys.has(key)) continue;
+      const at = this.transcriptAccessAtBySession.get(key) ?? 0;
+      if (now - at >= maxIdleMs) {
+        this.evictTranscript(key);
+        evicted.push(key);
+      }
+    }
+    return evicted;
   }
 }
 

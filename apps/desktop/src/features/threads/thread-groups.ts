@@ -13,6 +13,7 @@ import {
   sessionLastInteractedAt,
   type RecencyBucketId,
 } from "../../../contracts/thread-recency";
+import type { ProjectRecord } from "../../../contracts/projects";
 
 export interface ThreadEnvironmentMeta {
   readonly kind: "local" | "worktree";
@@ -43,10 +44,11 @@ export const THREAD_HISTORY_PREVIEW_LIMIT = 5;
 export function threadHistoryPreview<T>(
   threads: readonly T[],
   expanded: boolean,
+  limit: number = THREAD_HISTORY_PREVIEW_LIMIT,
 ): { readonly visible: readonly T[]; readonly overflow: boolean } {
-  const overflow = threads.length > THREAD_HISTORY_PREVIEW_LIMIT;
+  const overflow = threads.length > limit;
   return {
-    visible: overflow && !expanded ? threads.slice(0, THREAD_HISTORY_PREVIEW_LIMIT) : threads,
+    visible: overflow && !expanded ? threads.slice(0, limit) : threads,
     overflow,
   };
 }
@@ -57,9 +59,21 @@ export interface RecencyThreadSection {
   readonly threads: readonly ThreadListEntry[];
 }
 
+export interface ProjectThreadGroup {
+  readonly project: ProjectRecord;
+  readonly threads: readonly ThreadListEntry[];
+}
+
+export const PROJECT_HISTORY_PREVIEW_LIMIT = 3;
+
+export function projectHistoryExpansionKey(projectId: string): string {
+  return `project:${projectId}`;
+}
+
 export interface ThreadSidebarModel {
   readonly folders: readonly WorkspaceRecord[];
   readonly workspaceGroups: readonly WorkspaceThreadGroup[];
+  readonly projectGroups: readonly ProjectThreadGroup[];
   readonly pinnedThreads: readonly ThreadListEntry[];
   readonly recencySections: readonly RecencyThreadSection[];
   readonly archivedThreads: readonly ThreadListEntry[];
@@ -104,6 +118,7 @@ export function buildThreadSidebarModel(
       workspace,
       threads: historyThreads.filter((entry) => entry.folderId === workspace.id),
     })),
+    projectGroups: buildProjectGroups(state, folders, historyThreads),
     pinnedThreads,
     recencySections: RECENCY_BUCKET_ORDER.flatMap((bucket) => {
       const threads = historyByBucket.get(bucket);
@@ -119,6 +134,66 @@ export function buildThreadSidebarModel(
  * it is pinned or archived, its parent is archived or missing, or the saved
  * links form a cycle, so every thread stays reachable. View-only: no transcript reads.
  */
+export function normalizePath(path: string): string {
+  return path.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+}
+
+function buildProjectGroups(
+  state: DesktopAppState,
+  folders: readonly WorkspaceRecord[],
+  historyThreads: readonly ThreadListEntry[],
+): readonly ProjectThreadGroup[] {
+  const projects: readonly ProjectRecord[] = state.projects;
+  if (!projects.length) return [];
+  const folderById = new Map(folders.map((folder) => [folder.id, folder] as const));
+  const projectOfFolder = new Map<string, ProjectRecord>();
+  for (const project of projects) {
+    const normalized = project.folderPaths.map(normalizePath);
+    for (const folder of folders) {
+      if (projectOfFolder.has(folder.id)) continue;
+      if (normalized.includes(normalizePath(folder.path))) {
+        projectOfFolder.set(folder.id, project);
+      }
+    }
+  }
+  const groups = new Map<string, { project: ProjectRecord; threads: ThreadListEntry[] }>();
+  const assign = (folderId: string, thread: ThreadListEntry): void => {
+    const folder = folderById.get(folderId);
+    if (!folder) return;
+    let project = projectOfFolder.get(folder.id);
+    if (!project && folder.kind === "worktree" && folder.rootWorkspaceId) {
+      const root = folderById.get(folder.rootWorkspaceId);
+      project = root ? projectOfFolder.get(root.id) : undefined;
+    }
+    if (!project) return;
+    const group = groups.get(project.id);
+    if (group) group.threads.push(thread);
+    else groups.set(project.id, { project, threads: [thread] });
+  };
+  for (const entry of historyThreads) assign(entry.folderId, entry);
+  // Headers render even for projects with no chats yet, so a fresh project is
+  // visible and can host its first chat from the header "+".
+  for (const project of projects) {
+    const covers = project.folderPaths.some((folderPath) =>
+      folders.some((folder) => normalizePath(folder.path) === normalizePath(folderPath)),
+    );
+    if (covers && !groups.has(project.id)) groups.set(project.id, { project, threads: [] });
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      project: group.project,
+      threads: [...group.threads].sort((left, right) =>
+        compareByRecency(left.session, right.session),
+      ),
+    }))
+    .sort(
+      (left, right) =>
+        Number(Boolean(right.project.pinnedAt)) - Number(Boolean(left.project.pinnedAt)) ||
+        (right.project.pinnedAt ?? "").localeCompare(left.project.pinnedAt ?? "") ||
+        left.project.name.localeCompare(right.project.name),
+    );
+}
+
 function nestThreads(
   entries: readonly ThreadListEntry[],
   links: readonly ChildThreadLink[],
@@ -296,6 +371,7 @@ export interface VisibleThreadShortcutOptions {
   readonly archivedOpen?: boolean;
   /** Folder groups folded shut in the sidebar; their rows are not on screen. */
   readonly collapsedWorkspaceIds?: readonly string[];
+  readonly collapsedProjectIds?: readonly string[];
   readonly collapsedThreadKeys?: ReadonlySet<string>;
 }
 
@@ -304,6 +380,7 @@ export function visibleThreadShortcutOrder(
 ): readonly ThreadListEntry[] {
   const expandedHistory = options.expandedHistory ?? EMPTY_EXPANDED_HISTORY;
   const collapsedWorkspaceIds = new Set(options.collapsedWorkspaceIds ?? []);
+  const collapsedProjectIds = new Set(options.collapsedProjectIds ?? []);
   const unpinned =
     options.grouping === "workspace"
       ? options.model.workspaceGroups

@@ -32,6 +32,8 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
     }
     case "tool":
       return 52;
+    case "tool-group":
+      return 28;
     case "summary":
       return item.presentation === "divider" ? 44 : 38;
     case "activity":
@@ -60,6 +62,20 @@ export interface RowEstimate {
 export function sameRowContent(a: DisplayTimelineItem, b: DisplayTimelineItem): boolean {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
+    case "tool-group":
+      return (
+        b.kind === a.kind &&
+        a.calls.length === b.calls.length &&
+        a.calls.every((call, index) => {
+          const other = b.calls[index];
+          return (
+            other !== undefined &&
+            call.callId === other.callId &&
+            call.toolName === other.toolName &&
+            sameRowContent(call, other)
+          );
+        })
+      );
     case "message":
       return b.kind === a.kind && a.text === b.text && a.attachments === b.attachments;
     case "tool":

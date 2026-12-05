@@ -6,6 +6,17 @@ import type { Messages } from "./en";
  * `pnpm i18n:check zh-CN` lists what is still untranslated.
  */
 export const zhCN: Partial<Messages> = {
+  "settings.models.ram.recovery": "内存恢复",
+  "settings.models.ram.off": "关闭",
+  "settings.models.ram.enabled": "已启用",
+  "settings.models.ram.limit": "进程内存上限",
+  "settings.models.ram.label": "{model} 的内存上限（GiB）",
+  "settings.models.ram.hint": "llama-server.exe 的专用内存。清空以禁用，离开输入框时保存。",
+  "settings.models.ram.unit": "GiB",
+  "settings.models.ram.saving": "正在保存…",
+  "settings.models.ram.enable": "LM Studio · 输入上限以启用",
+  "settings.models.ram.reload": "LM Studio · 达到 {value} GiB 时重新加载",
+  "settings.models.ram.invalid": "请输入 0.1 到 1024 GiB 之间的上限。",
   "models.enabledCount": "{enabled} / {total}",
   "models.count": "{count} 个模型",
   "providers.manageKey": "管理 API 密钥",
@@ -85,6 +96,8 @@ export const zhCN: Partial<Messages> = {
   "ui.serverURL": "服务器 URL",
   "ui.openThreadsReloadToStartItAddEnvOrHeadersInThe":
     "已打开的会话会重新加载以启动服务器。环境变量或请求头请直接在配置文件中添加。",
+  "ui.refreshModelList": "刷新模型列表",
+  "ui.modelListRefreshed": "模型列表已刷新",
   "ui.defaultModel": "默认模型",
   "ui.usedForNewThreads": "用于新建会话。",
   "ui.reasoning": "推理",
@@ -115,7 +128,7 @@ export const zhCN: Partial<Messages> = {
   "ui.searchProviders": "搜索提供方",
   "ui.signInWithOAuthOrSaveAnAPIKeyToConnectA": "通过 OAuth 登录或保存 API 密钥以连接提供方。",
   "ui.noProvidersMatchValue": "没有与“{value}”匹配的提供方。",
-  "ui.everyProviderIsConnected": "所有提供方均已连接。",
+  "ui.everyProviderIsConnected": "当前列表中没有其他提供方。",
   "ui.showValueMore2": "再显示 {hiddenAvailableCount} 项",
   "ui.valueAPIKey": "{name} API 密钥",
   "ui.enterAPIKey": "输入 API 密钥",

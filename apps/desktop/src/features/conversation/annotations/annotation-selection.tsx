@@ -55,7 +55,8 @@ function elementOf(node: Node): Element | null {
 
 // Buttons, markers and the Working line around message text: a drag that runs onto them
 // still means the text.
-const ROW_CHROME = ".timeline-item__actions, .annotation-markers, .timeline-working";
+const ROW_CHROME =
+  ".timeline-item__actions, .timeline-message-actions, .annotation-markers, .timeline-working";
 
 /** Whether `range` covers any text a reader would take as content, not row chrome. */
 function coversContent(range: Range): boolean {

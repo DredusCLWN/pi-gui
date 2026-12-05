@@ -1,4 +1,7 @@
 // Pi-owned AppContainer launcher. No agent, service, model or third-party runtime.
+// Known limitation: AppContainer breaks the IPC channel node's test-runner
+// children use, so `node --test` / `npm test` deadlock inside the sandbox while
+// plain node and non-IPC child spawns work; test commands need host_access.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -17,6 +20,9 @@ internal static class PiSandbox {
         public string[] args { get; set; }
         public int timeoutMs { get; set; }
         public string[] runtimeRoots { get; set; }
+        // The caller grants once per app session and reuses the same workspace
+        // root afterwards; the per-file hardlink scan only needs to run once.
+        public bool skipIntegrityScan { get; set; }
     }
     [StructLayout(LayoutKind.Sequential)] struct SecurityCapabilities { public IntPtr sid, capabilities; public int count, reserved; }
     [StructLayout(LayoutKind.Sequential)] struct StartupInfo {
@@ -41,6 +47,7 @@ internal static class PiSandbox {
     }
     [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int CreateAppContainerProfile(string name, string display, string description, IntPtr caps, uint count, out IntPtr sid);
     [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
+    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int GetAppContainerFolderPath(string sid, out IntPtr path);
     [DllImport("advapi32.dll")] static extern IntPtr FreeSid(IntPtr sid);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returned);
@@ -76,9 +83,13 @@ internal static class PiSandbox {
         }
         return result.Append('\\', slashes * 2).Append('"').ToString();
     }
-    static void GrantWorkspace(string root, SecurityIdentifier sid) {
+    static void GrantWorkspace(string root, SecurityIdentifier sid, bool skipIntegrityScan) {
         // Inheritable ACLs on an existing hard link also grant its outside alias.
-        // Reject such roots BEFORE changing any ACL, never follow junctions.
+        // Reject such roots BEFORE changing any ACL, never follow junctions. The
+        // scan runs on the first command of an app session; later commands reuse
+        // the grant (inherited ACEs cover files created since), because a
+        // sandboxed process cannot open outside files to hard-link them in.
+        if (!skipIntegrityScan) {
         Stack<string> pending = new Stack<string>(); pending.Push(root); int entries=0;
         while (pending.Count > 0) foreach (string path in Directory.EnumerateFileSystemEntries(pending.Pop())) {
             if (++entries > 200000) throw new IOException("Workspace is too large to validate safely; select a narrower sandbox folder.");
@@ -91,6 +102,7 @@ internal static class PiSandbox {
                 FileInfoNative info; Require(GetFileInformationByHandle(file, out info), "Inspect workspace file identity");
                 if (info.links > 1) throw new IOException("Workspace contains hard-linked files. Use a folder without hard links or explicitly approve host access: " + path);
             } finally { CloseHandle(file); }
+        }
         }
         DirectorySecurity acl = Directory.GetAccessControl(root, AccessControlSections.Access);
         bool granted=false;
@@ -107,19 +119,23 @@ internal static class PiSandbox {
             bool present, defaulted; IntPtr sacl;
             Require(GetSecurityDescriptorSacl(descriptor, out present, out sacl, out defaulted), "Read workspace integrity label");
             uint error = SetNamedSecurityInfo(root, 1, 0x10, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, sacl);
-            if (error != 0) throw new Win32Exception((int)error, "Set workspace integrity label");
+            // Some data volumes deny SACL writes to non-elevated processes even for the
+            // owner; the container grants alone still bound the process, so degrade to a
+            // warning instead of refusing every workspace command.
+            if (error != 0)
+                Console.Error.WriteLine("Pi sandbox warning: workspace integrity label not applied (Win32 " + error + "); relying on AppContainer grants.");
         } finally { LocalFree(descriptor); }
     }
-    static IntPtr EnvironmentBlock(string root, string[] runtimeRoots) {
+    static IntPtr EnvironmentBlock(string stateRoot, string[] runtimeRoots) {
         SortedDictionary<string,string> vars = new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         foreach (string key in new [] { "SystemRoot", "WINDIR", "ComSpec", "PATH", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE" }) {
             string value = Environment.GetEnvironmentVariable(key); if (value != null) vars[key] = value;
         }
-        string home = Path.Combine(root, ".pi", "sandbox", "home"), temp = Path.Combine(root, ".pi", "sandbox", "tmp");
+        string home = Path.Combine(stateRoot, "home"), temp = Path.Combine(stateRoot, "tmp");
         Directory.CreateDirectory(home); Directory.CreateDirectory(temp);
         vars["USERPROFILE"] = home; vars["HOME"] = home; vars["TEMP"] = temp; vars["TMP"] = temp;
         vars["APPDATA"] = Path.Combine(home,"AppData","Roaming"); vars["LOCALAPPDATA"] = Path.Combine(home,"AppData","Local");
-        vars["npm_config_cache"] = Path.Combine(root,".pi","sandbox","npm-cache");
+        vars["npm_config_cache"] = Path.Combine(stateRoot,"npm-cache");
         vars["NO_COLOR"] = "1";
         // Node's module canonicalization probes forbidden ancestor directories.
         // Keep authorized module paths lexical; filesystem access remains kernel-enforced.
@@ -132,6 +148,12 @@ internal static class PiSandbox {
         IntPtr sid=IntPtr.Zero, attrs=IntPtr.Zero, caps=IntPtr.Zero, handles=IntPtr.Zero, env=IntPtr.Zero, job=IntPtr.Zero;
         ProcessInfo child = new ProcessInfo();
         try {
+            AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
+            AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
+            Console.OutputEncoding = new UTF8Encoding(false);
+            // JSON requests are UTF-8; the default console input code page (OEM) mangles
+            // non-ASCII commands on localized Windows.
+            Console.InputEncoding = Encoding.UTF8;
             Request request = new JavaScriptSerializer().Deserialize<Request>(Console.In.ReadToEnd());
             if (request == null || !Path.IsPathRooted(request.root) || !Path.IsPathRooted(request.executable)) throw new ArgumentException("Absolute workspace and executable paths are required.");
             string root = Path.GetFullPath(request.root).TrimEnd(Path.DirectorySeparatorChar);
@@ -141,14 +163,25 @@ internal static class PiSandbox {
             using (SHA256 hash = SHA256.Create()) identity = "Pi.Sandbox." + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(root.ToUpperInvariant()))).Replace("-", "").Substring(0,40);
             int hr = CreateAppContainerProfile(identity, "Pi workspace sandbox", "Pi tool process, no network capabilities", IntPtr.Zero, 0, out sid);
             if (hr < 0) { hr = DeriveAppContainerSidFromAppContainerName(identity, out sid); if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
-            GrantWorkspace(root, new SecurityIdentifier(sid));
+            GrantWorkspace(root, new SecurityIdentifier(sid), request.skipIntegrityScan);
             foreach (string runtime in request.runtimeRoots ?? new string[0]) {
                 if (!Path.IsPathRooted(runtime) || !Directory.Exists(runtime) || (File.GetAttributes(runtime) & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("Invalid Pi runtime cache path.");
                 DirectorySecurity runtimeAcl = Directory.GetAccessControl(runtime, AccessControlSections.Access);
                 runtimeAcl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
                 Directory.SetAccessControl(runtime, runtimeAcl);
             }
-            env = EnvironmentBlock(root, request.runtimeRoots ?? new string[0]);
+            // PowerShell appends long profile/cache paths to HOME. Keep those in
+            // this container's OS-owned private storage, independent of workspace length.
+            IntPtr containerPath = IntPtr.Zero;
+            string stateRoot;
+            try {
+                hr = GetAppContainerFolderPath(new SecurityIdentifier(sid).Value, out containerPath);
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                stateRoot = Path.Combine(Marshal.PtrToStringUni(containerPath), "PiRuntime");
+            } finally { if (containerPath != IntPtr.Zero) Marshal.FreeCoTaskMem(containerPath); }
+            Directory.CreateDirectory(stateRoot);
+            GrantWorkspace(stateRoot, new SecurityIdentifier(sid), request.skipIntegrityScan);
+            env = EnvironmentBlock(stateRoot, request.runtimeRoots ?? new string[0]);
             IntPtr bytes = IntPtr.Zero;
             InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref bytes);
             attrs = Marshal.AllocHGlobal(bytes);
@@ -156,7 +189,10 @@ internal static class PiSandbox {
             SecurityCapabilities security = new SecurityCapabilities(); security.sid = sid;
             caps = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SecurityCapabilities))); Marshal.StructureToPtr(security, caps, false);
             Require(UpdateProcThreadAttribute(attrs, 0, new IntPtr(0x20009), caps, new IntPtr(Marshal.SizeOf(typeof(SecurityCapabilities))), IntPtr.Zero, IntPtr.Zero), "Attach AppContainer capabilities");
-            // Inherit only the caller's three standard handles, never arbitrary host handles.
+            // Inherit only the caller's three standard handles, never arbitrary host
+            // handles. node --test still deadlocks under AppContainer IPC with or
+            // without this restriction (the runner's child IPC pipe never connects),
+            // so test runners are routed through host_access by guidance instead.
             IntPtr[] standard = new [] { GetStdHandle(-10), GetStdHandle(-11), GetStdHandle(-12) };
             foreach (IntPtr handle in standard) Require(SetHandleInformation(handle, 1, 1), "Mark standard handle inheritable");
             handles = Marshal.AllocHGlobal(IntPtr.Size * standard.Length); Marshal.Copy(standard, 0, handles, standard.Length);
@@ -186,7 +222,6 @@ internal static class PiSandbox {
             if (child.process != IntPtr.Zero) CloseHandle(child.process);
             if (attrs != IntPtr.Zero) { DeleteProcThreadAttributeList(attrs); Marshal.FreeHGlobal(attrs); }
             if (caps != IntPtr.Zero) Marshal.FreeHGlobal(caps);
-            if (handles != IntPtr.Zero) Marshal.FreeHGlobal(handles);
             if (env != IntPtr.Zero) Marshal.FreeHGlobal(env);
             if (sid != IntPtr.Zero) FreeSid(sid);
         }

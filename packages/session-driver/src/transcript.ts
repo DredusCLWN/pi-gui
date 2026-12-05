@@ -20,6 +20,18 @@ export type SessionTranscriptAttachment =
 
 export type SessionTranscriptRole = "user" | "assistant" | "branchSummary" | "compactionSummary";
 
+export interface AssistantResponseDetails {
+  readonly model?: string;
+  readonly stopReason?: string;
+  readonly durationMs?: number;
+  readonly firstChunkMs?: number;
+  readonly reports?: number;
+  readonly toolCount?: number;
+  readonly input?: number;
+  readonly output?: number;
+  readonly cacheRead?: number;
+}
+
 export interface SessionTranscriptMessage {
   readonly kind: "message";
   readonly role: SessionTranscriptRole;
@@ -29,6 +41,9 @@ export interface SessionTranscriptMessage {
   readonly id: string;
   /** Authoritative persisted entry identity; a live display row can retain its own id. */
   readonly sourceMessageId?: string;
+  readonly response?: AssistantResponseDetails;
+  /** Display-only counts. Summary size is an estimate, excluding retained messages. */
+  readonly compaction?: { readonly tokensBefore: number; readonly summaryTokens: number };
 }
 
 export interface SessionTranscriptToolCall {
@@ -134,4 +149,25 @@ export function isCardEntryItem(item: SessionTranscriptItem): boolean {
       (item.customType === EXTENSION_CARD_CUSTOM_TYPE ||
         item.customType === EXTENSION_PIN_CUSTOM_TYPE))
   );
+}
+
+export function accumulateResponseUsage(
+  previous: AssistantResponseDetails | undefined,
+  current: AssistantResponseDetails,
+): AssistantResponseDetails {
+  const total = (left?: number, right?: number) =>
+    left === undefined && right === undefined ? undefined : (left ?? 0) + (right ?? 0);
+  const input = total(previous?.input, current.input);
+  const output = total(previous?.output, current.output);
+  const cacheRead = total(previous?.cacheRead, current.cacheRead);
+  const reports = total(previous?.reports, current.reports);
+  const toolCount = total(previous?.toolCount, current.toolCount);
+  return {
+    ...current,
+    ...(input !== undefined ? { input } : {}),
+    ...(output !== undefined ? { output } : {}),
+    ...(cacheRead !== undefined ? { cacheRead } : {}),
+    ...(reports !== undefined ? { reports } : {}),
+    ...(toolCount !== undefined ? { toolCount } : {}),
+  };
 }

@@ -59,3 +59,9 @@ patches/
 
 # Checked-in browser builds for the installable extension examples.
 /examples/desktop-extensions/*/dist/
+
+# Native build output and local runtime state.
+/apps/native/target/
+/.serena/
+/data/
+/CLAUDE.md

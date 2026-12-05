@@ -202,25 +202,16 @@ test("dark mode keeps the send button visible before and after typing", async ()
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [workspacePath],
+    envOverrides: { PI_GUI_LOCAL_ONLY: "0" },
     testMode: "background",
   });
 
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Dark send button session");
-
-    await window.keyboard.press(desktopShortcut(","));
-    const settingsSurface = window.getByTestId("settings-surface");
-    await expect(settingsSurface).toBeVisible();
-    await settingsSurface.getByRole("button", { name: "Appearance", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Appearance");
-    await settingsSurface.getByRole("radio", { name: "Dark", exact: true }).click();
     await expect
       .poll(() => window.evaluate(() => document.documentElement.classList.contains("dark")))
       .toBe(true);
-
-    await settingsSurface.getByRole("button", { name: "Back to app" }).click();
-    await selectSession(window, "Dark send button session");
 
     const sendButton = window.getByTestId("send");
     await expect(sendButton).toBeDisabled();

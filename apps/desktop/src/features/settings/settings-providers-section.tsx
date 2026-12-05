@@ -10,6 +10,11 @@ interface SettingsProvidersSectionProps {
   readonly runtime?: RuntimeSnapshot;
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
+  readonly providerAction?: {
+    readonly providerId: string;
+    readonly phase: "busy" | "error";
+    readonly message?: string;
+  };
   readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<string | undefined>;
   readonly onRemoveProviderApiKey: (providerId: string) => Promise<string | undefined>;
   readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<string | undefined>;
@@ -29,6 +34,7 @@ export function SettingsProvidersSection({
   runtime,
   onLoginProvider,
   onLogoutProvider,
+  providerAction,
   onSetProviderApiKey,
   onRemoveProviderApiKey,
   onSaveCustomProvider,
@@ -119,7 +125,16 @@ export function SettingsProvidersSection({
           description={t("ui.yourDefaultModelUsesThisProviderButItIsNotConnected")}
         >
           {attentionProviders.map((provider) => (
-            <ProviderRow key={provider.id} provider={provider} {...rowHandlers} />
+            <ProviderRow
+              key={provider.id}
+              provider={provider}
+              actionState={
+                providerAction?.providerId === provider.id
+                  ? { phase: providerAction.phase, message: providerAction.message }
+                  : undefined
+              }
+              {...rowHandlers}
+            />
           ))}
         </SettingsGroup>
       ) : null}
@@ -135,7 +150,16 @@ export function SettingsProvidersSection({
         <div className="settings-group">
           {connectedProviders.length > 0 ? (
             connectedProviders.map((provider) => (
-              <ProviderRow key={provider.id} provider={provider} {...rowHandlers} />
+              <ProviderRow
+                key={provider.id}
+                provider={provider}
+                actionState={
+                  providerAction?.providerId === provider.id
+                    ? { phase: providerAction.phase, message: providerAction.message }
+                    : undefined
+                }
+                {...rowHandlers}
+              />
             ))
           ) : (
             <div className="settings-row">
@@ -177,7 +201,16 @@ export function SettingsProvidersSection({
         <div className="settings-group" data-testid="settings-available-providers">
           {shownAvailable.length > 0 ? (
             shownAvailable.map((provider) => (
-              <ProviderRow key={provider.id} provider={provider} {...rowHandlers} />
+              <ProviderRow
+                key={provider.id}
+                provider={provider}
+                actionState={
+                  providerAction?.providerId === provider.id
+                    ? { phase: providerAction.phase, message: providerAction.message }
+                    : undefined
+                }
+                {...rowHandlers}
+              />
             ))
           ) : (
             <div className="settings-row">

@@ -8,6 +8,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
 } from "../helpers/electron-app";
+import { chooseAgentPermissionMode } from "../helpers/host-command-approval";
 
 function assistantMessages(
   transcript: Awaited<ReturnType<typeof getSelectedTranscript>>,
@@ -40,11 +41,11 @@ test("queues follow-ups with Enter and steers the current run with Cmd+Enter", a
       .getByRole("complementary")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
-    await window
-      .getByLabel("New thread prompt")
-      .fill(
-        'Use your bash or shell tool to run `python - <<\'PY\'\nimport time\nprint("queue-start")\ntime.sleep(8)\nprint("queue-end")\nPY` and, after the tool call, reply with exactly BASELINE_DONE.',
-      );
+    await chooseAgentPermissionMode(window, "Full access");
+    await window.getByLabel("New thread prompt").fill(
+      // One line so the same prompt works in bash and in the Windows PowerShell tool.
+      "Use your bash or shell tool to run `python -c \"import time; print('queue-start'); time.sleep(8); print('queue-end')\"` and, after the tool call, reply with exactly BASELINE_DONE.",
+    );
     await window.getByRole("button", { name: "Start thread" }).click();
 
     await expect

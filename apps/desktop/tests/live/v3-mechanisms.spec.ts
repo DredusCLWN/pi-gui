@@ -12,6 +12,7 @@ import {
   makeWorkspace,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { chooseAgentPermissionMode } from "../helpers/host-command-approval";
 
 /**
  * Live verification for the v3 mechanism work (docs/opencode-task-completion-v3-tests.md):
@@ -26,7 +27,11 @@ import {
 const HINT_TEXT = "already present in the file";
 const LAB_SUBDIR = "pi-gui-v3-lab";
 
-async function launchV3(): Promise<{ harness: DesktopHarness; window: Page; workspacePath: string }> {
+async function launchV3(): Promise<{
+  harness: DesktopHarness;
+  window: Page;
+  workspacePath: string;
+}> {
   const realAuth = getRealAuthConfig();
   const provider = process.env.PI_GUI_PROVIDER?.trim() || "strata";
   const model = process.env.PI_GUI_MODEL?.trim() || "inkling-2-mini-gsq-rco-iq3_s";
@@ -122,6 +127,7 @@ test("task_checklist records and verifies criteria without validation errors (S1
   const { harness, window, workspacePath } = await launchV3();
   try {
     await createNamedThread(window, "V3 checklist");
+    await chooseAgentPermissionMode(window, "Full access");
     await sendAndFinish(
       window,
       `Use the task_checklist tool (load it via tool_search if needed) to record one criterion: {"id":"write","check":"hello-ui.txt exists with content CHECKPOINT-UI","status":"pending"}. Then create file ${LAB_SUBDIR}/hello-ui.txt with content CHECKPOINT-UI. Do not use code mode, scripts or any tool named "code": you must call the write tool directly. Then use task_checklist again to set that criterion to status "verified" with evidence set to the tool call ID of the successful write. Reply DONE when finished.`,
@@ -153,6 +159,7 @@ test("re-applying an applied edit surfaces the already-applied hint (S7)", async
   try {
     await labFile(workspacePath, "note-hint.txt", "alpha beta gamma\n");
     await createNamedThread(window, "V3 hint");
+    await chooseAgentPermissionMode(window, "Full access");
     await sendAndFinish(
       window,
       `In file ${LAB_SUBDIR}/note-hint.txt use the edit tool to replace 'alpha' with 'ALPHA'. Reply DONE after the edit succeeds.`,
@@ -184,6 +191,7 @@ test("a genuinely missing replacement does not get the hint (S8)", async () => {
   try {
     await labFile(workspacePath, "note-plain.txt", "delta epsilon zeta\n");
     await createNamedThread(window, "V3 no-hint");
+    await chooseAgentPermissionMode(window, "Full access");
     await sendAndFinish(
       window,
       `In file ${LAB_SUBDIR}/note-plain.txt use the edit tool to replace 'iota' with 'IOTA'. Report the tool result verbatim in your reply and stop.`,

@@ -33,7 +33,6 @@ export interface PaletteAction {
 
 /** "Settings" itself opens General. */
 const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  "appearance",
   "notifications",
   "shortcuts",
   "providers",

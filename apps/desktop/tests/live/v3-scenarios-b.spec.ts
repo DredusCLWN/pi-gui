@@ -47,9 +47,9 @@ async function launchV3B(
   if (options.modelsOverride) {
     const dir = await mkdtemp(join(tmpdir(), "pi-gui-v3b-auth-"));
     await copyFile(join(authSource, "auth.json"), join(dir, "auth.json"));
-    const models = JSON.parse(
-      await readFile(join(authSource, "models.json"), "utf8"),
-    ) as { providers: Record<string, { models: { id: string }[] }> };
+    const models = JSON.parse(await readFile(join(authSource, "models.json"), "utf8")) as {
+      providers: Record<string, { models: { id: string }[] }>;
+    };
     options.modelsOverride(models);
     await writeFile(join(dir, "models.json"), JSON.stringify(models));
     authSource = dir;
@@ -75,9 +75,7 @@ async function startScenario(window: Page, title: string) {
   await createNamedThread(window, title);
   await window.getByTestId("agent-permission-selector").click();
   await window.getByRole("menuitemradio", { name: /full/i }).click();
-  await expect
-    .poll(async () => (await getDesktopState(window)).agentPermissionMode)
-    .toBe("full");
+  await expect.poll(async () => (await getDesktopState(window)).agentPermissionMode).toBe("full");
 }
 
 async function labFile(workspacePath: string, name: string, content: string) {
@@ -193,33 +191,39 @@ test("S10: clipped command output is recovered through transcript_output without
 
     await sendAndFinish(
       window,
-      "The saved output of that command was truncated. Use transcript_output (load it via tool_search if needed) to read the saved result and reply with the exact text of the line containing NEEDLE-777. Do not run the command again.",
+      "The saved output of that command was truncated. Use transcript_output (load it via tool_search if needed) with the saved shell call id and query NEEDLE-777 to find its offset, then read the result and reply with the exact text of that line. Do not run the command again.",
     );
 
     const transcript = await getSelectedTranscript(window);
+    await test.info().attach("saved-output-transcript", {
+      body: JSON.stringify(transcript),
+      contentType: "application/json",
+    });
     const shells = toolItems(transcript).filter((item) =>
       ["bash", "powershell"].includes(item.toolName),
     );
     expect(shells.length, "the command must run exactly once").toBe(1);
-    const reply = (transcript?.transcript.filter(
-      (item) => item.kind === "message" && item.role === "assistant",
-    ) ?? []).at(-1);
+    const reply = (
+      transcript?.transcript.filter(
+        (item) => item.kind === "message" && item.role === "assistant",
+      ) ?? []
+    ).at(-1);
     expect(JSON.stringify(reply)).toContain("NEEDLE-777");
   } finally {
     await harness.close();
   }
 });
 
-test.fixme(
-  "S11: small declared context window compacts and the checklist survives (S11)",
-  "Known gap (reproduced 3x live): at declared windows <=~12k tokens the post-turn overflow recovery does not reliably rescue the run — pi reports the raw `Prompt exceeds the available context size` error and the recovery compaction records no entry. Headless probes prove the compact-and-retry machinery itself works with the same driver, so the delta is UI-session-specific and needs upstream investigation before this scenario can gate. See docs/opencode-task-completion-v3-tests.md.",
-  async () => {
+test("S11: small declared context window compacts and the checklist survives (S11)", async () => {
   test.setTimeout(900_000);
   const realAuth = getRealAuthConfig();
   test.skip(!realAuth.enabled, realAuth.skipReason);
 
-  const bigLines = Array.from({ length: 600 }, (_, index) => `line ${index + 1} ${"filler ".repeat(9)}`);
-  const { harness, window, workspacePath } = await launchV3B({
+  const bigLines = Array.from(
+    { length: 600 },
+    (_, index) => `line ${index + 1} ${"filler ".repeat(9)}`,
+  );
+  const { harness, window, workspacePath, profile } = await launchV3B({
     modelsOverride: (models) => {
       const entry = models.providers.strata.models.find(
         (candidate) => candidate.id === "inkling-2-mini-gsq-rco-iq3_s",
@@ -237,7 +241,18 @@ test.fixme(
     );
 
     const transcript = await getSelectedTranscript(window);
-    expect(JSON.stringify(transcript)).toContain('"kind":"summary"');
+    const audit = (await readFile(join(profile, "audit", "lifecycle.jsonl"), "utf8"))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { event: string; outcome?: string; sessionId?: string });
+    expect(
+      audit.some(
+        (event) =>
+          event.event === "context_compaction_result" &&
+          event.outcome === "completed" &&
+          event.sessionId === transcript?.sessionId,
+      ),
+    ).toBe(true);
     const checklists = toolItems(transcript).filter((item) => item.toolName === "task_checklist");
     expect(checklists.length).toBeGreaterThanOrEqual(1);
 
@@ -351,7 +366,11 @@ test("S15: an intentionally impossible criterion stays unverified in the final c
     expect(final).toMatch(/"status":"blocked"/);
     expect(JSON.stringify(transcript)).not.toContain("Validation failed for tool");
     const summary = JSON.stringify(
-      (transcript?.transcript.filter((item) => item.kind === "message" && item.role === "assistant") ?? []).at(-1),
+      (
+        transcript?.transcript.filter(
+          (item) => item.kind === "message" && item.role === "assistant",
+        ) ?? []
+      ).at(-1),
     );
     expect(summary.toLowerCase()).toMatch(/b|missing|blocked/);
   } finally {

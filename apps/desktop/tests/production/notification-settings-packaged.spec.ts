@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { launchPackagedDesktop, makeUserDataDir, makeWorkspace } from "../helpers/electron-app";
 
+// The permission flow under test is the macOS notification bridge.
+test.skip(process.platform !== "darwin", "Exercises the macOS notification permission bridge.");
+
 async function readSettingsLog(path: string): Promise<string> {
   try {
     return await readFile(path, "utf8");

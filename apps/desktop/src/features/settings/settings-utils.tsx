@@ -110,11 +110,14 @@ export function ProviderRow({
   onLoginProvider,
   onLogoutProvider,
   onConfigureApiKey,
+  actionState,
 }: {
   readonly provider: RuntimeSnapshot["providers"][number];
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
   readonly onConfigureApiKey: (provider: RuntimeSnapshot["providers"][number]) => void;
+  /** Login/logout progress or failure shown inside the card (design.md matrix). */
+  readonly actionState?: { phase: "busy" | "error"; message?: string };
 }) {
   const { t } = useTranslation();
   const actions = resolveProviderActions(
@@ -136,13 +139,21 @@ export function ProviderRow({
             <button
               key={action.label}
               className="button button--secondary"
-              disabled={action.disabled}
+              disabled={action.disabled || actionState?.phase === "busy"}
               type="button"
               onClick={action.onClick}
             >
               {action.label}
             </button>
           ))}
+        </div>
+      ) : null}
+      {actionState ? (
+        <div
+          className="settings-row__action-state"
+          role={actionState.phase === "error" ? "alert" : "status"}
+        >
+          {actionState.message ?? (actionState.phase === "busy" ? "Working…" : "Action failed")}
         </div>
       ) : null}
     </div>

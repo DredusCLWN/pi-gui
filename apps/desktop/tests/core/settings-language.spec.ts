@@ -12,11 +12,11 @@ import {
 const english = translatorFor("en");
 const chinese = translatorFor("zh-CN");
 
-async function openAppearance(window: Page) {
+async function openGeneral(window: Page) {
   await window.keyboard.press(desktopShortcut(","));
   const surface = window.getByTestId("settings-surface");
   await expect(surface).toBeVisible();
-  await surface.getByRole("button", { name: /^(Appearance|外观)$/ }).click();
+  await surface.getByRole("button", { name: /^(General|通用)$/ }).click();
   return surface;
 }
 
@@ -53,7 +53,7 @@ test("Settings switches to Simplified Chinese and back, and the choice survives 
   const firstRun = await launch();
   try {
     const window = await firstRun.firstWindow();
-    const surface = await openAppearance(window);
+    const surface = await openGeneral(window);
 
     // Until the user picks one, the language follows the OS.
     await expect(languagePicker(window)).toHaveValue("system");
@@ -65,20 +65,20 @@ test("Settings switches to Simplified Chinese and back, and the choice survives 
     await expect(window.locator("html")).toHaveAttribute("lang", "zh-CN");
     // The page re-renders in place: header, navigation and controls, no restart.
     await expect(
-      surface.getByRole("heading", { name: chinese("settings.nav.appearance") }),
+      surface.getByRole("heading", { name: chinese("settings.nav.general") }),
     ).toBeVisible();
     await expect(
       surface.getByRole("button", { name: chinese("settings.nav.providers") }),
     ).toBeVisible();
-    await expect(surface).toContainText(chinese("settings.appearance.transparency.title"));
-    await expect(surface).not.toContainText(english("settings.appearance.transparency.title"));
+    await expect(surface).toContainText(chinese("settings.general.skillCommands.title"));
+    await expect(surface).not.toContainText(english("settings.general.skillCommands.title"));
 
     // Other pages read Chinese too.
     await surface.getByRole("button", { name: chinese("settings.nav.notifications") }).click();
     await expect(
       surface.getByRole("heading", { name: chinese("settings.nav.notifications") }),
     ).toBeVisible();
-    await surface.getByRole("button", { name: chinese("settings.nav.appearance") }).click();
+    await surface.getByRole("button", { name: chinese("settings.nav.general") }).click();
   } finally {
     await firstRun.close();
   }
@@ -87,16 +87,16 @@ test("Settings switches to Simplified Chinese and back, and the choice survives 
   try {
     const window = await secondRun.firstWindow();
     await expect(window.locator("html")).toHaveAttribute("lang", "zh-CN");
-    const surface = await openAppearance(window);
+    const surface = await openGeneral(window);
     await expect(languagePicker(window)).toHaveValue("zh-CN");
-    await expect(surface).toContainText(chinese("settings.appearance.transparency.title"));
+    await expect(surface).toContainText(chinese("settings.general.skillCommands.title"));
 
     // Back to English: an explicit choice wins over the OS language.
     await languagePicker(window).selectOption("en");
     await expect(window.locator("html")).toHaveAttribute("lang", "en");
-    await expect(surface.getByRole("heading", { name: "Appearance" })).toBeVisible();
-    await expect(surface).toContainText("Window transparency");
-    await expect(surface).not.toContainText(chinese("settings.appearance.transparency.title"));
+    await expect(surface.getByRole("heading", { name: "General" })).toBeVisible();
+    await expect(surface).toContainText(english("settings.general.skillCommands.title"));
+    await expect(surface).not.toContainText(chinese("settings.general.skillCommands.title"));
   } finally {
     await secondRun.close();
   }
@@ -110,13 +110,13 @@ test("a language picked in one window applies to the other open windows", async 
   try {
     const first = await harness.firstWindow();
     const second = await openSecondWindow(harness);
-    await openAppearance(first);
+    await openGeneral(first);
     await languagePicker(first).selectOption("zh-CN");
     await expect(first.locator("html")).toHaveAttribute("lang", "zh-CN");
     await expect(second.locator("html")).toHaveAttribute("lang", "zh-CN");
-    const secondSurface = await openAppearance(second);
+    const secondSurface = await openGeneral(second);
     await expect(languagePicker(second)).toHaveValue("zh-CN");
-    await expect(secondSurface).toContainText(chinese("settings.appearance.transparency.title"));
+    await expect(secondSurface).toContainText(chinese("settings.general.skillCommands.title"));
   } finally {
     await harness.close();
   }

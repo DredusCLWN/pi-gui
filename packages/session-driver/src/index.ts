@@ -1,5 +1,7 @@
 export type {
+  AgentPermissionMode,
   AssistantDeltaEvent,
+  AssistantThinkingEvent,
   AssistantMessageEndedEvent,
   AssistantMessagePersistedEvent,
   TranscriptItemAppendedEvent,
@@ -83,9 +85,11 @@ export type {
   SessionTranscriptItem,
   SessionTranscriptMessage,
   SessionTranscriptPin,
+  AssistantResponseDetails,
   SessionTranscriptRole,
   SessionTranscriptToolCall,
 } from "./transcript.js";
+export { accumulateResponseUsage } from "./transcript.js";
 
 export {
   EXTENSION_CARD_CUSTOM_TYPE,

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile, symlink, link } from "node:fs/promises";
+import { mkdir, readFile, writeFile, symlink, link } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
+
 import { resolve, join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { preparePiSandboxRuntime } from "../electron/platform/pi-sandbox-helper.ts";
+import { makeTestDirectory, sandboxCacheRoot } from "./test-storage.cjs";
 
 const helper = resolve(import.meta.dirname, "../build/native/pi-sandbox-windows.exe");
 const ps = join(
@@ -16,7 +17,10 @@ const ps = join(
 const quote = (value) => "'" + value.replaceAll("'", "''") + "'";
 const runtimeRoots =
   process.platform === "win32"
-    ? await preparePiSandboxRuntime(await mkdtemp(join(tmpdir(), "pi-sandbox-test-runtime-")))
+    ? await preparePiSandboxRuntime(
+        await makeTestDirectory("pi-sandbox-test-runtime-"),
+        sandboxCacheRoot,
+      )
     : [];
 function run(root, command, timeoutMs = 15000) {
   return spawnSync(helper, [], {
@@ -34,10 +38,25 @@ function run(root, command, timeoutMs = 15000) {
 }
 
 await test(
+  "long workspace paths keep the sandbox usable and diagnostics UTF-8",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const parent = await makeTestDirectory("pi-long-workspace-");
+    const first = join(parent, "a".repeat(80));
+    const root = join(first, "b".repeat(Math.max(10, 230 - first.length - 1)));
+    await mkdir(root, { recursive: true });
+    const result = run(root, "Write-Output 'PI_LONGPATH_OK'", 4000);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /PI_LONGPATH_OK/);
+    assert.doesNotMatch(result.stderr, /\uFFFD/);
+  },
+);
+
+await test(
   "Pi's own Windows sandbox permits its workspace and denies sibling files in descendants",
   { skip: process.platform !== "win32" },
   async () => {
-    const parent = await mkdtemp(join(tmpdir(), "pi-own-sandbox-"));
+    const parent = await makeTestDirectory("pi-own-sandbox-");
     const root = join(parent, "workspace");
     await mkdir(root);
     const outside = join(parent, "outside.txt");
@@ -57,11 +76,55 @@ await test(
 );
 
 await test(
+  "sandbox permits creating, rewriting and deleting workspace files across commands",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const root = await makeTestDirectory("pi-sandbox-delete-");
+    for (const command of [
+      "$ErrorActionPreference='Stop'; Set-Content -LiteralPath 'result.txt.check' -Value 'first' -Encoding UTF8",
+      "$ErrorActionPreference='Stop'; Set-Content -LiteralPath 'result.txt.check' -Value 'updated' -Encoding UTF8; if ((Get-Content -LiteralPath 'result.txt.check') -ne 'updated') { throw 'rewrite failed' }",
+      "$ErrorActionPreference='Stop'; $target=Join-Path $PWD.ProviderPath 'result.txt.check'; Remove-Item -LiteralPath $target; if (Test-Path -LiteralPath $target) { throw 'delete failed' }",
+    ]) {
+      const result = run(root, command);
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    }
+    await assert.rejects(readFile(join(root, "result.txt.check")), { code: "ENOENT" });
+  },
+);
+
+await test(
+  "sandbox PowerShell writes strict JSON as UTF-8 without BOM",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const root = await makeTestDirectory("pi-sandbox-json-");
+    await writeFile(
+      join(root, "input.json"),
+      JSON.stringify([
+        { name: "Zoe", active: true },
+        { name: "Анна", active: true },
+        { name: "Mike", active: false },
+      ]),
+    );
+    const result = run(
+      root,
+      "$users=Get-Content -LiteralPath 'input.json' -Raw -Encoding UTF8 | ConvertFrom-Json; $names=@($users | Where-Object { $_.active } | ForEach-Object { $_.name } | Sort-Object); $json=ConvertTo-Json -InputObject $names -Compress; [IO.File]::WriteAllText((Join-Path $PWD.ProviderPath 'result.json'), $json, [Text.UTF8Encoding]::new($false))",
+    );
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const bytes = await readFile(join(root, "result.json"));
+    assert.notEqual(bytes.subarray(0, 3).toString("hex"), "efbbbf");
+    const names = JSON.parse(bytes.toString("utf8"));
+    assert.deepEqual([...names].sort(), ["Zoe", "Анна"].sort());
+  },
+);
+
+await test(
   "existing junctions and hard links cannot grant access to outside files",
   { skip: process.platform !== "win32" },
   async () => {
     for (const kind of ["junction", "hardlink"]) {
-      const parent = await mkdtemp(join(tmpdir(), "pi-sandbox-links-"));
+      const parent = await makeTestDirectory("pi-sandbox-links-");
       const root = join(parent, "workspace"),
         outside = join(parent, "private");
       await mkdir(root);
@@ -87,7 +150,7 @@ await test(
   "sandbox runs installed Node/npm without another agent and denies direct loopback networking",
   { skip: process.platform !== "win32" },
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "pi-sandbox-runtime-"));
+    const root = await makeTestDirectory("pi-sandbox-runtime-");
     await writeFile(
       join(root, "package.json"),
       JSON.stringify({
@@ -124,13 +187,12 @@ await test(
   "deadline kills the AppContainer descendant tree",
   { skip: process.platform !== "win32" },
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "pi-sandbox-cancel-"));
-    const script =
-      "[IO.File]::WriteAllText('child-pid.txt',[string]$PID); Start-Sleep -Seconds 15; [IO.File]::WriteAllText('late.txt','bad')";
+    const root = await makeTestDirectory("pi-sandbox-cancel-");
+    const script = "Start-Sleep -Seconds 15; [IO.File]::WriteAllText('late.txt','bad')";
     const encoded = Buffer.from(script, "utf16le").toString("base64");
     const result = run(
       root,
-      `& ${quote(ps)} -NoProfile -NonInteractive -EncodedCommand ${encoded}`,
+      `$child = Start-Process -FilePath ${quote(ps)} -ArgumentList '-NoProfile -NonInteractive -EncodedCommand ${encoded}' -PassThru -WindowStyle Hidden; [IO.File]::WriteAllText('child-pid.txt',[string]$child.Id); $child.WaitForExit()`,
       3000,
     );
     assert.equal(result.status, 124, result.stdout + result.stderr);

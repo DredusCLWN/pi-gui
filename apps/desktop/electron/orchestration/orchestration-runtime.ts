@@ -5,7 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { repairJsonStringFields } from "@pi-gui/pi-sdk-driver";
+import { repairJsonStringFields } from "@pi-gui/pi-sdk-driver/argument-repair";
 
 export const createChildThreadToolName = "create_child_thread";
 export const createChildThreadAction = "pi_gui_create_child_thread";

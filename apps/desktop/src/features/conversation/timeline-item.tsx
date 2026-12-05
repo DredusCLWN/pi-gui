@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
@@ -10,11 +10,17 @@ import type {
   TimelineSummary,
   TimelineTurnMarker,
   TimelineWorkingIndicator,
+  TimelineToolGroup,
 } from "../../../contracts/timeline-types";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
+import { toolFilePath } from "./tool-file-path";
+import { responseDetails } from "./response-details";
+import { toolFailure } from "./tool-error";
+import { toolGroupCounts, toolGroupExpansionId } from "./timeline-tool-groups";
+import { useTranslation } from "../../i18n";
 import { useRunningLabel } from "./hooks/use-running-label";
 import {
   AnnotationMarkers,
@@ -26,29 +32,46 @@ import { SentAnnotations } from "./annotations/sent-annotations";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { MessageMarkdown } from "./message-markdown";
+import { AnimatedDisclosure } from "../../ui/animated-disclosure";
+import { useCopyFeedback } from "../../ui/use-copy-feedback";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
-import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
+import { TurnChangesCard, type LoadTurnFileDiff, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
-import { InlineDiff, extractDiffFromOutput } from "../../ui/diff-inline";
+import { InlineDiff, extractDiffFromOutput, summarizeDiff } from "../../ui/diff-inline";
 import {
   ChevronRightIcon,
   CopyIcon,
+  CheckIcon,
   DiffIcon,
   FileIcon,
   ForkIcon,
+  PencilIcon,
+  RefreshIcon,
   SparkIcon,
   TerminalIcon,
 } from "../../ui/icons";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 
+export interface ReplayMessage {
+  readonly index: number;
+  readonly message: SessionTranscriptMessage;
+}
+
+export type ReplayMessageAction = (user: ReplayMessage, regenerate: boolean) => Promise<void>;
+
 export function TimelineItem({
+  streaming = false,
+  showResponseDetails = false,
   item,
   expandedToolCallIds,
   onToggleToolCall,
   onViewFileInDiff,
   sourceMessageIndex,
   onForkFromMessage,
+  onReplayMessage,
+  replayUser,
   onOpenTurnChange,
+  onLoadTurnFileDiff,
   scheduledOrigin,
   workspacePath,
   onOpenWorkspaceFileLine,
@@ -57,12 +80,17 @@ export function TimelineItem({
   onOpenAnnotation,
 }: {
   readonly item: DisplayTimelineItem;
+  readonly streaming?: boolean;
+  readonly showResponseDetails?: boolean;
   readonly expandedToolCallIds?: ReadonlySet<string>;
   readonly onToggleToolCall?: (callId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly sourceMessageIndex?: number;
+  readonly onReplayMessage?: ReplayMessageAction;
+  readonly replayUser?: ReplayMessage;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
+  readonly onLoadTurnFileDiff?: LoadTurnFileDiff;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
@@ -76,13 +104,23 @@ export function TimelineItem({
     case "working":
       return <TimelineWorkingItem item={item} />;
     case "turn-changes":
-      return <TurnChangesCard turn={item.turn} onOpen={onOpenTurnChange} />;
+      return (
+        <TurnChangesCard
+          turn={item.turn}
+          onOpen={onOpenTurnChange}
+          loadFileDiff={onLoadTurnFileDiff}
+        />
+      );
     case "message":
       return (
         <TimelineMessage
+          streaming={streaming}
+          showResponseDetails={showResponseDetails}
           item={item}
           sourceMessageIndex={sourceMessageIndex}
           onForkFromMessage={onForkFromMessage}
+          onReplayMessage={onReplayMessage}
+          replayUser={replayUser}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
           scheduledOrigin={scheduledOrigin}
           workspacePath={workspacePath}
@@ -97,6 +135,15 @@ export function TimelineItem({
         <TimelineToolCallItem
           item={item}
           expanded={expandedToolCallIds?.has(item.callId) ?? false}
+          onToggle={onToggleToolCall}
+          onViewFileInDiff={onViewFileInDiff}
+        />
+      );
+    case "tool-group":
+      return (
+        <TimelineToolGroupItem
+          item={item}
+          expandedToolCallIds={expandedToolCallIds}
           onToggle={onToggleToolCall}
           onViewFileInDiff={onViewFileInDiff}
         />
@@ -128,9 +175,13 @@ function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCusto
 }
 
 function TimelineMessage({
+  streaming,
+  showResponseDetails,
   item,
   sourceMessageIndex,
   onForkFromMessage,
+  onReplayMessage,
+  replayUser,
   scheduledOrigin,
   workspacePath,
   onOpenWorkspaceFileLine,
@@ -138,7 +189,11 @@ function TimelineMessage({
   onOpenAnnotation,
 }: {
   readonly item: SessionTranscriptMessage;
+  readonly streaming: boolean;
+  readonly showResponseDetails: boolean;
   readonly sourceMessageIndex?: number;
+  readonly onReplayMessage?: ReplayMessageAction;
+  readonly replayUser?: ReplayMessage;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
   readonly workspacePath?: string;
@@ -209,6 +264,12 @@ function TimelineMessage({
             {annotated ? <SentAnnotations annotations={annotated.annotations} /> : null}
             {annotated && !body.trim() ? null : <MessageMarkdown annotationRoot text={body} />}
           </div>
+          <MessageActions
+            item={item}
+            text={body}
+            replayUser={replayUser}
+            onReplayMessage={onReplayMessage}
+          />
         </div>
         {markers}
       </article>
@@ -221,7 +282,25 @@ function TimelineMessage({
         <div className="timeline-item__summary-eyebrow">
           {item.role === "branchSummary" ? "Branch summary" : "Compaction summary"}
         </div>
-        <MessageMarkdown text={item.text} />
+        {item.compaction && (
+          <div className="timeline-item__compaction-stats">
+            <span>{item.compaction.tokensBefore.toLocaleString()} tokens before</span>
+            <span>~{item.compaction.summaryTokens.toLocaleString()} in summary</span>
+          </div>
+        )}
+        {item.role === "compactionSummary" ? (
+          <details className="timeline-item__compaction-details">
+            <summary>View summary</summary>
+            <MessageMarkdown text={item.text} />
+          </details>
+        ) : (
+          <MessageMarkdown text={item.text} />
+        )}
+        {item.role === "compactionSummary" && (
+          <p className="timeline-item__compaction-note">
+            Recent messages are retained separately. Full tool outputs remain in the saved thread.
+          </p>
+        )}
       </article>
     );
   }
@@ -232,43 +311,208 @@ function TimelineMessage({
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
       <MessageMarkdown
+        streaming={streaming}
         annotationRoot
         onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
         text={item.text}
         workspacePath={workspacePath}
       />
-      {forkable ? (
-        <div className="timeline-item__actions">
-          <button
-            type="button"
-            className="timeline-item__action"
-            title={
-              onForkFromMessage
-                ? "Fork conversation from this point"
-                : "Fork is available when the run finishes"
-            }
-            aria-label="Fork conversation from this point"
-            data-testid="fork-from-message"
-            disabled={!onForkFromMessage}
-            onClick={() => onForkFromMessage?.(sourceMessageIndex, item.text)}
-          >
-            <ForkIcon />
-            <span className="timeline-item__action-label">Fork</span>
-          </button>
-        </div>
-      ) : null}
+      <div className="timeline-item__response-footer">
+        <MessageActions
+          showResponseDetails={showResponseDetails}
+          item={item}
+          text={item.text}
+          replayUser={replayUser}
+          onReplayMessage={onReplayMessage}
+        />
+        {forkable ? (
+          <div className="timeline-item__actions">
+            <button
+              type="button"
+              className="timeline-item__action"
+              title={
+                onForkFromMessage
+                  ? "Fork conversation from this point"
+                  : "Fork is available when the run finishes"
+              }
+              aria-label="Fork conversation from this point"
+              data-testid="fork-from-message"
+              disabled={!onForkFromMessage}
+              onClick={() => onForkFromMessage?.(sourceMessageIndex, item.text)}
+            >
+              <ForkIcon />
+              <span className="timeline-item__action-label">Fork</span>
+            </button>
+          </div>
+        ) : null}
+      </div>
       {markers}
     </article>
   );
 }
 
+function MessageActions({
+  showResponseDetails = false,
+  item,
+  text,
+  replayUser,
+  onReplayMessage,
+}: {
+  item: SessionTranscriptMessage;
+  showResponseDetails?: boolean;
+  text: string;
+  replayUser?: ReplayMessage;
+  onReplayMessage?: ReplayMessageAction;
+}) {
+  const [notice, setNotice] = useState("");
+  const messageCopy = useCopyFeedback();
+  const [pending, setPending] = useState(false);
+  const assistant = item.role === "assistant";
+  const time = new Date(item.createdAt);
+  const response = showResponseDetails ? item.response : undefined;
+  const action = assistant ? "Regenerate response" : "Edit message";
+  const details = responseDetails(response);
+
+  return (
+    <div className="timeline-message-actions">
+      {text && (
+        <button
+          type="button"
+          className="timeline-item__action timeline-message-actions__hover"
+          title="Copy message"
+          aria-label="Copy message"
+          data-copy-state={messageCopy.state}
+          onClick={() => {
+            void messageCopy.copy(text);
+          }}
+        >
+          {messageCopy.state === "copied" ? <CheckIcon /> : <CopyIcon />}
+        </button>
+      )}
+      {replayUser &&
+        (!assistant ||
+          replayUser.message.text.trim() ||
+          replayUser.message.attachments?.length) && (
+          <button
+            type="button"
+            className="timeline-item__action timeline-message-actions__hover"
+            title={action}
+            aria-label={action}
+            disabled={!onReplayMessage || pending}
+            onClick={() => {
+              if (!onReplayMessage) return;
+              setPending(true);
+              setNotice("");
+              void onReplayMessage(replayUser, assistant)
+                .catch((error: unknown) =>
+                  setNotice(error instanceof Error ? error.message : String(error)),
+                )
+                .finally(() => setPending(false));
+            }}
+          >
+            {assistant ? <RefreshIcon /> : <PencilIcon />}
+          </button>
+        )}
+      {Number.isFinite(time.getTime()) && (
+        <time dateTime={time.toISOString()} title={time.toLocaleString()}>
+          {time.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+        </time>
+      )}
+      {response ? (
+        <span
+          className="timeline-message-details timeline-message-actions__hover"
+          data-testid="response-metadata"
+          title={
+            details
+              ? `${details} — tok/s is the average over the whole work time, including tools.`
+              : undefined
+          }
+        >
+          {details}
+        </span>
+      ) : null}
+      {notice && <span role="status">{notice}</span>}
+      {messageCopy.notice && <span role="status">{messageCopy.notice}</span>}
+    </div>
+  );
+}
+
 function TimelineActivityItem({ item }: { readonly item: TimelineActivity }) {
   return (
-    <div className={`timeline-activity timeline-activity--${item.tone ?? "neutral"}`}>
+    <div
+      className={`timeline-activity timeline-activity--${item.tone ?? "neutral"}`}
+      role={item.id === "assistant-thinking" ? "status" : undefined}
+      data-testid={
+        item.id === "assistant-thinking"
+          ? "assistant-thinking"
+          : item.id.startsWith("tool-edits:")
+            ? "turn-tool-edits"
+            : undefined
+      }
+    >
       <span className="timeline-activity__label">{item.label}</span>
       {item.detail ? <span className="timeline-activity__detail">{item.detail}</span> : null}
       {item.metadata ? <span className="timeline-activity__meta">{item.metadata}</span> : null}
     </div>
+  );
+}
+
+function TimelineToolGroupItem({
+  item,
+  expandedToolCallIds,
+  onToggle,
+  onViewFileInDiff,
+}: {
+  readonly item: TimelineToolGroup;
+  readonly expandedToolCallIds?: ReadonlySet<string>;
+  readonly onToggle?: (callId: string) => void;
+  readonly onViewFileInDiff?: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const first = item.calls[0];
+  if (!first) return null;
+  const expansionId = toolGroupExpansionId(first.callId);
+  const expanded = expandedToolCallIds?.has(expansionId) ?? false;
+  const counts = toolGroupCounts(item.calls);
+  const labels = [
+    counts.explored && t("timeline.tools.explored", { count: counts.explored }),
+    counts.commands && t("timeline.tools.commands", { count: counts.commands }),
+    counts.changed && t("timeline.tools.changed", { count: counts.changed }),
+    counts.other && t("timeline.tools.other", { count: counts.other }),
+  ].filter(Boolean);
+  return (
+    <section className="timeline-tool-group" data-testid="timeline-tool-group">
+      <button
+        className="timeline-tool-group__header"
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => onToggle?.(expansionId)}
+      >
+        <span className="timeline-tool__glyph" aria-hidden="true">
+          {counts.commands ? <TerminalIcon /> : counts.changed ? <DiffIcon /> : <FileIcon />}
+        </span>
+        <span className="timeline-tool-group__label">{labels.join(", ")}</span>
+        <span
+          className={`timeline-tool__chevron ${expanded ? "timeline-tool__chevron--expanded" : ""}`}
+          aria-hidden="true"
+        >
+          <ChevronRightIcon />
+        </span>
+      </button>
+      {expanded ? (
+        <div className="timeline-tool-group__calls">
+          {item.calls.map((call) => (
+            <TimelineToolCallItem
+              key={call.callId}
+              item={call}
+              expanded={expandedToolCallIds?.has(call.callId) ?? false}
+              onToggle={onToggle}
+              onViewFileInDiff={onViewFileInDiff}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -288,21 +532,24 @@ function TimelineToolCallItem({
   const extensionLabel = useExtensionToolLabel(item.toolName);
   const writeTool = isWriteTool(item.toolName);
   const diffText = writeTool ? extractDiffFromOutput(item.output) : undefined;
-  const diffStats = diffText ? countDiffStats(diffText) : undefined;
+  const diffStats = useMemo(() => (diffText ? summarizeDiff(diffText) : undefined), [diffText]);
   const compactLabel =
     extensionLabel === undefined
-      ? buildCompactLabel(item, diffStats)
+      ? buildCompactLabel(item)
       : extensionToolRowLabel(extensionLabel, item.input);
-  const filePath = writeTool ? extractFilename(item.input) || undefined : undefined;
+  const filePath = writeTool ? toolFilePath(item.input) || undefined : undefined;
   const diffLanguage = diffText && filePath ? extensionToLanguage(filePath) : undefined;
-  const inlineDetail = item.status === "error" ? item.detail : undefined;
+  const failure = item.status === "error" ? toolFailure(item) : undefined;
   const images = toolOutputImages(item.output);
 
+  const toolCopy = useCopyFeedback();
+  const copyNotice = toolCopy.notice;
+  // Long output previews in place; the full text expands on demand (design.md #16).
+  const [outputExpanded, setOutputExpanded] = useState(false);
   const handleCopy = () => {
-    const text = diffText ?? formatToolContent(item.input, item.output);
-    void navigator.clipboard.writeText(text).catch((error: unknown) => {
-      console.error("[renderer] navigator.clipboard.writeText failed", error);
-    });
+    const text =
+      diffText ?? humanToolOutput(item.output) ?? formatToolContent(item.input, item.output);
+    void toolCopy.copy(text);
   };
 
   return (
@@ -325,8 +572,14 @@ function TimelineToolCallItem({
               <ChevronRightIcon />
             </span>
           ) : null}
-          <span className="timeline-tool__label">{compactLabel}</span>
-          {inlineDetail ? <span className="timeline-tool__detail">{inlineDetail}</span> : null}
+          <span className="timeline-tool__label" title={filePath}>
+            {failure?.title ?? compactLabel}
+          </span>
+          {diffStats?.lines && (
+            <span className="timeline-tool__diff-stats" data-testid="tool-changed-lines">
+              {diffStats.lines}
+            </span>
+          )}
           {diffStats ? (
             <span className="timeline-tool__diff-stats">
               <span className="timeline-tool__stat-add">+{diffStats.added}</span>{" "}
@@ -335,7 +588,10 @@ function TimelineToolCallItem({
           ) : null}
           <span className="timeline-tool__meta-inline">
             <span className="timeline-tool__status-pip" aria-hidden="true" />
-            {`${item.toolName} \u00b7 ${statusLabel(item.status)}`}
+            <span className="timeline-tool__status-label">{`${item.toolName} \u00b7 ${statusLabel(item.status)}`}</span>
+            {item.durationMs !== undefined && (
+              <span data-testid="tool-duration"> · {(item.durationMs / 1000).toFixed(1)} s</span>
+            )}
           </span>
         </button>
         {filePath && onViewFileInDiff ? (
@@ -353,6 +609,14 @@ function TimelineToolCallItem({
           </button>
         ) : null}
       </div>
+      {failure ? (
+        <div className="timeline-tool__failure" data-testid="tool-failure">
+          <p className="timeline-tool__failure-reason">{failure.summary}</p>
+          <code className="timeline-tool__failure-context" title={item.label}>
+            {item.label}
+          </code>
+        </div>
+      ) : null}
       {images.length > 0 ? (
         // Shown while collapsed too: an image a tool made is a result in itself.
         <div className="timeline-tool__images" data-testid="timeline-tool-images">
@@ -366,49 +630,118 @@ function TimelineToolCallItem({
           ))}
         </div>
       ) : null}
-      {expanded && hasContent ? (
-        <div className="timeline-tool__body">
-          {diffText ? (
-            <>
-              <div className="timeline-tool__diff-header">
-                <span className="timeline-tool__diff-filename">
-                  {extractFilename(item.input)}
-                  {diffStats ? (
-                    <span className="timeline-tool__diff-stats">
-                      {" "}
-                      <span className="timeline-tool__stat-add">+{diffStats.added}</span>{" "}
-                      <span className="timeline-tool__stat-del">-{diffStats.removed}</span>
+      <AnimatedDisclosure open={Boolean(expanded && hasContent)}>
+        {() => (
+          <div className="timeline-tool__body">
+            {diffText ? (
+              <>
+                <div className="timeline-tool__diff-header">
+                  <span className="timeline-tool__diff-filename">
+                    {toolFilePath(item.input)}
+                    {diffStats ? (
+                      <span className="timeline-tool__diff-stats">
+                        {" "}
+                        <span className="timeline-tool__stat-add">+{diffStats.added}</span>{" "}
+                        <span className="timeline-tool__stat-del">-{diffStats.removed}</span>
+                      </span>
+                    ) : null}
+                  </span>
+                  <button
+                    className="icon-button timeline-tool__copy"
+                    type="button"
+                    onClick={handleCopy}
+                    aria-label="Copy"
+                    data-copy-state={toolCopy.state}
+                  >
+                    {toolCopy.state === "copied" ? <CheckIcon /> : <CopyIcon />}
+                  </button>
+                  {copyNotice ? (
+                    <span className="timeline-tool__copy-notice" role="status">
+                      {copyNotice}
                     </span>
                   ) : null}
-                </span>
-                <button
-                  className="icon-button timeline-tool__copy"
-                  type="button"
-                  onClick={handleCopy}
-                  aria-label="Copy"
-                >
-                  <CopyIcon />
-                </button>
-              </div>
-              <InlineDiff diff={diffText} language={diffLanguage} />
-            </>
-          ) : (
-            <>
-              <div className="timeline-tool__body-actions">
-                <button
-                  className="icon-button timeline-tool__copy"
-                  type="button"
-                  onClick={handleCopy}
-                  aria-label="Copy"
-                >
-                  <CopyIcon />
-                </button>
-              </div>
-              <pre className="timeline-tool__pre">{formatToolContent(item.input, item.output)}</pre>
-            </>
-          )}
-        </div>
-      ) : null}
+                </div>
+                <InlineDiff diff={diffText} language={diffLanguage} />
+              </>
+            ) : (
+              <>
+                <div className="timeline-tool__body-actions">
+                  <button
+                    className="icon-button timeline-tool__copy"
+                    type="button"
+                    onClick={handleCopy}
+                    aria-label="Copy"
+                    data-copy-state={toolCopy.state}
+                  >
+                    {toolCopy.state === "copied" ? <CheckIcon /> : <CopyIcon />}
+                  </button>
+                  {copyNotice ? (
+                    <span className="timeline-tool__copy-notice" role="status">
+                      {copyNotice}
+                    </span>
+                  ) : null}
+                </div>
+                {(() => {
+                  const human = humanToolOutput(item.output);
+                  const inputText =
+                    item.input === undefined
+                      ? undefined
+                      : typeof item.input === "string"
+                        ? item.input
+                        : stringifyToolValue(item.input);
+                  if (human === undefined && item.output === undefined) {
+                    return inputText !== undefined ? (
+                      <pre className="timeline-tool__pre">{inputText}</pre>
+                    ) : null;
+                  }
+                  const capped = human !== undefined && human.length > TOOL_OUTPUT_PREVIEW_CHARS;
+                  const shown =
+                    human === undefined
+                      ? undefined
+                      : outputExpanded || !capped
+                        ? human
+                        : `${human.slice(0, TOOL_OUTPUT_PREVIEW_CHARS)}\n…[output truncated — expand for the rest]`;
+                  return (
+                    <>
+                      {shown !== undefined ? (
+                        <pre
+                          className={`timeline-tool__pre${outputExpanded && capped ? " timeline-tool__pre--expanded" : ""}`}
+                          data-testid="timeline-tool-output"
+                        >
+                          {shown}
+                        </pre>
+                      ) : null}
+                      {inputText !== undefined ? (
+                        <div className="timeline-tool__input">
+                          <span className="timeline-tool__input-label">Input</span>
+                          <code>{inputText}</code>
+                        </div>
+                      ) : null}
+                      {human !== undefined && capped ? (
+                        <button
+                          className="timeline-tool__expand"
+                          type="button"
+                          onClick={() => setOutputExpanded((current) => !current)}
+                        >
+                          {outputExpanded ? "Hide full output" : "Show full output"}
+                        </button>
+                      ) : null}
+                      {item.output !== undefined && typeof item.output === "object" ? (
+                        <details className="timeline-tool__details">
+                          <summary>Technical details</summary>
+                          <pre className="timeline-tool__pre">
+                            {formatToolContent(item.input, item.output)}
+                          </pre>
+                        </details>
+                      ) : null}
+                    </>
+                  );
+                })()}
+              </>
+            )}
+          </div>
+        )}
+      </AnimatedDisclosure>
     </article>
   );
 }
@@ -430,28 +763,16 @@ function toolGlyph(toolName: string) {
   return <SparkIcon />;
 }
 
-function buildCompactLabel(
-  item: TimelineToolCall,
-  diffStats: { added: number; removed: number } | undefined,
-): string {
+function buildCompactLabel(item: TimelineToolCall): string {
   if (isWriteTool(item.toolName)) {
-    const filename = extractFilename(item.input);
+    const filename = toolFilePath(item.input);
     if (filename) {
-      return `Edited ${shortenPath(filename)}`;
+      const action =
+        item.status === "running" ? "Editing" : item.status === "error" ? "Edit failed" : "Edited";
+      return `${action} ${shortenPath(filename)}`;
     }
   }
   return item.label;
-}
-
-function extractFilename(input: unknown): string {
-  if (typeof input === "object" && input !== null) {
-    const record = input as Record<string, unknown>;
-    const path = record.file_path ?? record.filePath ?? record.path ?? record.filename;
-    if (typeof path === "string") {
-      return path;
-    }
-  }
-  return "";
 }
 
 function shortenPath(filePath: string): string {
@@ -463,17 +784,31 @@ function shortenPath(filePath: string): string {
   return parts.slice(-3).join("/");
 }
 
-function countDiffStats(diff: string): { added: number; removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) {
-      added += 1;
-    } else if (line.startsWith("-") && !line.startsWith("---")) {
-      removed += 1;
+/** Cap for the in-place output preview; the rest expands on demand. */
+const TOOL_OUTPUT_PREVIEW_CHARS = 2000;
+
+/**
+ * Human-readable result text (design.md #1): the text parts of a tool result,
+ * not the service JSON around them. Returns undefined when the result has no
+ * recognizable text shape, so the caller can fall back to the raw details.
+ */
+function humanToolOutput(output: unknown): string | undefined {
+  if (typeof output === "string") return output;
+  if (output && typeof output === "object") {
+    const content = (output as { content?: unknown }).content;
+    if (Array.isArray(content)) {
+      const text = content
+        .map((part) =>
+          part && typeof part === "object" && (part as { type?: unknown }).type === "text"
+            ? String((part as { text?: unknown }).text ?? "")
+            : "",
+        )
+        .filter(Boolean)
+        .join("\n");
+      if (text) return text;
     }
   }
-  return { added, removed };
+  return undefined;
 }
 
 function formatToolContent(input: unknown, output: unknown): string {
@@ -503,9 +838,10 @@ function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker })
 
 function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator }) {
   const label = useRunningLabel(item.startedAt);
+  const phaseLabel = item.phase === "responding" ? "Responding…" : "Waiting for the model…";
   return (
-    <div className="timeline-working" data-testid="timeline-working">
-      <span className="timeline-working__label">{label}</span>
+    <div className="timeline-working" data-testid="timeline-working" role="status">
+      <span className="timeline-working__label">{`${phaseLabel} ${label}`}</span>
     </div>
   );
 }

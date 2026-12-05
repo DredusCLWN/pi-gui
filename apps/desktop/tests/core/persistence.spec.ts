@@ -489,7 +489,7 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
       attentionNeeded: false,
     });
     expect(state.integratedTerminalShell).toBe("/bin/zsh");
-    expect(state.themePresetId).toBe("github");
+    expect(state.themePresetId).toBe("vscode");
     expect(state.sidebarCollapsed).toBe(true);
     expect(diagnostics).toEqual([
       expect.objectContaining({
@@ -511,12 +511,12 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
       "pinnedAtBySession",
       "pinnedSessionOrder",
       "workspaceOrder",
-      "themePresetId",
       "sidebarCollapsed",
     ]) {
       expect(afterFailure[key], `persisted key ${key}`).toEqual(beforeFailure[key]);
     }
 
+    expect(afterFailure.themePresetId).toBe("vscode");
     const healthySelection = await window.evaluate(async (workspaceId) => {
       const app = globalThis.window.piApp;
       if (!app) {

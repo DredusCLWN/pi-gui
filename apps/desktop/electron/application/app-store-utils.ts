@@ -112,6 +112,32 @@ export function transcriptImageResponse(
   });
 }
 
+/**
+ * Reference-equality skip for selected-transcript publishes. schemaInfo changes
+ * independently of the transcript array (a late version-skew read lands after
+ * the transcript settled), so it must participate in the comparison — otherwise
+ * the "written by a newer runtime" republish is swallowed.
+ */
+export function shouldSkipSelectedTranscriptPublish(
+  last:
+    | {
+        readonly sessionKey: string;
+        readonly transcript: readonly TranscriptMessage[] | null;
+        readonly schemaInfo: unknown;
+      }
+    | undefined,
+  sessionKey: string,
+  transcript: readonly TranscriptMessage[] | null,
+  schemaInfo: unknown,
+): boolean {
+  return (
+    last !== undefined &&
+    last.sessionKey === sessionKey &&
+    last.transcript === transcript &&
+    last.schemaInfo === schemaInfo
+  );
+}
+
 export function mapToRecord<V>(map: Map<string, V>): Record<string, V> {
   return Object.fromEntries(map.entries());
 }
@@ -591,7 +617,7 @@ export function makeToolItem(
   label: string,
   options: Pick<
     Extract<TranscriptMessage, { kind: "tool" }>,
-    "detail" | "metadata" | "input" | "output"
+    "detail" | "metadata" | "input" | "output" | "durationMs"
   > = {},
 ): TranscriptMessage {
   return {

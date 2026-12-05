@@ -161,6 +161,7 @@ test("renders extension dialogs in the Electron surface and routes responses bac
     await expect(window.getByRole("dialog", { name: "Confirm change?" })).toBeVisible();
     await expect(dialog).toContainText("Confirm change?");
     await expect(dialog).toContainText("Approve this change.");
+    await expect(dialog.locator(".extension-dialog__body")).toHaveCSS("white-space", "pre-wrap");
     await expect(dialog.getByTestId("extension-dialog-cancel")).toBeFocused();
     await dialog.getByTestId("extension-dialog-cancel").press("Shift+Tab");
     await expect(dialog.getByTestId("extension-dialog-confirm")).toBeFocused();

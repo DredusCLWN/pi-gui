@@ -74,6 +74,8 @@ export interface SessionFileAttachment {
 
 export type SessionAttachment = SessionImageAttachment | SessionFileAttachment;
 
+export type AgentPermissionMode = "ask" | "auto" | "full";
+
 export interface SessionConfig {
   readonly provider?: string;
   readonly modelId?: string;
@@ -117,6 +119,8 @@ export interface SessionTreeSnapshot {
 }
 
 export interface NavigateSessionTreeOptions {
+  /** Resolve a visible user message when its persisted entry ID has not reached the renderer yet. */
+  readonly sourceMessageIndex?: number;
   readonly summarize?: boolean;
   readonly customInstructions?: string;
 }
@@ -200,6 +204,11 @@ export interface SessionUpdatedEvent extends SessionEventBase {
   readonly snapshot: SessionSnapshot;
 }
 
+export interface AssistantThinkingEvent extends SessionEventBase {
+  readonly type: "assistantThinking";
+  readonly active: boolean;
+}
+
 export interface AssistantDeltaEvent extends SessionEventBase {
   readonly type: "assistantDelta";
   readonly text: string;
@@ -208,6 +217,7 @@ export interface AssistantDeltaEvent extends SessionEventBase {
 /** Finalizes one assistant message while the containing run may continue. */
 export interface AssistantMessageEndedEvent extends SessionEventBase {
   readonly type: "assistantMessageEnded";
+  readonly response?: import("./transcript.js").AssistantResponseDetails;
 }
 
 /** Identifies the immediately preceding ended assistant message after Pi persists it. */
@@ -378,6 +388,7 @@ export type SessionDriverEvent =
   | SessionOpenedEvent
   | SessionUpdatedEvent
   | AssistantDeltaEvent
+  | AssistantThinkingEvent
   | AssistantMessageEndedEvent
   | AssistantMessagePersistedEvent
   | TranscriptItemAppendedEvent

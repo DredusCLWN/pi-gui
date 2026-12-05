@@ -1,3 +1,4 @@
+import { accumulateResponseUsage, type AssistantResponseDetails } from "@pi-gui/session-driver";
 import { isCardEntryItem, sessionKey } from "@pi-gui/session-driver";
 import type { SessionTranscriptItem, SessionTranscriptPin } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
@@ -29,6 +30,8 @@ export interface RunMetrics {
   readonly startedAt: string;
   /** The run these counts belong to; a Stop settles a run without runCompleted. */
   readonly runId?: string;
+  response?: AssistantResponseDetails;
+  responseStartedAt?: string;
   toolCount: number;
   searchCount: number;
   fileCount: number;
@@ -62,6 +65,9 @@ export function timelineFromDriverTranscript(
           ? toolLabel(item.toolName, item.input)
           : extensionToolRowLabel(extensionLabel, item.input),
         {
+          ...(operationDuration(item.output) !== undefined
+            ? { durationMs: operationDuration(item.output) }
+            : {}),
           ...(detail !== undefined ? { detail } : {}),
           ...(item.input !== undefined ? { input: item.input } : {}),
           ...(item.output !== undefined ? { output: item.output } : {}),
@@ -172,14 +178,55 @@ export function applyTimelineEvent(
   const previous = transcriptCache.get(key);
   const transcript = [...(previous ?? [])];
   const currentMetrics = state.runMetricsBySession.get(key);
+  const thinkingId = "assistant-thinking";
+  const thinkingIndex = transcript.findIndex((item) => item.id === thinkingId);
+  if (
+    thinkingIndex >= 0 &&
+    ((event.type === "assistantThinking" && !event.active) ||
+      event.type === "toolStarted" ||
+      event.type === "assistantMessageEnded" ||
+      event.type === "runCompleted" ||
+      event.type === "runFailed" ||
+      event.type === "sessionClosed" ||
+      (event.type === "sessionUpdated" && event.snapshot.status !== "running"))
+  ) {
+    transcript.splice(thinkingIndex, 1);
+    transcriptCache.set(key, transcript);
+  }
 
   switch (event.type) {
+    case "assistantThinking":
+      if (!event.active || thinkingIndex >= 0) return;
+      transcript.push({
+        id: thinkingId,
+        kind: "activity",
+        createdAt: event.timestamp,
+        label: "Thinking…",
+      });
+      break;
     case "assistantMessageEnded": {
       const activeId = state.activeAssistantMessageBySession.get(key);
       if (activeId) state.pendingAssistantMessageBySession.set(key, activeId);
       else state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
-      return;
+      const index = transcript.findIndex((item) => item.id === activeId);
+      const message = transcript[index];
+      if (!event.response) return;
+      const response = accumulateResponseUsage(currentMetrics?.response, event.response);
+      if (currentMetrics) currentMetrics.response = response;
+      if (message?.kind !== "message") return;
+      const startedAt = Date.parse(
+        currentMetrics?.responseStartedAt ?? currentMetrics?.startedAt ?? "",
+      );
+      const durationMs = Date.parse(event.timestamp) - startedAt;
+      transcript[index] = {
+        ...message,
+        response: {
+          ...response,
+          ...(Number.isFinite(durationMs) && durationMs >= 0 ? { durationMs } : {}),
+        },
+      };
+      break;
     }
     case "assistantMessagePersisted": {
       const endedId = state.pendingAssistantMessageBySession.get(key);
@@ -218,6 +265,10 @@ export function applyTimelineEvent(
     case "queuedMessageStarted":
       state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
+      if (currentMetrics) {
+        delete currentMetrics.response;
+        currentMetrics.responseStartedAt = event.timestamp;
+      }
       appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
       return;
     case "toolStarted": {
@@ -408,6 +459,7 @@ function upsertToolRow(
       metadata: existingTool?.metadata,
       input: input ?? existingTool?.input,
       output: output ?? existingTool?.output,
+      durationMs: operationDuration(output ?? existingTool?.output) ?? existingTool?.durationMs,
     },
   );
 
@@ -429,7 +481,40 @@ function clearRunState(key: string, sessionRef: SessionRef, state: TimelineRunti
   state.runMetricsBySession.delete(key);
 }
 
+export function operationDuration(output: unknown): number | undefined {
+  if (!output || typeof output !== "object" || !("details" in output)) return;
+  const details = output.details;
+  if (!details || typeof details !== "object" || !("piGuiOperation" in details)) return;
+  const timing = details.piGuiOperation;
+  if (!timing || typeof timing !== "object" || !("durationMs" in timing)) return;
+  const value = timing.durationMs;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 function toolLabel(toolName: string, input: unknown): string {
+  if (toolName === "project_pointers") {
+    const action =
+      input && typeof input === "object" && "action" in input ? input.action : "search";
+    if (action === "status") return "Checked project search index";
+    if (action === "reindex") return "Refreshed project search index";
+    const query = toolInputSummary(input);
+    return query ? `Searched project: ${query}` : "Searched project";
+  }
+  if (toolName === "project_verify") {
+    const check =
+      input && typeof input === "object" && "check" in input ? String(input.check) : "result";
+    return `Checked project ${check}`;
+  }
+  if (toolName === "project_notes") {
+    return input && typeof input === "object" && "action" in input && input.action === "save"
+      ? "Saved project note"
+      : "Searched project notes";
+  }
+  if (toolName === "task_checklist") {
+    return input && typeof input === "object" && "criteria" in input
+      ? "Updated task checks"
+      : "Read task checks";
+  }
   const detail = toolInputSummary(input);
   if (toolName === createChildThreadToolName) {
     return detail ? `Started child thread: ${detail}` : "Started child thread";
@@ -515,6 +600,7 @@ function looksLikeSearch(toolName: string, input: unknown): boolean {
 }
 
 function looksLikeFileExplore(toolName: string, input: unknown): boolean {
+  if (toolName === "task_checklist") return false;
   if (/(read|glob|ls|list|open)/i.test(toolName)) {
     return true;
   }

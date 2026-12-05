@@ -23,6 +23,7 @@ export interface TimelineActivity {
 }
 
 export interface TimelineToolCall {
+  readonly durationMs?: number;
   readonly kind: "tool";
   readonly id: string;
   readonly callId: string;
@@ -83,11 +84,26 @@ export interface TimelineTurnChanges {
  * A derived, view-only "Working" line kept at the bottom of the turn that is still running, so
  * it stays under the latest tool row or reply text. `startedAt` is when the run began.
  */
+/** App-known run phase for the working indicator (design.md #7). */
+export type TimelineWorkingPhase = "waiting" | "responding";
+
 export interface TimelineWorkingIndicator {
   readonly kind: "working";
   readonly id: "working-indicator";
   readonly startedAt?: string;
+  readonly phase?: TimelineWorkingPhase;
+}
+
+/** Consecutive completed tools, grouped only for display; original calls stay intact. */
+export interface TimelineToolGroup {
+  readonly kind: "tool-group";
+  readonly id: string;
+  readonly calls: readonly TimelineToolCall[];
 }
 
 export type DisplayTimelineItem =
-  TimelineTranscriptItem | TimelineTurnMarker | TimelineTurnChanges | TimelineWorkingIndicator;
+  | TimelineTranscriptItem
+  | TimelineTurnMarker
+  | TimelineTurnChanges
+  | TimelineWorkingIndicator
+  | TimelineToolGroup;

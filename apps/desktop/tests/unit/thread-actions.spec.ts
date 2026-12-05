@@ -32,6 +32,7 @@ function handlers(
     startRename: record("rename"),
     setPinned: (_subject, pinned) => calls.push(`pin:${pinned}`),
     archive: record("archive"),
+    trash: record("trash"),
     restore: record("restore"),
     markRead: record("mark-read"),
     openScheduledTask: record("scheduled"),
@@ -51,6 +52,7 @@ test("an open thread lists rename, pin, archive, scheduled task and copy with sh
     "Archive thread",
     "Add scheduled task…",
     "Copy session ID",
+    "Delete chat…",
   ]);
   expect(actions.find((action) => action.id === "rename-thread")?.hint).toBe("⇧⌘R");
   expect(actions.find((action) => action.id === "archive-thread")?.hint).toBe("⇧⌘A");
@@ -71,6 +73,7 @@ test("state changes the list: pinned, unseen, scheduled and archived threads", (
     "Mark as read",
     "Edit scheduled task…",
     "Copy session ID",
+    "Delete chat…",
   ]);
   actions.find((action) => action.id === "pin-thread")?.run();
   expect(recorder.calls).toEqual(["pin:false"]);
@@ -84,6 +87,7 @@ test("state changes the list: pinned, unseen, scheduled and archived threads", (
     "Restore thread",
     "Add scheduled task…",
     "Copy session ID",
+    "Delete chat…",
   ]);
   expect(archived.some((action) => action.id === "archive-thread")).toBe(false);
 });

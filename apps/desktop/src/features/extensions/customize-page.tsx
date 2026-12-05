@@ -8,7 +8,7 @@ import type {
   ExtensionCommandCompatibilityRecord,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
-import { RefreshIcon, SearchIcon } from "../../ui/icons";
+import { FolderIcon, RefreshIcon, SearchIcon } from "../../ui/icons";
 import { extensionScopeLabel } from "./extension-display";
 import { ExtensionsTab } from "./extensions-view";
 import { SkillsTab } from "./skills-view";
@@ -29,6 +29,8 @@ interface CustomizePageProps {
   readonly onOpenSkillFolder: (filePath: string) => void;
   readonly onTryCommand: (command: string) => void;
   readonly onToggleExtension: (path: string, enabled: boolean) => void;
+  /** Toggle failure for the selected extension, shown near its switch. */
+  readonly toggleError?: { filePath: string; message: string } | null;
   readonly onOpenExtensionFolder: (path: string) => void;
 }
 
@@ -49,6 +51,7 @@ export function CustomizePage({
   onOpenSkillFolder,
   onTryCommand,
   onToggleExtension,
+  toggleError,
   onOpenExtensionFolder,
 }: CustomizePageProps) {
   const [query, setQuery] = useState("");
@@ -178,6 +181,7 @@ export function CustomizePage({
         >
           {!workspace ? (
             <div className="settings-group resource-empty">
+              <FolderIcon />
               <div className="resource-empty__title">Open a folder first</div>
               <p className="resource-empty__body">
                 Skills and extensions are discovered per workspace, plus your user folders.
@@ -204,6 +208,7 @@ export function CustomizePage({
               onOpenExtensionFolder={onOpenExtensionFolder}
               onSelect={selectItem}
               onToggleExtension={onToggleExtension}
+              toggleError={toggleError}
             />
           )}
         </div>

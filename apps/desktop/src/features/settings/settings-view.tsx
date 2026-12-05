@@ -6,7 +6,6 @@ import type {
 import type {
   ModelSettingsScopeMode,
   NotificationPreferences,
-  ThemePresetId,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
 import type {
@@ -14,7 +13,6 @@ import type {
   DesktopNotificationPermissionStatus,
 } from "../../../contracts/ipc";
 import { useTranslation } from "../../i18n";
-import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
 import { SettingsModelsSection } from "./settings-models-section";
@@ -22,6 +20,7 @@ import { SettingsNotificationsSection } from "./settings-notifications-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
 import { SettingsShortcutsSection } from "./settings-shortcuts-section";
+import { UsageStatsView } from "../usage-stats/usage-stats-view";
 
 export type { SettingsSection } from "./settings-sections";
 
@@ -38,10 +37,8 @@ interface SettingsViewProps {
   readonly notificationPermissionPending: boolean;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
-  readonly themeMode: "system" | "light" | "dark";
-  readonly themePresetId: ThemePresetId;
-  readonly enableTransparency: boolean;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
+  readonly onRefreshModels: () => Promise<void>;
   readonly onSetDefaultModel: (provider: string, modelId: string) => void;
   readonly onSetThinkingLevel: (
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
@@ -50,6 +47,11 @@ interface SettingsViewProps {
   readonly onSetScopedModelPatterns: (patterns: readonly string[]) => void;
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
+  readonly providerAction?: {
+    readonly providerId: string;
+    readonly phase: "busy" | "error";
+    readonly message?: string;
+  };
   readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<string | undefined>;
   readonly onRemoveProviderApiKey: (providerId: string) => Promise<string | undefined>;
   readonly onSaveCustomProvider: (config: CustomProviderConfig) => Promise<string | undefined>;
@@ -58,9 +60,6 @@ interface SettingsViewProps {
   readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
   readonly onRequestNotificationPermission: () => void;
   readonly onOpenSystemNotificationSettings: () => void;
-  readonly onSetThemeMode: (mode: "system" | "light" | "dark") => void;
-  readonly onSetThemePresetId: (presetId: ThemePresetId) => void;
-  readonly onSetEnableTransparency: (enabled: boolean) => void;
   readonly mcpActions: McpSettingsActions;
 }
 
@@ -76,15 +75,14 @@ export function SettingsView({
   notificationPermissionPending,
   modelSettingsScopeMode,
   integratedTerminalShell,
-  themeMode,
-  themePresetId,
-  enableTransparency,
   onSetModelSettingsScopeMode,
   onSetDefaultModel,
+  onRefreshModels,
   onSetThinkingLevel,
   onToggleSkillCommands,
   onSetScopedModelPatterns,
   onLoginProvider,
+  providerAction,
   onLogoutProvider,
   onSetProviderApiKey,
   onRemoveProviderApiKey,
@@ -94,9 +92,6 @@ export function SettingsView({
   onSetIntegratedTerminalShell,
   onRequestNotificationPermission,
   onOpenSystemNotificationSettings,
-  onSetThemeMode,
-  onSetThemePresetId,
-  onSetEnableTransparency,
   mcpActions,
 }: SettingsViewProps) {
   const { t } = useTranslation();
@@ -141,17 +136,6 @@ export function SettingsView({
         {header}
 
         <div className="settings-grid">
-          {section === "appearance" ? (
-            <SettingsAppearanceSection
-              themeMode={themeMode}
-              themePresetId={themePresetId}
-              onSetThemeMode={onSetThemeMode}
-              onSetThemePresetId={onSetThemePresetId}
-              enableTransparency={enableTransparency}
-              onSetEnableTransparency={onSetEnableTransparency}
-            />
-          ) : null}
-
           {section === "general" ? (
             <SettingsGeneralSection
               runtime={runtime}
@@ -165,11 +149,14 @@ export function SettingsView({
 
           {section === "shortcuts" ? <SettingsShortcutsSection platform={platform} /> : null}
 
+          {section === "usage" ? <UsageStatsView /> : null}
+
           {section === "providers" ? (
             <SettingsProvidersSection
               runtime={runtime}
               onLoginProvider={onLoginProvider}
               onLogoutProvider={onLogoutProvider}
+              providerAction={providerAction}
               onSetProviderApiKey={onSetProviderApiKey}
               onRemoveProviderApiKey={onRemoveProviderApiKey}
               onSaveCustomProvider={onSaveCustomProvider}
@@ -182,6 +169,7 @@ export function SettingsView({
               runtime={runtime}
               onOpenProviders={() => onSelectSection("providers")}
               onSetDefaultModel={onSetDefaultModel}
+              onRefreshModels={onRefreshModels}
               onSetScopedModelPatterns={onSetScopedModelPatterns}
               onSetThinkingLevel={onSetThinkingLevel}
             />

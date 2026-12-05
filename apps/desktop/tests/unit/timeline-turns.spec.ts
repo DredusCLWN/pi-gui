@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
-import { buildDisplayTimelineItems } from "../../src/features/conversation/timeline-turns";
+import {
+  buildDisplayTimelineItems,
+  completedResponseMessageIds,
+} from "../../src/features/conversation/timeline-turns";
 
 const base = Date.parse("2026-09-24T12:00:00.000Z");
 const at = (seconds: number) => new Date(base + seconds * 1000).toISOString();
@@ -24,6 +27,35 @@ function tool(id: string, seconds: number): TranscriptMessage {
 const ids = (transcript: readonly TranscriptMessage[], lastTurnRunning = false) =>
   buildDisplayTimelineItems(transcript, { lastTurnRunning }).map((item) => item.id);
 
+test("response metadata belongs only to the final assistant reply after its turn settles", () => {
+  const reply = (id: string, stopReason: string): TranscriptMessage => ({
+    kind: "message",
+    id,
+    role: "assistant",
+    text: id,
+    createdAt: at(1),
+    response: { stopReason, output: 10 },
+  });
+  const transcript = [
+    message("u1", "user", 0),
+    reply("progress", "toolUse"),
+    tool("t1", 2),
+    reply("final", "stop"),
+  ];
+  expect([...completedResponseMessageIds(transcript, true)]).toEqual([]);
+  expect([...completedResponseMessageIds(transcript, false)]).toEqual(["final"]);
+  expect([
+    ...completedResponseMessageIds(
+      [...transcript, message("u2", "user", 3), reply("next", "stop")],
+      true,
+    ),
+  ]).toEqual(["final"]);
+  expect([...completedResponseMessageIds(transcript.slice(0, 2), false)]).toEqual([]);
+  expect([...completedResponseMessageIds([...transcript, tool("late-tool", 4)], false)]).toEqual(
+    [],
+  );
+});
+
 test("the marker sits directly above the turn's final assistant reply", () => {
   const transcript = [
     message("u1", "user", 0),
@@ -39,7 +71,6 @@ test("the marker sits directly above the turn's final assistant reply", () => {
     "u1",
     "a1",
     "t1",
-    "t2",
     "turn-marker:u1",
     "a2",
     "u2",
@@ -148,11 +179,18 @@ test("the working line follows the running turn's newest row and carries the run
     runningSince: at(1),
   });
   expect(items.map((item) => item.id)).toEqual(["u1", "a1", "t1", "working-indicator"]);
-  expect(items.at(-1)).toEqual({ kind: "working", id: "working-indicator", startedAt: at(1) });
+  // The phase is derived: the last assistant reply is already settled, so the
+  // run is waiting on the model again.
+  expect(items.at(-1)).toEqual({
+    kind: "working",
+    id: "working-indicator",
+    startedAt: at(1),
+    phase: "waiting",
+  });
 
   const grown = buildDisplayTimelineItems([...transcript, tool("t2", 8)], {
     lastTurnRunning: true,
   });
-  expect(grown.map((item) => item.id)).toEqual(["u1", "a1", "t1", "t2", "working-indicator"]);
+  expect(grown.map((item) => item.id)).toEqual(["u1", "a1", "t1", "working-indicator"]);
   expect(ids(transcript)).not.toContain("working-indicator");
 });

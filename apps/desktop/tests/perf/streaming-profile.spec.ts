@@ -412,7 +412,7 @@ test("paced wheel scrolling during a growing answer", async ({}, info) => {
   test.setTimeout(90_000);
   const h = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [await makeWorkspace("perf-wheel")],
-    testMode: "background",
+    testMode: process.platform === "win32" ? "foreground" : "background",
   });
   try {
     const p = await h.firstWindow();

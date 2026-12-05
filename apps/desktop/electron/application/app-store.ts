@@ -1,3 +1,4 @@
+import { nonCompletedBindingForSession } from "../../contracts/scheduled-tasks";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
@@ -92,7 +93,10 @@ import {
   type PersistedUiState,
   writePersistedUiState,
 } from "../persistence/app-store-persistence";
+import { ProjectStore } from "../projects/project-store";
 import { AttachmentStore } from "../persistence/attachment-store";
+import { UsageStatsStore } from "../usage-store";
+import type { UsageStatsSnapshot } from "../../contracts/usage-stats";
 import {
   type PendingRuntimeCommandExecution,
   getLearnedCommandCompatibility,
@@ -112,6 +116,7 @@ import {
   previewFromTranscript,
   toSessionQueuedMessages,
   toSessionRef,
+  shouldSkipSelectedTranscriptPublish,
   transcriptForWindow,
   transcriptImageResponse,
 } from "./app-store-utils";
@@ -122,6 +127,12 @@ import type {
   NewMcpServerInput,
 } from "../../contracts/ipc";
 import { resolveRepoWorkspaceId } from "../../contracts/workspace-roots";
+import type {
+  CreateProjectInput,
+  ProjectRecord,
+  RenameProjectInput,
+  SetProjectFoldersInput,
+} from "../../contracts/projects";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 import { composerImageSavedSkipMessage } from "../../contracts/composer-attachments";
 import { extensionToolLabels } from "../../contracts/tool-labels";
@@ -188,6 +199,11 @@ export interface DesktopAppStoreOptions {
     PiSdkDriverConfig,
     | "builtinExtensions"
     | "desktopExtensions"
+    | "modelRamGuard"
+    | "sandboxHelperPath"
+    | "sandboxRuntimeRoots"
+    | "lifecycleAuditPath"
+    | "skillUsagePath"
     | "onTurnCaptureBoundary"
     | "openUrl"
     | "turnCaptureTimeoutMs"
@@ -203,6 +219,14 @@ export class DesktopAppStore {
   private readonly listeners = new Set<StateListener>();
   /** Monotonic publish counter; emit() stamps every published state with it. */
   private publishRevision = 1;
+  /** Last transcript payload published to listeners, for reference-equality skips. */
+  private lastPublishedTranscript:
+    | {
+        sessionKey: string;
+        transcript: readonly TranscriptMessage[] | null;
+        schemaInfo: SessionSchemaInfo | null;
+      }
+    | undefined;
   /** Serialize full-state refreshes so stale async builders cannot publish over newer state. */
   private refreshStateQueue: Promise<void> = Promise.resolve();
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
@@ -261,6 +285,8 @@ export class DesktopAppStore {
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
+  private readonly projectStore: ProjectStore;
+  private readonly usageStore: UsageStatsStore;
   private readonly sessionState = new SessionStateMap();
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
@@ -303,6 +329,7 @@ export class DesktopAppStore {
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
+      getAgentPermissionMode: () => this.state.agentPermissionMode,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagValuesForSession: (sessionRef) =>
@@ -322,6 +349,11 @@ export class DesktopAppStore {
     this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
+    this.projectStore = new ProjectStore(options.userDataDir);
+    this.usageStore = new UsageStatsStore(
+      join(options.userDataDir, "usage-stats.json"),
+      join(resolveAgentDir(), "sessions"),
+    );
     this.initialWorkspacePaths = options.initialWorkspacePaths;
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
@@ -422,6 +454,8 @@ export class DesktopAppStore {
       reloadTranscriptFromDriver: (sessionRef) => this.reloadTranscriptFromDriver(sessionRef),
       publishSelectedTranscriptFor: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
+      scheduleFirstMessageTitle: (sessionRef, prompt) =>
+        this.workspaceOwner.scheduleFirstMessageTitle(sessionRef, prompt),
     });
 
     this.workspaceOwner = createWorkspaceOwner({
@@ -599,6 +633,19 @@ export class DesktopAppStore {
   async getState(): Promise<DesktopAppState> {
     await this.initialize();
     return structuredClone(this.state);
+  }
+
+  async startAgentTest(
+    workspaceId: string,
+    sessionId: string,
+    input: { action: "run" | "baseline" | "red" | "verify"; changeId?: string } = { action: "run" },
+  ): Promise<void> {
+    await this.initialize();
+    if (!workspaceId || !sessionId) throw new Error("Откройте чат и выберите модель");
+    const workspace = this.state.workspaces.find((item) => item.id === workspaceId);
+    const session = workspace?.sessions.find((item) => item.id === sessionId);
+    if (!workspace || !session) throw new Error("Откройте чат и выберите модель");
+    await this.driver.startAgentSelfCheck({ workspaceId, sessionId }, input);
   }
 
   async getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null> {
@@ -813,7 +860,7 @@ export class DesktopAppStore {
   }
 
   private scheduleScheduledTasks(): void {
-    if (!this.scheduledTasksWritable) {
+    if (process.env.PI_GUI_LOCAL_ONLY === "1" || !this.scheduledTasksWritable) {
       if (this.scheduledTaskTimer) {
         clearTimeout(this.scheduledTaskTimer);
         this.scheduledTaskTimer = undefined;
@@ -1009,6 +1056,17 @@ export class DesktopAppStore {
 
   async renameSession(target: WorkspaceSessionTarget, title: string): Promise<DesktopAppState> {
     return this.workspaceOwner.renameSession(target, title);
+  }
+
+  async trashSession(
+    target: WorkspaceSessionTarget,
+    trash: (path: string) => Promise<void>,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    if (nonCompletedBindingForSession(this.state.scheduledTasks, target.sessionId)) {
+      return this.withError("Remove the scheduled task attached to this chat before deleting it.");
+    }
+    return this.workspaceOwner.trashSession(target, trash);
   }
 
   async archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
@@ -1422,6 +1480,14 @@ export class DesktopAppStore {
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState> {
     await this.initialize();
+    if (
+      Object.entries(preferences).every(
+        ([key, value]) =>
+          this.state.notificationPreferences[key as keyof NotificationPreferences] === value,
+      )
+    ) {
+      return structuredClone(this.state);
+    }
     this.state = {
       ...this.state,
       notificationPreferences: {
@@ -1451,7 +1517,8 @@ export class DesktopAppStore {
     return this.emit();
   }
 
-  async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
+  async setEnableTransparency(_enabled: boolean): Promise<DesktopAppState> {
+    const enabled = false;
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
       return structuredClone(this.state);
@@ -1466,11 +1533,12 @@ export class DesktopAppStore {
     return this.emit();
   }
 
-  async setThemeMode(themeMode: ThemeMode): Promise<DesktopAppState> {
+  async setThemeMode(requestedMode: ThemeMode): Promise<DesktopAppState> {
     await this.initialize();
-    if (!isThemeMode(themeMode)) {
-      throw new Error(`Unsupported theme mode: ${String(themeMode)}`);
+    if (!isThemeMode(requestedMode)) {
+      throw new Error(`Unsupported theme mode: ${String(requestedMode)}`);
     }
+    const themeMode = "dark";
     if (this.state.themeMode === themeMode) {
       return structuredClone(this.state);
     }
@@ -1484,11 +1552,12 @@ export class DesktopAppStore {
     return this.emit();
   }
 
-  async setThemePresetId(themePresetId: ThemePresetId): Promise<DesktopAppState> {
+  async setThemePresetId(requestedPreset: ThemePresetId): Promise<DesktopAppState> {
     await this.initialize();
-    if (!isThemePresetId(themePresetId)) {
-      throw new Error(`Unsupported theme preset: ${String(themePresetId)}`);
+    if (!isThemePresetId(requestedPreset)) {
+      throw new Error(`Unsupported theme preset: ${String(requestedPreset)}`);
     }
+    const themePresetId = "vscode";
     if (this.state.themePresetId === themePresetId) {
       return structuredClone(this.state);
     }
@@ -1522,19 +1591,57 @@ export class DesktopAppStore {
     return this.refreshState({ clearLastError: true });
   }
 
+  async setAgentPermissionMode(
+    agentPermissionMode: DesktopAppState["agentPermissionMode"],
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!["ask", "auto", "full"].includes(agentPermissionMode))
+      throw new TypeError("Invalid permission mode.");
+    this.state = {
+      ...this.state,
+      agentPermissionMode,
+      revision: this.state.revision + 1,
+      lastError: undefined,
+    };
+    await this.persistUiState();
+    return this.emit();
+  }
+
   /* ── Runtime / model / provider settings ───────────────── */
 
-  async refreshRuntime(workspaceId?: string): Promise<DesktopAppState> {
+  async refreshRuntime(
+    workspaceId?: string,
+    discoverLocalModels = false,
+  ): Promise<DesktopAppState> {
     await this.initialize();
     const resolvedWorkspaceId = workspaceId || this.state.selectedWorkspaceId;
-    const ws = this.workspaceRefFromState(resolvedWorkspaceId);
+    const targetWorkspaceId =
+      discoverLocalModels && resolvedWorkspaceId
+        ? this.resolveModelSettingsWorkspaceId(resolvedWorkspaceId)
+        : resolvedWorkspaceId;
+    const ws = this.workspaceRefFromState(targetWorkspaceId);
     if (!ws) {
       return this.emit();
     }
 
     return this.withErrorHandling(async () => {
-      const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
+      const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws, discoverLocalModels);
       this.runtimeByWorkspace.set(ws.workspaceId, snapshot);
+      if (discoverLocalModels) {
+        const settings =
+          this.state.modelSettingsScopeMode === "per-repo"
+            ? snapshot.settings
+            : await this.driver.runtimeSupervisor.getGlobalModelSettings(ws);
+        await this.autoEnableModelsForConnectedProvider(ws.workspaceId, "lmstudio", {
+          ...snapshot,
+          settings: { ...snapshot.settings, enabledModelPatterns: settings.enabledModelPatterns },
+        });
+        await this.recordSettingsSelfWrite();
+        await this.refreshRuntimeForAllWorkspaces(
+          ws.workspaceId,
+          this.runtimeByWorkspace.get(ws.workspaceId) ?? snapshot,
+        );
+      }
       const reloaded = await this.reloadOpenSessions([ws.workspaceId]);
       await this.refreshSessionCommandsForWorkspace(ws.workspaceId);
       const state = await this.refreshState({ clearLastError: true });
@@ -2263,6 +2370,7 @@ export class DesktopAppStore {
       activeView: persisted.activeView ?? this.state.activeView,
       composerDraft: persisted.composerDraft ?? this.state.composerDraft,
       modelSettingsScopeMode: persisted.modelSettingsScopeMode ?? this.state.modelSettingsScopeMode,
+      agentPermissionMode: persisted.agentPermissionMode ?? this.state.agentPermissionMode,
       globalModelSettings: persisted.appGlobalModelSettings ?? this.state.globalModelSettings,
       notificationPreferences: {
         ...this.state.notificationPreferences,
@@ -2275,12 +2383,16 @@ export class DesktopAppStore {
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
       pinnedSessionOrder: persisted.pinnedSessionOrder ?? [],
       workspaceOrder: persisted.workspaceOrder ?? [],
-      themeMode: persisted.themeMode ?? this.state.themeMode,
-      themePresetId: persisted.themePresetId ?? this.state.themePresetId,
+      themeMode: "dark",
+      themePresetId: "vscode",
       sidebarCollapsed: persisted.sidebarCollapsed ?? this.state.sidebarCollapsed,
-      threadGrouping: persisted.threadGrouping ?? "time",
+      // "time" was the pre-projects default that every legacy profile persisted
+      // automatically (never a deliberate choice); land those on Projects so the
+      // project grouping ships visibly. The grouping menu still offers Time.
+      threadGrouping:
+        persisted.threadGrouping === "time" ? "projects" : (persisted.threadGrouping ?? "projects"),
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
-      enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
+      enableTransparency: false,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
 
@@ -2459,6 +2571,7 @@ export class DesktopAppStore {
         workspacesSnapshot.workspaces,
         worktreeEntries,
       );
+      await this.syncProjectCoverage(workspaces);
       const liveWorkspaceIds = new Set(workspaces.map((w) => w.id));
       for (const wsId of this.runtimeByWorkspace.keys()) {
         if (!liveWorkspaceIds.has(wsId)) {
@@ -2565,6 +2678,7 @@ export class DesktopAppStore {
       this.state = {
         ...this.state,
         workspaces,
+        projects: this.projectStore.all(),
         worktreesByWorkspace,
         selectedWorkspaceId: selection.workspaceId,
         selectedSessionId: selection.sessionId,
@@ -2641,6 +2755,141 @@ export class DesktopAppStore {
     }
   }
 
+  async createProject(input: CreateProjectInput): Promise<DesktopAppState> {
+    await this.initialize();
+    await this.projectStore.ensureLoaded();
+    const primary = input.folderPaths[0] ?? "";
+    if (!primary) throw new Error("A project needs at least one folder.");
+    const known = this.state.workspaces.find(
+      (workspace) => normalizeWorkspacePath(workspace.path) === normalizeWorkspacePath(primary),
+    );
+    if (!known) await this.addWorkspace(primary);
+    // A folder is covered by at most one project: addWorkspace() already
+    // auto-promotes new folders (syncProjectCoverage), so creating over an
+    // existing coverage must rename that record instead of stacking a second
+    // project (and a second identical header) onto the same folder.
+    const existing = this.projectStore.findByFolderPath(primary);
+    let project: ProjectRecord;
+    if (existing) {
+      project = (await this.projectStore.rename(existing.id, input.name ?? "")) ?? existing;
+      if (
+        existing.folderPaths.length !== input.folderPaths.length ||
+        existing.folderPaths.some((folder, index) => {
+          const inputFolder = input.folderPaths[index];
+          return (
+            inputFolder === undefined ||
+            normalizeWorkspacePath(folder) !== normalizeWorkspacePath(inputFolder)
+          );
+        })
+      ) {
+        project = (await this.projectStore.setFolders(existing.id, input.folderPaths)) ?? project;
+      }
+    } else {
+      project = await this.projectStore.create(input.name ?? "", input.folderPaths);
+    }
+    this.state = { ...this.state, projects: this.projectStore.all() };
+    return this.emit();
+  }
+
+  async deleteProject(
+    projectId: string,
+    deleteChats = false,
+    trash?: (path: string) => Promise<void>,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.projectStore.byId(projectId)) return this.emit();
+    if (deleteChats) {
+      if (!trash) throw new Error("Chat deletion requires the system Recycle Bin.");
+      const owned = this.state.workspaces.filter((workspace) => {
+        const direct = this.projectStore.findByFolderPath(workspace.path);
+        const root = workspace.rootWorkspaceId
+          ? this.state.workspaces.find((entry) => entry.id === workspace.rootWorkspaceId)
+          : undefined;
+        return (
+          (direct ?? (root ? this.projectStore.findByFolderPath(root.path) : undefined))?.id ===
+          projectId
+        );
+      });
+      const sessions = owned.flatMap((workspace) =>
+        workspace.sessions.map((session) => ({ workspaceId: workspace.id, session })),
+      );
+      for (const { workspaceId, session } of sessions) {
+        const ref = { workspaceId, sessionId: session.id };
+        if (
+          session.status === "running" ||
+          this.sessionState.queuedComposerMessagesBySession.get(sessionKey(ref))?.length
+        )
+          throw new Error("Stop the project's chats and clear queued messages before deleting it.");
+        // In local-only mode tasks never run, so a non-completed binding could never
+        // resolve; keeping the guard there would make the project undeletable.
+        if (
+          this.scheduledTasksWritable &&
+          nonCompletedBindingForSession(this.state.scheduledTasks, session.id)
+        )
+          throw new Error(
+            "Remove scheduled tasks attached to this project's chats before deleting it.",
+          );
+      }
+      try {
+        for (const { workspaceId, session } of sessions) {
+          const ref = { workspaceId, sessionId: session.id };
+          await this.driver.trashSession(ref, trash);
+          this.clearPendingAutoTitle(ref);
+        }
+        const remaining = this.projectStore.all().filter((project) => project.id !== projectId);
+        for (const workspace of owned) {
+          const shared = remaining.some((project) =>
+            project.folderPaths.some(
+              (path) => normalizeWorkspacePath(path) === normalizeWorkspacePath(workspace.path),
+            ),
+          );
+          if (!shared) await this.driver.removeWorkspace(workspace.id);
+        }
+      } catch (error) {
+        await this.refreshState();
+        throw error;
+      }
+    }
+    await this.projectStore.remove(projectId);
+    this.state = { ...this.state, projects: this.projectStore.all() };
+    return deleteChats ? this.refreshState({ clearLastError: true }) : this.emit();
+  }
+
+  async setProjectPinned(projectId: string, pinned: boolean): Promise<DesktopAppState> {
+    await this.projectStore.ensureLoaded();
+    await this.projectStore.setPinned(projectId, pinned);
+    this.state = { ...this.state, projects: this.projectStore.all() };
+    return this.emit();
+  }
+
+  async renameProject(input: RenameProjectInput): Promise<DesktopAppState> {
+    await this.projectStore.ensureLoaded();
+    await this.projectStore.rename(input.projectId, input.name);
+    this.state = { ...this.state, projects: this.projectStore.all() };
+    return this.emit();
+  }
+
+  async setProjectFolders(input: SetProjectFoldersInput): Promise<DesktopAppState> {
+    await this.projectStore.ensureLoaded();
+    await this.projectStore.setFolders(input.projectId, input.folderPaths);
+    const primary = input.folderPaths[0] ?? "";
+    const known = this.state.workspaces.find(
+      (workspace) => normalizeWorkspacePath(workspace.path) === normalizeWorkspacePath(primary),
+    );
+    if (!known) await this.addWorkspace(primary);
+    this.state = { ...this.state, projects: this.projectStore.all() };
+    return this.emit();
+  }
+
+  private async syncProjectCoverage(workspaces: readonly WorkspaceRecord[]): Promise<void> {
+    await this.projectStore.ensureLoaded();
+    for (const workspace of workspaces) {
+      if (workspace.kind !== "primary") continue;
+      if (this.projectStore.findByFolderPath(workspace.path)) continue;
+      await this.projectStore.create(workspace.name, [workspace.path]);
+    }
+  }
+
   private async pruneStaleSessionSubscriptions(
     sessions: readonly SessionCatalogEntry[],
   ): Promise<void> {
@@ -2653,6 +2902,59 @@ export class DesktopAppStore {
     }
     this.pruneOrphanedUiState(activeKeys, persistedUiChanged);
     await this.pruneOrphanedAttachmentFiles(activeKeys);
+    this.evictIdleSessionState(sessions);
+  }
+
+  private static readonly IDLE_TRANSCRIPT_EVICT_MS = 10 * 60_000;
+  private static readonly IDLE_SESSION_CLOSE_MS = 30 * 60_000;
+
+  /**
+   * Resident-memory guard: transcripts (and idle runtimes) of sessions the user
+   * has not viewed or run recently are released; they reload/reopen on demand.
+   * The selected session and running sessions always stay resident.
+   */
+  private evictIdleSessionState(sessions: readonly SessionCatalogEntry[]): void {
+    const selectedKey = this.currentSelectedSessionKey();
+    const keep = new Set<string>();
+    const closeIdle: SessionRef[] = [];
+    for (const session of sessions) {
+      const key = sessionKey(session.sessionRef);
+      if (session.status === "running" || key === selectedKey) {
+        keep.add(key);
+        continue;
+      }
+      const stamps = [
+        this.sessionState.lastViewedAtBySession.get(key),
+        this.sessionState.lastInteractedAtBySession.get(key),
+      ]
+        .map((stamp) => (stamp ? Date.parse(stamp) : Number.NaN))
+        .filter((ms) => Number.isFinite(ms) && ms > 0);
+      const touchedAt = this.sessionState.transcriptAccessAtBySession.get(key);
+      if (touchedAt) stamps.push(touchedAt);
+      const idleMs = stamps.length ? Date.now() - Math.max(...stamps) : Number.POSITIVE_INFINITY;
+      if (idleMs < DesktopAppStore.IDLE_TRANSCRIPT_EVICT_MS) {
+        keep.add(key);
+        continue;
+      }
+      if (idleMs >= DesktopAppStore.IDLE_SESSION_CLOSE_MS) {
+        closeIdle.push(session.sessionRef);
+      }
+    }
+    this.sessionState.evictIdleTranscripts(
+      new Set(sessions.map((session) => sessionKey(session.sessionRef))),
+      keep,
+      0,
+    );
+    for (const sessionRef of closeIdle) {
+      // A session with queued composer messages is not idle work: closing it here
+      // would strand the queue with no error surfaced to the user.
+      if (this.sessionState.queuedComposerMessagesBySession.get(sessionKey(sessionRef))?.length) {
+        continue;
+      }
+      void this.driver.closeSession(sessionRef).catch((error) => {
+        console.error(`[app-store] failed to close idle session ${sessionRef.sessionId}`, error);
+      });
+    }
   }
 
   /** Drop ui-state entries for sessions that no longer exist in the catalog. */
@@ -2713,6 +3015,7 @@ export class DesktopAppStore {
   private async ensureTranscriptLoaded(sessionRef: SessionRef): Promise<void> {
     const key = sessionKey(sessionRef);
     if (this.sessionState.loadedTranscriptKeys.has(key)) {
+      this.sessionState.touchTranscript(key);
       return;
     }
 
@@ -2722,6 +3025,7 @@ export class DesktopAppStore {
     );
     this.sessionState.loadedTranscriptKeys.add(key);
     this.sessionState.transcriptCache.set(key, transcript);
+    this.sessionState.touchTranscript(key);
     await this.recordSelectedTranscriptFileStat(sessionRef);
   }
 
@@ -4134,6 +4438,7 @@ export class DesktopAppStore {
           : undefined,
       workspaceOrder: this.state.workspaceOrder.length > 0 ? this.state.workspaceOrder : undefined,
       modelSettingsScopeMode: this.state.modelSettingsScopeMode,
+      agentPermissionMode: this.state.agentPermissionMode,
       appGlobalModelSettings: hasStoredModelSettings(this.state.globalModelSettings)
         ? this.state.globalModelSettings
         : undefined,
@@ -4271,6 +4576,28 @@ export class DesktopAppStore {
 
   publishSelectedTranscript(): void {
     const sessionRef = this.selectedSessionRef();
+    const cacheKey = sessionRef ? sessionKey(sessionRef) : "";
+    // The cache follows immutable-write discipline (every mutation replaces the
+    // array), so reference equality is an exact "nothing changed" signal. State
+    // updates that do not touch the transcript (sidebar, statuses) would
+    // otherwise pay a structured-clone O(thread) per publish tick.
+    const transcript = sessionRef
+      ? (this.sessionState.transcriptCache.get(cacheKey) ?? null)
+      : null;
+    // schemaInfo changes independently of the transcript array (the version-skew
+    // read lands after the transcript settled), so it must participate in the skip.
+    const schemaInfo = sessionRef ? (this.sessionSchemaInfoCache.get(cacheKey) ?? null) : null;
+    if (
+      shouldSkipSelectedTranscriptPublish(
+        this.lastPublishedTranscript,
+        cacheKey,
+        transcript,
+        schemaInfo,
+      )
+    ) {
+      return;
+    }
+    this.lastPublishedTranscript = { sessionKey: cacheKey, transcript, schemaInfo };
     const payload = sessionRef ? this.buildSelectedTranscriptRecord(sessionRef) : null;
     for (const listener of this.selectedTranscriptListeners) {
       listener(payload);
@@ -4743,6 +5070,11 @@ export class DesktopAppStore {
     }
   }
 
+  async getUsageStats(): Promise<UsageStatsSnapshot> {
+    await this.usageStore.sync();
+    return this.usageStore.getSnapshot();
+  }
+
   private updateSessionUsage(
     sessionRef: SessionRef,
     usage: SessionUsageSnapshot | undefined,
@@ -4972,14 +5304,17 @@ function withHomeAsTilde(path: string): string {
   return path.startsWith(`${home}${sep}`) ? `~${path.slice(home.length)}` : path;
 }
 
-function resolveGlobalSettingsPath(): string {
+function resolveAgentDir(): string {
   const override = process.env.PI_CODING_AGENT_DIR;
-  const agentDir = override
+  return override
     ? override.startsWith("~")
       ? join(homedir(), override.slice(1))
       : override
     : join(homedir(), ".pi", "agent");
-  return join(agentDir, "settings.json");
+}
+
+function resolveGlobalSettingsPath(): string {
+  return join(resolveAgentDir(), "settings.json");
 }
 
 async function readProjectModelSettingsFile(
@@ -5122,4 +5457,11 @@ function resolveSelectedSessionIdFromCatalog(
     return preferredSessionId;
   }
   return workspaceSessions[0]?.sessionRef.sessionId ?? "";
+}
+
+function normalizeWorkspacePath(path: string): string {
+  return path
+    .replaceAll("\\", "/")
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
 }

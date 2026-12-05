@@ -16,11 +16,14 @@ for (const invalid of [
   { version: 15, appGlobalModelSettings: { defaultThinkingLevel: "unknown" } },
   { version: 15, futureData: "retain" },
   { version: 15, notificationPreferences: { futureSetting: true } },
+  { version: 19, notificationPreferences: { soundVolume: 4 } },
+  { version: 19, notificationPreferences: { soundVolume: "loud" } },
   { version: 16, lastInteractedAtBySession: { one: 42 } },
   { version: 17, threadGrouping: "priority" },
   { version: 19, extensionFlagsByWorkspace: { ws: { retries: 3 } } },
   { version: 19, extensionFlagsBySession: { "ws:sess": ["plan"] } },
   { version: 19, collapsedWorkspaceIds: ["alpha", 42] },
+  { version: 19, agentPermissionMode: "unrestricted-unknown" },
   [],
 ]) {
   test(`preserves invalid UI state ${JSON.stringify(invalid)}`, async () => {
@@ -34,6 +37,14 @@ for (const invalid of [
     expect(await readFile(path, "utf8")).toBe(original);
   });
 }
+
+test("agent permission modes survive restart without silently accepting an unknown mode", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ui-permissions-")), "ui-state.json");
+  for (const agentPermissionMode of ["ask", "auto", "full"] as const) {
+    await writePersistedUiState(path, { agentPermissionMode });
+    expect((await readPersistedUiState(path)).agentPermissionMode).toBe(agentPermissionMode);
+  }
+});
 
 test("reads v15 ui-state without lastInteractedAt and writes v18", async () => {
   const path = join(await mkdtemp(join(tmpdir(), "ui-state-recency-")), "ui-state.json");

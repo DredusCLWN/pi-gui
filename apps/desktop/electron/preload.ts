@@ -12,6 +12,7 @@ import {
   createDesktopCommandSubscription,
   desktopIpc,
   drawWindowControlsArgument,
+  localOnlyArgument,
   type PiDesktopApi,
   type CustomProviderConfig,
   type CustomProviderProbeInput,
@@ -34,6 +35,11 @@ import {
 } from "../contracts/ipc";
 import type { ExtensionActionEffect, ExtensionActionRequest } from "../contracts/extension-actions";
 import type { ClipboardImageRead } from "../contracts/composer-attachments";
+import type {
+  CreateProjectInput,
+  RenameProjectInput,
+  SetProjectFoldersInput,
+} from "../contracts/projects";
 import type { DesktopEditorList } from "../contracts/editors";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "../contracts/workbench";
 import type {
@@ -119,9 +125,41 @@ ipcRenderer.on(desktopIpc.appCommand, (_event, command: PiDesktopCommand) => {
 });
 
 contextBridge.exposeInMainWorld("piApp", {
+  agentTest: (request) => ipcRenderer.invoke(desktopIpc.agentTest, request),
   platform: process.platform,
+  localOnly: process.argv.includes(localOnlyArgument),
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
   versions: process.versions,
+  getModelRamLimits: () =>
+    ipcRenderer.invoke(desktopIpc.getModelRamLimits) as Promise<Record<string, number>>,
+  setModelRamLimit: (modelId, limit) =>
+    ipcRenderer.invoke(desktopIpc.setModelRamLimit, { modelId, limit }) as Promise<void>,
+  saveDiagnosticReport: (json) =>
+    ipcRenderer.invoke(desktopIpc.saveDiagnosticReport, json) as Promise<boolean>,
+  readMemoryUsage: () =>                                           
+    ipcRenderer.invoke(desktopIpc.readMemoryUsage) as ReturnType<PiDesktopApi["readMemoryUsage"]>,
+  readUsageStats: () =>                                             
+    ipcRenderer.invoke(desktopIpc.readUsageStats) as ReturnType<PiDesktopApi["readUsageStats"]>,
+  getNotificationSound: () =>
+    ipcRenderer.invoke(desktopIpc.getNotificationSound) as ReturnType<
+      PiDesktopApi["getNotificationSound"]
+    >,
+  chooseNotificationSound: () =>
+    ipcRenderer.invoke(desktopIpc.chooseNotificationSound) as ReturnType<
+      PiDesktopApi["chooseNotificationSound"]
+    >,
+  resetNotificationSound: () =>
+    ipcRenderer.invoke(desktopIpc.resetNotificationSound) as ReturnType<
+      PiDesktopApi["resetNotificationSound"]
+    >,
+  onNotificationSound: (callback) => {
+    const listener = (_: Electron.IpcRendererEvent, sound: Parameters<typeof callback>[0]) =>
+      callback(sound);
+    ipcRenderer.on(desktopIpc.notificationSound, listener);
+    return () => {
+      ipcRenderer.removeListener(desktopIpc.notificationSound, listener);
+    };
+  },
   ping: () => ipcRenderer.invoke(desktopIpc.ping) as Promise<string>,
   getState: () => ipcRenderer.invoke(desktopIpc.stateRequest) as Promise<DesktopAppState>,
   getTaskWorkbenchTemplate: (target: SessionRef) =>
@@ -226,6 +264,23 @@ contextBridge.exposeInMainWorld("piApp", {
   addWorkspacePath: (workspacePath: string) =>
     ipcRenderer.invoke(desktopIpc.addWorkspacePath, workspacePath) as Promise<DesktopAppState>,
   pickWorkspace: () => ipcRenderer.invoke(desktopIpc.pickWorkspace) as Promise<DesktopAppState>,
+  createProject: (input: CreateProjectInput) =>
+    ipcRenderer.invoke(desktopIpc.createProject, input) as Promise<DesktopAppState>,
+  deleteProject: (projectId: string, deleteChats?: boolean) =>
+    ipcRenderer.invoke(desktopIpc.deleteProject, {
+      projectId,
+      deleteChats: deleteChats ?? false,
+    }) as Promise<DesktopAppState>,
+  setProjectPinned: (projectId: string, pinned: boolean) =>
+    ipcRenderer.invoke(desktopIpc.setProjectPinned, {
+      projectId,
+      pinned,
+    }) as Promise<DesktopAppState>,
+  renameProject: (input: RenameProjectInput) =>
+    ipcRenderer.invoke(desktopIpc.renameProject, input) as Promise<DesktopAppState>,
+  setProjectFolders: (input: SetProjectFoldersInput) =>
+    ipcRenderer.invoke(desktopIpc.setProjectFolders, input) as Promise<DesktopAppState>,
+  pickFolder: () => ipcRenderer.invoke(desktopIpc.pickFolder) as Promise<string | undefined>,
   selectWorkspace: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.selectWorkspace, workspaceId) as Promise<DesktopAppState>,
   renameWorkspace: (workspaceId: string, displayName: string) =>
@@ -268,6 +323,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.selectSession, target) as Promise<DesktopAppState>,
   renameSession: (target: WorkspaceSessionTarget, title: string) =>
     ipcRenderer.invoke(desktopIpc.renameSession, target, title) as Promise<DesktopAppState>,
+  trashSession: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.trashSession, target) as Promise<DesktopAppState>,
   archiveSession: (target: WorkspaceSessionTarget) =>
     ipcRenderer.invoke(desktopIpc.archiveSession, target) as Promise<DesktopAppState>,
   unarchiveSession: (target: WorkspaceSessionTarget) =>
@@ -308,10 +365,16 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       collapsed,
     ) as Promise<DesktopAppState>,
-  refreshRuntime: (workspaceId?: string) =>
-    ipcRenderer.invoke(desktopIpc.refreshRuntime, workspaceId) as Promise<DesktopAppState>,
+  refreshRuntime: (workspaceId?: string, discoverLocalModels?: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.refreshRuntime,
+      workspaceId,
+      discoverLocalModels,
+    ) as Promise<DesktopAppState>,
   setModelSettingsScopeMode: (mode: "app-global" | "per-repo") =>
     ipcRenderer.invoke(desktopIpc.setModelSettingsScopeMode, mode) as Promise<DesktopAppState>,
+  setAgentPermissionMode: (mode: DesktopAppState["agentPermissionMode"]) =>
+    ipcRenderer.invoke(desktopIpc.setAgentPermissionMode, mode) as Promise<DesktopAppState>,
   setDefaultModel: (workspaceId: string, provider: string, modelId: string) =>
     ipcRenderer.invoke(
       desktopIpc.setDefaultModel,

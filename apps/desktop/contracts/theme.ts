@@ -255,7 +255,7 @@ export function deriveThemeTokens(seedValue: ThemeSeed, variant: ResolvedTheme):
     "--button-primary-hover-border": text,
     "--button-primary-disabled-bg": lineStrong,
     "--button-primary-disabled-border": lineStrong,
-    "--button-primary-disabled-ink": mutedSoft,
+    "--button-primary-disabled-ink": fadeWithContrast(ink, s, pick(0.41, 0.42), 3.1, lineStrong),
     "--code-inline-bg": light ? tint(0.05, 0) : alpha(ink, 0.08),
     // Dark code blocks darken whatever is behind them, glass included.
     "--code-block-bg": light ? tint(0.035, 0) : alpha("#000000", 0.25),

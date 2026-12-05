@@ -1,8 +1,11 @@
+import { toolFilePath } from "./tool-file-path";
+import { groupCompletedTools } from "./timeline-tool-groups";
 import type { TurnChangeSummary } from "../../../contracts/review";
 import type {
   DisplayTimelineItem,
   TimelineTranscriptItem,
   TimelineTurnMarker,
+  TimelineWorkingPhase,
 } from "../../../contracts/timeline-types";
 
 const MIN_WORKED_DURATION_MS = 1_000;
@@ -42,6 +45,8 @@ export function buildDisplayTimelineItems(
   // Marker to emit immediately before the transcript item at that index.
   // Index `transcript.length` means "after the last item".
   const markersBefore = new Map<number, TimelineTurnMarker>();
+  const toolEditsBefore = new Map<number, DisplayTimelineItem>();
+  const capturedEntries = new Set(options.turnChanges?.flatMap((turn) => turn.entryIds));
 
   for (let start = 0; start < transcript.length; start += 1) {
     const prompt = transcript[start];
@@ -64,10 +69,24 @@ export function buildDisplayTimelineItems(
 
     let endMs: number | null = null;
     let finalReplyIndex: number | null = null;
+    let captured = capturedEntries.has(
+      prompt.kind === "message" ? (prompt.sourceMessageId ?? prompt.id) : prompt.id,
+    );
+    const editedFiles = new Set<string>();
     for (let index = start + 1; index < end; index += 1) {
       const item = transcript[index];
       if (!item) {
         continue;
+      }
+      if (item.kind === "message" && capturedEntries.has(item.sourceMessageId ?? item.id))
+        captured = true;
+      if (
+        item.kind === "tool" &&
+        item.status === "success" &&
+        (item.toolName === "edit" || item.toolName === "write")
+      ) {
+        const path = toolFilePath(item.input).replaceAll("\\", "/").replace(/^\.\//, "");
+        if (path) editedFiles.add(path);
       }
       if (item.kind === "message" && item.role === "assistant") {
         finalReplyIndex = index;
@@ -84,7 +103,22 @@ export function buildDisplayTimelineItems(
       }
     }
 
-    if (endMs == null || endMs - startMs < MIN_WORKED_DURATION_MS) {
+    if (!captured && editedFiles.size > 0) {
+      const count = editedFiles.size;
+      toolEditsBefore.set(end, {
+        kind: "activity",
+        id: `tool-edits:${prompt.id}`,
+        createdAt: transcript[end - 1]?.createdAt ?? prompt.createdAt,
+        label: `Edited ${count} ${count === 1 ? "file" : "files"} with tools`,
+      });
+    }
+
+    const finalReply = finalReplyIndex === null ? undefined : transcript[finalReplyIndex];
+    const hasInlineDuration =
+      finalReply?.kind === "message" &&
+      finalReply.response?.durationMs !== undefined &&
+      finalReplyIndex === start + 1;
+    if (hasInlineDuration || endMs == null || endMs - startMs < MIN_WORKED_DURATION_MS) {
       continue;
     }
 
@@ -96,12 +130,19 @@ export function buildDisplayTimelineItems(
   }
 
   const cardsAfter = turnChangeCardPositions(transcript, options.turnChanges ?? []);
-  if (markersBefore.size === 0 && cardsAfter.size === 0 && !options.lastTurnRunning) {
-    return transcript;
+  if (
+    markersBefore.size === 0 &&
+    cardsAfter.size === 0 &&
+    toolEditsBefore.size === 0 &&
+    !options.lastTurnRunning
+  ) {
+    return groupCompletedTools(transcript);
   }
 
   const result: DisplayTimelineItem[] = [];
   for (let index = 0; index <= transcript.length; index += 1) {
+    const toolEdits = toolEditsBefore.get(index);
+    if (toolEdits) result.push(toolEdits);
     const marker = markersBefore.get(index);
     if (marker) {
       result.push(marker);
@@ -114,10 +155,47 @@ export function buildDisplayTimelineItems(
       result.push({ kind: "turn-changes", id: `turn-changes:${turn.checkpointId}`, turn });
     }
   }
-  if (options.lastTurnRunning) {
-    result.push({ kind: "working", id: "working-indicator", startedAt: options.runningSince });
+  if (options.lastTurnRunning && transcript.at(-1)?.id !== "assistant-thinking") {
+    result.push({
+      kind: "working",
+      id: "working-indicator",
+      startedAt: options.runningSince,
+      phase: workingPhase(transcript),
+    });
   }
-  return result;
+  return groupCompletedTools(result);
+}
+
+/**
+ * App-known run phase (design.md #7): derived only from real transcript facts —
+ * an assistant message without settled response details is still streaming.
+ */
+function workingPhase(transcript: readonly TimelineTranscriptItem[]): TimelineWorkingPhase {
+  const last = transcript.at(-1);
+  if (last?.kind === "message" && last.role === "assistant" && last.response === undefined) {
+    return "responding";
+  }
+  return "waiting";
+}
+
+/** Usage belongs to the final reply of each settled turn, never to progress or live text. */
+export function completedResponseMessageIds(
+  transcript: readonly TimelineTranscriptItem[],
+  lastTurnRunning: boolean,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  let reply: Extract<TimelineTranscriptItem, { kind: "message" }> | undefined;
+  const finish = () => {
+    if (reply?.response && reply.response.stopReason !== "toolUse") ids.add(reply.id);
+    reply = undefined;
+  };
+  for (const item of transcript) {
+    if (item.kind === "message" && item.role === "user") finish();
+    else if (item.kind === "message" && item.role === "assistant") reply = item;
+    else if (item.kind === "tool") reply = undefined;
+  }
+  if (!lastTurnRunning) finish();
+  return ids;
 }
 
 function turnChangeCardPositions(

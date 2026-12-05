@@ -29,6 +29,7 @@ export class NotificationManager {
     private readonly getWindow: () => BrowserWindow | null,
     private readonly notificationPermissionService: NotificationPermissionService,
     private readonly selectSessionInWindow?: (sessionRef: SessionRef) => Promise<void>,
+    private readonly playSound?: () => Promise<void>,
   ) {}
 
   start(): () => void {
@@ -324,7 +325,7 @@ export class NotificationManager {
     const notification = new Notification({
       title,
       body,
-      silent: false,
+      silent: Boolean(this.playSound),
     });
     notification.on("click", () => {
       void this.openSession(sessionRef).catch((error: unknown) => {
@@ -336,6 +337,11 @@ export class NotificationManager {
     });
     this.activeBySession.set(sessionKey(sessionRef), notification);
     notification.show();
+    if (this.playSound) {
+      void this.playSound().catch((error: unknown) =>
+        console.warn("[notification-sound] Playback failed", error),
+      );
+    }
   }
 
   private async logNotification(

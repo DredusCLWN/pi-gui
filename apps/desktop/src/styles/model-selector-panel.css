@@ -44,6 +44,11 @@
     color var(--motion-base) var(--ease-out);
 }
 
+.model-selector__badge--unready {
+  color: var(--ink-muted, var(--muted-strong));
+  border-color: color-mix(in srgb, var(--warning-ink, #b8860b) 55%, transparent);
+}
+
 .model-selector__badge:hover:not(:disabled) {
   background: var(--overlay-hover);
   border-color: var(--border-heavy);

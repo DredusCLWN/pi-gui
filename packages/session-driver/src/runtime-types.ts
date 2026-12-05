@@ -42,6 +42,10 @@ export interface RuntimeModelRecord {
   readonly reasoning: boolean;
   readonly supportsImages: boolean;
   readonly scope: RuntimeModelScope;
+  /** Effort levels pi can send for this model, in pi's order; `["off"]` when it cannot reason. */
+  readonly thinkingLevels: readonly string[];
+  /** Served from this machine over a loopback endpoint. */
+  readonly local: boolean;
 }
 
 export interface RuntimeSkillRecord {
@@ -161,7 +165,7 @@ export interface RuntimeLoginCallbacks {
 
 export interface RuntimeResourceDriver {
   getRuntimeSnapshot(workspace: WorkspaceRef): Promise<RuntimeSnapshot>;
-  refreshRuntime(workspace: WorkspaceRef): Promise<RuntimeSnapshot>;
+  refreshRuntime(workspace: WorkspaceRef, discoverLocalModels?: boolean): Promise<RuntimeSnapshot>;
   login(
     workspace: WorkspaceRef,
     providerId: string,

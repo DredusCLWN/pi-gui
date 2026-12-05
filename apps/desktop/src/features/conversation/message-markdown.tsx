@@ -1,6 +1,8 @@
-import { memo, useMemo } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CodeBlock } from "../../ui/code-block";
+import { rehypeStreamingWords } from "./streaming-words";
 import {
   remarkWorkspaceFileLines,
   workspaceFileLineFromAnchorProps,
@@ -13,6 +15,7 @@ function markdownComponents(
   onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void,
 ): Components {
   return {
+    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
     code: ({ className, children }) => {
       const code = String(children).replace(/\n$/, "");
       return <code className={className}>{code}</code>;
@@ -58,13 +61,27 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   workspacePath,
   onOpenWorkspaceFileLine,
   annotationRoot = false,
+  streaming = false,
 }: {
   readonly text: string;
+  readonly streaming?: boolean;
   /** Marks this text as what transcript annotations anchor to. */
   readonly annotationRoot?: boolean;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
 }) {
+  // A mounted/reopened partial answer is already visible. Only subsequent appends fade.
+  const previousText = useRef(text);
+  const previousLength = text.startsWith(previousText.current)
+    ? previousText.current.length
+    : text.length;
+  useLayoutEffect(() => {
+    previousText.current = text;
+  }, [text]);
+  const rehypePlugins = useMemo(
+    () => (streaming ? [rehypeStreamingWords(text, previousLength)] : []),
+    [streaming, text, previousLength],
+  );
   const components = useMemo(
     () =>
       onOpenWorkspaceFileLine
@@ -81,7 +98,11 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   );
   return (
     <div className="message__content" data-annotation-root={annotationRoot ? "" : undefined}>
-      <ReactMarkdown components={components} remarkPlugins={remarkPlugins}>
+      <ReactMarkdown
+        components={components}
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
+      >
         {text}
       </ReactMarkdown>
     </div>

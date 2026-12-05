@@ -3,7 +3,7 @@ import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
   buildModelOptions,
   MODEL_OPTIONS_EMPTY_TITLE,
-  THINKING_OPTIONS,
+  thinkingOptionsFor,
   type ComposerModelOption,
 } from "./composer-commands";
 
@@ -43,6 +43,11 @@ export function ModelSelector({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const modelOptions = useMemo(() => buildModelOptions(runtime), [runtime]);
+  // Only the levels the selected model can actually use; hidden when there is nothing to choose.
+  const thinkingOptions = useMemo(
+    () => thinkingOptionsFor(runtime, provider, modelId),
+    [runtime, provider, modelId],
+  );
   const filteredModels = useMemo(() => {
     if (!modelFilter) return modelOptions;
     const q = modelFilter.toLowerCase();
@@ -56,11 +61,31 @@ export function ModelSelector({
 
   const groupedModels = useMemo(() => groupByProvider(filteredModels), [filteredModels]);
   const hasAvailableModelOptions = modelOptions.length > 0;
+  // Readiness of the *selected* model comes from the snapshot pi already built
+  // (design.md #6): no extra polling, no model calls.
+  const selectedReadiness = useMemo(() => {
+    if (!provider || !modelId) return undefined;
+    const providerKnown = runtime?.providers?.some((entry) => entry.id === provider) ?? false;
+    const record = runtime?.models?.find(
+      (entry) => entry.providerId === provider && entry.modelId === modelId,
+    );
+    if (record) return record.available ? "ready" : "not-loaded";
+    return providerKnown ? "listed" : "provider-unknown";
+  }, [runtime, provider, modelId]);
+  const readinessTitle =
+    selectedReadiness === "ready"
+      ? "Selected model is loaded and ready."
+      : selectedReadiness === "not-loaded"
+        ? "Selected model is known but not loaded on the server — load it to send."
+        : selectedReadiness === "provider-unknown"
+          ? "Selected provider is not in the runtime list — check the server."
+          : undefined;
   const hasModelControl = Boolean(provider && modelId) || hasAvailableModelOptions;
   const shouldRenderModelControl = hasModelControl || showEmptyModelControl;
+  // Short label in the badge (design.md #13); the full id stays in the tooltip.
   const modelBadgeLabel =
     provider && modelId
-      ? `${provider}:${modelId}`
+      ? modelId
       : hasAvailableModelOptions
         ? unselectedModelLabel
         : emptyModelLabel;
@@ -93,7 +118,7 @@ export function ModelSelector({
     };
   }, [open]);
 
-  if (!shouldRenderModelControl && !thinkingLevel) {
+  if (!shouldRenderModelControl && thinkingOptions.length === 0) {
     return null;
   }
 
@@ -102,9 +127,12 @@ export function ModelSelector({
       {shouldRenderModelControl ? (
         <span className="model-selector__anchor">
           <button
-            className="model-selector__badge"
+            className={`model-selector__badge${selectedReadiness && selectedReadiness !== "ready" ? " model-selector__badge--unready" : ""}`}
             type="button"
             disabled={disabled}
+            aria-expanded={open === "model"}
+            aria-haspopup="menu"
+            title={readinessTitle ?? modelBadgeLabel}
             onClick={() => setOpen(open === "model" ? "none" : "model")}
           >
             {modelBadgeLabel}
@@ -163,23 +191,27 @@ export function ModelSelector({
           ) : null}
         </span>
       ) : null}
-      {thinkingLevel ? (
+      {thinkingOptions.length > 0 ? (
         <span className="model-selector__anchor">
           <button
             className="model-selector__badge"
             type="button"
+            data-testid="effort-badge"
             disabled={disabled}
+            aria-haspopup="menu"
+            aria-expanded={open === "thinking"}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >
-            {thinkingLevel}
+            {thinkingLevel ?? "default"}
           </button>
           {open === "thinking" ? (
             <div
               className={`model-selector__dropdown ${dropdownPlacement === "below" ? "model-selector__dropdown--below" : ""}`}
+              data-testid="effort-menu"
               onWheel={(event) => event.stopPropagation()}
             >
-              <div className="model-selector__group-title">Thinking Level</div>
-              {THINKING_OPTIONS.map((option) => {
+              <div className="model-selector__group-title">Reasoning effort</div>
+              {thinkingOptions.map((option) => {
                 const isActive = option.value === thinkingLevel;
                 return (
                   <button

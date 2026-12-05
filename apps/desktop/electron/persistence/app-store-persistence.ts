@@ -2,6 +2,7 @@ import type {
   AppView,
   ExtensionCommandCompatibilityRecord,
   ModelSettingsScopeMode,
+  AgentPermissionMode,
   NotificationPreferences,
   OrchestrationEvidenceRecord,
   OrchestrationChildThread,
@@ -47,6 +48,7 @@ export interface PersistedUiState {
   readonly pinnedSessionOrder?: readonly string[];
   readonly workspaceOrder?: readonly string[];
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
+  readonly agentPermissionMode?: AgentPermissionMode;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
   readonly sidebarCollapsed?: boolean;
   readonly threadGrouping?: ThreadGrouping;
@@ -119,6 +121,12 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       candidate.modelSettingsScopeMode === "per-repo" ||
       candidate.modelSettingsScopeMode === "app-global"
         ? candidate.modelSettingsScopeMode
+        : undefined,
+    agentPermissionMode:
+      candidate.agentPermissionMode === "ask" ||
+      candidate.agentPermissionMode === "auto" ||
+      candidate.agentPermissionMode === "full"
+        ? candidate.agentPermissionMode
         : undefined,
     appGlobalModelSettings: toPersistedModelSettingsSnapshot(candidate.appGlobalModelSettings),
     sidebarCollapsed:
@@ -219,6 +227,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "pinnedSessionOrder",
       "workspaceOrder",
       "modelSettingsScopeMode",
+      "agentPermissionMode",
       "appGlobalModelSettings",
       "sidebarCollapsed",
       "threadGrouping",
@@ -283,16 +292,23 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "themeMode", isThemeMode);
   optional(root, "themePresetId", isThemePresetId);
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
+  optional(root, "agentPermissionMode", (v) => v === "ask" || v === "auto" || v === "full");
   if (root.notificationPreferences !== undefined) {
     const preferences =
       objectRecord(root.notificationPreferences) ?? fail("notificationPreferences");
     knownKeys(
       preferences,
-      ["backgroundCompletion", "backgroundFailure", "attentionNeeded"],
+      ["backgroundCompletion", "backgroundFailure", "attentionNeeded", "soundVolume"],
       "notificationPreferences",
     );
     for (const key of ["backgroundCompletion", "backgroundFailure", "attentionNeeded"])
       optional(preferences, key, boolean, `notificationPreferences.${key}`);
+    optional(
+      preferences,
+      "soundVolume",
+      (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1,
+      "notificationPreferences.soundVolume",
+    );
   }
   if (root.appGlobalModelSettings !== undefined) {
     const settings = objectRecord(root.appGlobalModelSettings) ?? fail("appGlobalModelSettings");
@@ -795,6 +811,12 @@ function toNotificationPreferences(value: unknown): Partial<NotificationPreferen
     return undefined;
   }
   const preferences = {
+    ...(typeof candidate.soundVolume === "number" &&
+    Number.isFinite(candidate.soundVolume) &&
+    candidate.soundVolume >= 0 &&
+    candidate.soundVolume <= 1
+      ? { soundVolume: candidate.soundVolume }
+      : {}),
     ...(typeof candidate.backgroundCompletion === "boolean"
       ? { backgroundCompletion: candidate.backgroundCompletion }
       : {}),

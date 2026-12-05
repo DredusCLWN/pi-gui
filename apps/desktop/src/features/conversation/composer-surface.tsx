@@ -1,3 +1,4 @@
+import { describeComposerError } from "./composer-error";
 import {
   useRef,
   useState,
@@ -259,8 +260,21 @@ export function ComposerSurface({
         />
       ) : null}
       {lastError ? (
-        <div className="composer__error error-banner" data-testid="composer-error-banner">
-          {lastError}
+        <div
+          className="composer__error error-banner"
+          data-testid="composer-error-banner"
+          role="alert"
+        >
+          {(() => {
+            const described = describeComposerError(lastError);
+            return described ? (
+              <>
+                <span className="composer__error-title">{described.title}</span>
+                <span className="composer__error-advice">{described.advice}</span>
+              </>
+            ) : null;
+          })()}
+          <span className="composer__error-details">{lastError}</span>
         </div>
       ) : null}
       <div className="composer__editor">

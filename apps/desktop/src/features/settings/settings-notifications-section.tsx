@@ -1,8 +1,13 @@
-import type { DesktopNotificationPermissionStatus } from "../../../contracts/ipc";
+import { useEffect, useState } from "react";
+import type {
+  DesktopNotificationPermissionStatus,
+  NotificationSoundClip,
+} from "../../../contracts/ipc";
 import type { NotificationPreferences } from "../../../contracts/desktop-state";
 import { useTranslation, type Translate } from "../../i18n";
 import { SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
+import { playNotificationAudio } from "../../ui/notification-audio";
 
 interface SettingsNotificationsSectionProps {
   readonly notificationPreferences: NotificationPreferences;
@@ -22,6 +27,53 @@ export function SettingsNotificationsSection({
   onOpenSystemNotificationSettings,
 }: SettingsNotificationsSectionProps) {
   const { t } = useTranslation();
+  const [sound, setSound] = useState<NotificationSoundClip>();
+  const [volume, setVolume] = useState(notificationPreferences.soundVolume ?? 1);
+  const [soundBusy, setSoundBusy] = useState(true);
+  const [soundError, setSoundError] = useState("");
+  useEffect(() => {
+    setVolume(notificationPreferences.soundVolume ?? 1);
+  }, [notificationPreferences.soundVolume]);
+  useEffect(() => {
+    let mounted = true;
+    const api = window.piApp;
+    if (!api) return;
+    void api.getNotificationSound().then(
+      (clip) => {
+        if (mounted) {
+          setSound(clip);
+          setSoundBusy(false);
+        }
+      },
+      (error: unknown) => {
+        if (mounted) {
+          setSoundError(error instanceof Error ? error.message : String(error));
+          setSoundBusy(false);
+        }
+      },
+    );
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  const changeSound = (action: () => Promise<NotificationSoundClip | undefined>) => {
+    setSoundBusy(true);
+    setSoundError("");
+    void action().then(
+      (clip) => {
+        if (clip) setSound(clip);
+        setSoundBusy(false);
+      },
+      (error: unknown) => {
+        setSoundError(error instanceof Error ? error.message : String(error));
+        setSoundBusy(false);
+      },
+    );
+  };
+  const saveVolume = () => {
+    if (volume !== (notificationPreferences.soundVolume ?? 1))
+      onSetNotificationPreferences({ soundVolume: volume });
+  };
   const statusLabel = labelForPermissionStatus(t, notificationPermissionStatus);
   const statusDescription = descriptionForPermissionStatus(t, notificationPermissionStatus);
   const showAskMacOs = notificationPermissionStatus === "default";
@@ -30,6 +82,81 @@ export function SettingsNotificationsSection({
 
   return (
     <>
+      <SettingsGroup
+        title={t("settings.notifications.sound.title")}
+        description={t("settings.notifications.sound.description")}
+      >
+        <SettingsRow
+          title={t("settings.notifications.sound.file")}
+          description={sound?.name ?? t("settings.notifications.sound.default")}
+        >
+          <div className="settings-row__actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={soundBusy}
+              onClick={() => {
+                const api = window.piApp;
+                if (api) changeSound(() => api.chooseNotificationSound());
+              }}
+            >
+              {t("settings.notifications.sound.choose")}
+            </button>
+            {sound?.name && (
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={soundBusy}
+                onClick={() => {
+                  const api = window.piApp;
+                  if (api) changeSound(() => api.resetNotificationSound());
+                }}
+              >
+                {t("settings.notifications.sound.reset")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={!sound || soundBusy || volume === 0}
+              onClick={() => {
+                setSoundError("");
+                if (sound)
+                  void playNotificationAudio(sound.dataUrl, volume).catch((error: unknown) =>
+                    setSoundError(error instanceof Error ? error.message : String(error)),
+                  );
+              }}
+            >
+              {t("settings.notifications.sound.preview")}
+            </button>
+          </div>
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.notifications.sound.volume")}
+          description={t("settings.notifications.sound.volume.description")}
+        >
+          <label className="notification-volume">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(volume * 100)}
+              aria-label={t("settings.notifications.sound.volume")}
+              onChange={(event) => setVolume(Number(event.currentTarget.value) / 100)}
+              onPointerUp={saveVolume}
+              onKeyUp={saveVolume}
+              onBlur={saveVolume}
+            />
+            <output>{Math.round(volume * 100)}%</output>
+          </label>
+        </SettingsRow>
+        {soundError && (
+          <p className="notification-sound-error" role="alert">
+            {soundError}
+          </p>
+        )}
+      </SettingsGroup>
       <SettingsGroup
         title={t("settings.notifications.groupSystem")}
         description={t("settings.notifications.groupSystem.description")}

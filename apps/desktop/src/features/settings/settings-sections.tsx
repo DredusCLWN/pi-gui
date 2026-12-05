@@ -2,13 +2,13 @@ import type { ReactNode } from "react";
 import { translate, type MessageKey, type Translate } from "../../i18n";
 import {
   BellIcon,
+  ChartIcon,
   ExtensionIcon,
   KeyboardIcon,
   ModelIcon,
   PlugIcon,
   SettingsIcon,
   SkillIcon,
-  SunIcon,
 } from "../../ui/icons";
 
 export interface SettingsSectionDefinition {
@@ -35,17 +35,15 @@ export const SETTINGS_SECTIONS = [
     titleKey: "settings.nav.general",
     groupKey: "settings.group.app",
     icon: <SettingsIcon />,
-    keywords: ["model settings scope", "per repo", "skill slash commands", "terminal", "shell"],
+    keywords: [
+      "model settings scope",
+      "per repo",
+      "skill slash commands",
+      "terminal",
+      "shell",
+      "language",
+    ],
     descriptionKey: "settings.section.general.description",
-    needsWorkspace: false,
-  },
-  {
-    id: "appearance",
-    titleKey: "settings.nav.appearance",
-    groupKey: "settings.group.app",
-    icon: <SunIcon />,
-    keywords: ["theme", "light", "dark", "system", "preset", "colors", "transparency", "language"],
-    descriptionKey: "settings.section.appearance.description",
     needsWorkspace: false,
   },
   {
@@ -53,7 +51,16 @@ export const SETTINGS_SECTIONS = [
     titleKey: "settings.nav.notifications",
     groupKey: "settings.group.app",
     icon: <BellIcon />,
-    keywords: ["alerts", "background", "completion", "failures", "approval", "macos"],
+    keywords: [
+      "alerts",
+      "background",
+      "completion",
+      "failures",
+      "approval",
+      "macos",
+      "sound",
+      "volume",
+    ],
     descriptionKey: "settings.section.notifications.description",
     needsWorkspace: false,
   },
@@ -64,6 +71,15 @@ export const SETTINGS_SECTIONS = [
     icon: <KeyboardIcon />,
     keywords: ["keys", "hotkeys", "keybindings"],
     descriptionKey: "settings.section.shortcuts.description",
+    needsWorkspace: false,
+  },
+  {
+    id: "usage",
+    titleKey: "settings.nav.usage",
+    groupKey: "settings.group.app",
+    icon: <ChartIcon />,
+    keywords: ["tokens", "statistics", "history", "streak", "usage"],
+    descriptionKey: "settings.section.usage.description",
     needsWorkspace: false,
   },
   {

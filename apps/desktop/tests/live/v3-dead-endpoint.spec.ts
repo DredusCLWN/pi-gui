@@ -41,7 +41,10 @@ test("unreachable endpoint fails fast with a clear error (S13)", async () => {
 
   const deadAuthSource = await mkdtemp(join(tmpdir(), "pi-gui-s13-dead-"));
   await copyFile(join(realAuth.sourceDir!, "auth.json"), join(deadAuthSource, "auth.json"));
-  models.providers![provider] = { ...models.providers![provider], baseUrl: "http://127.0.0.1:9/v1" };
+  models.providers![provider] = {
+    ...models.providers![provider],
+    baseUrl: "http://127.0.0.1:9/v1",
+  };
   await writeFile(join(deadAuthSource, "models.json"), JSON.stringify(models));
 
   const workspacePath =

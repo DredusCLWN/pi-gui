@@ -3,19 +3,13 @@ import { SidebarToggleIcon } from "../../ui/icons";
 
 interface SidebarToggleButtonProps {
   readonly collapsed: boolean;
-  readonly shortcutLabel: string;
   readonly onToggle: () => void;
   readonly ref?: Ref<HTMLButtonElement>;
 }
 
-export function SidebarToggleButton({
-  collapsed,
-  shortcutLabel,
-  onToggle,
-  ref,
-}: SidebarToggleButtonProps) {
+export function SidebarToggleButton({ collapsed, onToggle, ref }: SidebarToggleButtonProps) {
   return (
-    <div className="shortcut-tooltip-wrap sidebar-toggle">
+    <div className="sidebar-toggle">
       <button
         aria-label="Toggle sidebar"
         aria-pressed={!collapsed}
@@ -27,10 +21,6 @@ export function SidebarToggleButton({
       >
         <SidebarToggleIcon />
       </button>
-      <span className="shortcut-tooltip sidebar-toggle__tooltip" role="tooltip">
-        <span>Toggle sidebar</span>
-        <kbd>{shortcutLabel}</kbd>
-      </span>
     </div>
   );
 }

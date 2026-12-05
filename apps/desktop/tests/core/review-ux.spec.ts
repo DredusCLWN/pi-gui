@@ -248,12 +248,18 @@ test("Files mode shows a file browser and reader instead of the changes reviewer
     await expect(window.getByTestId("file-editor").locator(".diff-inline")).toHaveCount(0);
     await expect(
       window.getByTestId("file-editor").getByRole("button", { name: "View source" }),
-    ).toBeVisible();
-    await window.getByTestId("file-editor").getByRole("button", { name: "View source" }).click();
-    await expect(window.getByTestId("file-workbench-preview")).toContainText("# notes");
+    ).toHaveCount(0);
+    await expect(window.locator(".file-editor__markdown")).toContainText("notes");
+    await window
+      .getByTestId("file-editor")
+      .getByTestId("file-workbench-tab")
+      .click({ button: "right" });
     await expect(
-      window.getByTestId("file-editor").getByRole("button", { name: "Open" }),
+      window
+        .getByRole("menu", { name: "File actions" })
+        .getByRole("menuitem", { name: "Show in Explorer" }),
     ).toBeVisible();
+    await window.keyboard.press("Escape");
   } finally {
     await harness.close();
   }
@@ -311,7 +317,10 @@ test("view-in-changes button on a write tool row opens the diff panel without to
   }
 });
 
-test("highlighting follows the theme when light or dark changes", async () => {
+test("highlighting stays stable when the pinned VS Code dark theme ignores variant changes", async () => {
+  // The product pins the VS Code dark appearance (settings-appearance invariant:
+  // saved variants migrate to dark, the theme set call normalizes to dark), so
+  // a variant request must not flip the document or repaint diff tokens.
   test.setTimeout(45_000);
   const { harness, window } = await launchSeeded("Review UX theme");
   try {
@@ -331,6 +340,7 @@ test("highlighting follows the theme when light or dark changes", async () => {
       document.documentElement.classList.contains("dark"),
     );
     const colorBefore = await token.evaluate((el) => getComputedStyle(el).color);
+    expect(initiallyDark).toBe(true);
 
     await window.evaluate(async (wasDark) => {
       await globalThis.window.piApp?.setThemeMode(wasDark ? "light" : "dark");
@@ -338,10 +348,8 @@ test("highlighting follows the theme when light or dark changes", async () => {
 
     await expect
       .poll(() => window.evaluate(() => document.documentElement.classList.contains("dark")))
-      .toBe(!initiallyDark);
-    await expect
-      .poll(() => token.evaluate((el) => getComputedStyle(el).color))
-      .not.toBe(colorBefore);
+      .toBe(true);
+    await expect.poll(() => token.evaluate((el) => getComputedStyle(el).color)).toBe(colorBefore);
   } finally {
     await harness.close();
   }

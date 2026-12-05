@@ -3,18 +3,18 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
-  Menu,
   nativeImage,
   nativeTheme,
   net,
   protocol,
+  screen,
   shell,
-  type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from "electron";
-import { isValidHttpBaseUrl } from "@pi-gui/pi-sdk-driver";
+import { isValidHttpBaseUrl, stopAgentTestService } from "@pi-gui/pi-sdk-driver";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
 import type {
   AgentToolResult,
   ExtensionContext,
@@ -25,6 +25,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { DesktopAppStore } from "./application/app-store";
+import { ComputerUseDesktop } from "./computer-use/computer-use-desktop";
+import { createComputerUseExtension } from "./computer-use/computer-use-runtime";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { WindowOwner } from "./windows/window-owner";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
@@ -37,6 +39,8 @@ import {
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
+import { initializeModelRamLimits, modelRamGuard } from "./platform/model-ram-limits";
+import { preparePiSandboxHelper, preparePiSandboxRuntime } from "./platform/pi-sandbox-helper";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
 import {
   createOrchestrationRuntimeExtension,
@@ -53,6 +57,7 @@ import { listWorkspaceFiles, readWorkspaceFile } from "./platform/files/app-stor
 import { resolveExistingWorkspacePath } from "./platform/files/workspace-paths";
 import { MAIN_DEV_RELOAD_MARKER } from "./dev-reload-main-probe";
 import { NotificationManager } from "./platform/notification-manager";
+import { NotificationSoundService } from "./platform/notification-sound";
 import { NotificationPermissionService } from "./platform/notification-permission";
 import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
@@ -61,6 +66,7 @@ import { windowBackgroundFor } from "../contracts/theme";
 import { TerminalService } from "./platform/terminal-service";
 import type { DesktopAppState, DesktopAppViewState } from "../contracts/desktop-state";
 import {
+  localOnlyArgument,
   desktopCommands,
   desktopIpc,
   getDesktopCommandFromShortcut,
@@ -303,9 +309,8 @@ function getTerminalService(): TerminalService {
 // Resolve the bundled application icon. In dev the repo's `resources/icon.png`
 // sits two levels up from the compiled `out/main/main.js`; in a packaged build
 // it is copied to `process.resourcesPath` via `extraResources` in
-// electron-builder.yml. On macOS packaged builds the window/dock icon already
-// comes from `icon.icns` in the app bundle, so we only need the PNG for dev
-// and for Linux/Windows window chrome.
+// electron-builder.yml. The PNG serves the Linux/Windows window chrome and the
+// dev-mode window icon.
 const appIconPath = app.isPackaged
   ? path.join(process.resourcesPath, "icon.png")
   : path.join(__dirname, "..", "..", "resources", "icon.png");
@@ -371,11 +376,19 @@ function openMcpSignInUrl(url: string): void {
 
 /** When the browser cannot be opened, the link is shown so the person can copy it. */
 function showMcpSignInUrl(url: string, reason: string): void {
+  showSignInLinkDialog("MCP", url, reason);
+}
+
+function showRuntimeSignInUrl(url: string, reason: string): void {
+  showSignInLinkDialog("runtime provider", url, reason);
+}
+
+function showSignInLinkDialog(label: string, url: string, reason: string): void {
   const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
   const options: MessageBoxOptions = {
     type: "warning",
     title: "pi-gui",
-    message: "Open this MCP sign-in link yourself",
+    message: `Open this ${label} sign-in link yourself`,
     detail: `${reason} Check the link before you open it:\n\n${url}`,
     buttons: ["Copy link", "Close"],
     defaultId: 0,
@@ -471,14 +484,26 @@ function refreshWindowBackgrounds(): void {
 
 function createWindow(): BrowserWindow {
   const backgroundTestMode = windowTestMode === "background";
+  const secondaryDisplay =
+    windowTestMode && process.env.PI_APP_TEST_DISPLAY === "secondary"
+      ? screen.getAllDisplays().find((display) => display.id !== screen.getPrimaryDisplay().id)
+      : undefined;
+  if (windowTestMode && process.env.PI_APP_TEST_DISPLAY === "secondary" && !secondaryDisplay)
+    throw new Error("The requested secondary test display is unavailable.");
+  const testArea = secondaryDisplay?.workArea;
   const enableTransparency = store ? store.snapshot().enableTransparency : false;
   const window = new BrowserWindow({
-    width: 1480,
-    height: 980,
+    width: Math.min(1480, testArea?.width ?? 1480),
+    height: Math.min(980, testArea?.height ?? 980),
+    ...(testArea
+      ? {
+          x: testArea.x + Math.max(0, Math.floor((testArea.width - 1480) / 2)),
+          y: testArea.y + Math.max(0, Math.floor((testArea.height - 980) / 2)),
+        }
+      : {}),
     minWidth: 560,
     minHeight: 600,
     transparent: enableTransparency,
-    vibrancy: process.platform === "darwin" && enableTransparency ? "under-window" : undefined,
     ...windowChromeOptions(process.platform),
     backgroundColor: enableTransparency ? "#00000000" : currentWindowBackground(),
     show: false,
@@ -488,9 +513,13 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      autoplayPolicy: "no-user-gesture-required",
       // Keep hidden test windows responsive so Playwright exercises the same UI flows.
       backgroundThrottling: !backgroundTestMode,
-      additionalArguments: windowChromeArguments(process.platform),
+      additionalArguments: [
+        ...windowChromeArguments(process.platform),
+        ...(process.env.PI_GUI_LOCAL_ONLY === "1" ? [localOnlyArgument] : []),
+      ],
     },
   });
 
@@ -597,17 +626,9 @@ function createWindow(): BrowserWindow {
       }) &&
       (terminalFocused || sidePanelFocusedWebContentsIds.has(webContentsId));
     if (terminalFocused) {
-      // Control chords belong to the shell, so only macOS Command chords open
-      // a palette or act on the thread from the terminal. New Tab stays with the
-      // terminal, which opens another shell.
-      if (
-        process.platform === "darwin" &&
-        isSinglePressCommand(command) &&
-        command !== desktopCommands.newSidePanelTab
-      ) {
-        event.preventDefault();
-        if (!input.isAutoRepeat) window.webContents.send(desktopIpc.appCommand, command);
-      } else if (command === desktopCommands.toggleSidePanel) {
+      // Control chords belong to the shell. New Tab stays with the terminal,
+      // which opens another shell.
+      if (command === desktopCommands.toggleSidePanel) {
         event.preventDefault();
         window.webContents.send(desktopIpc.appCommand, command);
       } else if (closeFocusedSurface) {
@@ -828,99 +849,6 @@ async function runManualUpdateCheck(): Promise<void> {
   }
 }
 
-function installApplicationMenu(): void {
-  if (process.platform !== "darwin") {
-    return;
-  }
-
-  const template: MenuItemConstructorOptions[] = [
-    {
-      label: app.name,
-      submenu: [
-        { role: "about" },
-        { type: "separator" },
-        {
-          id: CHECK_FOR_UPDATES_MENU_ITEM_ID,
-          label: "Check for Updates…",
-          click: () => {
-            void runManualUpdateCheck().catch((error: unknown) => {
-              console.error("[main] runManualUpdateCheck failed", error);
-            });
-          },
-        },
-        { type: "separator" },
-        { role: "services" },
-        { type: "separator" },
-        { role: "hide" },
-        { role: "hideOthers" },
-        { role: "unhide" },
-        { type: "separator" },
-        { role: "quit" },
-      ],
-    },
-    {
-      label: "File",
-      submenu: [
-        {
-          label: "New Thread",
-          accelerator: "CommandOrControl+N",
-          click: () => {
-            const window = BrowserWindow.getFocusedWindow() ?? mainWindow;
-            window?.webContents.send(desktopIpc.appCommand, desktopCommands.openNewThread);
-          },
-        },
-        {
-          id: NEW_WINDOW_MENU_ITEM_ID,
-          label: "New Window",
-          accelerator: "CommandOrControl+Shift+N",
-          click: () => {
-            createAppWindow(windowOwner.foregroundView());
-          },
-        },
-        { type: "separator" },
-        {
-          id: OPEN_FOLDER_MENU_ITEM_ID,
-          label: "Open Folder…",
-          accelerator: "Command+O",
-          click: () => {
-            void pickWorkspaceViaDialog(mainWindow).catch((error: unknown) => {
-              console.error("[main] pickWorkspaceViaDialog failed", error);
-            });
-          },
-        },
-        { type: "separator" },
-        { role: "close" },
-      ],
-    },
-    { role: "editMenu" },
-    {
-      label: "View",
-      submenu: [
-        // Cmd+R toggles Review and Shift+Cmd+R renames the thread, so neither
-        // reload has a shortcut.
-        {
-          label: "Reload",
-          click: () => BrowserWindow.getFocusedWindow()?.webContents.reload(),
-        },
-        {
-          label: "Force Reload",
-          click: () => BrowserWindow.getFocusedWindow()?.webContents.reloadIgnoringCache(),
-        },
-        { role: "toggleDevTools" },
-        { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
-        { type: "separator" },
-        { role: "togglefullscreen" },
-      ],
-    },
-    { role: "windowMenu" },
-  ];
-
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-}
-
 // Ensure npm (and other Homebrew/npm-global binaries) are available even when
 // pi-gui is launched via Finder/Dock (which hands the process a minimal PATH).
 // POSIX-only; on Windows the PATH is left untouched (see augmentPosixPath).
@@ -961,13 +889,6 @@ app
       return;
     }
 
-    // On macOS, packaged builds already render the dock icon from `icon.icns`
-    // in the app bundle. In dev we override the generic Electron dock icon with
-    // the real PNG so the running app looks right end-to-end.
-    if (process.platform === "darwin" && !app.isPackaged) {
-      app.dock?.setIcon(appIcon);
-    }
-
     let generateThreadTitleOverride:
       | ((
           workspace: WorkspaceRef,
@@ -982,6 +903,19 @@ app
       | undefined;
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
+    const computerUse = new ComputerUseDesktop({
+      windowForOwner: (owner) =>
+        windowOwner?.allWindows().find((window) => {
+          const view = windowOwner.viewForWindow(window);
+          if (!view.selectedWorkspaceId || !view.selectedSessionId || view.activeView !== "threads")
+            return false;
+          const workspace = store
+            .snapshot()
+            .workspaces.find((entry) => entry.id === view.selectedWorkspaceId);
+          return `${workspace?.path}\0${view.selectedSessionId}` === owner;
+        }),
+    });
+    app.once("before-quit", () => computerUse.dispose());
     const checkpoints = new TurnCheckpointStore(configuredUserDataDir);
     const extensionViews: DesktopExtensionViewOwner = new DesktopExtensionViewOwner({
       frameDocument: extensionFrameDocument,
@@ -1012,9 +946,23 @@ app
     protocol.handle(DESKTOP_EXTENSION_SCHEME, (request) =>
       extensionViews.assetResponse(request.url),
     );
+    await initializeModelRamLimits(configuredUserDataDir);
     const driverOptions: NonNullable<
       ConstructorParameters<typeof DesktopAppStore>[0]["driverOptions"]
     > = {
+      modelRamGuard,
+      sandboxHelperPath: await preparePiSandboxHelper(
+        app.getAppPath(),
+        process.resourcesPath,
+        configuredUserDataDir,
+        app.isPackaged,
+      ),
+      sandboxRuntimeRoots: await preparePiSandboxRuntime(
+        configuredUserDataDir,
+        process.env.PI_APP_SANDBOX_CACHE_DIR,
+      ),
+      lifecycleAuditPath: path.join(configuredUserDataDir, "audit", "lifecycle.jsonl"),
+      skillUsagePath: path.join(configuredUserDataDir, "skills-usage.json"),
       onTurnCaptureBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       // The store bounds each capture from when it starts; this only stops a stuck boundary,
       // including one waiting behind another run's capture in the same checkout.
@@ -1026,6 +974,15 @@ app
       },
       openUrl: openMcpSignInUrl,
       builtinExtensions: [
+        {
+          name: "pi-gui-computer-use",
+          allowLocalOnly: true,
+          permissionOwnedTools: ["computer_use"],
+          displayName: "Computer Use",
+          description:
+            "Discover and operate an approved application window with the current vision model; excludes desktop and monitors",
+          factory: createComputerUseExtension(computerUse),
+        },
         {
           name: "pi-gui-thread-orchestration",
           displayName: "Thread orchestration",
@@ -1082,7 +1039,6 @@ app
         terminalService?.retainWorkspacePaths(workspacePaths);
       }
     });
-    installApplicationMenu();
     if (process.env.PI_APP_TEST_MODE) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
@@ -1134,6 +1090,7 @@ app
         }
       }
     });
+    const notificationSound = new NotificationSoundService(app.getPath("userData"));
     notificationManager = new NotificationManager(
       store,
       () => mainWindow,
@@ -1144,6 +1101,11 @@ app
           forceActiveWindow: true,
         });
       },
+      () =>
+        notificationSound.play(
+          mainWindow,
+          store?.snapshot().notificationPreferences.soundVolume ?? 1,
+        ),
     );
     stopNotifications = notificationManager.start();
     if (!isDev) {
@@ -1154,6 +1116,7 @@ app
       windows: windowOwner,
       owners: {
         state: store,
+        usage: store,
         workbench: store,
         extensionViews,
         review: new ReviewOwner({
@@ -1170,6 +1133,7 @@ app
               ),
         }),
         workspace: store,
+        projects: store,
         conversation: store,
         orchestration: store,
         scheduledTasks: store,
@@ -1177,6 +1141,7 @@ app
         composerDraftFlush: composerDraftFlusher,
       },
       capabilities: {
+        notificationSound,
         ping: () =>
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`
@@ -1185,6 +1150,7 @@ app
         editors: editorService,
         openExternal: openExternalLink,
         pickWorkspace: (window) => pickWorkspaceViaDialog(window),
+        pickFolder: (window) => pickWorkspacePathViaDialog(window),
         createLoginCallbacks: (window) => createRuntimeLoginCallbacks(window),
         probeCustomProviderModels,
         notificationPermission: () => notificationPermissionService,
@@ -1202,16 +1168,6 @@ app
             sidePanelFocusedWebContentsIds.add(webContentsId);
           } else {
             sidePanelFocusedWebContentsIds.delete(webContentsId);
-          }
-        },
-        setTransparency: (enabled) => {
-          if (process.platform !== "darwin") {
-            return;
-          }
-          for (const window of windowOwner.allWindows()) {
-            if (!window.isDestroyed()) {
-              window.setVibrancy(enabled ? "under-window" : null);
-            }
           }
         },
         pickComposerAttachments: async (window, existing = []) => {
@@ -1268,23 +1224,18 @@ app
   });
 
 app.on("window-all-closed", () => {
-  // macOS normally keeps the app alive after its final window closes. The
-  // Electron harness closes windows to end each isolated run, so let explicit
-  // test-mode launches quit instead of leaving their process behind forever.
-  if (process.platform !== "darwin" || appTestMode !== undefined) {
-    stopNotifications?.();
-    stopNotifications = undefined;
-    notificationManager = undefined;
-    notificationPermissionService?.dispose();
-    notificationPermissionService = undefined;
-    stopUpdateChecker?.();
-    stopUpdateChecker = undefined;
-    stopPruningTerminals?.();
-    stopPruningTerminals = undefined;
-    terminalService?.dispose();
-    terminalService = undefined;
-    app.quit();
-  }
+  stopNotifications?.();
+  stopNotifications = undefined;
+  notificationManager = undefined;
+  notificationPermissionService?.dispose();
+  notificationPermissionService = undefined;
+  stopUpdateChecker?.();
+  stopUpdateChecker = undefined;
+  stopPruningTerminals?.();
+  stopPruningTerminals = undefined;
+  terminalService?.dispose();
+  terminalService = undefined;
+  app.quit();
 });
 
 app.on("before-quit", (event) => {
@@ -1311,7 +1262,13 @@ app.on("before-quit", (event) => {
   // Renderers send their debounced drafts first so the store flush below includes them.
   const flush = composerDraftFlusher
     .flush(windowOwner.allWindows())
-    .then(() => Promise.all([quittingStore.flushPersistence(), extensionViewOwner?.dispose()]))
+    .then(() =>
+      Promise.all([
+        quittingStore.flushPersistence(),
+        extensionViewOwner?.dispose(),
+        stopAgentTestService(),
+      ]),
+    )
     .catch((error: unknown) => {
       console.error("pi-gui: persistence flush failed during quit:", error);
     });
@@ -1456,7 +1413,20 @@ function createRuntimeLoginCallbacks(window?: BrowserWindow | null) {
       readonly url: string;
       readonly instructions?: string;
     }) => {
-      await shell.openExternal(url);
+      // Provider configs are external input: only web URLs may reach the OS, like
+      // every other sign-in link (https anywhere, http only for a local server).
+      const parsed = parseExternalWebUrl(url);
+      const loopback =
+        parsed?.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname.toLowerCase());
+      if (!parsed || (parsed.protocol !== "https:" && !loopback)) {
+        console.error(
+          `Refusing to open a runtime sign-in URL${parsed ? ` on ${parsed.origin}` : " that is not http or https"}`,
+        );
+        showRuntimeSignInUrl(url, "pi-gui opens only https links, or http links on this computer.");
+        return;
+      }
+      await shell.openExternal(parsed.toString());
       if (instructions?.trim()) {
         await showLoginInstructions(window, instructions.trim());
       }
@@ -1511,7 +1481,7 @@ async function promptForText(
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    autoHideMenuBar: process.platform !== "darwin",
+    autoHideMenuBar: true,
     title: "pi-gui",
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
@@ -1625,6 +1595,50 @@ async function probeCustomProviderModels(
   }
   const target = `${baseUrl.replace(/\/+$/, "")}/models`;
   const apiKey = input.apiKey?.trim();
+  const local = new URL(target);
+  if (
+    local.protocol === "http:" &&
+    ["127.0.0.1", "[::1]", "localhost"].includes(local.hostname) &&
+    !local.username &&
+    !local.password &&
+    !local.search &&
+    !local.hash
+  ) {
+    const name = process.platform === "win32" ? "pi-gui-model-probe.exe" : "pi-gui-model-probe";
+    const executable = app.isPackaged
+      ? path.join(process.resourcesPath, name)
+      : path.resolve(app.getAppPath(), "..", "native", "target", "debug", name);
+    if (
+      await stat(executable).then(
+        (entry) => entry.isFile(),
+        () => false,
+      )
+    ) {
+      return new Promise((resolve) => {
+        const child = execFile(
+          executable,
+          { timeout: 6500, windowsHide: true },
+          (error, stdout) => {
+            if (error) {
+              resolve({
+                ok: false,
+                error: error.killed ? `Timed out contacting ${target}` : "Rust model probe failed",
+              });
+              return;
+            }
+            try {
+              resolve(JSON.parse(stdout) as CustomProviderProbeResult);
+            } catch {
+              resolve({ ok: false, error: "Rust model probe returned an invalid response" });
+            }
+          },
+        );
+        child.stdin?.on("error", () => {});
+        child.stdin?.end(JSON.stringify({ baseUrl, apiKey }));
+      });
+    }
+  }
+
   try {
     const response = await net.fetch(target, {
       method: "GET",

@@ -53,6 +53,7 @@ function parseDiff(diff: string, unmodifiedGaps: boolean): DiffLine[] {
   if (lines.at(-1) === "") lines.pop();
   const result: DiffLine[] = [];
   let lineNumber = 0;
+  let oldLineNumber = 0;
   // The next new-file line not yet shown, so a hunk header can count the lines it skips.
   let nextUnshown = 1;
   // File headers only come before a file's first hunk; inside one, "---" is a removed "--" line.
@@ -65,8 +66,9 @@ function parseDiff(diff: string, unmodifiedGaps: boolean): DiffLine[] {
     }
     if (line.startsWith("@@")) {
       inHunk = true;
-      const match = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
-      lineNumber = match ? parseInt(match[1] ?? "0", 10) : 0;
+      const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+      oldLineNumber = match ? Number(match[1]) : 0;
+      lineNumber = match ? Number(match[2]) : 0;
       if (!unmodifiedGaps) {
         result.push({ type: "header", content: line });
         continue;
@@ -91,9 +93,15 @@ function parseDiff(diff: string, unmodifiedGaps: boolean): DiffLine[] {
       lineNumber += 1;
       nextUnshown = lineNumber;
     } else if (line.startsWith("-")) {
-      result.push({ type: "removed", content: line.slice(1) });
+      result.push({
+        type: "removed",
+        content: line.slice(1),
+        lineNumber: oldLineNumber || undefined,
+      });
+      if (oldLineNumber) oldLineNumber += 1;
     } else if (line.startsWith(" ") || line === "") {
       result.push({ type: "context", content: line.slice(1), lineNumber });
+      if (oldLineNumber) oldLineNumber += 1;
       lineNumber += 1;
       nextUnshown = lineNumber;
     }
@@ -102,11 +110,43 @@ function parseDiff(diff: string, unmodifiedGaps: boolean): DiffLine[] {
   return result;
 }
 
+export function summarizeDiff(diff: string) {
+  const lines = parseDiff(diff, false);
+  const added = lines.filter((line) => line.type === "added");
+  const removed = lines.filter((line) => line.type === "removed");
+  const changed = /^@@ -\d+/m.test(diff) ? (added.length > 0 ? added : removed) : [];
+  const ranges: { start: number; end: number }[] = [];
+  for (const line of changed) {
+    if (!line.lineNumber) continue;
+    const previous = ranges.at(-1);
+    if (previous && previous.end + 1 === line.lineNumber) previous.end = line.lineNumber;
+    else ranges.push({ start: line.lineNumber, end: line.lineNumber });
+  }
+  const label = ranges
+    .slice(0, 3)
+    .map(({ start, end }) => (start === end ? `L${start}` : `L${start}–${end}`))
+    .join(", ");
+  return {
+    added: added.length,
+    removed: removed.length,
+    lines: label
+      ? `${label}${ranges.length > 3 ? ", …" : ""}${!added.length ? " (before)" : ""}`
+      : undefined,
+  };
+}
+
 export function extractDiffFromOutput(output: unknown): string | undefined {
   if (typeof output === "string" && (output.includes("@@") || output.startsWith("diff "))) {
     return output;
   }
   if (isObj(output)) {
+    if (
+      isObj(output.details) &&
+      typeof output.details.patch === "string" &&
+      output.details.patch.includes("@@")
+    ) {
+      return output.details.patch;
+    }
     if (typeof output.diff === "string") {
       return output.diff;
     }

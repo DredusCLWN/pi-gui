@@ -1,0 +1,241 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import {
+  createNamedThread,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  seedAgentDir,
+  waitForTimelineLayout,
+  waitForWorkspaceByPath,
+  writeProjectExtension,
+} from "../helpers/electron-app";
+import { chooseAgentPermissionMode } from "../helpers/host-command-approval";
+
+// Script only model decisions; real Pi tools, event ordering and persistence are exercised.
+const provider = String.raw`
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+export default function progressFixture(pi) {
+  pi.registerProvider("progress-test", {
+    baseUrl: "http://127.0.0.1:9/never-contact", apiKey: "LOCAL_TEST_CANARY", api: "progress-test",
+    models: [{ id: "scripted-with-an-intentionally-long-model-name-for-footer-layout-tests", name: "Progress fixture", reasoning: false, input: ["text"],
+      contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+    streamSimple(model, context) {
+      const user = context.messages.findLastIndex(m => m.role === "user");
+      const prompt = JSON.stringify(context.messages[user]);
+      const results = context.messages.slice(user + 1).filter(m => m.role === "toolResult").length;
+      const stop = prompt.includes("stop-check");
+      const failure = prompt.includes("failure-check");
+      const stage = Math.floor(results / 2);
+      const texts = [
+        "Проверю исходные файлы и найду, где задаётся заголовок чата.",
+        "Нашёл заголовок в настройках. Обновлю его и сохраню существующие параметры.",
+        "Изменение записано. Проверю результат двумя командами.",
+        "Проверки завершены. Заголовок обновлён, остальные параметры сохранены.",
+      ];
+      const call = (id, name, args) => ({ type: "toolCall", id, name, arguments: args });
+      let text = texts[Math.min(stage, 3)];
+      let tools = stage === 0 ? [call("read-a", "read", { path: "settings.txt" }), call("read-b", "read", { path: "README.md" })]
+        : stage === 1 ? [call("write-a", "write", { path: "settings.txt", content: "title=Прозрачный чат\n" }), call("write-b", "write", { path: "settings.txt", content: "title=Прозрачный чат\ntheme=dark\n" })]
+        : stage === 2 ? [call("check-a", "bash", { command: "Write-Output 'Title checked'" }), call("check-b", "bash", { command: "Write-Output 'Settings checked'" })] : [];
+      if (stop) { text = results ? "Остановлено." : "Запущу длительную проверку; её можно остановить."; tools = results ? [] : [call("stop", "bash", { command: "Start-Sleep -Seconds 25; Write-Output 'STOP_SHOULD_NOT_FINISH'" })]; }
+      if (failure) { text = results ? "Файл не найден. Изменений не делал." : "Проверю наличие файла."; tools = results ? [] : [call("missing", "read", { path: "missing.txt" })]; }
+      if (prompt.includes("command-error-check")) { text = results ? "Команда завершилась с ошибкой. Причина показана выше." : "Проверю обработку ошибки команды."; tools = results ? [] : [call("command-error", "bash", { command: "Write-Output \"['_class_', '_dict_']\"; throw 'TypeError: expected bytes, got str'" })]; }
+      const message = { role: "assistant", content: [{ type: "text", text }, ...tools],
+        api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(),
+        stopReason: tools.length ? "toolUse" : "stop",
+        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "start", partial: { ...message, content: [] } });
+      stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
+      stream.push({ type: "done", reason: message.stopReason, message });
+      return stream;
+    },
+  });
+}
+`;
+
+test("commentary separates expandable tool batches through switching and restart; errors and Stop stay visible", async () => {
+  test.setTimeout(120_000);
+  test.skip(process.platform !== "win32", "Exercises the Windows PowerShell tool path");
+  const profile = await makeUserDataDir();
+  const agentDir = join(profile, "agent");
+  const workspace = await makeWorkspace("chat-progress");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "progress-test",
+      defaultModel: "scripted-with-an-intentionally-long-model-name-for-footer-layout-tests",
+      enabledModels: [
+        "progress-test/scripted-with-an-intentionally-long-model-name-for-footer-layout-tests",
+      ],
+      packages: [],
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  await writeFile(join(workspace, "settings.txt"), "title=Chat\ntheme=dark\n");
+  await writeFile(join(workspace, "README.md"), "A chat settings example.\n");
+  await writeProjectExtension(workspace, "progress.ts", provider);
+  const options = {
+    agentDir,
+    initialWorkspaces: [workspace],
+    scrubProviderEnv: true,
+    testMode: "foreground" as const,
+  };
+  let harness = await launchDesktop(profile, options);
+  try {
+    let page = await harness.firstWindow();
+    await waitForWorkspaceByPath(page, workspace);
+    await createNamedThread(page, "Прозрачный ход работы");
+    await chooseAgentPermissionMode(page, "Full access");
+    await page.getByTestId("composer").fill("Обнови заголовок и проверь настройки.");
+    await page.getByTestId("send").click();
+    const messages = () => page.locator(".timeline-item--assistant .message__content");
+    await expect(messages().filter({ hasText: "Проверки завершены" })).toBeVisible({
+      timeout: 30_000,
+    });
+    const groups = () => page.getByTestId("timeline-tool-group");
+    const firstProgress = page
+      .locator(".timeline-item--assistant")
+      .filter({ hasText: "Проверю исходные файлы" });
+    await expect(firstProgress).not.toContainText("Tools requested");
+    await expect(firstProgress.getByTestId("response-metadata")).toHaveCount(0);
+    const finalReply = page
+      .locator(".timeline-item--assistant")
+      .filter({ hasText: "Проверки завершены" });
+    await expect(page.getByTestId("response-metadata")).toHaveCount(1);
+    const user = page.locator(".timeline-item--user").first();
+    await page.getByTestId("composer").focus();
+    await page.mouse.move(80, 30);
+    for (const row of [user, firstProgress, finalReply]) {
+      expect(
+        await row.locator("time").evaluate((el) => el.checkVisibility({ checkOpacity: true })),
+      ).toBe(true);
+      const copy = row.getByRole("button", { name: "Copy message", exact: true });
+      const editOrRegenerate = row.getByRole("button", {
+        name: /^(Edit message|Regenerate response)$/,
+      });
+      await expect(copy).toHaveCSS("opacity", "0");
+      await expect(editOrRegenerate).toHaveCSS("opacity", "0");
+      expect(await copy.evaluate((el) => el.checkVisibility({ checkOpacity: true }))).toBe(false);
+      const before = await row.boundingBox();
+      await row.hover();
+      await expect(copy).toHaveCSS("opacity", "1");
+      await expect(editOrRegenerate).toHaveCSS("opacity", "1");
+      expect(await copy.evaluate((el) => el.checkVisibility({ checkOpacity: true }))).toBe(true);
+      expect((await row.boundingBox())?.height).toBe(before?.height);
+      await page.mouse.move(80, 30);
+    }
+    const metadata = finalReply.getByTestId("response-metadata");
+    await harness.electronApp.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 900),
+    );
+    await waitForTimelineLayout(page);
+    const footerBounds = await finalReply.locator(".timeline-item__response-footer").boundingBox();
+    expect(footerBounds?.height).toBeLessThanOrEqual(28);
+    await harness.electronApp.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setContentSize(1480, 950),
+    );
+    await waitForTimelineLayout(page);
+    await expect(metadata).toHaveCSS("opacity", "0");
+    expect(await metadata.evaluate((el) => el.checkVisibility({ checkOpacity: true }))).toBe(false);
+    await finalReply.hover();
+    await expect(metadata).toHaveCSS("opacity", "1");
+    const detailsBox = await metadata.boundingBox();
+    const footerBox = await finalReply.locator(".timeline-item__response-footer").boundingBox();
+    expect(
+      detailsBox &&
+        footerBox &&
+        detailsBox.y + detailsBox.height <= footerBox.y + footerBox.height + 1,
+    ).toBe(true);
+    await expect(metadata).toHaveAttribute("title", /Worked for .*input.*output.*tok\/s/);
+    await expect(metadata).not.toContainText(/scripted|First text|cached|reports|Completed|tools/);
+    expect(await metadata.evaluate((el) => el.checkVisibility({ checkOpacity: true }))).toBe(true);
+    await finalReply.getByRole("button", { name: "Copy message", exact: true }).focus();
+    await page.mouse.move(80, 30);
+    expect(await metadata.evaluate((el) => el.checkVisibility({ checkOpacity: true }))).toBe(true);
+    await page.getByTestId("composer").focus();
+    await expect(groups()).toHaveCount(3);
+    await expect(groups().nth(0)).toContainText("Explored 2 items");
+    await expect(groups().nth(1)).toContainText("Changed 1 file");
+    await expect(groups().nth(2)).toContainText("Ran 2 commands");
+    expect(await readFile(join(workspace, "settings.txt"), "utf8")).toBe(
+      "title=Прозрачный чат\ntheme=dark\n",
+    );
+    await waitForTimelineLayout(page);
+    await groups().nth(2).getByRole("button").click();
+    await expect(groups().nth(2).locator(".timeline-tool")).toHaveCount(2);
+    await groups()
+      .nth(2)
+      .screenshot({ path: test.info().outputPath("successful-tools.png") });
+    await waitForTimelineLayout(page);
+    await groups().nth(2).locator(".timeline-tool__header").first().click();
+    await expect(groups().nth(2).locator('[data-testid="timeline-tool-output"]')).toContainText(
+      "Title checked",
+    );
+    await waitForTimelineLayout(page);
+    await groups().nth(2).locator(".timeline-tool-group__header").click();
+    await createNamedThread(page, "Другой чат");
+    await page.getByRole("button", { name: /Прозрачный ход работы/ }).click();
+    await expect(groups()).toHaveCount(3);
+    await expect(messages().filter({ hasText: "Нашёл заголовок" })).toBeVisible();
+    await waitForTimelineLayout(page);
+    await page.screenshot({ path: test.info().outputPath("chat-progress.png") });
+    await harness.close();
+    harness = await launchDesktop(profile, options);
+    page = await harness.firstWindow();
+    await page.getByRole("button", { name: /Прозрачный ход работы/ }).click();
+    await expect(groups()).toHaveCount(3);
+    const order = await page
+      .locator(".timeline-item--assistant .message__content, .timeline-tool-group__label")
+      .allTextContents();
+    expect(order).toEqual([
+      "Проверю исходные файлы и найду, где задаётся заголовок чата.",
+      "Explored 2 items",
+      "Нашёл заголовок в настройках. Обновлю его и сохраню существующие параметры.",
+      "Changed 1 file",
+      "Изменение записано. Проверю результат двумя командами.",
+      "Ran 2 commands",
+      "Проверки завершены. Заголовок обновлён, остальные параметры сохранены.",
+    ]);
+    await expect(page.getByTestId("response-metadata")).toHaveCount(1);
+    await page.getByTestId("composer").fill("failure-check");
+    await page.getByTestId("send").click();
+    await expect(page.locator(".timeline-tool--error")).toBeVisible();
+    await expect(page.locator(".timeline-tool--error")).toContainText("Read failed");
+    await expect(messages().filter({ hasText: "Файл не найден" })).toBeVisible();
+    await page.getByTestId("composer").fill("command-error-check");
+    await page.getByTestId("send").click();
+    const commandFailure = page
+      .locator(".timeline-tool--error")
+      .filter({ hasText: "Command failed" });
+    await expect(commandFailure.locator(".timeline-tool__failure-reason")).toContainText(
+      "TypeError",
+    );
+    await expect(commandFailure.locator(".timeline-tool__failure-reason")).not.toContainText(
+      "_class_",
+    );
+    await expect(messages().filter({ hasText: "Команда завершилась с ошибкой" })).toBeVisible();
+    await waitForTimelineLayout(page);
+    await commandFailure.screenshot({ path: test.info().outputPath("command-failure.png") });
+    await commandFailure.locator(".timeline-tool__header").click();
+    await expect(commandFailure.locator(".timeline-tool__pre").first()).toContainText("_class_");
+    await page.getByTestId("composer").fill("stop-check");
+    await page.getByTestId("send").click();
+    await expect(page.locator(".timeline-tool--running")).toBeVisible();
+    await expect(
+      page
+        .locator(".timeline-item--assistant")
+        .filter({ hasText: "Запущу длительную проверку" })
+        .getByTestId("response-metadata"),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Stop run", exact: true }).click();
+    await expect(page.locator(".timeline-tool--running")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Stop run", exact: true })).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});

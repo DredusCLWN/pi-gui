@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  openSecondarySurface,
   createNamedThread,
   desktopShortcut,
   launchDesktop,
@@ -37,14 +38,14 @@ Use this skill when the user wants a short demo workflow.
     const window = await harness.firstWindow();
     await createNamedThread(window, "Skill test session");
 
-    await window.getByRole("button", { name: "Skills", exact: true }).click();
+    await openSecondarySurface(window, "Skills");
     await expect(window.getByTestId("skills-surface")).toBeVisible();
     await expect(window.getByTestId("skills-list")).toContainText("Demo Skill");
     await window.getByRole("button", { name: /Demo Skill/i }).click();
     await expect(window.locator(".skill-detail")).toContainText("/skill:demo-skill");
 
     await window.getByRole("button", { name: "Try", exact: true }).click();
-    await expect(window.getByRole("button", { name: "Threads", exact: true })).toBeVisible();
+    await expect(window.getByTestId("skills-surface")).toHaveCount(0);
     await expect(window.getByTestId("composer")).toHaveValue("/skill:demo-skill ");
 
     await window.getByRole("button", { name: "Settings", exact: true }).click();

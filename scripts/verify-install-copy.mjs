@@ -15,21 +15,13 @@ async function main() {
 
   assert.match(
     readme,
-    /Download the latest `\.dmg` \(macOS\), `\.AppImage` or `\.deb` \(Linux\), or `\.exe` \(Windows\) from the\s+\[Releases page\]/,
+    /Download the latest `\.AppImage` or `\.deb` \(Linux\), or `\.exe` \(Windows\) from the\s+\[Releases page\]/,
   );
-  assert.match(readme, /brew install --cask pi-gui/);
-  assert.match(readme, /brew upgrade --cask pi-gui/);
-  assert.doesNotMatch(readme, /Homebrew installation will be published/);
-
-  assert.match(
-    siteMetadata,
-    /Install it from GitHub Releases on macOS, Linux and Windows, or Homebrew on macOS/,
-  );
-  assert.match(siteMetadata, /brew install --cask minghinmatthewlam\/tap\/pi-gui/);
-  assert.doesNotMatch(siteMetadata, /source-install today/);
-
-  assert.match(websitePage, /BREW_INSTALL/);
-  assert.match(websitePage, /brew upgrade --cask pi-gui/);
+  assert.match(siteMetadata, /Install it from GitHub Releases on Linux and Windows/);
+  assert.match(websitePage, /platform: "Linux"/);
+  assert.match(websitePage, /platform: "Windows"/);
+  for (const text of [readme, siteMetadata, websitePage])
+    assert.doesNotMatch(text, /brew install|brew upgrade|Homebrew|platform: "macOS"/);
   assert.match(websitePage, /Building from source is for contributors/);
   assert.doesNotMatch(websitePage, /Run the beta from source/);
 

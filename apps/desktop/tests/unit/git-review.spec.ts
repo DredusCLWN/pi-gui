@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import {
@@ -34,6 +34,7 @@ async function repository(unborn = false): Promise<string> {
   await git(cwd, "init", "-b", "trunk");
   await git(cwd, "config", "user.email", "review@example.invalid");
   await git(cwd, "config", "user.name", "Review fixture");
+  await git(cwd, "config", "core.autocrlf", "false");
   if (!unborn) {
     await writeFile(join(cwd, "file.txt"), "base\n");
     await git(cwd, "add", "--", "file.txt");
@@ -56,7 +57,7 @@ async function fileContent(review: GitReviewSnapshot, path: string) {
   const file = review.files.find((entry) => entry.path === path);
   expect(file).toBeDefined();
   const result = await readGitReviewFile(review, file!.id);
-  expect(result.state).toBe("available");
+  expect(result.state, result.state === "available" ? "" : result.message).toBe("available");
   if (result.state !== "available") throw new Error(result.message);
   return { file: file!, result };
 }
@@ -167,15 +168,20 @@ test("detects same-status byte and executable-mode changes before reading or sta
   expect(await changeGitReviewFileStage(first, file.id, "stage")).toMatchObject({ state: "stale" });
   expect(await git(cwd, "diff", "--cached")).toBe("");
   const second = await uncommitted(cwd);
-  await chmod(join(cwd, "file.txt"), 0o755);
-  expect(await checkGitReviewFileCurrent(second, second.files[0]!.id)).toMatchObject({
-    state: "stale",
-  });
+  if (process.platform !== "win32") {
+    await chmod(join(cwd, "file.txt"), 0o755);
+    expect(await checkGitReviewFileCurrent(second, second.files[0]!.id)).toMatchObject({
+      state: "stale",
+    });
+  }
 });
 
 test("stages and unstages exact pathological paths, rename pairs, and unborn additions", async () => {
   const cwd = await repository();
-  const odd = ' :(glob)* spaced\t"quoted"\nname.txt';
+  const odd =
+    process.platform === "win32"
+      ? " leading [glob] spaces файл.txt"
+      : ' :(glob)* spaced\t"quoted"\nname.txt';
   await writeFile(join(cwd, odd), "odd content\n");
   let review = await uncommitted(cwd);
   let file = review.files.find((entry) => entry.path === odd)!;
@@ -325,11 +331,20 @@ test("renders symlink text without following its target and reports oversized co
   const cwd = await repository();
   const secret = join(await mkdtemp(join(tmpdir(), "pi-review-outside-")), "secret.txt");
   await writeFile(secret, "outside-content-must-not-be-read");
-  await symlink(secret, join(cwd, "link"));
+  await symlink(
+    process.platform === "win32" ? dirname(secret) : secret,
+    join(cwd, "link"),
+    process.platform === "win32" ? "junction" : "file",
+  );
   await writeFile(join(cwd, "large.txt"), Buffer.alloc(8 * 1024 * 1024 + 1, 65));
   const review = await uncommitted(cwd);
-  const link = (await fileContent(review, "link")).result;
-  expect(link.patch).toContain(secret);
+  const linkPath =
+    process.platform === "win32"
+      ? review.files.find((file) => file.path.startsWith("link/"))!.path
+      : "link";
+  const link = (await fileContent(review, linkPath)).result;
+  if (process.platform !== "win32") expect(link.patch).toContain(secret);
+  else expect(link.coverage.state).toBe("partial");
   expect(link.patch).not.toContain("outside-content-must-not-be-read");
   const large = (await fileContent(review, "large.txt")).result;
   expect(large.coverage.state).toBe("partial");
@@ -446,7 +461,7 @@ test("repository ignore rules exclude generated evidence and caches, preserving 
     ".artifacts/tracked.txt",
     "new-source.ts",
   ]);
-  expect(review.coverage.state).toBe("complete");
+  expect(review.coverage.state, JSON.stringify(review.coverage)).toBe("complete");
 });
 
 test("inherited Git repository overrides cannot redirect review reads or staging", async () => {

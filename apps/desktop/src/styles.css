@@ -5,8 +5,13 @@
 @import "./styles/window-chrome.css";
 @import "./styles/model-selector-panel.css";
 @import "./styles/context-meter.css";
+@import "./styles/usage-limits.css";
 @import "./styles/new-thread.css";
 @import "./styles/main.css";
+@import "./styles/permissions.css";
+@import "./styles/settings.css";
+@import "./styles/usage-stats.css";
+@import "./styles/agent-test.css";
 @import "./styles/workbench.css";
 @import "./styles/review.css";
 @import "./styles/extension-views.css";
@@ -15,3 +20,4 @@
 @import "./styles/thread-switch.css";
 @import "./styles/command-palette.css";
 @import "./styles/annotations.css";
+@import "./styles/interaction-motion.css";

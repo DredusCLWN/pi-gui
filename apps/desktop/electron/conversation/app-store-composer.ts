@@ -36,6 +36,7 @@ import {
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
 import type { QueuedComposerEditState, SessionStateMap } from "./session-state-map";
+import { NEW_THREAD_PLACEHOLDER_TITLE } from "./thread-title-constants";
 
 type ConversationMutableState = Pick<
   SessionStateMap,
@@ -127,6 +128,7 @@ interface ConversationOwnerHost {
   reloadTranscriptFromDriver(sessionRef: SessionRef): Promise<void>;
   publishSelectedTranscriptFor(sessionRef: SessionRef): void;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
+  scheduleFirstMessageTitle?(sessionRef: SessionRef, prompt: string): void;
 }
 
 type ComposerStore = ConversationOwnerHost;
@@ -814,6 +816,15 @@ async function sendMessageToSession(
     await store.driver.unarchiveSession(sessionRef);
   }
   store.recordUserMessageRecency(sessionRef);
+  if (
+    text.trim() &&
+    store.sessionFromState(sessionRef)?.title === NEW_THREAD_PLACEHOLDER_TITLE &&
+    !(store.conversationState.transcriptCache.get(key) ?? []).some(
+      (item) => item.kind === "message" && item.role === "user",
+    )
+  ) {
+    store.scheduleFirstMessageTitle?.(sessionRef, text);
+  }
   const optimisticMessageId = appendUserMessage(
     store.conversationState.transcriptCache,
     sessionRef,

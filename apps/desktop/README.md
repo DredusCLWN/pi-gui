@@ -2,7 +2,53 @@
 
 Codex-style Electron shell for `pi`, with Playwright E2E coverage organized by test lane.
 
-macOS is the primary desktop UI verification target. Pull-request CI runs the Core suite on Linux under Xvfb and pushes to `main` run it on macOS; Windows CI validates packaging only. The Linux run does not establish native macOS behavior.
+Windows is the primary desktop target. Pull-request and `main` CI run the Core suite on Linux under Xvfb; Windows release CI validates packaging. The Linux run does not establish native Windows OS-dialog behavior.
+
+## Chats and projects
+
+Editing a message or regenerating its response continues within the same chat;
+earlier versions remain in its history tree. Use Fork explicitly to create another chat.
+Projects appear once in the sidebar, including before their first chat.
+New chats are named from their first message using the selected model: one short,
+tool-free request, at most 800 source characters and 48 output tokens, with thinking off.
+Manual names are preserved. If generation is unavailable, a short message preview is used.
+
+## Computer Use
+
+The current vision model can discover application windows by title or app name,
+including minimized windows, when requested or when their UI helps the task. The deferred
+`computer_use` tool requests approval for one exact window before restoring it.
+Desktop, taskbars and entire monitors are excluded. `release` frees the current
+window so another can be selected with fresh approval. While active, a side vignette, agent cursor and Escape hint identify the
+controlled window. Escape or Stop revokes access. Covering a native window, minimizing
+it or focusing another window pauses input while retaining the session; returning to
+the selected window resumes it. Closing/replacing the target or leaving its originating
+chat revokes access. PiGUI input leaves the system pointer
+free; other applications use the system pointer. This is window-scoped host access, not the
+command sandbox.
+
+Screenshots are limited to 768 pixels on the longest edge. Start, explicit Observe
+and Finish send an image; intermediate actions return frame IDs and DOM/accessibility elements.
+Only the current observation image reaches the model; saved transcripts retain
+the original results. This reduces repeated local vision work but does not impose
+a CPU limit on the model backend.
+
+Before input, Computer Use revalidates the target element or its visual area.
+It waits for bounded visual stability after input and stops ineffective repeats
+and short action cycles. A run allows 120 inputs and ten active minutes; user
+pauses are excluded. The deadline also cancels a pending model request.
+
+Use `verify` with an exact accessible element label and optional exact value.
+`finish` rechecks that condition; without a successful check the result is
+explicitly unverified. GUI evidence can back a matching `task_checklist` criterion;
+later input invalidates it. Unavailable or truncated values do not prove exact text.
+This verifies the stated UI condition, not every possible interpretation of a task.
+
+Recognizable consequential actions (such as Send/Delete/Pay and Enter submissions)
+require separate confirmation. A refusal blocks further GUI mutation in the current
+run, including switching tools; exact declined command approvals remain remembered
+by the existing permission policy. These checks do not classify every arbitrary
+pixel click or isolate native applications from the host.
 
 ## Setup
 
@@ -75,20 +121,18 @@ Use the smallest lane that matches the changed surface.
   ```
 
 - `native`
-  macOS OS-surface coverage such as folder pickers, image pickers, and real clipboard paste. This lane is foreground-only and can take focus.
+  OS-surface coverage such as folder pickers, image pickers, and real clipboard paste. The specs were authored for macOS runners (Accessibility/UI scripting) and are not runnable on Windows. This lane is foreground-only and can take focus.
 
   ```bash
   pnpm --filter @pi-gui/desktop run test:e2e:native
   ```
 
 - `production`
-  Opt-in higher-fidelity smokes that stay out of the default fast lanes. Use these for real-auth `live` checks, packaged `.app` launch, and real macOS open-panel coverage.
+  Opt-in higher-fidelity smokes that stay out of the default fast lanes. Use these for real-auth `live` checks, packaged-app launch, and real open-panel coverage.
 
   ```bash
   pnpm --filter @pi-gui/desktop run test:core:auth-contract
   pnpm --filter @pi-gui/desktop run test:prod:packaged-smoke
-  pnpm --filter @pi-gui/desktop run test:prod:applications-relaunch
-  pnpm --filter @pi-gui/desktop run test:prod:release-zip-smoke
   pnpm --filter @pi-gui/desktop run test:prod:open-folder-real
   ```
 
@@ -112,7 +156,7 @@ The root commands own published marketing outputs:
   copied, into a private temporary directory, and that copy is deleted afterwards. If pi refreshes an OAuth
   token during the run, the refreshed token is not written back, so a provider that rotates refresh
   tokens may ask you to sign in again; an API key avoids that. Install Inter and
-  JetBrains Mono first so Linux captures match the macOS fonts.
+  JetBrains Mono first so Linux captures use the intended fonts.
 - `pnpm marketing:capture` writes the three Remotion inputs in
   `video/public/captures/`. The parallel-session capture starts two threads with initial prompts and
   requires both sessions to report `running` before recording or publishing the clip. The command
@@ -129,12 +173,6 @@ credentials and retains its profile, workspaces and raw recording under
 `.artifacts/marketing/product-media/`.
 Showcase capture writes an empty auth file, does not copy ambient credentials, and retains its
 synthetic profiles and frames under `.artifacts/marketing/showcase-captures/`.
-
-For the macOS Core run on `main`, use:
-
-```bash
-pnpm --filter @pi-gui/desktop run test:e2e:ci:mac
-```
 
 Linux CI also validates packaging via:
 
@@ -161,8 +199,8 @@ For a visible send/stream/tool/restart journey without injected assistant events
 - `core` and most `live` scripts set `PI_APP_TEST_MODE=background` for you. Agents normally should not set that env var manually.
 - `native` scripts set `PI_APP_TEST_MODE=foreground` for you and may steal focus.
 - If a native test fails, rerun it with a clean foreground window before assuming the product is broken.
-- Picker tests rely on macOS Accessibility/UI scripting. If folder or image picker automation cannot type into the dialog, check system Accessibility permissions first.
-- `production` open-panel coverage also relies on macOS Accessibility/UI scripting and should be run with the app kept frontmost.
+- The `native` lane relies on macOS Accessibility/UI scripting; it runs only on macOS machines and is not part of Windows verification.
+- `production` open-panel coverage should be run with the app kept frontmost.
 
 ## Playwright Vs Computer Use
 
@@ -170,7 +208,7 @@ Prefer the repo lanes first. They are deterministic, scriptable, and the right s
 
 - Use `core` when the behavior lives inside the Electron window and should stay background-friendly.
 - Use `live` for runtime integration; select and enable real-provider specs when the behavior depends on an actual model run.
-- Use `native` or `production` when the surface is a real macOS dialog, picker, clipboard path, installed `.app`, or packaged release artifact.
+- Use `native` or `production` when the surface is a real OS dialog, picker, clipboard path, or packaged release artifact. On Windows, verify those surfaces manually or through Computer Use.
 
 Use manual Computer Use smoke only as a complement, not a replacement.
 
@@ -224,16 +262,14 @@ That spec launches the app in development mode, edits isolated probe modules for
 - `pasteTinyPng()` drives the renderer paste handler directly and is appropriate for background-safe coverage.
 - `pasteTinyPngViaClipboard()` writes an image to the Electron clipboard and presses the platform paste shortcut. It belongs in foreground/native coverage.
 - `tests/production/real-auth-contract.spec.ts` proves the default non-real-auth path still seeds a temporary fake-auth agent dir and keeps real-auth coverage opt-in.
-- `tests/production/packaged-smoke.spec.ts` proves the packaged `.app` bundle launches and can start a thread through the real UI.
-- `tests/production/applications-relaunch.spec.ts` proves an installed copy under `/Applications` launches and relaunches with persisted state.
-- `tests/production/release-zip-smoke.spec.ts` proves the packaged release ZIP can be extracted to a temp download-style path and launched through the real UI before publish.
-- `tests/production/open-folder-real.spec.ts` proves the real macOS open panel can add a workspace through the empty-state button.
+- `tests/production/packaged-smoke.spec.ts` proves the packaged app bundle launches and can start a thread through the real UI.
+- `tests/production/open-folder-real.spec.ts` proves the real OS open panel can add a workspace through the empty-state button.
 
 ## Lane Map
 
 - `tests/core`: deterministic in-window behavior
 - `tests/live`: deterministic runtime integration and opt-in real-provider behavior
-- `tests/native`: macOS OS-surface behavior
+- `tests/native`: OS-surface behavior (authored for macOS runners)
 - `tests/production`: opt-in higher-fidelity smokes kept out of the default lane globs
 
 Future agents should start by reading this file, `apps/desktop/tests/AGENTS.md`, and the scripts in `apps/desktop/package.json`.

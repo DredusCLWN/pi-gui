@@ -218,6 +218,51 @@ export const THINKING_OPTIONS: readonly ComposerSlashOption[] = [
   },
 ] as const;
 
+const EFFORT_COPY: Readonly<Record<string, ComposerSlashOption>> = {
+  off: { value: "off", label: "Off", description: "No reasoning; the fastest replies" },
+  minimal: {
+    value: "minimal",
+    label: "Minimal",
+    description: "The lightest reasoning for simple tasks",
+  },
+  ...Object.fromEntries(THINKING_OPTIONS.map((option) => [option.value, option])),
+};
+
+/**
+ * Effort levels the selected model can actually use, in pi's order. A model that cannot
+ * reason, or one the runtime does not list, has nothing to choose.
+ */
+export function thinkingOptionsFor(
+  runtime: RuntimeSnapshot | undefined,
+  provider: string | undefined,
+  modelId: string | undefined,
+): readonly ComposerSlashOption[] {
+  const levels = selectedModelRecord(runtime, provider, modelId)?.thinkingLevels ?? [];
+  if (levels.length <= 1) return [];
+  return levels.map(
+    (level) => EFFORT_COPY[level] ?? { value: level, label: level, description: "" },
+  );
+}
+
+/** Whether the selected model is served from this machine over a loopback endpoint. */
+export function modelIsLocal(
+  runtime: RuntimeSnapshot | undefined,
+  provider: string | undefined,
+  modelId: string | undefined,
+): boolean {
+  return selectedModelRecord(runtime, provider, modelId)?.local ?? false;
+}
+
+function selectedModelRecord(
+  runtime: RuntimeSnapshot | undefined,
+  provider: string | undefined,
+  modelId: string | undefined,
+): RuntimeSnapshot["models"][number] | undefined {
+  return runtime?.models.find(
+    (entry) => entry.providerId === provider && entry.modelId === modelId,
+  );
+}
+
 export function buildSlashCommandSections(
   query: string,
   runtime: RuntimeSnapshot | undefined,

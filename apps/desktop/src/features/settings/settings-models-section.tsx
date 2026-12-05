@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   RuntimeModelRecord,
   RuntimeSettingsSnapshot,
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import { useTranslation, type Translate } from "../../i18n";
-import { SearchIcon } from "../../ui/icons";
+import { RefreshIcon, SearchIcon } from "../../ui/icons";
 import { SettingsSelect, SettingsSwitch } from "./settings-controls";
 import {
   filterModels,
@@ -17,6 +17,7 @@ import {
 
 interface SettingsModelsSectionProps {
   readonly runtime?: RuntimeSnapshot;
+  readonly onRefreshModels: () => Promise<void>;
   readonly onSetDefaultModel: (provider: string, modelId: string) => void;
   readonly onSetThinkingLevel: (
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
@@ -37,11 +38,40 @@ function modelPattern(model: RuntimeModelRecord): string {
 export function SettingsModelsSection({
   runtime,
   onSetDefaultModel,
+  onRefreshModels,
   onSetThinkingLevel,
   onSetScopedModelPatterns,
   onOpenProviders,
 }: SettingsModelsSectionProps) {
   const { t } = useTranslation();
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState("");
+  const refresh = () => {
+    setRefreshing(true);
+    setRefreshStatus("");
+    void onRefreshModels()
+      .finally(() => setRefreshing(false))
+      .then(
+        () => setRefreshStatus(t("ui.modelListRefreshed")),
+        (error: unknown) =>
+          setRefreshStatus(error instanceof Error ? error.message : String(error)),
+      );
+  };
+  const [ramLimits, setRamLimits] = useState<Record<string, number>>();
+  useEffect(() => {
+    const api = window.piApp;
+    if (api?.platform !== "win32") return;
+    let mounted = true;
+    void api.getModelRamLimits().then(
+      (limits) => {
+        if (mounted) setRamLimits(limits);
+      },
+      (error: unknown) => console.error("[renderer] Reading model RAM limits failed", error),
+    );
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const [query, setQuery] = useState("");
   const [showUnconnected, setShowUnconnected] = useState(false);
 
@@ -77,6 +107,18 @@ export function SettingsModelsSection({
   return (
     <>
       <SettingsGroup>
+        <SettingsRow title={t("ui.refreshModelList")}>
+          <button
+            type="button"
+            className="timeline-item__action"
+            disabled={refreshing}
+            onClick={refresh}
+          >
+            <RefreshIcon />
+            {t("ui.refreshModelList")}
+          </button>
+          {refreshStatus && <span role="status">{refreshStatus}</span>}
+        </SettingsRow>
         <SettingsRow title={t("ui.defaultModel")} description={t("ui.usedForNewThreads")}>
           <SettingsSelect
             label={t("ui.defaultModel")}
@@ -161,6 +203,25 @@ export function SettingsModelsSection({
                   key={pattern}
                   model={model}
                 >
+                  {model.providerId === "lmstudio" && ramLimits && (
+                    <ModelRamLimit
+                      model={model}
+                      saved={
+                        Object.hasOwn(ramLimits, model.modelId)
+                          ? ramLimits[model.modelId]
+                          : undefined
+                      }
+                      onSaved={(value) => {
+                        setRamLimits((limits) => {
+                          const next = { ...limits };
+                          if (value === null) delete next[model.modelId];
+                          else
+                            Object.defineProperty(next, model.modelId, { value, enumerable: true });
+                          return next;
+                        });
+                      }}
+                    />
+                  )}
                   <SettingsSwitch
                     checked={enabled}
                     disabled={enabled && (activePatterns.length <= 1 || model.scope === "matched")}
@@ -234,6 +295,88 @@ function ModelRow({
         </div>
       </div>
       {children ? <div className="settings-row__control">{children}</div> : null}
+    </div>
+  );
+}
+
+function ModelRamLimit({
+  model,
+  saved,
+  onSaved,
+}: {
+  readonly model: RuntimeModelRecord;
+  readonly saved: number | undefined;
+  readonly onSaved: (value: number | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [text, setText] = useState(saved?.toString() ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const save = (input: HTMLInputElement) => {
+    const api = window.piApp;
+    if (!api) return;
+    if (!input.validity.valid) {
+      setError(t("settings.models.ram.invalid"));
+      return;
+    }
+    const limit = input.value === "" ? null : input.valueAsNumber;
+    if ((limit ?? undefined) === saved) return;
+    setError("");
+    setSaving(true);
+    void api.setModelRamLimit(model.modelId, limit).then(
+      () => {
+        onSaved(limit);
+        setSaving(false);
+      },
+      (error: unknown) => {
+        setError(error instanceof Error ? error.message : String(error));
+        setSaving(false);
+      },
+    );
+  };
+
+  return (
+    <div className="model-ram-limit" data-enabled={saved !== undefined}>
+      <div className="model-ram-limit__heading">
+        <span>{t("settings.models.ram.recovery")}</span>
+        <span className="model-ram-limit__state">
+          {saved === undefined ? t("settings.models.ram.off") : t("settings.models.ram.enabled")}
+        </span>
+      </div>
+      <label className="model-ram-limit__field">
+        <span className="model-ram-limit__label">{t("settings.models.ram.limit")}</span>
+        <span className="model-ram-limit__input">
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0.1}
+            max={1024}
+            step="any"
+            placeholder={t("settings.models.ram.off")}
+            aria-label={t("settings.models.ram.label", { model: model.label })}
+            title={t("settings.models.ram.hint")}
+            value={text}
+            disabled={saving}
+            onChange={(event) => {
+              setText(event.currentTarget.value);
+              setError("");
+            }}
+            onBlur={(event) => save(event.currentTarget)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+          />
+          <span aria-hidden="true">{t("settings.models.ram.unit")}</span>
+        </span>
+      </label>
+      <span className="model-ram-limit__hint" role="status">
+        {saving
+          ? t("settings.models.ram.saving")
+          : saved === undefined
+            ? t("settings.models.ram.enable")
+            : t("settings.models.ram.reload", { value: saved! })}
+      </span>
+      {error && <span role="alert">{error}</span>}
     </div>
   );
 }

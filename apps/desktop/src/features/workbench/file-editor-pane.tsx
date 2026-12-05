@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
 import type { PiDesktopApi, WorkspaceFilePreview } from "../../../contracts/ipc";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { HighlightedLine } from "../../ui/highlighted-line";
+import { WorkspaceFileIcon } from "./workspace-file-icon";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
 import {
   breadcrumbSegments,
@@ -57,14 +58,8 @@ export function FileEditorPane({
   const lineMark = tabs.line;
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
   const [viewerError, setViewerError] = useState<string | null>(null);
+  const [copyNotice, setCopyNotice] = useState("");
   const [viewerLoading, setViewerLoading] = useState(false);
-  const [sourceMode, setSourceMode] = useState(() => tabs.line !== null);
-  const [sourceKey, setSourceKey] = useState(() => `${tabs.active ?? ""}:${tabs.lineNonce}`);
-  const nextSourceKey = `${activePath ?? ""}:${tabs.lineNonce}`;
-  if (sourceKey !== nextSourceKey) {
-    setSourceKey(nextSourceKey);
-    setSourceMode(lineMark !== null);
-  }
   const markdown = activePath ? isMarkdownPath(activePath) : false;
   const worktreeLabel =
     workspace.kind === "worktree"
@@ -104,7 +99,7 @@ export function FileEditorPane({
     };
   }, [activePath, api, workspace.id]);
 
-  const showSource = !markdown || sourceMode;
+  const showSource = !markdown || lineMark !== null;
 
   return (
     <section className="file-editor" data-testid="file-editor" aria-label="Open file">
@@ -122,6 +117,7 @@ export function FileEditorPane({
               <div
                 className={`file-editor__tab ${selected ? "file-editor__tab--active" : ""}`}
                 data-testid="file-workbench-tab"
+                data-file-path={path}
                 key={path}
               >
                 <button
@@ -130,7 +126,8 @@ export function FileEditorPane({
                   type="button"
                   onClick={() => onActivate(path)}
                 >
-                  {fileNameFromPath(path)}
+                  <WorkspaceFileIcon path={path} />
+                  <span>{fileNameFromPath(path)}</span>
                 </button>
                 <button
                   aria-label={`Close ${fileNameFromPath(path)}`}
@@ -146,20 +143,6 @@ export function FileEditorPane({
         </div>
         {activePath ? (
           <div className="file-editor__actions">
-            {markdown ? (
-              <button
-                aria-pressed={showSource}
-                className={
-                  showSource
-                    ? "file-workbench__mode file-workbench__mode--active"
-                    : "file-workbench__mode"
-                }
-                type="button"
-                onClick={() => setSourceMode((current) => !current)}
-              >
-                View source
-              </button>
-            ) : null}
             <button
               aria-label="Copy file"
               className="icon-button"
@@ -167,26 +150,26 @@ export function FileEditorPane({
               type="button"
               onClick={() => {
                 if (preview && !preview.binary) {
-                  void navigator.clipboard.writeText(preview.content).catch((error: unknown) => {
-                    console.error("[renderer] copy file failed", error);
-                  });
+                  navigator.clipboard.writeText(preview.content).then(
+                    () => {
+                      setCopyNotice("Copied");
+                      window.setTimeout(() => setCopyNotice(""), 1600);
+                    },
+                    () => {
+                      setCopyNotice("Could not copy");
+                      window.setTimeout(() => setCopyNotice(""), 1600);
+                    },
+                  );
                 }
               }}
             >
               <CopyIcon />
             </button>
-            <button
-              className="file-workbench__mode"
-              disabled={!activePath}
-              type="button"
-              onClick={() => {
-                void api.revealWorkspaceFile(workspace.id, activePath).catch((error: unknown) => {
-                  setViewerError(error instanceof Error ? error.message : String(error));
-                });
-              }}
-            >
-              Open
-            </button>
+            {copyNotice ? (
+              <span className="file-editor__copy-notice" role="status">
+                {copyNotice}
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -245,7 +228,12 @@ function renderEditorBody({
     return <div className="diff-panel__empty">Loading file...</div>;
   }
   if (viewerError) {
-    return <div className="diff-panel__empty">{viewerError}</div>;
+    return (
+      <div className="diff-panel__empty file-editor__error-state" role="alert">
+        <h3>Can't read this file</h3>
+        <p>{viewerError}</p>
+      </div>
+    );
   }
   if (!preview) {
     return <div className="diff-panel__empty">No preview available.</div>;
@@ -269,7 +257,8 @@ function renderEditorBody({
   );
 }
 
-function FileMarkdown({ text }: { readonly text: string }) {
+// Width changes need browser layout, not another Markdown parse or source token tree.
+const FileMarkdown = memo(function FileMarkdown({ text }: { readonly text: string }) {
   return (
     <div className="file-editor__markdown message__content" data-testid="file-workbench-preview">
       <ReactMarkdown remarkPlugins={FILE_MARKDOWN_PLUGINS} components={FILE_MARKDOWN_COMPONENTS}>
@@ -277,9 +266,9 @@ function FileMarkdown({ text }: { readonly text: string }) {
       </ReactMarkdown>
     </div>
   );
-}
+});
 
-function SourceView({
+const SourceView = memo(function SourceView({
   path,
   content,
   lineMark,
@@ -321,7 +310,7 @@ function SourceView({
       })}
     </pre>
   );
-}
+});
 
 function scrollIntoContainer(element: HTMLElement, containerSelector: string): void {
   const container = element.closest(containerSelector);

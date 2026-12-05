@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ModelSettingsScopeMode } from "../../../contracts/desktop-state";
-import { useTranslation } from "../../i18n";
-import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
+import { LOCALES, useI18n } from "../../i18n";
+import { SettingsSegmented, SettingsSwitch, SettingsSelect } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
 interface SettingsGeneralSectionProps {
@@ -22,7 +22,7 @@ export function SettingsGeneralSection({
   onSetIntegratedTerminalShell,
   onToggleSkillCommands,
 }: SettingsGeneralSectionProps) {
-  const { t } = useTranslation();
+  const { t, preference, setPreference } = useI18n();
   const [terminalShellDraft, setTerminalShellDraft] = useState(integratedTerminalShell);
 
   useEffect(() => {
@@ -37,6 +37,22 @@ export function SettingsGeneralSection({
 
   return (
     <>
+      <SettingsGroup>
+        <SettingsRow
+          title={t("settings.appearance.language.title")}
+          description={t("settings.appearance.language.description")}
+        >
+          <SettingsSelect
+            label={t("settings.appearance.language.label")}
+            value={preference}
+            onChange={setPreference}
+            options={[
+              { value: "system", label: t("settings.appearance.language.system") },
+              ...LOCALES.map((locale) => ({ value: locale.id, label: locale.label })),
+            ]}
+          />
+        </SettingsRow>
+      </SettingsGroup>
       <SettingsGroup title={t("settings.general.groupAgent")}>
         <SettingsRow
           title={t("settings.general.modelScope.title")}

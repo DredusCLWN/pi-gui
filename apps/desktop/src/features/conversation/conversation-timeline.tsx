@@ -20,9 +20,11 @@ import { useAnnotationSelection } from "./annotations/annotation-selection";
 import type { TranscriptAnnotations } from "./annotations/use-transcript-annotations";
 import { ThreadSearchBar } from "./thread-search";
 import type { RunExtensionAction } from "./extension-card";
-import { TimelineItem } from "./timeline-item";
+import { TimelineItem, type ReplayMessage, type ReplayMessageAction } from "./timeline-item";
 import { sameRowContent, type TimelineRow } from "./timeline-layout";
-import type { OpenTurnChange } from "./turn-changes-card";
+import { toolGroupExpansionId } from "./timeline-tool-groups";
+import { completedResponseMessageIds } from "./timeline-turns";
+import type { LoadTurnFileDiff, OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
 import { SparkIcon } from "../../ui/icons";
 
@@ -47,6 +49,8 @@ interface ConversationTimelineProps {
   readonly threadSearch: ThreadSearchModel;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
+  readonly onLoadTurnFileDiff?: LoadTurnFileDiff;
+  readonly onReplayMessage?: ReplayMessageAction;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
@@ -67,6 +71,8 @@ export function ConversationTimeline({
   threadSearch,
   onViewFileInDiff,
   onOpenTurnChange,
+  onLoadTurnFileDiff,
+  onReplayMessage,
   onForkFromMessage,
   onOpenWorkspaceFileLine,
   onExtensionAction,
@@ -108,7 +114,9 @@ export function ConversationTimeline({
   );
   useLayoutEffect(() => {
     const available = new Set(
-      transcript.filter((item) => item.kind === "tool").map((item) => item.callId),
+      transcript
+        .filter((item) => item.kind === "tool")
+        .flatMap((item) => [item.callId, toolGroupExpansionId(item.callId)]),
     );
     setExpandedToolCallIds((current) => {
       if ([...current].every((id) => available.has(id))) return current;
@@ -121,6 +129,32 @@ export function ConversationTimeline({
     for (const item of transcript) if (item.kind === "message") indices.set(item.id, index++);
     return indices;
   }, [transcript]);
+  const responseMessageIds = useMemo(
+    () => completedResponseMessageIds(transcript, running),
+    [transcript, running],
+  );
+  const streamingMessageId = useMemo(() => {
+    if (!running) return undefined;
+    for (let index = transcript.length - 1; index >= 0; index -= 1) {
+      const item = transcript[index];
+      if (item?.kind === "message" && item.role === "assistant")
+        return item.response?.stopReason ? undefined : item.id;
+    }
+    return undefined;
+  }, [transcript, running]);
+  const replayUsers = useMemo(() => {
+    const users = new Map<string, ReplayMessage>();
+    let user: ReplayMessage | undefined;
+    for (const item of transcript) {
+      if (item.kind !== "message") continue;
+      const index = renderedMessageIndexById.get(item.id);
+      if (item.role === "user" && index !== undefined) {
+        user = { index, message: item };
+      }
+      if (user) users.set(item.id, user);
+    }
+    return users;
+  }, [transcript, renderedMessageIndexById]);
   return (
     <ExtensionToolLabelsContext.Provider value={extensionToolLabels}>
       <div className="timeline-surface" ref={surfaceRef}>
@@ -177,8 +211,13 @@ export function ConversationTimeline({
                     onToggleToolCall={toggleToolCall}
                     onViewFileInDiff={onViewFileInDiff}
                     onOpenTurnChange={onOpenTurnChange}
+                    onLoadTurnFileDiff={onLoadTurnFileDiff}
                     sourceMessageIndex={renderedMessageIndexById.get(item.id)}
+                    showResponseDetails={responseMessageIds.has(item.id)}
+                    streaming={item.id === streamingMessageId}
                     onForkFromMessage={onForkFromMessage}
+                    onReplayMessage={onReplayMessage}
+                    replayUser={replayUsers.get(item.id)}
                     onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
                     onExtensionAction={onExtensionAction}
                     workspacePath={workspacePath}
@@ -277,6 +316,9 @@ function TranscriptEmptyState() {
 }
 
 interface MeasuredTimelineItemProps {
+  readonly streaming: boolean;
+  readonly showResponseDetails: boolean;
+  readonly replayUser?: ReplayMessage;
   readonly item: DisplayTimelineItem;
   readonly className?: string;
   /** Space above the row: its layout top less the previous row's bottom. */
@@ -288,7 +330,9 @@ interface MeasuredTimelineItemProps {
   readonly onToggleToolCall: (callId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
+  readonly onLoadTurnFileDiff?: LoadTurnFileDiff;
   readonly sourceMessageIndex?: number;
+  readonly onReplayMessage?: ReplayMessageAction;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
@@ -299,6 +343,9 @@ interface MeasuredTimelineItemProps {
 }
 
 function MeasuredTimelineItemBase({
+  streaming,
+  showResponseDetails,
+  replayUser,
   item,
   className,
   offset,
@@ -309,7 +356,9 @@ function MeasuredTimelineItemBase({
   onToggleToolCall,
   onViewFileInDiff,
   onOpenTurnChange,
+  onLoadTurnFileDiff,
   sourceMessageIndex,
+  onReplayMessage,
   onForkFromMessage,
   onOpenWorkspaceFileLine,
   onExtensionAction,
@@ -352,13 +401,18 @@ function MeasuredTimelineItemBase({
     >
       <div className="timeline__virtual-row-content" ref={rowRef}>
         <TimelineItem
+          streaming={streaming}
+          showResponseDetails={showResponseDetails}
           item={item}
           expandedToolCallIds={expandedToolCallIds}
           onToggleToolCall={onToggleToolCall}
           onViewFileInDiff={onViewFileInDiff}
           onOpenTurnChange={onOpenTurnChange}
+          onLoadTurnFileDiff={onLoadTurnFileDiff}
           sourceMessageIndex={sourceMessageIndex}
           onForkFromMessage={onForkFromMessage}
+          onReplayMessage={onReplayMessage}
+          replayUser={replayUser}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
           onExtensionAction={onExtensionAction}
           scheduledOrigin={scheduledOrigin}
@@ -383,9 +437,14 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
   if (a.kind !== b.kind || a.id !== b.id) {
     return false;
   }
+  if (a.kind === "tool-group" && b.kind === "tool-group") {
+    return sameRowContent(a, b);
+  }
   if (a.kind === "message" && b.kind === "message") {
     return (
       a.role === b.role &&
+      a.createdAt === b.createdAt &&
+      a.response === b.response &&
       a.text === b.text &&
       a.attachments === b.attachments &&
       a.sourceMessageId === b.sourceMessageId
@@ -449,6 +508,12 @@ function areMeasuredTimelineItemPropsEqual(
     prev.onViewFileInDiff === next.onViewFileInDiff &&
     prev.onOpenTurnChange === next.onOpenTurnChange &&
     prev.sourceMessageIndex === next.sourceMessageIndex &&
+    prev.showResponseDetails === next.showResponseDetails &&
+    prev.streaming === next.streaming &&
+    prev.onReplayMessage === next.onReplayMessage &&
+    prev.replayUser?.index === next.replayUser?.index &&
+    prev.replayUser?.message.text === next.replayUser?.message.text &&
+    prev.replayUser?.message.attachments === next.replayUser?.message.attachments &&
     prev.onForkFromMessage === next.onForkFromMessage &&
     prev.onOpenWorkspaceFileLine === next.onOpenWorkspaceFileLine &&
     prev.onExtensionAction === next.onExtensionAction &&

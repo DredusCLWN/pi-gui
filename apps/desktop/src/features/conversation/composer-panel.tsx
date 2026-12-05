@@ -23,6 +23,7 @@ import type {
   ComposerSlashOption,
   ComposerSlashOptionEmptyState,
 } from "./composer-commands";
+import { modelIsLocal } from "./composer-commands";
 import { ComposerSurface } from "./composer-surface";
 import { AnnotationChip } from "./annotations/annotation-chip";
 import type { TranscriptAnnotations } from "./annotations/use-transcript-annotations";
@@ -33,11 +34,21 @@ import type {
 } from "../settings/model-onboarding";
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
+import { UsageLimits } from "./usage-limits";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
+import type { PiDesktopApi } from "../../../contracts/ipc";
+import type { TranscriptMessage } from "../../../contracts/timeline-types";
+import { TaskDiagnostics } from "./task-diagnostics";
+
 interface ComposerPanelProps {
+  readonly permissionControl?: ReactNode;
+  readonly diagnostics?: {
+    readonly api: PiDesktopApi;
+    readonly transcript: readonly TranscriptMessage[];
+  };
   readonly preparingTaskDraft?: boolean;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
@@ -98,6 +109,8 @@ interface ComposerPanelProps {
 }
 
 export function ComposerPanel({
+  permissionControl,
+  diagnostics,
   preparingTaskDraft = false,
   selectedSession,
   lastError,
@@ -156,10 +169,20 @@ export function ComposerPanel({
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
+  const selectedModelLocal = modelIsLocal(runtime, provider, modelId);
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
+        {diagnostics ? (
+          <TaskDiagnostics
+            transcript={diagnostics.transcript}
+            api={diagnostics.api}
+            sessionId={selectedSession.id}
+            title={selectedSession.title}
+            usage={usage}
+          />
+        ) : null}
         <ExtensionNotices notices={extensionNotices} />
         <ComposerSurface
           lastError={lastError}
@@ -227,7 +250,9 @@ export function ComposerPanel({
                     onSetThinking={onSetThinking}
                   />
                   <ExtensionFlagsBadge values={extensionFlags} />
-                  <ContextMeter usage={usage} />
+                  {permissionControl}
+                  <ContextMeter usage={usage} local={selectedModelLocal} />
+                  <UsageLimits usage={usage} local={selectedModelLocal} />
                 </div>
                 <div className="composer__actions">
                   <button
@@ -242,6 +267,7 @@ export function ComposerPanel({
                     aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
+                    data-action={primaryActionIsStop ? "stop" : "send"}
                     type="button"
                     disabled={
                       !primaryActionIsStop &&
@@ -265,7 +291,7 @@ export function ComposerPanel({
           {selectedSession.status === "running" ? (
             <button
               aria-label="Stop run"
-              className="button button--primary button--cta-icon"
+              className="button button--primary button--cta-icon button--cta-stop"
               data-testid="stop-while-preparing-task"
               onClick={onStop}
               type="button"

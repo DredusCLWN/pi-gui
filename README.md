@@ -4,7 +4,7 @@ The desktop app for the [pi](https://github.com/earendil-works/pi) coding agent.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/minghinmatthewlam/pi-gui?include_prereleases&label=release)](https://github.com/minghinmatthewlam/pi-gui/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#install)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey.svg)](#install)
 
 Run agents in parallel threads, each in its own git worktree if you want one. Review every
 change, run the tests in a real terminal, and ship without leaving the window. pi-gui is a
@@ -53,7 +53,7 @@ the review tab, your worktrees, and tabs from desktop extensions. Each task keep
   <img src="./apps/website/public/media/palette-light.webp" alt="The command palette listing recent chats and actions" width="720">
 </picture>
 
-| Shortcut (macOS; use Ctrl on Linux and Windows)    | Does                                  |
+| Shortcut (use Ctrl on Linux and Windows)           | Does                                  |
 | -------------------------------------------------- | ------------------------------------- |
 | <kbd>⌘</kbd> <kbd>K</kbd>                          | Search chats, workspaces and actions  |
 | <kbd>⌘</kbd> <kbd>P</kbd>                          | Open any file in the current checkout |
@@ -84,30 +84,16 @@ the review tab, your worktrees, and tabs from desktop extensions. Each task keep
 
 ## Install
 
-pi-gui runs on macOS (Apple Silicon), Linux (x64) and Windows (x64).
+pi-gui runs on Linux (x64) and Windows (x64).
 
-Download the latest `.dmg` (macOS), `.AppImage` or `.deb` (Linux), or `.exe` (Windows) from the
+Download the latest `.AppImage` or `.deb` (Linux), or `.exe` (Windows) from the
 [Releases page](https://github.com/minghinmatthewlam/pi-gui/releases).
 
-- **macOS:** drag `pi-gui.app` into Applications. Releases are signed and notarized.
 - **Linux:** make the AppImage executable and run it, or install the `.deb`.
 - **Windows:** run the setup `.exe`, or use the portable `.exe`. Builds are not code-signed
   yet, so SmartScreen may ask you to confirm.
 
-On macOS you can also use Homebrew:
-
-```bash
-brew tap minghinmatthewlam/tap
-brew trust minghinmatthewlam/tap
-brew install --cask pi-gui
-```
-
-Homebrew refuses to load casks from untrusted third-party taps, so the
-`brew trust` step is required on first install.
-
-Update with `brew upgrade --cask pi-gui`. A Homebrew upgrade may ask you to
-re-confirm macOS permissions or Dock placement. Other installs tell you when a new release is
-out and update from the Releases page.
+Installed builds tell you when a new release is out and update from the Releases page.
 
 Building from source is for contributors; see [Development](#development).
 
@@ -120,6 +106,21 @@ Building from source is for contributors; see [Development](#development).
 
 pi-gui reads and writes pi's own session files and settings, so threads, credentials and
 skills are shared with the pi CLI.
+
+### Project settings for local agent sessions
+
+Local agents are guided to share brief progress updates before tools and after meaningful findings
+or failures. Consecutive successful tool calls appear as expandable groups between messages; running
+tools, errors and tool images stay visible individually. Expand a group, then a tool to inspect its
+original input and output. Progress wording depends on the selected model.
+
+Right-click a project header to pin, rename, open its folder, or delete the project and its chats.
+Deletion asks for confirmation and moves chat history to the system Recycle Bin; project files stay
+on disk. Running chats, queued messages and attached scheduled tasks must be cleared first.
+
+- Put path-scoped Markdown rules in `.pi/rules/`. Give each rule YAML frontmatter such as `paths: ["src/**/*.rs"]`. Pi adds the matching rule when the agent works with that path through file tools, including calls made by Code Mode. Keep project-wide instructions in `AGENTS.md`.
+- Set `{"preloadPercent": 2}` in `.pi/tool-search.json` to expose deferred tools at the start of a local session when their estimated schemas fit within 2% of its context window. The default, `0`, keeps discovery on demand.
+- Set `{"mode": "auto"}` in `.pi/code-mode.json` to offer Code Mode for multi-file operations on local models. `"on"` offers it on every user turn and `"manual"` leaves activation to Pi's normal controls. Manual is the default.
 
 ## Architecture
 

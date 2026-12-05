@@ -1,4 +1,4 @@
-import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { ipcMain, shell, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type {
@@ -17,6 +17,11 @@ import {
   type CustomProviderProbeResult,
 } from "../../contracts/ipc";
 import type { DesktopAppStore } from "../application/app-store";
+import {
+  decodeCreateProjectInput,
+  decodeRenameProjectInput,
+  decodeSetProjectFoldersInput,
+} from "./request-validation";
 import type { NotificationPermissionService } from "../platform/notification-permission";
 import type { EditorService } from "../platform/editors/editor-service";
 import type { TerminalService } from "../platform/terminal-service";
@@ -27,7 +32,17 @@ import { WorkbenchRequests, type WorkbenchOwner } from "./workbench-requests";
 import type { DesktopExtensionViewOwner } from "../extensions/extension-view-owner";
 import { registerExtensionViewRequests } from "./extension-view-requests";
 import { registerReviewRequests, type ReviewRequestsOwner } from "./review-requests";
+import { getModelRamLimits, setModelRamLimit } from "../platform/model-ram-limits";
+import { saveDiagnosticReport, validateDiagnosticReport } from "../platform/diagnostic-report";
+import { readDesktopMemoryUsage } from "../platform/desktop-memory";
+import type { NotificationSoundService } from "../platform/notification-sound";
 import { mainFrameHandler } from "./main-frame-ipc";
+import {
+  decodeAgentTestRequest,
+  inspectAgentTest,
+  saveAgentTestReport,
+  promoteAgentTestChange,
+} from "../platform/agent-test";
 import { assertComposerAttachmentPixels } from "./composer-attachment-pixels";
 import {
   expectAppView,
@@ -69,9 +84,12 @@ import {
 } from "./request-validation";
 import { runExtensionAction, type AppOperationHost } from "../extensions/app-operations";
 
+type UsageOwner = Pick<DesktopAppStore, "getUsageStats">;
+
 type StateOwner = Pick<
   DesktopAppStore,
   | "getStateForView"
+  | "startAgentTest"
   | "getSelectedTranscriptForView"
   | "setActiveView"
   | "setSidebarCollapsed"
@@ -100,6 +118,7 @@ type ConversationOwner = Pick<
   | "reorderPinnedSessions"
   | "selectSession"
   | "renameSession"
+  | "trashSession"
   | "archiveSession"
   | "unarchiveSession"
   | "markSessionRead"
@@ -144,6 +163,7 @@ type SettingsOwner = Pick<
   DesktopAppStore,
   | "refreshRuntime"
   | "setModelSettingsScopeMode"
+  | "setAgentPermissionMode"
   | "setDefaultModel"
   | "setDefaultThinkingLevel"
   | "loginProvider"
@@ -168,12 +188,19 @@ type SettingsOwner = Pick<
   | "getExtensionFilePath"
 >;
 
+export type ProjectsOwner = Pick<
+  DesktopAppStore,
+  "createProject" | "deleteProject" | "renameProject" | "setProjectFolders" | "setProjectPinned"
+>;
+
 export interface DesktopIpcOwners {
   readonly state: StateOwner;
+  readonly usage: UsageOwner;
   readonly workbench: WorkbenchOwner;
   readonly review: ReviewRequestsOwner;
   readonly extensionViews: DesktopExtensionViewOwner;
   readonly workspace: WorkspaceOwner;
+  readonly projects: ProjectsOwner;
   readonly conversation: ConversationOwner;
   readonly orchestration: OrchestrationOwner;
   readonly scheduledTasks: ScheduledTaskOwner;
@@ -182,11 +209,13 @@ export interface DesktopIpcOwners {
 }
 
 export interface DesktopIpcCapabilities {
+  readonly notificationSound: NotificationSoundService;
   readonly ping: () => string;
   readonly theme: ThemeManager;
   readonly editors: EditorService;
   readonly openExternal: (url: string) => Promise<void>;
   readonly pickWorkspace: (window: BrowserWindow) => Promise<DesktopAppState>;
+  readonly pickFolder: (window: BrowserWindow) => Promise<string | undefined>;
   readonly createLoginCallbacks: (
     window: BrowserWindow,
   ) => Parameters<DesktopAppStore["loginProvider"]>[2];
@@ -198,7 +227,6 @@ export interface DesktopIpcCapabilities {
   readonly optionalTerminal: () => TerminalService | undefined;
   readonly setTerminalFocused: (webContentsId: number, focused: boolean) => void;
   readonly setSidePanelFocused: (webContentsId: number, focused: boolean) => void;
-  readonly setTransparency: (enabled: boolean) => void;
   readonly pickComposerAttachments: (
     window: BrowserWindow,
     existing?: readonly ComposerAttachment[],
@@ -239,6 +267,80 @@ export function registerDesktopIpc({
   capabilities,
 }: RegisterDesktopIpcOptions): void {
   const handleMainFrame = mainFrameHandler(windows);
+  handleMainFrame(desktopIpc.agentTest, decodeAgentTestRequest, async (input, { event }) => {
+    if (input.action === "download") {
+      const { filePath, canceled } = await dialog.showSaveDialog(
+        windows.windowForSender(event.sender),
+        {
+          title: "Сохранить отчёт Agent Test",
+          defaultPath: `agent-test-${input.runId}.txt`,
+          filters: [{ name: "Текстовый отчёт", extensions: ["txt"] }],
+        },
+      );
+      if (!canceled && filePath) await saveAgentTestReport(input.runId, filePath);
+      return {};
+    }
+    if (input.action === "promote") {
+      await promoteAgentTestChange(input.changeId);
+      return inspectAgentTest({ action: "overview" });
+    }
+    if (
+      input.action !== "run" &&
+      input.action !== "baseline" &&
+      input.action !== "red" &&
+      input.action !== "verify"
+    )
+      return inspectAgentTest(input);
+    const view = windows.viewForSender(event.sender);
+    await owners.state.startAgentTest(
+      view.selectedWorkspaceId || "",
+      view.selectedSessionId || "",
+      input,
+    );
+    return inspectAgentTest({ action: "overview" });
+  });
+  handleMainFrame(
+    desktopIpc.getNotificationSound,
+    () => undefined,
+    () => capabilities.notificationSound.current(),
+  );
+  handleMainFrame(
+    desktopIpc.chooseNotificationSound,
+    () => undefined,
+    (_, { window }) => capabilities.notificationSound.choose(window),
+  );
+  handleMainFrame(
+    desktopIpc.resetNotificationSound,
+    () => undefined,
+    () => capabilities.notificationSound.reset(),
+  );
+  handleMainFrame(desktopIpc.getModelRamLimits, () => undefined, getModelRamLimits);
+  handleMainFrame(
+    desktopIpc.setModelRamLimit,
+    (raw) => {
+      if (
+        !raw ||
+        typeof raw !== "object" ||
+        !("modelId" in raw) ||
+        typeof raw.modelId !== "string" ||
+        !("limit" in raw) ||
+        (raw.limit !== null && typeof raw.limit !== "number")
+      ) {
+        throw new Error("Invalid model RAM limit.");
+      }
+      return { modelId: raw.modelId, limit: raw.limit };
+    },
+    ({ modelId, limit }) => setModelRamLimit(modelId, limit),
+  );
+  ipcMain.handle(desktopIpc.readUsageStats, () => owners.usage.getUsageStats());
+  handleMainFrame(
+    desktopIpc.readMemoryUsage,
+    () => undefined,
+    (_, { window }) => readDesktopMemoryUsage(window.isVisible() && !window.isMinimized()),
+  );
+  handleMainFrame(desktopIpc.saveDiagnosticReport, validateDiagnosticReport, (json, { window }) =>
+    saveDiagnosticReport(window, json),
+  );
   registerReviewRequests(handleMainFrame, owners.review);
   registerExtensionViewRequests(handleMainFrame, windows, owners.extensionViews);
   const workbench = new WorkbenchRequests(owners.workbench);
@@ -306,7 +408,7 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.setThemeMode, (event, rawMode: unknown) => {
     windows.windowForSender(event.sender);
     const mode = expectThemeMode(rawMode);
-    capabilities.theme.setMode(mode);
+    capabilities.theme.setMode("dark");
     return run(event, () => owners.state.setThemeMode(mode));
   });
   ipcMain.handle(desktopIpc.setThemePresetId, (event, rawPresetId: unknown) => {
@@ -336,6 +438,46 @@ export function registerDesktopIpc({
   );
   ipcMain.handle(desktopIpc.pickWorkspace, (event) =>
     capabilities.pickWorkspace(senderWindow(windows, event)),
+  );
+  ipcMain.handle(desktopIpc.createProject, (event, rawInput: unknown) =>
+    run(event, () => owners.projects.createProject(decodeCreateProjectInput(rawInput))),
+  );
+  handleMainFrame(
+    desktopIpc.deleteProject,
+    (raw) => {
+      const input = expectRecord(raw, "deleteProject");
+      return {
+        projectId: expectNonEmptyString(input.projectId, "projectId"),
+        deleteChats: expectBoolean(input.deleteChats, "deleteChats"),
+      };
+    },
+    ({ projectId, deleteChats }, { window }) =>
+      windows.runStateAction(window, () =>
+        owners.projects.deleteProject(projectId, deleteChats, (sessionPath) =>
+          shell.trashItem(sessionPath),
+        ),
+      ),
+  );
+  handleMainFrame(
+    desktopIpc.setProjectPinned,
+    (raw) => {
+      const input = expectRecord(raw, "setProjectPinned");
+      return {
+        projectId: expectNonEmptyString(input.projectId, "projectId"),
+        pinned: expectBoolean(input.pinned, "pinned"),
+      };
+    },
+    ({ projectId, pinned }, { window }) =>
+      windows.runStateAction(window, () => owners.projects.setProjectPinned(projectId, pinned)),
+  );
+  ipcMain.handle(desktopIpc.renameProject, (event, rawInput: unknown) =>
+    run(event, () => owners.projects.renameProject(decodeRenameProjectInput(rawInput))),
+  );
+  ipcMain.handle(desktopIpc.setProjectFolders, (event, rawInput: unknown) =>
+    run(event, () => owners.projects.setProjectFolders(decodeSetProjectFoldersInput(rawInput))),
+  );
+  ipcMain.handle(desktopIpc.pickFolder, (event) =>
+    capabilities.pickFolder(senderWindow(windows, event)),
   );
   ipcMain.handle(desktopIpc.selectWorkspace, (event, rawWorkspaceId: unknown) =>
     run(event, () =>
@@ -403,6 +545,11 @@ export function registerDesktopIpc({
     const title = expectString(rawTitle, "title");
     return run(event, () => owners.conversation.renameSession(target, title));
   });
+  handleMainFrame(desktopIpc.trashSession, expectSessionTarget, (target, { window }) =>
+    windows.runStateAction(window, () =>
+      owners.conversation.trashSession(target, (path) => shell.trashItem(path)),
+    ),
+  );
   ipcMain.handle(desktopIpc.archiveSession, (event, rawTarget: unknown) => {
     const target = expectSessionTarget(rawTarget);
     return run(event, () => owners.conversation.archiveSession(target));
@@ -440,14 +587,24 @@ export function registerDesktopIpc({
     },
   );
 
-  ipcMain.handle(desktopIpc.refreshRuntime, (event, rawWorkspaceId: unknown) =>
-    run(event, () =>
-      owners.settings.refreshRuntime(expectOptionalString(rawWorkspaceId, "workspaceId")),
-    ),
+  ipcMain.handle(
+    desktopIpc.refreshRuntime,
+    (event, rawWorkspaceId: unknown, discoverLocalModels: unknown) =>
+      run(event, () =>
+        owners.settings.refreshRuntime(
+          expectOptionalString(rawWorkspaceId, "workspaceId"),
+          discoverLocalModels === true,
+        ),
+      ),
   );
   ipcMain.handle(desktopIpc.setModelSettingsScopeMode, (event, rawMode: unknown) => {
     const mode = expectModelSettingsScopeMode(rawMode);
     return run(event, () => owners.settings.setModelSettingsScopeMode(mode));
+  });
+  ipcMain.handle(desktopIpc.setAgentPermissionMode, (event, mode: unknown) => {
+    if (mode !== "ask" && mode !== "auto" && mode !== "full")
+      throw new TypeError("Permission mode must be ask, auto or full.");
+    return run(event, () => owners.settings.setAgentPermissionMode(mode));
   });
   ipcMain.handle(
     desktopIpc.setSessionModel,
@@ -677,7 +834,6 @@ export function registerDesktopIpc({
     const enabled = expectBoolean(rawEnabled, "enabled");
     return windows.runUnscopedStateAction(window, async () => {
       const state = await owners.settings.setEnableTransparency(enabled);
-      capabilities.setTransparency(enabled);
       return state;
     });
   });
@@ -965,8 +1121,11 @@ export function registerDesktopIpc({
     (event, rawTarget: unknown, rawTargetId: unknown, rawOptions: unknown) => {
       const window = senderWindow(windows, event);
       const target = expectSessionTarget(rawTarget);
-      const targetId = expectNonEmptyString(rawTargetId, "targetId");
       const options = expectNavigateSessionTreeOptions(rawOptions);
+      const targetId =
+        rawTargetId === "" && options.sourceMessageIndex !== undefined
+          ? ""
+          : expectNonEmptyString(rawTargetId, "targetId");
       return windows.runStateResultAction(window, () =>
         owners.conversation.navigateSessionTree(target, targetId, options),
       );

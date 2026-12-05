@@ -5,7 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { repairJsonStringFields } from "@pi-gui/pi-sdk-driver";
+import { repairJsonStringFields } from "@pi-gui/pi-sdk-driver/argument-repair";
 import {
   assertScheduledTaskSchedule,
   assertScheduledTaskTarget,
