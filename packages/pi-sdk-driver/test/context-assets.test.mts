@@ -83,22 +83,31 @@ await test("only old successful write/edit strings shrink; pending, failed, late
 });
 
 await test("old result images have recovery notices while newest two image results and user images stay exact", async () => {
-  const messages = [
-    system,
-    result("image-old", false, true),
-    result("text-only"),
-    result("image-recent-1", false, true),
-    result("more-text"),
-    result("image-recent-2", false, true),
-    { role: "user", content: [image] },
-  ];
-  const original = structuredClone(messages);
-  const projected = await project(messages);
-  assert.doesNotMatch(JSON.stringify(projected[1]), /"type":"image"/);
-  assert.match(JSON.stringify(projected[1]), /image-old.*source.*image.*imageIndex/);
-  for (const index of [3, 5, 6]) assert.deepEqual(projected[index], messages[index]);
-  assert.deepEqual(messages, original);
-  assert.deepEqual(await project(messages.slice(1)), messages.slice(1));
+  // The newest-two rule is the legacy boundary; the anchored mode compacts everything before the
+  // last user message, which is covered by its own test below.
+  const previous = process.env.PI_GUI_STABLE_PROJECTION;
+  process.env.PI_GUI_STABLE_PROJECTION = "0";
+  try {
+    const messages = [
+      system,
+      result("image-old", false, true),
+      result("text-only"),
+      result("image-recent-1", false, true),
+      result("more-text"),
+      result("image-recent-2", false, true),
+      { role: "user", content: [image] },
+    ];
+    const original = structuredClone(messages);
+    const projected = await project(messages);
+    assert.doesNotMatch(JSON.stringify(projected[1]), /"type":"image"/);
+    assert.match(JSON.stringify(projected[1]), /image-old.*source.*image.*imageIndex/);
+    for (const index of [3, 5, 6]) assert.deepEqual(projected[index], messages[index]);
+    assert.deepEqual(messages, original);
+    assert.deepEqual(await project(messages.slice(1)), messages.slice(1));
+  } finally {
+    if (previous === undefined) delete process.env.PI_GUI_STABLE_PROJECTION;
+    else process.env.PI_GUI_STABLE_PROJECTION = previous;
+  }
 });
 
 await test("the omission notice is recognized only as a whole argument: projected and copied notices yes, quoted notices and code no", async () => {

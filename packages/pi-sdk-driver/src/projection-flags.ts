@@ -1,13 +1,15 @@
 /**
  * Request-only projection rewrites earlier messages when a message crosses a "recent" boundary.
- * Strata caches an exact prompt prefix (measured: 161 ms cached vs 860 ms cold at 2.6k tokens), so
- * a boundary that moves on every tool result throws away the cache for everything after it.
- * Anchoring the boundary to the last user message keeps the prefix byte-stable within a run.
+ * Strata caches an exact prompt prefix, and a boundary that moves on every tool result throws that
+ * cache away. Measured on the loaded qwen4-35b model: with the moving boundary every growing turn
+ * cached 0 tokens (2.3 s → 7.4 s from 8k to 26k prompt), with the user-message anchor every turn
+ * cached the whole previous prompt and stayed ~2.2 s. Enabled by default; set
+ * PI_GUI_STABLE_PROJECTION=0 to restore the moving boundary.
  */
 export function stableProjectionEnabled(
   env: string | undefined = process.env.PI_GUI_STABLE_PROJECTION,
 ): boolean {
-  return env === "1";
+  return env !== "0";
 }
 
 export function lastUserIndex(messages: readonly { readonly role?: string }[]): number {
