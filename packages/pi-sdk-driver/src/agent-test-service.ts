@@ -38,6 +38,30 @@ export function agentTestRoot(): string {
   return path.resolve(process.env.PI_GUI_SELF_CHECK_ROOT || "D:/Projects/AgentTestServices");
 }
 
+/** Self-check runs keep their sessions under the service, never in the user's ~/.pi/agent. */
+export function agentTestAgentDir(root: string): string {
+  return path.join(root, "data", "agent");
+}
+
+/**
+ * The service spawns the app that runs the check; that app resolves its agent dir from this env.
+ * The chat model and its credentials arrive in the run request, so no user config is needed here.
+ */
+export function agentTestServiceEnv(
+  root: string,
+  base: NodeJS.ProcessEnv,
+  port: string,
+  parentPid: number,
+): NodeJS.ProcessEnv {
+  return {
+    ...base,
+    ELECTRON_RUN_AS_NODE: "1",
+    PORT: port || "80",
+    ATS_PARENT_PID: String(parentPid),
+    PI_CODING_AGENT_DIR: agentTestAgentDir(root),
+  };
+}
+
 /** Host-owned lifecycle. Reusing an independent service never transfers ownership. */
 export class AgentTestService {
   private child: ChildProcess | undefined;
@@ -81,18 +105,19 @@ export class AgentTestService {
     if (this.stopping) throw Error("PIGUI is closing.");
     if (!this.child) {
       await mkdir(path.join(root, "data"), { recursive: true });
+      await mkdir(agentTestAgentDir(root), { recursive: true });
       const output = await open(path.join(root, "data/server.stdout.log"), "a");
       const errors = await open(path.join(root, "data/server.stderr.log"), "a");
       try {
         const child = spawn(process.execPath, [path.join(root, "server.js")], {
           cwd: root,
           windowsHide: true,
-          env: {
-            ...process.env,
-            ELECTRON_RUN_AS_NODE: "1",
-            PORT: new URL(this.options.baseUrl).port || "80",
-            ATS_PARENT_PID: String(process.pid),
-          },
+          env: agentTestServiceEnv(
+            root,
+            process.env,
+            new URL(this.options.baseUrl).port,
+            process.pid,
+          ),
           stdio: ["ignore", output.fd, errors.fd, "ipc"],
         });
         this.child = child;

@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import http from "node:http";
 import { AgentTestService } from "../dist/agent-test-service.js";
 import { assertAgentTestHealth } from "../dist/agent-test-service.js";
+import { agentTestAgentDir, agentTestServiceEnv } from "../dist/agent-test-service.js";
 
 await test("incompatible and stale health are distinct errors", () => {
   assert.throws(() => assertAgentTestHealth({ ok: true }), /несовместим/i);
@@ -18,6 +19,38 @@ await test("incompatible and stale health are distinct errors", () => {
   assert.doesNotThrow(() =>
     assertAgentTestHealth({ ok: true, service: "pigui-agent-test", apiVersion: 3, fresh: true }),
   );
+});
+
+await test("the spawned service points the app's agent dir at its own data folder", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "ats-agent-dir-"));
+  const env = agentTestServiceEnv(root, { PATH: "kept" }, "8787", 42);
+  assert.equal(env.PI_CODING_AGENT_DIR, agentTestAgentDir(root));
+  assert.equal(env.PI_CODING_AGENT_DIR, path.join(root, "data", "agent"));
+  assert.equal(env.PORT, "8787");
+  assert.equal(env.ATS_PARENT_PID, "42");
+  assert.equal(env.ELECTRON_RUN_AS_NODE, "1");
+  assert.equal(env.PATH, "kept");
+
+  const probe = createServer();
+  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+  const address = probe.address();
+  assert.ok(address && typeof address !== "string");
+  const port = address.port;
+  await new Promise<void>((r) => probe.close(() => r()));
+  const envFile = path.join(root, "env.txt");
+  await writeFile(
+    path.join(root, "server.js"),
+    `require('node:fs').writeFileSync(${JSON.stringify(envFile)}, String(process.env.PI_CODING_AGENT_DIR));
+     const http=require('node:http');const s=http.createServer((q,r)=>r.end(JSON.stringify({ok:true,pid:process.pid,service:"pigui-agent-test",apiVersion:3,fresh:true})));s.listen(process.env.PORT,'127.0.0.1');process.on('message',m=>{if(m.type==='shutdown')s.close(()=>process.exit());});`,
+  );
+  const service = new AgentTestService({ root, baseUrl: `http://127.0.0.1:${port}` });
+  try {
+    await service.ensure();
+    const { readFile } = await import("node:fs/promises");
+    assert.equal(await readFile(envFile, "utf8"), agentTestAgentDir(root));
+  } finally {
+    await service.stop();
+  }
 });
 
 await test("lazy concurrent starts share one owned process and stop it without touching another server", async () => {
