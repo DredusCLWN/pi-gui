@@ -70,6 +70,11 @@ export function projectHistoryExpansionKey(projectId: string): string {
   return `project:${projectId}`;
 }
 
+/** Second-level key: "Show N more" was clicked and the group shows every chat. */
+export function projectHistoryFullKey(projectId: string): string {
+  return `project-full:${projectId}`;
+}
+
 export interface ThreadSidebarModel {
   readonly folders: readonly WorkspaceRecord[];
   readonly workspaceGroups: readonly WorkspaceThreadGroup[];

@@ -63,6 +63,7 @@ import { ProjectGroupsSection } from "./project-groups-view";
 import {
   PROJECT_HISTORY_PREVIEW_LIMIT,
   projectHistoryExpansionKey,
+  projectHistoryFullKey,
   normalizePath,
 } from "./thread-groups";
 import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
@@ -693,8 +694,14 @@ export function Sidebar(props: SidebarProps) {
                         historyExpanded={expandedHistory.has(
                           projectHistoryExpansionKey(group.project.id),
                         )}
+                        historyFullyExpanded={expandedHistory.has(
+                          projectHistoryFullKey(group.project.id),
+                        )}
                         onToggleHistory={() =>
                           toggleHistoryExpanded(projectHistoryExpansionKey(group.project.id))
+                        }
+                        onToggleHistoryFull={() =>
+                          toggleHistoryExpanded(projectHistoryFullKey(group.project.id))
                         }
                         onNewChat={onNewProjectChat}
                         selectedWorkspace={selectedWorkspace}

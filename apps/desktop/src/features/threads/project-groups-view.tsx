@@ -27,7 +27,9 @@ export function ProjectGroupsSection({
   project,
   threads,
   historyExpanded,
+  historyFullyExpanded,
   onToggleHistory,
+  onToggleHistoryFull,
   onNewChat,
   selectedWorkspace,
   selectedSession,
@@ -41,7 +43,9 @@ export function ProjectGroupsSection({
   readonly project: ProjectRecord;
   readonly threads: readonly ThreadListEntry[];
   readonly historyExpanded: boolean;
+  readonly historyFullyExpanded: boolean;
   readonly onToggleHistory: () => void;
+  readonly onToggleHistoryFull: () => void;
   readonly onNewChat?: (project: ProjectRecord) => void;
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly selectedSession: SessionRecord | undefined;
@@ -59,7 +63,7 @@ export function ProjectGroupsSection({
   const restoreHeaderFocus = useCallback(() => headerRef.current?.focus(), []);
   // ZCode-style collapse: folded shows only the header; expanded shows up to the
   // preview limit with a "Show N more" expander for the rest.
-  const preview = threadHistoryPreview(threads, false, PROJECT_HISTORY_PREVIEW_LIMIT);
+  const preview = threadHistoryPreview(threads, historyFullyExpanded, PROJECT_HISTORY_PREVIEW_LIMIT);
   const newest = threads[0]?.session;
   return (
     <section className="project-group" data-project-id={project.id}>
@@ -164,8 +168,10 @@ export function ProjectGroupsSection({
           ))}
           {preview.overflow ? (
             <li>
-              <button type="button" className="project-group__more" onClick={onToggleHistory}>
-                {`Show ${threads.length - PROJECT_HISTORY_PREVIEW_LIMIT} more`}
+              <button type="button" className="project-group__more" onClick={onToggleHistoryFull}>
+                {historyFullyExpanded
+                  ? "Show less"
+                  : `Show ${threads.length - PROJECT_HISTORY_PREVIEW_LIMIT} more`}
               </button>
             </li>
           ) : null}

@@ -10,6 +10,8 @@ import {
 import {
   buildThreadSidebarModel,
   flattenThreadTrees,
+  projectHistoryExpansionKey,
+  projectHistoryFullKey,
   recencyHistoryExpansionKey,
   sessionThreadKey,
   threadHistoryPreview,
@@ -537,4 +539,10 @@ test("malformed cycles cannot hide sessions or loop during hierarchy traversal",
   const visible = flattenThreadTrees(model.recencySections.flatMap((section) => section.threads));
   expect(new Set(visible.map(sessionThreadKey)).size).toBe(3);
   expect(visible).toHaveLength(3);
+});
+
+test("showing every chat in a project is a second, separate expansion step", () => {
+  // Session 01a246f1: "Show N more" reused the group key, so clicking it collapsed the group.
+  expect(projectHistoryFullKey("project-1")).toBe("project-full:project-1");
+  expect(projectHistoryFullKey("project-1")).not.toBe(projectHistoryExpansionKey("project-1"));
 });
