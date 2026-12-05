@@ -127,3 +127,31 @@ await test("the omission notice is recognized only as a whole argument: projecte
   assert.equal(isOmissionNotice(large), false);
   assert.equal(isOmissionNotice(undefined), false);
 });
+
+await test("stable projection compacts earlier runs only, so the prefix survives new results", async () => {
+  const previous = process.env.PI_GUI_STABLE_PROJECTION;
+  process.env.PI_GUI_STABLE_PROJECTION = "1";
+  try {
+    const messages = [
+      system,
+      { role: "user", content: [{ type: "text", text: "first task" }] },
+      call("old-write"),
+      result("old-write"),
+      { role: "user", content: [{ type: "text", text: "second task" }] },
+      call("current-write"),
+      result("current-write"),
+    ];
+    type WriteCall = { arguments: { content: unknown } };
+    const projected = (await project(messages)) as { content: WriteCall[] }[];
+    assert.equal(isOmissionNotice(projected[2]!.content[0]!.arguments.content), true);
+    assert.equal(projected[5]!.content[0]!.arguments.content, large);
+
+    // Appending this run's results must not rewrite anything before them.
+    const appended = [...messages, result("current-write-2")];
+    const after = (await project(appended)) as { content: WriteCall[] }[];
+    assert.deepEqual(after.slice(0, messages.length), projected.slice(0, messages.length));
+  } finally {
+    if (previous === undefined) delete process.env.PI_GUI_STABLE_PROJECTION;
+    else process.env.PI_GUI_STABLE_PROJECTION = previous;
+  }
+});

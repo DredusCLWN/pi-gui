@@ -1,6 +1,7 @@
 import { messageText } from "./session-supervisor-utils.js";
 import { protectCompactionSummary } from "./local-compaction-state.js";
 import { compactHistoricalAssets } from "./context-assets.js";
+import { lastUserIndex, stableProjectionEnabled } from "./projection-flags.js";
 import type {
   AgentSessionRuntime,
   ExtensionFactory,
@@ -99,7 +100,8 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
   );
   const smallWindow = contextWindow > 0 && contextWindow <= 12_288;
   let remaining = messages.filter((message) => message.role === "toolResult").length;
-  return messages.map((message) => {
+  const stableAnchor = stableProjectionEnabled() ? lastUserIndex(messages) : -1;
+  return messages.map((message, index) => {
     if (message.role === "assistant") {
       previousUsage = message.usage?.totalTokens ?? 0;
       for (const call of message.content) {
@@ -134,7 +136,9 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
       }
     }
     if (message.role !== "toolResult") return message;
-    const limit = remaining-- > RECENT_TOOL_RESULTS ? OLD_RESULT_CHARS : CURRENT_RESULT_CHARS;
+    const oldResult =
+      stableAnchor >= 0 ? index < stableAnchor : remaining-- > RECENT_TOOL_RESULTS;
+    const limit = oldResult ? OLD_RESULT_CHARS : CURRENT_RESULT_CHARS;
     // The current GUI result is already bounded by the capture backend. Its JSON
     // contains the frame ID and exact element coordinates: cutting text blocks
     // after adding a vision description corrupts actionable metadata.

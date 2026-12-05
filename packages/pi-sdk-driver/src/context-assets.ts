@@ -1,5 +1,6 @@
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import type { JsonValue, JsonObject } from "@earendil-works/pi-ai";
+import { lastUserIndex, stableProjectionEnabled } from "./projection-flags.js";
 
 type Messages = Parameters<
   AgentSessionRuntime["session"]["agent"]["streamFunction"]
@@ -30,8 +31,8 @@ export function compactHistoricalAssets(messages: Messages): Messages {
       .filter((message) => message.role === "toolResult" && message.isError === false)
       .map((message) => (message.role === "toolResult" ? message.toolCallId : "")),
   );
-  const calls: string[] = [];
-  for (const message of messages) {
+  const calls: { readonly id: string; readonly index: number }[] = [];
+  for (const [index, message] of messages.entries()) {
     if (
       message.role !== "assistant" ||
       message.stopReason === "error" ||
@@ -44,15 +45,29 @@ export function compactHistoricalAssets(messages: Messages): Messages {
         ["write", "edit"].includes(call.name) &&
         successful.has(call.id)
       )
-        calls.push(call.id);
+        calls.push({ id: call.id, index });
     }
   }
-  const oldCalls = new Set(calls.slice(0, -2));
-  const imageResults = messages.filter(
-    (message) =>
-      message.role === "toolResult" && message.content.some((part) => part.type === "image"),
+  // Stable mode compacts only assets from previous runs, so the prompt prefix does not change
+  // while the current run appends tool results (Strata caches an exact prefix).
+  const anchor = stableProjectionEnabled() ? lastUserIndex(messages) : -1;
+  const oldCalls = new Set(
+    (anchor >= 0 ? calls.filter((call) => call.index < anchor) : calls.slice(0, -2)).map(
+      (call) => call.id,
+    ),
   );
-  const oldImages = new Set(imageResults.slice(0, -2));
+  const imageResults: { readonly message: (typeof messages)[number]; readonly index: number }[] =
+    [];
+  for (const [index, message] of messages.entries()) {
+    if (message.role === "toolResult" && message.content.some((part) => part.type === "image"))
+      imageResults.push({ message, index });
+  }
+  const oldImages = new Set(
+    (anchor >= 0
+      ? imageResults.filter((result) => result.index < anchor)
+      : imageResults.slice(0, -2)
+    ).map((result) => result.message),
+  );
   const notice = (params: Record<string, unknown>) =>
     `[Historical data omitted from this request. Recover with transcript_output(${JSON.stringify(params)})${active.has("transcript_output") ? "" : "; load it with tool_search first"}.]`;
   const shrink = (value: JsonValue, id: string, field: string): JsonValue => {
