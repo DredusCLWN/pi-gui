@@ -8,10 +8,7 @@ import type {
   NotificationPreferences,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
-import type {
-  CustomProviderConfig,
-  DesktopNotificationPermissionStatus,
-} from "../../../contracts/ipc";
+import type { CustomProviderConfig } from "../../../contracts/ipc";
 import { useTranslation } from "../../i18n";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
@@ -33,8 +30,6 @@ interface SettingsViewProps {
   readonly headerAccessory?: ReactNode;
   readonly onSelectSection: (section: SettingsSection) => void;
   readonly notificationPreferences: NotificationPreferences;
-  readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
-  readonly notificationPermissionPending: boolean;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
@@ -58,8 +53,6 @@ interface SettingsViewProps {
   readonly onDeleteCustomProvider: (providerId: string) => Promise<string | undefined>;
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
-  readonly onRequestNotificationPermission: () => void;
-  readonly onOpenSystemNotificationSettings: () => void;
   readonly mcpActions: McpSettingsActions;
 }
 
@@ -71,8 +64,6 @@ export function SettingsView({
   headerAccessory,
   onSelectSection,
   notificationPreferences,
-  notificationPermissionStatus,
-  notificationPermissionPending,
   modelSettingsScopeMode,
   integratedTerminalShell,
   onSetModelSettingsScopeMode,
@@ -90,8 +81,6 @@ export function SettingsView({
   onDeleteCustomProvider,
   onSetNotificationPreferences,
   onSetIntegratedTerminalShell,
-  onRequestNotificationPermission,
-  onOpenSystemNotificationSettings,
   mcpActions,
 }: SettingsViewProps) {
   const { t } = useTranslation();
@@ -182,11 +171,7 @@ export function SettingsView({
           {section === "notifications" ? (
             <SettingsNotificationsSection
               notificationPreferences={notificationPreferences}
-              notificationPermissionStatus={notificationPermissionStatus}
-              notificationPermissionPending={notificationPermissionPending}
               onSetNotificationPreferences={onSetNotificationPreferences}
-              onRequestNotificationPermission={onRequestNotificationPermission}
-              onOpenSystemNotificationSettings={onOpenSystemNotificationSettings}
             />
           ) : null}
         </div>

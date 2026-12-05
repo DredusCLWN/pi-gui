@@ -1,6 +1,4 @@
 import {
-  useCallback,
-  useEffect,
   useMemo,
   useState,
   type Dispatch,
@@ -10,10 +8,7 @@ import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { AppView, DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
 import { updateSnapshot } from "./desktop-app-state";
 import { getEffectiveModelRuntime } from "../features/settings/model-settings";
-import {
-  type CustomProviderConfig,
-  type DesktopNotificationPermissionStatus,
-} from "../../contracts/ipc";
+import type { CustomProviderConfig } from "../../contracts/ipc";
 import { CustomizePage } from "../features/extensions/customize-page";
 import { SettingsView, type SettingsSection } from "../features/settings/settings-view";
 import {
@@ -68,9 +63,6 @@ export function SecondarySurfaces({
   const { t } = useTranslation();
   // Rebuilt only when the locale changes, so the nav list keeps a stable identity.
   const navItems = useMemo(() => settingsNavItems(t), [t]);
-  const [notificationPermissionStatus, setNotificationPermissionStatus] =
-    useState<DesktopNotificationPermissionStatus>("unknown");
-  const [notificationPermissionPending, setNotificationPermissionPending] = useState(false);
 
   const settingsWorkspace = settingsWorkspaceId
     ? rootWorkspaceOptions.find((workspace) => workspace.id === settingsWorkspaceId)
@@ -94,35 +86,6 @@ export function SecondarySurfaces({
   const extensionsCommandCompatibility = extensionsWorkspace
     ? (snapshot.extensionCommandCompatibilityByWorkspace[extensionsWorkspace.id] ?? [])
     : [];
-
-  useEffect(() => {
-    const piApi = window.piApp;
-    if (!piApi?.onNotificationPermissionStatusChanged) {
-      return;
-    }
-    return piApi.onNotificationPermissionStatusChanged((status) => {
-      setNotificationPermissionStatus(status);
-    });
-  }, []);
-
-  const refreshNotificationPermissionStatus = useCallback(() => {
-    if (!api.getNotificationPermissionStatus) {
-      return Promise.resolve("unknown" as DesktopNotificationPermissionStatus);
-    }
-    return api.getNotificationPermissionStatus().then((status) => {
-      setNotificationPermissionStatus(status);
-      return status;
-    });
-  }, [api]);
-
-  useEffect(() => {
-    if (activeView !== "settings" || settingsSection !== "notifications") {
-      return;
-    }
-    void refreshNotificationPermissionStatus().catch((error: unknown) => {
-      console.error("[renderer] refreshNotificationPermissionStatus failed", error);
-    });
-  }, [activeView, refreshNotificationPermissionStatus, settingsSection]);
 
   const saveSetting = (action: () => Promise<DesktopAppState>) =>
     updateSnapshot(setSnapshot, action).then(
@@ -365,39 +328,6 @@ export function SecondarySurfaces({
     });
   };
 
-  const handleRequestNotificationPermission = () => {
-    if (!api.requestNotificationPermission) {
-      return;
-    }
-    setNotificationPermissionPending(true);
-    void api
-      .requestNotificationPermission()
-      .then((status) => {
-        setNotificationPermissionStatus(status);
-      })
-      .finally(() => {
-        setNotificationPermissionPending(false);
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] api failed", error);
-      });
-  };
-
-  const handleOpenSystemNotificationSettings = () => {
-    if (!api.openSystemNotificationSettings) {
-      return;
-    }
-    setNotificationPermissionPending(true);
-    void api
-      .openSystemNotificationSettings()
-      .finally(() => {
-        setNotificationPermissionPending(false);
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] openSystemNotificationSettings failed", error);
-      });
-  };
-
   const customizeTab = activeView === "settings" ? undefined : activeView;
   const customizeWorkspace = customizeTab === "extensions" ? extensionsWorkspace : skillsWorkspace;
   const workspacePicker = (
@@ -482,8 +412,6 @@ export function SecondarySurfaces({
           }
           section={settingsSection}
           notificationPreferences={snapshot.notificationPreferences}
-          notificationPermissionStatus={notificationPermissionStatus}
-          notificationPermissionPending={notificationPermissionPending}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
           integratedTerminalShell={snapshot.integratedTerminalShell}
           onLoginProvider={handleLoginProvider}
@@ -504,8 +432,6 @@ export function SecondarySurfaces({
           }}
           onSetNotificationPreferences={handleSetNotificationPreferences}
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
-          onRequestNotificationPermission={handleRequestNotificationPermission}
-          onOpenSystemNotificationSettings={handleOpenSystemNotificationSettings}
           onSetScopedModelPatterns={handleSetScopedModelPatterns}
           onSetThinkingLevel={handleSetThinkingLevel}
           onToggleSkillCommands={handleToggleSkillCommands}
