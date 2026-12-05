@@ -264,6 +264,8 @@ export const en = {
   "settings.appearance.mode.system": "System",
   "settings.appearance.mode.light": "Light",
   "settings.appearance.mode.dark": "Dark",
+  "settings.appearance.themeMode.description":
+    "Follow the system or pick light or dark. Applies immediately.",
   "settings.appearance.language.title": "Language",
   "settings.appearance.language.description":
     "Follow the system language, or pick the language pi-gui shows.",
@@ -271,6 +273,8 @@ export const en = {
   "settings.appearance.language.system": "Follow system",
   "settings.appearance.colorPreset.title": "Color preset",
   "settings.appearance.colorPreset.label": "Color preset",
+  "settings.appearance.colorPreset.description":
+    "Pick the interface color preset. Applies immediately.",
   "settings.appearance.transparency.title": "Window transparency",
   "settings.appearance.groupInterface": "Interface",
   "settings.appearance.scale.title": "Interface size",
@@ -281,6 +285,10 @@ export const en = {
   "settings.appearance.transparency.description":
     "Let desktop colors show through supported surfaces.",
   "settings.appearance.transparency.label": "Window transparency",
+  "settings.appearance.textColor.title": "Text color",
+  "settings.appearance.textColor.description":
+    "Pick a text color from the palette. Applies immediately.",
+  "settings.appearance.textColor.default": "Theme default",
   "settings.appearance.preset.default": "The pi-gui palette.",
   "settings.appearance.preset.catppuccin": "Soft pastel Latte and Mocha variants.",
   "settings.appearance.preset.tokyo-night": "A cool editor palette with a bright Day variant.",

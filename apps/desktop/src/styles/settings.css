@@ -136,3 +136,84 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* Theme preset picker: one swatch card per preset, the active one outlined. */
+.settings-theme-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 10px;
+  max-width: 560px;
+}
+
+.settings-theme-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--main);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.settings-theme-preset:hover {
+  border-color: var(--accent);
+}
+
+.settings-theme-preset--selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.settings-theme-preset__swatches {
+  display: flex;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.settings-theme-preset__swatch {
+  width: 18px;
+  height: 12px;
+}
+
+.settings-theme-preset__name {
+  font-size: 12px;
+}
+
+/* Text-colour picker: palette swatches plus a reset back to the theme ink. */
+.settings-text-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-text-color-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.settings-text-color-swatch[aria-pressed="true"],
+.settings-text-color-default[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.settings-text-color-default {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--main);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}

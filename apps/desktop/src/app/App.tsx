@@ -92,7 +92,8 @@ import { PinnedCards, usePinnedCards } from "../features/extensions/pinned-cards
 import { TreeModal } from "../features/conversation/tree-modal";
 import { ForkModal } from "../features/conversation/fork-modal";
 import { getEffectiveModelRuntime } from "../features/settings/model-settings";
-import { applyTheme, getActiveTheme, useActiveTheme } from "../ui/active-theme";
+import { getActiveTheme, useActiveTheme } from "../ui/active-theme";
+import { useAppearanceEffects } from "./use-appearance-effects";
 import { deriveWorkspaceContext } from "./workspace-context";
 import { useTreeForkModals } from "../features/conversation/hooks/use-tree-fork-modals";
 import { useComposerDraftSync } from "../features/conversation/hooks/use-composer-draft-sync";
@@ -150,18 +151,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  useEffect(() => {
-    const themePresetId = snapshot?.themePresetId;
-    if (!resolvedTheme || !themePresetId) return;
-    applyTheme(themePresetId, resolvedTheme);
-  }, [resolvedTheme, snapshot?.themePresetId]);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle(
-      "enable-transparency",
-      snapshot?.enableTransparency ?? false,
-    );
-  }, [snapshot?.enableTransparency]);
+  useAppearanceEffects(snapshot, resolvedTheme);
 
   const activeTheme = useActiveTheme();
   const extensionViewTheme = useMemo<ExtensionViewTheme>(

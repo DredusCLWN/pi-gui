@@ -8,7 +8,7 @@ import {
   makeWorkspace,
 } from "../helpers/electron-app";
 
-test("migrates saved appearance choices and exposes the Appearance page", async () => {
+test("restores saved appearance choices and exposes the Appearance page", async () => {
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("fixed-vscode-style");
   await writeFile(
@@ -30,12 +30,13 @@ test("migrates saved appearance choices and exposes the Appearance page", async 
     const harness = await launch();
     try {
       const window = await harness.firstWindow();
-      await expect(window.locator("html")).toHaveAttribute("data-theme-preset", "vscode");
-      await expect(window.locator("html")).toHaveClass(/dark/);
+      // The seeded choices survive a restart instead of being reset to defaults.
+      await expect(window.locator("html")).toHaveAttribute("data-theme-preset", "nord");
+      await expect(window.locator("html")).not.toHaveClass(/dark/);
       const state = await getDesktopState(window);
-      expect(state.themeMode).toBe("dark");
-      expect(state.themePresetId).toBe("vscode");
-      expect(state.enableTransparency).toBe(false);
+      expect(state.themeMode).toBe("light");
+      expect(state.themePresetId).toBe("nord");
+      expect(state.enableTransparency).toBe(true);
       expect(state.uiScalePercent).toBe(100);
       if (!(await window.getByTestId("settings-surface").isVisible())) {
         await window.getByRole("button", { name: "Settings", exact: true }).click();
@@ -47,6 +48,17 @@ test("migrates saved appearance choices and exposes the Appearance page", async 
       await expect(window.getByTestId("settings-scale-slider")).toBeVisible();
       await expect(window.getByTestId("settings-scale-value")).toHaveText("100%");
       await expect(window.getByTestId("settings-scale-reset")).toBeDisabled();
+      // The theme controls are live and reflect the restored choice.
+      await expect(window.getByTestId("settings-theme-preset-nord")).toBeVisible();
+      await expect(window.getByTestId("settings-theme-preset-nord")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(window.getByTestId("settings-text-color-default")).toBeVisible();
+      await expect(window.getByTestId("settings-text-color-default")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
       await window.screenshot({ path: test.info().outputPath(`appearance-${run}.png`) });
     } finally {
       await harness.close();

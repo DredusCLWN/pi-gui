@@ -76,6 +76,7 @@ import {
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
 } from "../../contracts/desktop-state";
+import { isTextColor } from "../../contracts/theme";
 import {
   applyTimelineEvent,
   appendAssistantDelta,
@@ -1518,8 +1519,7 @@ export class DesktopAppStore {
     return this.emit();
   }
 
-  async setEnableTransparency(_enabled: boolean): Promise<DesktopAppState> {
-    const enabled = false;
+  async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
       return structuredClone(this.state);
@@ -1550,18 +1550,36 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  async setTextColor(color: string | null): Promise<DesktopAppState> {
+    await this.initialize();
+    const textColor = color === null ? undefined : color;
+    if (textColor !== undefined && !isTextColor(textColor)) {
+      throw new Error(`Unsupported text colour: ${String(color)}`);
+    }
+    if (this.state.textColor === textColor) {
+      return structuredClone(this.state);
+    }
+    this.state = {
+      ...this.state,
+      textColor,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.persistUiState();
+    return this.emit();
+  }
+
   async setThemeMode(requestedMode: ThemeMode): Promise<DesktopAppState> {
     await this.initialize();
     if (!isThemeMode(requestedMode)) {
       throw new Error(`Unsupported theme mode: ${String(requestedMode)}`);
     }
-    const themeMode = "dark";
-    if (this.state.themeMode === themeMode) {
+    if (this.state.themeMode === requestedMode) {
       return structuredClone(this.state);
     }
     this.state = {
       ...this.state,
-      themeMode,
+      themeMode: requestedMode,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
@@ -1574,13 +1592,12 @@ export class DesktopAppStore {
     if (!isThemePresetId(requestedPreset)) {
       throw new Error(`Unsupported theme preset: ${String(requestedPreset)}`);
     }
-    const themePresetId = "vscode";
-    if (this.state.themePresetId === themePresetId) {
+    if (this.state.themePresetId === requestedPreset) {
       return structuredClone(this.state);
     }
     this.state = {
       ...this.state,
-      themePresetId,
+      themePresetId: requestedPreset,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
@@ -2400,8 +2417,8 @@ export class DesktopAppStore {
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
       pinnedSessionOrder: persisted.pinnedSessionOrder ?? [],
       workspaceOrder: persisted.workspaceOrder ?? [],
-      themeMode: "dark",
-      themePresetId: "vscode",
+      themeMode: persisted.themeMode ?? this.state.themeMode,
+      themePresetId: persisted.themePresetId ?? this.state.themePresetId,
       sidebarCollapsed: persisted.sidebarCollapsed ?? this.state.sidebarCollapsed,
       // "time" was the pre-projects default that every legacy profile persisted
       // automatically (never a deliberate choice); land those on Projects so the
@@ -2409,8 +2426,9 @@ export class DesktopAppStore {
       threadGrouping:
         persisted.threadGrouping === "time" ? "projects" : (persisted.threadGrouping ?? "projects"),
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
-      enableTransparency: false,
+      enableTransparency: persisted.enableTransparency ?? false,
       uiScalePercent: persisted.uiScalePercent ?? this.state.uiScalePercent,
+      textColor: persisted.textColor,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
 
@@ -4468,6 +4486,7 @@ export class DesktopAppStore {
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
       uiScalePercent: this.state.uiScalePercent,
+      textColor: this.state.textColor,
       orchestrationChildren: orchestration.toPersistedOrchestrationChildren(
         this.state.orchestrationChildren,
       ),

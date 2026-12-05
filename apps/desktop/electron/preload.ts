@@ -524,6 +524,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
   setUiScalePercent: (percent: number) =>
     ipcRenderer.invoke(desktopIpc.setUiScalePercent, percent) as Promise<DesktopAppState>,
+  setTextColor: (color: string | null) =>
+    ipcRenderer.invoke(desktopIpc.setTextColor, color) as Promise<DesktopAppState>,
   setThemePresetId: (presetId: ThemePresetId) =>
     ipcRenderer.invoke(desktopIpc.setThemePresetId, presetId) as Promise<DesktopAppState>,
   ensureTerminalPanel: (

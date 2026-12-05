@@ -6,6 +6,8 @@ import type {
 import type {
   ModelSettingsScopeMode,
   NotificationPreferences,
+  ThemeMode,
+  ThemePresetId,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
 import type { CustomProviderConfig } from "../../../contracts/ipc";
@@ -56,6 +58,14 @@ interface SettingsViewProps {
   readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
   readonly uiScalePercent: number;
   readonly onSetUiScalePercent: (percent: number) => void;
+  readonly themeMode: ThemeMode;
+  readonly themePresetId: ThemePresetId;
+  readonly enableTransparency: boolean;
+  readonly textColor: string | undefined;
+  readonly onSetThemeMode: (mode: ThemeMode) => void;
+  readonly onSetThemePresetId: (presetId: ThemePresetId) => void;
+  readonly onSetEnableTransparency: (enabled: boolean) => void;
+  readonly onSetTextColor: (color: string | null) => void;
   readonly mcpActions: McpSettingsActions;
 }
 
@@ -86,6 +96,14 @@ export function SettingsView({
   onSetIntegratedTerminalShell,
   uiScalePercent,
   onSetUiScalePercent,
+  themeMode,
+  themePresetId,
+  enableTransparency,
+  textColor,
+  onSetThemeMode,
+  onSetThemePresetId,
+  onSetEnableTransparency,
+  onSetTextColor,
   mcpActions,
 }: SettingsViewProps) {
   const { t } = useTranslation();
@@ -145,6 +163,14 @@ export function SettingsView({
             <SettingsAppearanceSection
               uiScalePercent={uiScalePercent}
               onSetUiScalePercent={onSetUiScalePercent}
+              themeMode={themeMode}
+              themePresetId={themePresetId}
+              enableTransparency={enableTransparency}
+              textColor={textColor}
+              onSetThemeMode={onSetThemeMode}
+              onSetThemePresetId={onSetThemePresetId}
+              onSetEnableTransparency={onSetEnableTransparency}
+              onSetTextColor={onSetTextColor}
             />
           ) : null}
 

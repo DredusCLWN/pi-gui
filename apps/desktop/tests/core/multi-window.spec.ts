@@ -363,7 +363,7 @@ test("opens multiple app windows with independent workspace and thread selection
   }
 });
 
-test("keeps each window selection when a background window requests unsupported transparency", async () => {
+test("propagates an enable-transparency change to every window and keeps selections", async () => {
   test.setTimeout(120_000);
 
   const userDataDir = await makeUserDataDir();
@@ -404,7 +404,7 @@ test("keeps each window selection when a background window requests unsupported 
         (await getDesktopState(firstWindow)).enableTransparency,
         (await getDesktopState(secondWindow)).enableTransparency,
       ])
-      .toEqual([false, false]);
+      .toEqual([true, true]);
   } finally {
     await harness.close();
   }

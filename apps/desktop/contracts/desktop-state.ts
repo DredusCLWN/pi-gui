@@ -534,6 +534,8 @@ export interface DesktopAppState {
   readonly enableTransparency: boolean;
   /** Interface zoom in percent (80–150), applied to every window through Electron zoom. */
   readonly uiScalePercent: number;
+  /** Text-colour override (`#rrggbb`); `undefined` follows the theme preset. */
+  readonly textColor: string | undefined;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
   readonly revision: number;
   readonly lastError?: string;
@@ -595,6 +597,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     collapsedWorkspaceIds: [],
     enableTransparency: false,
     uiScalePercent: 100,
+    textColor: undefined,
     startupDiagnostics: [],
     revision: 0,
   };

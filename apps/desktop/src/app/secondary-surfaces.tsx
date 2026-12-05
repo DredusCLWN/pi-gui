@@ -1,6 +1,12 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import type { AppView, DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
+import type {
+  AppView,
+  DesktopAppState,
+  ThemeMode,
+  ThemePresetId,
+  WorkspaceRecord,
+} from "../../contracts/desktop-state";
 import { updateSnapshot } from "./desktop-app-state";
 import { getEffectiveModelRuntime } from "../features/settings/model-settings";
 import type { CustomProviderConfig } from "../../contracts/ipc";
@@ -329,6 +335,30 @@ export function SecondarySurfaces({
     });
   };
 
+  const handleSetThemeMode = (mode: ThemeMode) => {
+    void saveSetting(() => api.setThemeMode(mode)).catch((error: unknown) => {
+      console.error("[renderer] setThemeMode failed", error);
+    });
+  };
+
+  const handleSetThemePresetId = (presetId: ThemePresetId) => {
+    void saveSetting(() => api.setThemePresetId(presetId)).catch((error: unknown) => {
+      console.error("[renderer] setThemePresetId failed", error);
+    });
+  };
+
+  const handleSetEnableTransparency = (enabled: boolean) => {
+    void saveSetting(() => api.setEnableTransparency(enabled)).catch((error: unknown) => {
+      console.error("[renderer] setEnableTransparency failed", error);
+    });
+  };
+
+  const handleSetTextColor = (color: string | null) => {
+    void saveSetting(() => api.setTextColor(color)).catch((error: unknown) => {
+      console.error("[renderer] setTextColor failed", error);
+    });
+  };
+
   const customizeTab = activeView === "settings" ? undefined : activeView;
   const customizeWorkspace = customizeTab === "extensions" ? extensionsWorkspace : skillsWorkspace;
   const workspacePicker = (
@@ -435,6 +465,14 @@ export function SecondarySurfaces({
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
           uiScalePercent={snapshot.uiScalePercent}
           onSetUiScalePercent={handleSetUiScalePercent}
+          themeMode={snapshot.themeMode}
+          themePresetId={snapshot.themePresetId}
+          enableTransparency={snapshot.enableTransparency}
+          textColor={snapshot.textColor}
+          onSetThemeMode={handleSetThemeMode}
+          onSetThemePresetId={handleSetThemePresetId}
+          onSetEnableTransparency={handleSetEnableTransparency}
+          onSetTextColor={handleSetTextColor}
           onSetScopedModelPatterns={handleSetScopedModelPatterns}
           onSetThinkingLevel={handleSetThinkingLevel}
           onToggleSkillCommands={handleToggleSkillCommands}

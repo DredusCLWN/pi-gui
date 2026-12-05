@@ -202,6 +202,7 @@ export const desktopIpc = {
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   setUiScalePercent: "pi-gui:set-ui-scale-percent",
+  setTextColor: "pi-gui:set-text-color",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
   terminalCreateSession: "pi-gui:terminal-create-session",
   terminalSetActiveSession: "pi-gui:terminal-set-active-session",
@@ -891,6 +892,8 @@ export interface PiDesktopApi {
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   /** Sets the interface zoom (80–150%); applied to every window without a restart. */
   setUiScalePercent(percent: number): Promise<DesktopAppState>;
+  /** Overrides the text colour (`#rrggbb`); `null` follows the theme preset. */
+  setTextColor(color: string | null): Promise<DesktopAppState>;
   setThemePresetId(presetId: ThemePresetId): Promise<DesktopAppState>;
   ensureTerminalPanel(
     workspaceId: string,

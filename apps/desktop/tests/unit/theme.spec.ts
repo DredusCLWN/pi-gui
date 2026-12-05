@@ -5,6 +5,7 @@ import { themePresetIds } from "../../contracts/desktop-state";
 import {
   contrastRatio,
   deriveThemeTokens,
+  isTextColor,
   themePresets,
   themeTokensFor,
   type ResolvedTheme,
@@ -42,6 +43,28 @@ test("every preset keeps text readable in both variants", () => {
       expect(ratio("--find-active-ink", "--find-active-bg"), label).toBeGreaterThanOrEqual(3);
     }
   }
+});
+
+test("a text colour override replaces the theme ink and invalid values fall back", () => {
+  const preset = themePresets[0]!;
+  for (const variant of variants) {
+    const base = themeTokensFor(preset.id, variant);
+    const overridden = themeTokensFor(preset.id, variant, "#161616");
+    // The override drives the text tokens and leaves the surfaces alone.
+    expect(overridden["--text-strong"]).toBe("#161616");
+    expect(overridden["--main"]).toBe(base["--main"]);
+    expect(overridden["--sidebar"]).toBe(base["--sidebar"]);
+    expect(overridden["--text"]).not.toBe(base["--text"]);
+    // An unusable override falls back to the preset ink instead of blanking text.
+    const invalid = themeTokensFor(preset.id, variant, "not-a-colour");
+    expect(invalid["--text-strong"]).toBe(base["--text-strong"]);
+  }
+  expect(isTextColor("#c0caf5")).toBe(true);
+  expect(isTextColor("#C0CAF5")).toBe(true);
+  expect(isTextColor("c0caf5")).toBe(false);
+  expect(isTextColor("#c0caf55")).toBe(false);
+  expect(isTextColor(42)).toBe(false);
+  expect(isTextColor(undefined)).toBe(false);
 });
 
 test("the Default seed reproduces the hand-tuned Default palette", () => {

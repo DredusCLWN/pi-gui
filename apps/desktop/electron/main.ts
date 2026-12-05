@@ -465,9 +465,11 @@ function dispatchCloseFocusedSurface(window: BrowserWindow, event: Electron.Even
 // The native window colour matches the renderer's theme, so load, reload and
 // resize never flash another theme's colour.
 function currentWindowBackground(): string {
+  const snapshot = store?.snapshot();
   return windowBackgroundFor(
-    store?.snapshot().themePresetId ?? "default",
+    snapshot?.themePresetId ?? "default",
     themeManager.getResolvedTheme(),
+    snapshot?.textColor,
   );
 }
 
@@ -1041,11 +1043,23 @@ app
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
     let windowBackgroundPresetId = store.snapshot().themePresetId;
+    let windowBackgroundTextColor = store.snapshot().textColor;
+    let lastThemeMode = store.snapshot().themeMode;
     let lastUiScalePercent = store.snapshot().uiScalePercent;
     stopPruningTerminals = store.subscribe((state) => {
       integratedTerminalShell = state.integratedTerminalShell;
-      if (state.themePresetId !== windowBackgroundPresetId) {
+      if (state.themeMode !== lastThemeMode) {
+        lastThemeMode = state.themeMode;
+        // Live light/dark/system switching: every window re-resolves through
+        // the theme manager's broadcast.
+        themeManager.setMode(state.themeMode);
+      }
+      if (
+        state.themePresetId !== windowBackgroundPresetId ||
+        state.textColor !== windowBackgroundTextColor
+      ) {
         windowBackgroundPresetId = state.themePresetId;
+        windowBackgroundTextColor = state.textColor;
         refreshWindowBackgrounds();
       }
       if (state.uiScalePercent !== lastUiScalePercent) {

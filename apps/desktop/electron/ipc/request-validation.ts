@@ -32,6 +32,7 @@ import {
   clampUiScalePercent,
   isThreadGrouping,
 } from "../../contracts/desktop-state";
+import { isTextColor } from "../../contracts/theme";
 import type {
   CustomProviderConfig,
   CustomProviderProbeInput,
@@ -185,6 +186,15 @@ export function expectUiScalePercent(value: unknown, name = "uiScalePercent"): n
     throw new TypeError(`${name} must be a number`);
   }
   return clampUiScalePercent(value);
+}
+
+/** `null` clears the override; a string must be a plain `#rrggbb` colour. */
+export function expectTextColor(value: unknown, name = "textColor"): string | null {
+  if (value === null) return null;
+  if (!isTextColor(value)) {
+    throw new TypeError(`${name} must be a #rrggbb colour or null`);
+  }
+  return value;
 }
 
 export function expectModelSettingsScopeMode(

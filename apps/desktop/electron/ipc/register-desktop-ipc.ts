@@ -78,6 +78,7 @@ import {
   expectTerminalSize,
   expectThemeMode,
   expectThemePresetId,
+  expectTextColor,
   expectUiScalePercent,
   expectThreadGrouping,
   expectThinkingLevel,
@@ -100,6 +101,7 @@ type StateOwner = Pick<
   | "setThemeMode"
   | "setThemePresetId"
   | "setUiScalePercent"
+  | "setTextColor"
 >;
 
 type WorkspaceOwner = Pick<
@@ -416,7 +418,8 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.setThemeMode, (event, rawMode: unknown) => {
     windows.windowForSender(event.sender);
     const mode = expectThemeMode(rawMode);
-    capabilities.theme.setMode("dark");
+    // The store subscription re-points the theme manager, so every window and
+    // the native window background follow the new mode without a restart.
     return run(event, () => owners.state.setThemeMode(mode));
   });
   ipcMain.handle(desktopIpc.setThemePresetId, (event, rawPresetId: unknown) => {
@@ -427,6 +430,11 @@ export function registerDesktopIpc({
     windows.windowForSender(event.sender);
     const percent = expectUiScalePercent(rawPercent);
     return run(event, () => owners.state.setUiScalePercent(percent));
+  });
+  ipcMain.handle(desktopIpc.setTextColor, (event, rawColor: unknown) => {
+    windows.windowForSender(event.sender);
+    const color = expectTextColor(rawColor);
+    return run(event, () => owners.state.setTextColor(color));
   });
   ipcMain.handle(desktopIpc.openExternal, (event, rawUrl: unknown) => {
     windows.windowForSender(event.sender);

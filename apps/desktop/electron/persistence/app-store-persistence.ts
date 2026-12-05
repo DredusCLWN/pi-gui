@@ -18,6 +18,7 @@ import {
   isThemePresetId,
   isThreadGrouping,
 } from "../../contracts/desktop-state";
+import { isTextColor } from "../../contracts/theme";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
@@ -63,6 +64,8 @@ export interface PersistedUiState {
   readonly uiScalePercent?: number;
   readonly themeMode?: ThemeMode;
   readonly themePresetId?: ThemePresetId;
+  /** Text-colour override (`#rrggbb`); absent follows the theme preset. */
+  readonly textColor?: string;
   readonly orchestrationChildren?: readonly OrchestrationChildThread[];
 }
 
@@ -151,6 +154,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
         : undefined,
     themeMode: toThemeMode(candidate.themeMode),
     themePresetId: toThemePresetId(candidate.themePresetId),
+    textColor: isTextColor(candidate.textColor) ? candidate.textColor : undefined,
     orchestrationChildren: toPersistedOrchestrationChildren(candidate.orchestrationChildren),
     composerAttachmentsBySession: toObjectArrayRecord(candidate.composerAttachmentsBySession),
     transcripts: toObjectArrayRecord(candidate.transcripts),
@@ -247,6 +251,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "uiScalePercent",
       "themeMode",
       "themePresetId",
+      "textColor",
       "orchestrationChildren",
       "composerAttachmentsBySession",
       "transcripts",
@@ -303,6 +308,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "themeMode", isThemeMode);
   optional(root, "themePresetId", isThemePresetId);
   optional(root, "uiScalePercent", (v) => typeof v === "number" && Number.isFinite(v));
+  optional(root, "textColor", isTextColor);
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
   optional(root, "agentPermissionMode", (v) => v === "ask" || v === "auto" || v === "full");
   if (root.notificationPreferences !== undefined) {
