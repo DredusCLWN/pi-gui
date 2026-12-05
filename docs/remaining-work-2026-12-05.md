@@ -31,8 +31,8 @@ smoke/conversation/maintenance — зелёные.
 1. **Strata и `reasoning_effort`.** Провайдер не пробрасывает уровень, `off` не отключает рассуждения
    (180 thinking-блоков при `thinkingLevel: off`). Это на стороне Strata; `models.json` с бэкапом
    `models.json.bak-thinking-20261205-165347` перезапишется при повторном сохранении провайдера.
-2. **OS-уведомления на Windows.** packaged-спеки уведомлений — macOS-only (на Windows skip); реальные
-   тосты проверяются вручную. In-app blue dot и запрос разрешения покрыты core-спеками.
+2. **OS-уведомления на Windows.** macOS-only packaged-спека уведомлений удалена: продукт только для
+   Windows. Реальные тосты проверяются вручную; in-app blue dot и запрос разрешения покрыты core-спеками.
 3. **`pnpm audit`.** 74 → 57 прод-адвизори (high 35 → 23, critical нет) патч-оверрайдами в
    `pnpm-workspace.yaml`. Остались major-обновления, которые нельзя делать вслепую: `undici` 8,
    `fast-uri` 3 (вторая линия), `ip-address` 10, `basic-ftp` 6, `glob` 14, `sharp` 0.35, `minimatch` 11,
