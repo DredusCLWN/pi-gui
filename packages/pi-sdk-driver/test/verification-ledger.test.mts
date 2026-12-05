@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import {
+  isVerificationCommand,
+  reportTokens,
+  verificationLedgerExtension,
+} from "../dist/verification-ledger.js";
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+type SettleResult = { continue?: boolean; entries?: { content?: string }[] } | undefined;
+
+async function setup(branch: unknown[] = []) {
+  const hooks = new Map<string, Handler>();
+  await verificationLedgerExtension({
+    on(name: string, handler: Handler) {
+      hooks.set(name, handler);
+    },
+  } as unknown as Parameters<ExtensionFactory>[0]);
+  const ctx = {
+    model: { baseUrl: "http://127.0.0.1:47831/v1" },
+    sessionManager: { getBranch: () => branch },
+  };
+  return {
+    ctx,
+    result: (event: unknown) => hooks.get("tool_result")!(event, ctx),
+    settle: (outcome = "completed") =>
+      hooks.get("agent_before_settle")!(
+        { outcome, context: { canContinue: true }, entries: [] },
+        ctx,
+      ) as SettleResult,
+    reset: () => hooks.get("before_agent_start")!({}, ctx),
+  };
+}
+
+const assistantText = (text: string) => [
+  { type: "message", message: { role: "assistant", content: [{ type: "text", text }] } },
+];
+const failedPlaywright = {
+  toolName: "bash",
+  input: { command: "pnpm exec playwright test tests/core/chat-progress.spec.ts" },
+  isError: true,
+  content: [],
+};
+
+test("verification commands are recognised without catching exploratory misses", () => {
+  for (const command of [
+    "pnpm exec playwright test tests/core/chat-progress.spec.ts",
+    "pnpm run build",
+    "npx tsc --noEmit",
+    "node --test test/thing.test.mts",
+    "cargo test",
+  ])
+    assert.equal(isVerificationCommand(command), true, command);
+  for (const command of ["notacommand", "Get-ChildItem src", "python - <<'PY'"])
+    assert.equal(isVerificationCommand(command), false, command);
+  assert.deepEqual(reportTokens("pnpm exec playwright test tests/core/chat-progress.spec.ts"), [
+    "core",
+    "chat-progress",
+  ]);
+});
+
+test("a failed check hidden behind a green unit run forces one more request", async () => {
+  const h = await setup(assistantText("Все 519 unit-тестов прошли (3 пропущены). Пересобираю бандл."));
+  h.result(failedPlaywright);
+  const settled = h.settle();
+  assert.equal(settled?.continue, true);
+  assert.match(settled?.entries?.[0]?.content ?? "", /Unresolved failed check/);
+  assert.match(settled?.entries?.[0]?.content ?? "", /chat-progress/);
+});
+
+test("a final report that admits the failure needs no nudge", async () => {
+  const h = await setup(assistantText("2 core specs failed: chat-progress и queued-messages; фикс не готов."));
+  h.result(failedPlaywright);
+  assert.equal(h.settle(), undefined);
+});
+
+test("a successful rerun clears the failure", async () => {
+  const h = await setup(assistantText("Test run complete."));
+  h.result(failedPlaywright);
+  h.result({ ...failedPlaywright, isError: false });
+  assert.equal(h.settle(), undefined);
+});
+
+test("non-verification failures and aborted runs do not trigger the ledger", async () => {
+  const h = await setup(assistantText("All good."));
+  h.result({ toolName: "bash", input: { command: "notacommand" }, isError: true, content: [] });
+  assert.equal(h.settle(), undefined);
+  h.result(failedPlaywright);
+  assert.equal(h.settle("aborted"), undefined);
+});
+
+test("the ledger nudges once per run and resets with the next run", async () => {
+  const h = await setup(assistantText("Готово."));
+  h.result(failedPlaywright);
+  assert.equal(h.settle()?.continue, true);
+  assert.equal(h.settle(), undefined);
+  h.reset();
+  h.result(failedPlaywright);
+  assert.equal(h.settle()?.continue, true);
+});

@@ -14,6 +14,7 @@ import { defaultVisionAnalyzer } from "./vision-helper-backend.js";
 import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { taskReadinessExtension } from "./task-readiness.js";
+import { verificationLedgerExtension } from "./verification-ledger.js";
 import { taskRecoveryExtension } from "./task-recovery.js";
 import { executeAgentSelfCheck } from "./agent-self-check.js";
 import { projectVerificationExtension } from "./project-verification.js";
@@ -540,6 +541,11 @@ export class SessionSupervisor {
           },
           { name: "pi-gui-edit-recovery-hint", hidden: true, factory: editRecoveryHintExtension },
           { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
+          {
+            name: "pi-gui-verification-ledger",
+            hidden: true,
+            factory: verificationLedgerExtension,
+          },
           {
             name: "pi-gui-task-recovery",
             hidden: true,
