@@ -147,6 +147,11 @@ await test("finding code names the search tools instead of shell pipelines or sc
   const active = buildLocalToolGuidance(["read", "bash", "grep"]);
   assert.match(active, /Exact text: grep\./);
   assert.doesNotMatch(active, /load grep with tool_search/);
+  const deferredGrep = buildLocalToolGuidance(["read", "bash", "grep", "tool_search"], {
+    grepDeferred: true,
+  });
+  assert.match(deferredGrep, /load grep with tool_search/);
+  assert.doesNotMatch(deferredGrep, /Exact text: grep\./);
   const plain = buildLocalToolGuidance(["read"]);
   assert.doesNotMatch(plain, /grep|user profile/);
 });

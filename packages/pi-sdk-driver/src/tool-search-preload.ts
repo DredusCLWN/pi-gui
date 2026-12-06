@@ -24,9 +24,11 @@ export function selectDeferredToolPreload(
       tool.name !== "analyze_image" &&
       !active.includes(tool.name),
   );
-  const estimatedTokens = candidates.reduce(
-    (total, tool) =>
-      total +
+  const budget = Math.floor((contextWindow * Math.min(100, thresholdPercent)) / 100);
+  const selected: string[] = [];
+  let used = 0;
+  for (const tool of candidates) {
+    const cost =
       12 +
       Math.ceil(
         Buffer.byteLength(
@@ -36,11 +38,12 @@ export function selectDeferredToolPreload(
             parameters: tool.parameters,
           }),
         ) / 4,
-      ),
-    0,
-  );
-  const budget = Math.floor((contextWindow * Math.min(100, thresholdPercent)) / 100);
-  return estimatedTokens <= budget ? candidates.map((tool) => tool.name) : [];
+      );
+    if (used + cost > budget) continue;
+    selected.push(tool.name);
+    used += cost;
+  }
+  return selected;
 }
 
 export function installToolSearchPreload(pi: ExtensionAPI): void {

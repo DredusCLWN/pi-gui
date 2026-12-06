@@ -4,7 +4,13 @@ import { isLoopbackModel } from "./local-only.js";
 /** Short workflow hints. Parameter examples stay in tool descriptions loaded on demand. */
 export function buildLocalToolGuidance(
   tools: readonly string[],
-  options: { clarify?: boolean; tdd?: boolean; compact?: boolean } = {},
+  options: {
+    clarify?: boolean;
+    tdd?: boolean;
+    compact?: boolean;
+    /** Grep exists but is deferred, so it cannot be called until tool_search loads it. */
+    grepDeferred?: boolean;
+  } = {},
 ): string {
   const has = (name: string) => tools.includes(name);
   const lines: string[] = [];
@@ -52,10 +58,12 @@ export function buildLocalToolGuidance(
       "User-visible feature (flag, command, setting): update usage/help text and README in the same change.",
     );
   const search = [
-    has("grep")
-      ? "Exact text: grep."
-      : has("tool_search") &&
-        "Finding code: load grep with tool_search, or use project_pointers; do not search through shell pipelines and never scan the user profile, temp or session stores for project code.",
+    options.grepDeferred && has("tool_search")
+      ? "Exact text: load grep with tool_search, then use it directly."
+      : has("grep")
+        ? "Exact text: grep."
+        : has("tool_search") &&
+          "Finding code: load grep with tool_search, or use project_pointers; do not search through shell pipelines and never scan the user profile, temp or session stores for project code.",
     process.platform === "win32" && (has("powershell") || has("bash"))
       ? "Commands/listing: powershell (Get-ChildItem); bash is also PowerShell syntax on Windows. Prefer read/write tools for UTF-8 files. Windows PowerShell 5.1 -Encoding UTF8 adds a BOM; JSON must be UTF-8 without BOM. When shell-generated output must be saved, use [IO.File]::WriteAllText(path, text, [Text.UTF8Encoding]::new($false)), not Set-Content -Encoding UTF8 or redirection. Read UTF-8 with -Encoding UTF8; report garbled file content as garbled, never as the intended text."
       : has("bash") && "Commands/listing: bash.",
@@ -147,15 +155,18 @@ export const localToolGuidanceExtension: ExtensionFactory = (pi) => {
   let lastGuidance = "";
   pi.on("before_agent_start", (event, ctx) => {
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
-    const tools = pi.getAllTools().map((tool) => tool.name);
+    const allTools = pi.getAllTools();
+    const tools = allTools.map((tool) => tool.name);
+    const grepDeferred = allTools.find((tool) => tool.name === "grep")?.exposure === "deferred";
     const compact = ctx.model.contextWindow > 0 && ctx.model.contextWindow <= 12_288;
-    const key = `${[...tools].sort().join("\n")}\u0000${pi.getFlag("clarify-first") === true ? 1 : 0}${pi.getFlag("tdd-first") === true ? 1 : 0}${compact ? 1 : 0}`;
+    const key = `${[...tools].sort().join("\n")}\u0000${pi.getFlag("clarify-first") === true ? 1 : 0}${pi.getFlag("tdd-first") === true ? 1 : 0}${compact ? 1 : 0}${grepDeferred ? 1 : 0}`;
     if (key !== lastKey) {
       lastKey = key;
       lastGuidance = buildLocalToolGuidance(tools, {
         clarify: pi.getFlag("clarify-first") === true,
         tdd: pi.getFlag("tdd-first") === true,
         compact,
+        grepDeferred,
       });
     }
     if (lastGuidance)

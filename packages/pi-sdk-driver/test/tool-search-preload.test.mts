@@ -52,7 +52,7 @@ await test("exact local tool discovery loads one requested tool without broad un
   assert.equal(explicit.input.limit, 5);
 });
 
-await test("preloads the deferred set only when it fits the configured context budget", async () => {
+await test("preloads deferred tools partially up to the configured context budget", async () => {
   const { selectDeferredToolPreload } = await import("../dist/tool-search-preload.js");
   const grep = {
     name: "grep",
@@ -63,7 +63,8 @@ await test("preloads the deferred set only when it fits the configured context b
   const mcp = { ...grep, name: "mcp__docs__lookup", description: "x".repeat(2400) };
   const recovery = { ...grep, name: "transcript_output" };
   assert.deepEqual(selectDeferredToolPreload([grep, recovery], [], 8192, 2), ["grep"]);
-  assert.deepEqual(selectDeferredToolPreload([grep, mcp], [], 8192, 2), []);
+  assert.deepEqual(selectDeferredToolPreload([grep, mcp], [], 8192, 2), ["grep"]);
+  assert.deepEqual(selectDeferredToolPreload([mcp, grep], [], 8192, 2), ["grep"]);
   assert.deepEqual(selectDeferredToolPreload([grep, mcp], [], 8192, 15), [
     "grep",
     "mcp__docs__lookup",
