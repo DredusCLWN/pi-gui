@@ -45,12 +45,14 @@ export function parseNvidiaSmiTemperatures(stdout: string): number | null {
 }
 
 export interface WmiTemperatureReport {
+  readonly gpuCelsius: number | null;
   readonly cpuCelsius: number | null;
   readonly ramCelsius: number | null;
   readonly ssdCelsius: number | null;
 }
 
 const EMPTY_WMI_REPORT: WmiTemperatureReport = {
+  gpuCelsius: null,
   cpuCelsius: null,
   ramCelsius: null,
   ssdCelsius: null,
@@ -66,6 +68,21 @@ interface StorageEntry {
   readonly celsius?: number | null;
 }
 
+interface HardwareSensorEntry {
+  readonly name?: string;
+  readonly celsius?: number | null;
+}
+
+/** LibreHardwareMonitor exposes CPU, DIMM, NVMe and GPU temperatures through WMI. */
+function sensorCategory(name: string): keyof Omit<WmiTemperatureReport, never> | undefined {
+  if (/dimm|memory/i.test(name)) return "ramCelsius";
+  if (/storage|nvme|ssd|drive|hdd/i.test(name)) return "ssdCelsius";
+  if (/gpu/i.test(name)) return "gpuCelsius";
+  if (/cpu package|cpu temperature|core \((?:max|average)|ccd|tctl|package/i.test(name))
+    return "cpuCelsius";
+  return undefined;
+}
+
 export function parseWmiTemperatureReport(json: string): WmiTemperatureReport {
   let parsed: unknown;
   try {
@@ -74,13 +91,27 @@ export function parseWmiTemperatureReport(json: string): WmiTemperatureReport {
     return EMPTY_WMI_REPORT;
   }
   if (!parsed || typeof parsed !== "object") return EMPTY_WMI_REPORT;
-  const report = parsed as { zones?: unknown; disks?: unknown };
+  const report = parsed as { zones?: unknown; disks?: unknown; sensors?: unknown };
   const zones: ThermalZoneEntry[] = Array.isArray(report.zones)
     ? (report.zones as ThermalZoneEntry[])
     : [];
   const disks: StorageEntry[] = Array.isArray(report.disks) ? (report.disks as StorageEntry[]) : [];
-  let cpu: number | null = null;
-  let ram: number | null = null;
+  const sensors: HardwareSensorEntry[] = Array.isArray(report.sensors)
+    ? (report.sensors as HardwareSensorEntry[])
+    : [];
+  const hottest = (
+    current: number | null,
+    value: number | null,
+  ): number | null => (value === null ? current : current === null ? value : Math.max(current, value));
+  const collected = { ...EMPTY_WMI_REPORT } as Record<string, number | null>;
+  for (const sensor of sensors) {
+    if (typeof sensor?.name !== "string") continue;
+    const category = sensorCategory(sensor.name);
+    if (!category || typeof sensor.celsius !== "number") continue;
+    collected[category] = hottest(collected[category] ?? null, plausibleCelsius(sensor.celsius));
+  }
+  let cpu: number | null = collected.cpuCelsius ?? null;
+  let ram: number | null = collected.ramCelsius ?? null;
   for (const zone of zones) {
     if (typeof zone?.celsius !== "number") continue;
     const celsius = plausibleCelsius(zone.celsius);
@@ -91,13 +122,18 @@ export function parseWmiTemperatureReport(json: string): WmiTemperatureReport {
       cpu = cpu === null ? celsius : Math.max(cpu, celsius);
     }
   }
-  let ssd: number | null = null;
+  let ssd: number | null = collected.ssdCelsius ?? null;
   for (const disk of disks) {
     if (typeof disk?.celsius !== "number") continue;
     const celsius = plausibleCelsius(disk.celsius);
     if (celsius !== null) ssd = ssd === null ? celsius : Math.max(ssd, celsius);
   }
-  return { cpuCelsius: cpu, ramCelsius: ram, ssdCelsius: ssd };
+  return {
+    gpuCelsius: collected.gpuCelsius ?? null,
+    cpuCelsius: cpu,
+    ramCelsius: ram,
+    ssdCelsius: ssd,
+  };
 }
 
 // Compile once per sampler. Each newline on stdin produces one JSON report.
@@ -110,7 +146,14 @@ while ($null -ne [Console]::ReadLine()) {
     $disks = @(Get-PhysicalDisk | Get-StorageReliabilityCounter | ForEach-Object {
         [pscustomobject]@{ device = $_.DeviceId; celsius = $_.Temperature }
     })
-    [Console]::WriteLine(@{ zones = $zones; disks = $disks } | ConvertTo-Json -Compress -Depth 4)
+    # ACPI is unsupported on many boards and the storage counters need elevation; a running
+    # LibreHardwareMonitor supplies CPU, DIMM, NVMe and GPU temperatures through its own WMI class.
+    $sensors = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor | Where-Object {
+        $_.SensorType -eq 'Temperature'
+    } | ForEach-Object {
+        [pscustomobject]@{ name = $_.Name; celsius = $_.Value }
+    })
+    [Console]::WriteLine(@{ zones = $zones; disks = $disks; sensors = $sensors } | ConvertTo-Json -Compress -Depth 4)
 }
 `;
 
@@ -222,7 +265,7 @@ export function readSystemTemperature(): SystemTemperatureSample {
   triggerGpuSample(now);
   triggerWmiSample(now);
   return {
-    gpuCelsius: gpuSample,
+    gpuCelsius: gpuSample ?? wmiSample?.gpuCelsius ?? null,
     cpuCelsius: wmiSample?.cpuCelsius ?? null,
     ramCelsius: wmiSample?.ramCelsius ?? null,
     ssdCelsius: wmiSample?.ssdCelsius ?? null,

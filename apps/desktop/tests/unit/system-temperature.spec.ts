@@ -28,7 +28,34 @@ test("WMI report separates CPU, memory and storage sensors", () => {
       disks: [{ device: "PhysicalDrive0", celsius: 39 }],
     }),
   );
-  expect(report).toEqual({ cpuCelsius: 55, ramCelsius: 42, ssdCelsius: 39 });
+  expect(report).toEqual({
+    gpuCelsius: null,
+    cpuCelsius: 55,
+    ramCelsius: 42,
+    ssdCelsius: 39,
+  });
+});
+
+test("LibreHardwareMonitor sensors feed CPU, DIMM, storage and GPU temperatures", () => {
+  const report = parseWmiTemperatureReport(
+    JSON.stringify({
+      zones: [],
+      disks: [],
+      sensors: [
+        { name: "CPU Package", celsius: 61 },
+        { name: "Core (Tctl)", celsius: 58 },
+        { name: "DIMM 1", celsius: 44.5 },
+        { name: "NVMe 1", celsius: 39 },
+        { name: "GPU Core", celsius: 52 },
+      ],
+    }),
+  );
+  expect(report).toEqual({
+    gpuCelsius: 52,
+    cpuCelsius: 61,
+    ramCelsius: 45,
+    ssdCelsius: 39,
+  });
 });
 
 test("WMI report drops implausible or missing sensors", () => {
@@ -37,15 +64,18 @@ test("WMI report drops implausible or missing sensors", () => {
       JSON.stringify({
         zones: [{ name: "\\_TZ.THM0", celsius: 300 }],
         disks: [{ device: "PhysicalDrive0", celsius: null }],
+        sensors: [{ name: "CPU Package", celsius: 500 }],
       }),
     ),
-  ).toEqual({ cpuCelsius: null, ramCelsius: null, ssdCelsius: null });
+  ).toEqual({ gpuCelsius: null, cpuCelsius: null, ramCelsius: null, ssdCelsius: null });
   expect(parseWmiTemperatureReport("not json")).toEqual({
+    gpuCelsius: null,
     cpuCelsius: null,
     ramCelsius: null,
     ssdCelsius: null,
   });
-  expect(parseWmiTemperatureReport(JSON.stringify({ zones: [], disks: [] }))).toEqual({
+  expect(parseWmiTemperatureReport(JSON.stringify({ zones: [], disks: [], sensors: [] }))).toEqual({
+    gpuCelsius: null,
     cpuCelsius: null,
     ramCelsius: null,
     ssdCelsius: null,
