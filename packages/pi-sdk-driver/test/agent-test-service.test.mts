@@ -7,7 +7,11 @@ import { createServer } from "node:net";
 import http from "node:http";
 import { AgentTestService } from "../dist/agent-test-service.js";
 import { assertAgentTestHealth } from "../dist/agent-test-service.js";
-import { agentTestAgentDir, agentTestServiceEnv } from "../dist/agent-test-service.js";
+import {
+  agentTestAgentDir,
+  agentTestRoot,
+  agentTestServiceEnv,
+} from "../dist/agent-test-service.js";
 
 await test("incompatible and stale health are distinct errors", () => {
   assert.throws(() => assertAgentTestHealth({ ok: true }), /несовместим/i);
@@ -108,5 +112,18 @@ await test("incompatible external service is rejected without spawning or stoppi
     assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/health`)).status, 200);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+await test("the Agent Test root is explicit rather than a machine-specific default", () => {
+  const previous = process.env.PI_GUI_SELF_CHECK_ROOT;
+  try {
+    delete process.env.PI_GUI_SELF_CHECK_ROOT;
+    assert.throws(() => agentTestRoot(), /PI_GUI_SELF_CHECK_ROOT/);
+    process.env.PI_GUI_SELF_CHECK_ROOT = "D:/fixtures/agent-test";
+    assert.equal(agentTestRoot(), path.resolve("D:/fixtures/agent-test"));
+  } finally {
+    if (previous === undefined) delete process.env.PI_GUI_SELF_CHECK_ROOT;
+    else process.env.PI_GUI_SELF_CHECK_ROOT = previous;
   }
 });

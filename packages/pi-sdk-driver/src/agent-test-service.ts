@@ -35,7 +35,12 @@ export function agentTestBaseUrl(): URL {
   return url;
 }
 export function agentTestRoot(): string {
-  return path.resolve(process.env.PI_GUI_SELF_CHECK_ROOT || "D:/Projects/AgentTestServices");
+  const configured = process.env.PI_GUI_SELF_CHECK_ROOT?.trim();
+  if (!configured)
+    throw Error(
+      "Agent Test is not configured. Set PI_GUI_SELF_CHECK_ROOT to the installed service directory.",
+    );
+  return path.resolve(configured);
 }
 
 /** Self-check runs keep their sessions under the service, never in the user's ~/.pi/agent. */

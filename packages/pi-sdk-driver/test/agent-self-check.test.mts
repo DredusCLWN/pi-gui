@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { agentSelfCheckTool } from "../dist/agent-self-check.js";
 import { createLocalOperationSafetyExtension } from "../dist/local-operation-safety.js";
+
+// The client needs an explicit service root even when a fixture URL is reachable.
+process.env.PI_GUI_SELF_CHECK_ROOT ??= join(tmpdir(), "pi-agent-test-unit");
 
 type ReceivedRequest = {
   connection: { modelId: string; baseUrl: string; apiKey: string; contextWindow: number };

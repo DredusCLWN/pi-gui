@@ -2,6 +2,8 @@
 setlocal
 set "PI_GUI_LOCAL_ONLY=1"
 if /I "%~1"=="--full" set "PI_GUI_LOCAL_ONLY=0"
+rem Local convenience only: the driver requires an explicit Agent Test root.
+if not defined PI_GUI_SELF_CHECK_ROOT if exist "D:\Projects\AgentTestServices\server.js" set "PI_GUI_SELF_CHECK_ROOT=D:\Projects\AgentTestServices"
 set "PI_GUI_ROOT=%~dp0"
 set "PI_GUI_DESKTOP=%PI_GUI_ROOT%apps\desktop"
 set "PI_GUI_ELECTRON=%PI_GUI_ROOT%node_modules\electron\dist\electron.exe"
