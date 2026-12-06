@@ -58,6 +58,9 @@ interface SettingsViewProps {
   readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
   readonly uiScalePercent: number;
   readonly onSetUiScalePercent: (percent: number) => void;
+  /** Global auto-compaction threshold (% of the context window); undefined follows pi's settings. */
+  readonly autoCompactThresholdPercent: number | undefined;
+  readonly onSetAutoCompactThresholdPercent: (percent: number | null) => void;
   readonly themeMode: ThemeMode;
   readonly themePresetId: ThemePresetId;
   readonly enableTransparency: boolean;
@@ -96,6 +99,8 @@ export function SettingsView({
   onSetIntegratedTerminalShell,
   uiScalePercent,
   onSetUiScalePercent,
+  autoCompactThresholdPercent,
+  onSetAutoCompactThresholdPercent,
   themeMode,
   themePresetId,
   enableTransparency,
@@ -156,6 +161,8 @@ export function SettingsView({
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
               onToggleSkillCommands={onToggleSkillCommands}
+              autoCompactThresholdPercent={autoCompactThresholdPercent}
+              onSetAutoCompactThresholdPercent={onSetAutoCompactThresholdPercent}
             />
           ) : null}
 

@@ -103,7 +103,10 @@ await test("project checks use declared scripts and file assertions inspect actu
 await test("a successful check names its call ID so checklist evidence is not invented", async () => {
   const { projectVerificationExtension } = await import("../dist/project-verification.js");
   const root = await mkdtemp(join(tmpdir(), "pi-verify-id-"));
-  await writeFile(join(root, "package.json"), JSON.stringify({ scripts: { test: "node -e \"process.exit(0)\"" } }));
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ scripts: { test: 'node -e "process.exit(0)"' } }),
+  );
   await writeFile(join(root, "artifact.txt"), "export {}");
   let tool: ToolDefinition | undefined;
   await projectVerificationExtension(root)({

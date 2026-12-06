@@ -70,6 +70,7 @@ import {
   type WorkspaceRecord,
   type WorkspaceSessionTarget,
   clampUiScalePercent,
+  clampAutoCompactThresholdPercent,
   isThemeMode,
   isThemePresetId,
   type CreateScheduledTaskInput,
@@ -1569,6 +1570,26 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  async setAutoCompactThresholdPercent(percent: number | null): Promise<DesktopAppState> {
+    await this.initialize();
+    const autoCompactThresholdPercent =
+      percent === null ? undefined : clampAutoCompactThresholdPercent(percent);
+    if (this.state.autoCompactThresholdPercent === autoCompactThresholdPercent) {
+      return structuredClone(this.state);
+    }
+    this.state = {
+      ...this.state,
+      autoCompactThresholdPercent,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.persistUiState();
+    // The patched settings getters read this live, so every open session's
+    // compaction trigger and context meter follow the new threshold.
+    this.driver.setAutoCompactThresholdPercent(autoCompactThresholdPercent);
+    return this.emit();
+  }
+
   async setThemeMode(requestedMode: ThemeMode): Promise<DesktopAppState> {
     await this.initialize();
     if (!isThemeMode(requestedMode)) {
@@ -2253,6 +2274,9 @@ export class DesktopAppStore {
       this.emit();
       return;
     }
+    // The restored threshold must reach the driver before any session opens;
+    // sessions patch their settings managers at open and read it live.
+    this.driver.setAutoCompactThresholdPercent(this.state.autoCompactThresholdPercent);
     try {
       const skippedSavedAttachments = await this.validatePersistedAttachments();
       if (skippedSavedAttachments > 0) {
@@ -2429,6 +2453,7 @@ export class DesktopAppStore {
       enableTransparency: persisted.enableTransparency ?? false,
       uiScalePercent: persisted.uiScalePercent ?? this.state.uiScalePercent,
       textColor: persisted.textColor,
+      autoCompactThresholdPercent: persisted.autoCompactThresholdPercent,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
 
@@ -4487,6 +4512,7 @@ export class DesktopAppStore {
       enableTransparency: this.state.enableTransparency,
       uiScalePercent: this.state.uiScalePercent,
       textColor: this.state.textColor,
+      autoCompactThresholdPercent: this.state.autoCompactThresholdPercent,
       orchestrationChildren: orchestration.toPersistedOrchestrationChildren(
         this.state.orchestrationChildren,
       ),

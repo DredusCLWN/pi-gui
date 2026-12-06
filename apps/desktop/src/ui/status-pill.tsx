@@ -19,11 +19,7 @@ export function StatusPill({
   readonly testId?: string;
   readonly children: ReactNode;
 }) {
-  const className = [
-    "status-pill",
-    `status-pill--${tone}`,
-    pulse ? "status-pill--pulse" : "",
-  ]
+  const className = ["status-pill", `status-pill--${tone}`, pulse ? "status-pill--pulse" : ""]
     .filter(Boolean)
     .join(" ");
   return (

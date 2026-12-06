@@ -58,9 +58,7 @@ function verificationKey(
   return { key: normalized.slice(0, 200), label: normalized.slice(0, 140) };
 }
 
-function lastAssistantText(
-  branch: readonly { type?: string; message?: unknown }[],
-): string {
+function lastAssistantText(branch: readonly { type?: string; message?: unknown }[]): string {
   for (let index = branch.length - 1; index >= 0; index -= 1) {
     const entry = branch[index];
     const message = entry?.message as { role?: string } | undefined;

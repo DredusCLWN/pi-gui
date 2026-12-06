@@ -64,7 +64,11 @@ export function ProjectGroupsSection({
   const restoreHeaderFocus = useCallback(() => headerRef.current?.focus(), []);
   // ZCode-style collapse: folded shows only the header; expanded shows up to the
   // preview limit with a "Show N more" expander for the rest.
-  const preview = threadHistoryPreview(threads, historyFullyExpanded, PROJECT_HISTORY_PREVIEW_LIMIT);
+  const preview = threadHistoryPreview(
+    threads,
+    historyFullyExpanded,
+    PROJECT_HISTORY_PREVIEW_LIMIT,
+  );
   const newest = threads[0]?.session;
   const runningCount = countRunningThreads(threads);
   return (

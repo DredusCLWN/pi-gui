@@ -6,6 +6,7 @@ import {
   localResourceOptions,
 } from "./local-only.js";
 import { localOverflowCompactionExtension } from "./local-context-budget.js";
+import { patchAutoCompactSettings } from "./auto-compact-threshold.js";
 import { unparsedToolCallExtension } from "./unparsed-tool-call.js";
 import { contextDiagnosticsExtension } from "./context-diagnostics.js";
 import { strataRecoveryExtension } from "./local-autonomy.js";
@@ -382,6 +383,7 @@ export class SessionSupervisor {
   private readonly catalogs: SessionFileCatalogStorage;
   private readonly modelRamGuard: LocalRamGuardOptions | undefined;
   private readonly ramGuardSessions = new WeakSet<AgentSession>();
+  private autoCompactThresholdPercent: number | undefined;
   private readonly permissionOptions: AgentPermissionOptions;
   private readonly lifecycleAudit: LifecycleAudit | undefined;
   private readonly skillUsage: SkillUsageTracker | undefined;
@@ -1751,6 +1753,16 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
+  /**
+   * App-global auto-compaction threshold as a percentage of the context
+   * window. `undefined` follows pi's own compaction settings. Applies live:
+   * every session's settings manager reads this value at each check.
+   */
+  setAutoCompactThresholdPercent(percent: number | undefined): void {
+    this.autoCompactThresholdPercent =
+      typeof percent === "number" && Number.isFinite(percent) ? Math.round(percent) : undefined;
+  }
+
   async startAgentSelfCheck(
     sessionRef: SessionRef,
     input: { action: "run" | "baseline" | "red" | "verify"; changeId?: string } = { action: "run" },
@@ -2427,6 +2439,10 @@ export class SessionSupervisor {
         },
       );
     }
+    // The app-global compaction threshold shadows pi's settings for this
+    // session; the patched getter reads the live value, so no re-apply is
+    // needed when the threshold changes later.
+    patchAutoCompactSettings(session.settingsManager, () => this.autoCompactThresholdPercent);
     // The old session's agent_settled will not reach this record any more.
     record.runAwaitingSettle = session.isStreaming;
     record.stopBeforeSettle = false;

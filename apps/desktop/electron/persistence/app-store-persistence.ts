@@ -14,6 +14,7 @@ import type {
 } from "../../contracts/desktop-state";
 import {
   clampUiScalePercent,
+  clampAutoCompactThresholdPercent,
   isThemeMode,
   isThemePresetId,
   isThreadGrouping,
@@ -29,7 +30,7 @@ import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../c
 
 export interface PersistedUiState {
   readonly version?:
-    2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19;
+    2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
   readonly taskWorkbenchTemplatesBySession?: Record<string, TaskWorkbenchTemplate>;
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
@@ -66,6 +67,8 @@ export interface PersistedUiState {
   readonly themePresetId?: ThemePresetId;
   /** Text-colour override (`#rrggbb`); absent follows the theme preset. */
   readonly textColor?: string;
+  /** Global auto-compaction threshold in percent of the context window; absent follows pi's own settings. */
+  readonly autoCompactThresholdPercent?: number;
   readonly orchestrationChildren?: readonly OrchestrationChildThread[];
 }
 
@@ -155,6 +158,11 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     themeMode: toThemeMode(candidate.themeMode),
     themePresetId: toThemePresetId(candidate.themePresetId),
     textColor: isTextColor(candidate.textColor) ? candidate.textColor : undefined,
+    autoCompactThresholdPercent:
+      typeof candidate.autoCompactThresholdPercent === "number" &&
+      Number.isFinite(candidate.autoCompactThresholdPercent)
+        ? clampAutoCompactThresholdPercent(candidate.autoCompactThresholdPercent)
+        : undefined,
     orchestrationChildren: toPersistedOrchestrationChildren(candidate.orchestrationChildren),
     composerAttachmentsBySession: toObjectArrayRecord(candidate.composerAttachmentsBySession),
     transcripts: toObjectArrayRecord(candidate.transcripts),
@@ -168,7 +176,7 @@ export async function writePersistedUiState(
   const serialized = `${JSON.stringify(
     {
       ...payload,
-      version: 19,
+      version: 20,
     } satisfies PersistedUiState,
     null,
     2,
@@ -177,7 +185,7 @@ export async function writePersistedUiState(
   await writeFileAtomicQueued(uiStateFilePath, serialized, decodePersistedUiState, {
     preserveExistingAs: (validated) => {
       const existing = validated as LegacyPersistedUiState;
-      if (existing.version === 19) return undefined;
+      if (existing.version === 20) return undefined;
       return join(
         dirname(uiStateFilePath),
         `${basename(uiStateFilePath, ".json")}.pre-workbench-v${existing.version ?? "legacy"}.${randomUUID()}.json`,
@@ -252,6 +260,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "themeMode",
       "themePresetId",
       "textColor",
+      "autoCompactThresholdPercent",
       "orchestrationChildren",
       "composerAttachmentsBySession",
       "transcripts",
@@ -309,6 +318,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "themePresetId", isThemePresetId);
   optional(root, "uiScalePercent", (v) => typeof v === "number" && Number.isFinite(v));
   optional(root, "textColor", isTextColor);
+  optional(root, "autoCompactThresholdPercent", (v) => typeof v === "number" && Number.isFinite(v));
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
   optional(root, "agentPermissionMode", (v) => v === "ask" || v === "auto" || v === "full");
   if (root.notificationPreferences !== undefined) {
@@ -567,7 +577,7 @@ function toAppView(value: unknown): AppView | undefined {
 }
 
 function toPersistedVersion(value: unknown): NonNullable<PersistedUiState["version"]> | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 2 && value <= 19
+  return typeof value === "number" && Number.isInteger(value) && value >= 2 && value <= 20
     ? (value as NonNullable<PersistedUiState["version"]>)
     : undefined;
 }

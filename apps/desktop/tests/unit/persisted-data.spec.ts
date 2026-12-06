@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  decodePersistedUiState,
   readPersistedUiState,
   writePersistedUiState,
 } from "../../electron/persistence/app-store-persistence";
@@ -60,7 +61,7 @@ test("reads v15 ui-state without lastInteractedAt and writes v18", async () => {
     version: number;
     lastInteractedAtBySession: Record<string, string>;
   };
-  expect(written.version).toBe(19);
+  expect(written.version).toBe(20);
   expect(written.lastInteractedAtBySession).toEqual({ "ws:sess": "2026-09-21T12:00:00.000Z" });
 });
 
@@ -78,7 +79,7 @@ test("reads v16 ui-state without threadGrouping and writes the saved choice as v
     version: number;
     threadGrouping: string;
   };
-  expect(written.version).toBe(19);
+  expect(written.version).toBe(20);
   expect(written.threadGrouping).toBe("workspace");
 });
 
@@ -95,6 +96,25 @@ test("extension flag defaults and per-thread flags round-trip through ui-state",
   expect(decoded.extensionFlagsBySession).toEqual({ "ws:sess": { plan: true } });
 });
 
+test("auto-compaction threshold round-trips and clamps into the 50-95 band", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ui-state-autocompact-")), "ui-state.json");
+  await writePersistedUiState(path, { autoCompactThresholdPercent: 75 });
+  expect((await readPersistedUiState(path)).autoCompactThresholdPercent).toBe(75);
+
+  expect(
+    decodePersistedUiState({ version: 20, autoCompactThresholdPercent: 10 })
+      .autoCompactThresholdPercent,
+  ).toBe(50);
+  expect(
+    decodePersistedUiState({ version: 20, autoCompactThresholdPercent: 99 })
+      .autoCompactThresholdPercent,
+  ).toBe(95);
+  expect(() =>
+    decodePersistedUiState({ version: 20, autoCompactThresholdPercent: "loud" }),
+  ).toThrow(/Invalid ui-state field autoCompactThresholdPercent/);
+  expect(decodePersistedUiState({ version: 20 }).autoCompactThresholdPercent).toBeUndefined();
+});
+
 test("reads ui-state without folded folders and writes the collapsed ids", async () => {
   const path = join(await mkdtemp(join(tmpdir(), "ui-state-collapsed-")), "ui-state.json");
   await writeFile(path, JSON.stringify({ version: 15, composerDraft: "kept" }));
@@ -104,7 +124,7 @@ test("reads ui-state without folded folders and writes the collapsed ids", async
     version: number;
     collapsedWorkspaceIds: readonly string[];
   };
-  expect(written.version).toBe(19);
+  expect(written.version).toBe(20);
   expect(written.collapsedWorkspaceIds).toEqual(["alpha"]);
   expect((await readPersistedUiState(path)).collapsedWorkspaceIds).toEqual(["alpha"]);
 });

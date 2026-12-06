@@ -19,7 +19,14 @@ const days: UsageDayEntry[] = [
 ];
 
 test("automated models are recognised by name, not only by exact spelling", () => {
-  for (const name of ["infrastructure-fixture", "Infrastructure-Fixture", "probe", "PROBE", "unknown", ""])
+  for (const name of [
+    "infrastructure-fixture",
+    "Infrastructure-Fixture",
+    "probe",
+    "PROBE",
+    "unknown",
+    "",
+  ])
     expect(isAutomatedModel(name)).toBe(true);
   for (const name of ["strata", "inkling-2-mini-gsq-rco-iq3_s", "qwen3.8-27b"])
     expect(isAutomatedModel(name)).toBe(false);

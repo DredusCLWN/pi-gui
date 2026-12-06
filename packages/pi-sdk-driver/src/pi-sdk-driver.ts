@@ -55,6 +55,11 @@ export class PiSdkDriver implements SessionDriver {
     this.runtimeSupervisor = new RuntimeSupervisor({ ...options, ...deps });
   }
 
+  /** App-global auto-compaction threshold (% of the context window); `undefined` follows pi's own settings. */
+  setAutoCompactThresholdPercent(percent: number | undefined): void {
+    this.supervisor.setAutoCompactThresholdPercent(percent);
+  }
+
   createSession(workspace: WorkspaceRef, options?: CreateSessionOptions): Promise<SessionSnapshot> {
     return this.supervisor.createSession(workspace, options);
   }

@@ -44,7 +44,11 @@ export function shellFailureClass(text: string, infrastructure: boolean): string
     )
   )
     return "missing-path";
-  if (/is not a valid regular expression|Недопустимая обратная косая|регулярным выражением/i.test(text))
+  if (
+    /is not a valid regular expression|Недопустимая обратная косая|регулярным выражением/i.test(
+      text,
+    )
+  )
     return "regex";
   if (
     /not recognized as the name of a cmdlet|не является именем командлета|CommandNotFoundException/i.test(

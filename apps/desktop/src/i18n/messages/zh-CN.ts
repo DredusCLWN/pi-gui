@@ -174,6 +174,12 @@ export const zhCN: Partial<Messages> = {
   "settings.general.skillCommands.title": "技能斜杠命令",
   "settings.general.skillCommands.description": "在输入框中把每个技能作为斜杠命令提供。",
   "settings.general.skillCommands.label": "启用技能斜杠命令",
+  "settings.general.autoCompact.title": "自动压缩阈值",
+  "settings.general.autoCompact.description":
+    "对话占用模型上下文窗口达到该比例时自动压缩。应用于所有会话；上下文指示器会显示换算后的百分比。",
+  "settings.general.autoCompact.label": "自动压缩阈值",
+  "settings.general.autoCompact.reset": "跟随 Pi 默认",
+  "settings.general.autoCompact.default": "Pi 默认",
   "settings.general.groupTerminal": "终端",
   "settings.general.shell.title": "Shell",
   "settings.general.shell.description": "内置终端启动所用的 shell。留空则使用登录 shell。",

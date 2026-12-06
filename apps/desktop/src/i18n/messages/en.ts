@@ -254,6 +254,12 @@ export const en = {
   "settings.general.skillCommands.description":
     "Offer each skill as a slash command in the composer.",
   "settings.general.skillCommands.label": "Enable skill slash commands",
+  "settings.general.autoCompact.title": "Automatic compaction threshold",
+  "settings.general.autoCompact.description":
+    "Compact the conversation automatically once it uses this share of the model's context window. Applies to every session; the context meter shows the resulting percentage.",
+  "settings.general.autoCompact.label": "Automatic compaction threshold",
+  "settings.general.autoCompact.reset": "Follow Pi default",
+  "settings.general.autoCompact.default": "Pi default",
   "settings.general.groupTerminal": "Terminal",
   "settings.general.shell.title": "Shell",
   "settings.general.shell.description":

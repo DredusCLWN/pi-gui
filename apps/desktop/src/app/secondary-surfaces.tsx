@@ -359,6 +359,12 @@ export function SecondarySurfaces({
     });
   };
 
+  const handleSetAutoCompactThresholdPercent = (percent: number | null) => {
+    void saveSetting(() => api.setAutoCompactThresholdPercent(percent)).catch((error: unknown) => {
+      console.error("[renderer] setAutoCompactThresholdPercent failed", error);
+    });
+  };
+
   const customizeTab = activeView === "settings" ? undefined : activeView;
   const customizeWorkspace = customizeTab === "extensions" ? extensionsWorkspace : skillsWorkspace;
   const workspacePicker = (
@@ -465,6 +471,8 @@ export function SecondarySurfaces({
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
           uiScalePercent={snapshot.uiScalePercent}
           onSetUiScalePercent={handleSetUiScalePercent}
+          autoCompactThresholdPercent={snapshot.autoCompactThresholdPercent}
+          onSetAutoCompactThresholdPercent={handleSetAutoCompactThresholdPercent}
           themeMode={snapshot.themeMode}
           themePresetId={snapshot.themePresetId}
           enableTransparency={snapshot.enableTransparency}

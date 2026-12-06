@@ -43,7 +43,7 @@ const failedPlaywright = {
   content: [],
 };
 
-test("verification commands are recognised without catching exploratory misses", () => {
+await test("verification commands are recognised without catching exploratory misses", () => {
   for (const command of [
     "pnpm exec playwright test tests/core/chat-progress.spec.ts",
     "pnpm run build",
@@ -60,8 +60,10 @@ test("verification commands are recognised without catching exploratory misses",
   ]);
 });
 
-test("a failed check hidden behind a green unit run forces one more request", async () => {
-  const h = await setup(assistantText("Все 519 unit-тестов прошли (3 пропущены). Пересобираю бандл."));
+await test("a failed check hidden behind a green unit run forces one more request", async () => {
+  const h = await setup(
+    assistantText("Все 519 unit-тестов прошли (3 пропущены). Пересобираю бандл."),
+  );
   h.result(failedPlaywright);
   const settled = h.settle();
   assert.equal(settled?.continue, true);
@@ -69,20 +71,22 @@ test("a failed check hidden behind a green unit run forces one more request", as
   assert.match(settled?.entries?.[0]?.content ?? "", /chat-progress/);
 });
 
-test("a final report that admits the failure needs no nudge", async () => {
-  const h = await setup(assistantText("2 core specs failed: chat-progress и queued-messages; фикс не готов."));
+await test("a final report that admits the failure needs no nudge", async () => {
+  const h = await setup(
+    assistantText("2 core specs failed: chat-progress и queued-messages; фикс не готов."),
+  );
   h.result(failedPlaywright);
   assert.equal(h.settle(), undefined);
 });
 
-test("a successful rerun clears the failure", async () => {
+await test("a successful rerun clears the failure", async () => {
   const h = await setup(assistantText("Test run complete."));
   h.result(failedPlaywright);
   h.result({ ...failedPlaywright, isError: false });
   assert.equal(h.settle(), undefined);
 });
 
-test("non-verification failures and aborted runs do not trigger the ledger", async () => {
+await test("non-verification failures and aborted runs do not trigger the ledger", async () => {
   const h = await setup(assistantText("All good."));
   h.result({ toolName: "bash", input: { command: "notacommand" }, isError: true, content: [] });
   assert.equal(h.settle(), undefined);
@@ -90,7 +94,7 @@ test("non-verification failures and aborted runs do not trigger the ledger", asy
   assert.equal(h.settle("aborted"), undefined);
 });
 
-test("the ledger nudges once per run and resets with the next run", async () => {
+await test("the ledger nudges once per run and resets with the next run", async () => {
   const h = await setup(assistantText("Готово."));
   h.result(failedPlaywright);
   assert.equal(h.settle()?.continue, true);

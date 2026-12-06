@@ -163,7 +163,9 @@ export function UsageStatsView() {
   const refresh = useCallback(() => {
     const pi = window.piApp;
     if (!pi) return;
-    pi.readUsageStats().then(setSnapshot).catch(() => setFailed(true));
+    pi.readUsageStats()
+      .then(setSnapshot)
+      .catch(() => setFailed(true));
   }, []);
 
   useEffect(() => {
@@ -219,9 +221,7 @@ export function UsageStatsView() {
       chartModelTotals.set(m.model, (chartModelTotals.get(m.model) ?? 0) + m.tokens);
     }
   }
-  const orderedModels = [...chartModelTotals.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([m]) => m);
+  const orderedModels = [...chartModelTotals.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m);
 
   const valueTotal = useCountUp(totalTokens);
   const valuePeak = useCountUp(peakDaily);
@@ -248,7 +248,11 @@ export function UsageStatsView() {
   return (
     <div className="usage-stats" onMouseLeave={() => setTooltip(undefined)}>
       <div className="usage-stats__tabs" role="tablist" aria-label={t("usage.title")}>
-        <button className="usage-stats__tab usage-stats__tab--active" role="tab" aria-selected="true">
+        <button
+          className="usage-stats__tab usage-stats__tab--active"
+          role="tab"
+          aria-selected="true"
+        >
           {t("usage.tab.app")}
         </button>
         <button
@@ -278,7 +282,9 @@ export function UsageStatsView() {
           hint={t("usage.tooltip.peak")}
           tooltip={{
             title: formatTokens(peakDaily),
-            lines: [snapshot ? peakDayDateLabel(snapshot) ?? t("usage.noData") : t("usage.noData")],
+            lines: [
+              snapshot ? (peakDayDateLabel(snapshot) ?? t("usage.noData")) : t("usage.noData"),
+            ],
           }}
           onTooltip={setTooltip}
         />
@@ -320,7 +326,13 @@ export function UsageStatsView() {
                 className={`usage-stats__seg-btn ${mode === m ? "usage-stats__seg-btn--active" : ""}`}
                 onClick={() => setMode(m)}
               >
-                {t(m === "days" ? "usage.tab.days" : m === "weeks" ? "usage.tab.weeks" : "usage.tab.cumulative")}
+                {t(
+                  m === "days"
+                    ? "usage.tab.days"
+                    : m === "weeks"
+                      ? "usage.tab.weeks"
+                      : "usage.tab.cumulative",
+                )}
               </button>
             ))}
           </div>
@@ -342,21 +354,30 @@ export function UsageStatsView() {
                       cell.tokens === 0
                         ? "var(--usage-cell-empty, #2b2b2e)"
                         : `color-mix(in srgb, var(--usage-cell) ${Math.max(14, Math.round(cell.intensity * 100))}%, var(--surface))`,
-                    boxShadow: cell.tokens > 0 ? "inset 0 0 0 1px rgba(255,255,255,0.06)" : undefined,
+                    boxShadow:
+                      cell.tokens > 0 ? "inset 0 0 0 1px rgba(255,255,255,0.06)" : undefined,
                   }}
                   aria-label={`${cell.date}: ${formatTokens(cell.tokens)}`}
                   onMouseEnter={(e) => {
                     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    setTooltip(tooltipFromRect(rect, dateLabel(cell.date), [`${formatTokens(cell.tokens)} ${t("usage.tooltip.tokens").toLowerCase()}`]));
+                    setTooltip(
+                      tooltipFromRect(rect, dateLabel(cell.date), [
+                        `${formatTokens(cell.tokens)} ${t("usage.tooltip.tokens").toLowerCase()}`,
+                      ]),
+                    );
                   }}
                   onMouseLeave={() => setTooltip(undefined)}
                 />
               ))}
             </div>
             <div className="usage-stats__heatmap-axis">
-              {buildWeeks(days).slice(0, 22).map((w) => (
-                <span key={w.label} className="usage-stats__heatmap-label">{w.label}</span>
-              ))}
+              {buildWeeks(days)
+                .slice(0, 22)
+                .map((w) => (
+                  <span key={w.label} className="usage-stats__heatmap-label">
+                    {w.label}
+                  </span>
+                ))}
             </div>
           </div>
         )}
@@ -382,7 +403,11 @@ export function UsageStatsView() {
 
         <h3 className="usage-stats__chart-title">{t("usage.chartTitle")}</h3>
 
-        <div className="usage-stats__chart" role="img" aria-label={`${t("usage.chartTitle")}, ${t("usage.period")}`}>
+        <div
+          className="usage-stats__chart"
+          role="img"
+          aria-label={`${t("usage.chartTitle")}, ${t("usage.period")}`}
+        >
           {chartPoints.length === 0 ? (
             <p className="usage-stats__empty">{t("usage.noData")}</p>
           ) : (
@@ -390,12 +415,19 @@ export function UsageStatsView() {
               <div className="usage-stats__legend">
                 {orderedModels.map((model) => (
                   <span key={model} className="usage-stats__legend-item">
-                    <span className="usage-stats__legend-dot" style={{ background: modelColor(model) }} />
+                    <span
+                      className="usage-stats__legend-dot"
+                      style={{ background: modelColor(model) }}
+                    />
                     {model}
                   </span>
                 ))}
               </div>
-              <svg viewBox={`0 0 ${width} ${height}`} className="usage-stats__chart-svg" role="presentation">
+              <svg
+                viewBox={`0 0 ${width} ${height}`}
+                className="usage-stats__chart-svg"
+                role="presentation"
+              >
                 <defs>
                   {orderedModels.map((model, i) => (
                     <linearGradient key={model} id={`u-area-${i}`} x1="0" y1="0" x2="0" y2="1">
@@ -417,16 +449,28 @@ export function UsageStatsView() {
                   />
                 ))}
                 {chartPoints.map((p, i) => {
-                  const x = chartPoints.length === 1 ? padLeft + innerWidth / 2 : padLeft + (i / (chartPoints.length - 1)) * innerWidth;
+                  const x =
+                    chartPoints.length === 1
+                      ? padLeft + innerWidth / 2
+                      : padLeft + (i / (chartPoints.length - 1)) * innerWidth;
                   return (
-                    <text key={p.date} x={x} y={height - 6} textAnchor="middle" className="usage-stats__tick">
+                    <text
+                      key={p.date}
+                      x={x}
+                      y={height - 6}
+                      textAnchor="middle"
+                      className="usage-stats__tick"
+                    >
                       {dateLabel(p.date)}
                     </text>
                   );
                 })}
                 {series.map((s, i) => {
                   const points = s.values.map((v, j) => {
-                    const x = chartPoints.length === 1 ? padLeft + innerWidth / 2 : padLeft + (j / (chartPoints.length - 1)) * innerWidth;
+                    const x =
+                      chartPoints.length === 1
+                        ? padLeft + innerWidth / 2
+                        : padLeft + (j / (chartPoints.length - 1)) * innerWidth;
                     const y = padTop + innerHeight - (v / maxSeries) * innerHeight;
                     return { x, y };
                   });
@@ -435,7 +479,10 @@ export function UsageStatsView() {
                   const first = points[0];
                   const areaPath = `${path} L${last?.x ?? padLeft} ${padTop + innerHeight} L${first?.x ?? padLeft} ${padTop + innerHeight} Z`;
                   return (
-                    <g key={s.model} style={{ opacity: chartReady ? 1 : 0, transition: "opacity 450ms ease" }}>
+                    <g
+                      key={s.model}
+                      style={{ opacity: chartReady ? 1 : 0, transition: "opacity 450ms ease" }}
+                    >
                       <path d={areaPath} fill={`url(#u-area-${i})`} />
                       <path
                         d={path}
@@ -459,7 +506,13 @@ export function UsageStatsView() {
                             const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
                             const p2 = chartPoints[j];
                             if (!p2) return;
-                            setTooltip(tooltipFromRect(rect, dateLabel(p2.date), p2.byModel.map((m) => `${m.model}: ${formatTokens(m.tokens)}`)));
+                            setTooltip(
+                              tooltipFromRect(
+                                rect,
+                                dateLabel(p2.date),
+                                p2.byModel.map((m) => `${m.model}: ${formatTokens(m.tokens)}`),
+                              ),
+                            );
                           }}
                           onMouseLeave={() => setTooltip(undefined)}
                         />
@@ -486,24 +539,28 @@ export function UsageStatsView() {
         <span>{t("usage.scopeHint")}</span>
       </div>
 
-      {tooltip ? createPortal(
-        <div
-          className="usage-stats__popover"
-          style={{
-            position: "fixed",
-            left: tooltip.x,
-            top: tooltip.y,
-            transform: tooltip.below ? "translate(-50%, 0)" : "translate(-50%, -100%)",
-          }}
-          role="tooltip"
-        >
-          <p className="usage-stats__popover-title">{tooltip.title}</p>
-          {tooltip.lines.map((l, i) => (
-            <p key={i} className="usage-stats__popover-line">{l}</p>
-          ))}
-        </div>,
-        document.body,
-      ) : null}
+      {tooltip
+        ? createPortal(
+            <div
+              className="usage-stats__popover"
+              style={{
+                position: "fixed",
+                left: tooltip.x,
+                top: tooltip.y,
+                transform: tooltip.below ? "translate(-50%, 0)" : "translate(-50%, -100%)",
+              }}
+              role="tooltip"
+            >
+              <p className="usage-stats__popover-title">{tooltip.title}</p>
+              {tooltip.lines.map((l, i) => (
+                <p key={i} className="usage-stats__popover-line">
+                  {l}
+                </p>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

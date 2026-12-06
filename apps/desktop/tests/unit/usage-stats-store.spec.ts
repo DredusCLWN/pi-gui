@@ -232,7 +232,7 @@ test("a store saved in the former delta format is rebuilt from session files", a
   const store = new UsageStatsStore(statsPath, root);
   await store.sync();
   expect((await store.getSnapshot()).days).toEqual(expectedDays);
-  expect(JSON.parse(await readFile(statsPath, "utf8")).version).toBe(3);
+  expect((JSON.parse(await readFile(statsPath, "utf8")) as { version: number }).version).toBe(3);
 });
 
 test("a store saved before automated chats were excluded is read again, keeping deleted chats", async () => {
@@ -272,5 +272,5 @@ test("a store saved before automated chats were excluded is read again, keeping 
     expectedDays[2],
   ]);
   expect(snapshot.sessionCount).toBe(3);
-  expect(JSON.parse(await readFile(statsPath, "utf8")).version).toBe(3);
+  expect((JSON.parse(await readFile(statsPath, "utf8")) as { version: number }).version).toBe(3);
 });

@@ -203,6 +203,7 @@ export const desktopIpc = {
   setEnableTransparency: "pi-gui:set-enable-transparency",
   setUiScalePercent: "pi-gui:set-ui-scale-percent",
   setTextColor: "pi-gui:set-text-color",
+  setAutoCompactThresholdPercent: "pi-gui:set-auto-compact-threshold-percent",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
   terminalCreateSession: "pi-gui:terminal-create-session",
   terminalSetActiveSession: "pi-gui:terminal-set-active-session",
@@ -894,6 +895,8 @@ export interface PiDesktopApi {
   setUiScalePercent(percent: number): Promise<DesktopAppState>;
   /** Overrides the text colour (`#rrggbb`); `null` follows the theme preset. */
   setTextColor(color: string | null): Promise<DesktopAppState>;
+  /** Sets the global auto-compaction threshold (50–95% of the context window); `null` follows pi's own settings. */
+  setAutoCompactThresholdPercent(percent: number | null): Promise<DesktopAppState>;
   setThemePresetId(presetId: ThemePresetId): Promise<DesktopAppState>;
   ensureTerminalPanel(
     workspaceId: string,

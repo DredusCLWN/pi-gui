@@ -62,10 +62,7 @@ assert.match(unknown.text, /Build serving this chat: unknown/);
 
 // `electron .` passes the app folder as argv[1]; the main module knows the real entry.
 const isFile = (file: string) => file.endsWith(".js");
-assert.equal(
-  pickDevEntry(".", "D:/app/out/main/index.js", isFile),
-  "D:/app/out/main/index.js",
-);
+assert.equal(pickDevEntry(".", "D:/app/out/main/index.js", isFile), "D:/app/out/main/index.js");
 assert.equal(pickDevEntry("main.js", undefined, isFile), path.resolve("main.js"));
 assert.equal(pickDevEntry(".", undefined, isFile), undefined);
 assert.equal(pickDevEntry(undefined, undefined, isFile), undefined);

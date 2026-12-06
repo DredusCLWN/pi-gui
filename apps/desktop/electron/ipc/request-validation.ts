@@ -30,6 +30,7 @@ import {
   type ThreadGrouping,
   type WorkspaceSessionTarget,
   clampUiScalePercent,
+  clampAutoCompactThresholdPercent,
   isThreadGrouping,
 } from "../../contracts/desktop-state";
 import { isTextColor } from "../../contracts/theme";
@@ -195,6 +196,18 @@ export function expectTextColor(value: unknown, name = "textColor"): string | nu
     throw new TypeError(`${name} must be a #rrggbb colour or null`);
   }
   return value;
+}
+
+/** `null` clears the threshold (follow pi's settings); otherwise an integer percent in the 50–95 band. */
+export function expectAutoCompactThresholdPercent(
+  value: unknown,
+  name = "autoCompactThresholdPercent",
+): number | null {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TypeError(`${name} must be a number or null`);
+  }
+  return clampAutoCompactThresholdPercent(value);
 }
 
 export function expectModelSettingsScopeMode(

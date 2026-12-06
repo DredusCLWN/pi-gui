@@ -78,7 +78,20 @@ export function dateLabel(date: string): string {
   const parts = date.split("-").map(Number);
   const m = parts[1] ?? 1;
   const d = parts[2] ?? 1;
-  const months = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+  const months = [
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "may",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "oct",
+    "nov",
+    "dec",
+  ];
   const month = months[m - 1] ?? "";
   return `${d} ${month}.`;
 }

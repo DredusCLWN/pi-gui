@@ -57,6 +57,7 @@ import {
   expectHostUiResponse,
   expectMcpServerScope,
   expectModelSettingsScopeMode,
+  expectAutoCompactThresholdPercent,
   expectNewMcpServerInput,
   expectNavigateSessionTreeOptions,
   expectNonEmptyString,
@@ -102,6 +103,7 @@ type StateOwner = Pick<
   | "setThemePresetId"
   | "setUiScalePercent"
   | "setTextColor"
+  | "setAutoCompactThresholdPercent"
 >;
 
 type WorkspaceOwner = Pick<
@@ -435,6 +437,11 @@ export function registerDesktopIpc({
     windows.windowForSender(event.sender);
     const color = expectTextColor(rawColor);
     return run(event, () => owners.state.setTextColor(color));
+  });
+  ipcMain.handle(desktopIpc.setAutoCompactThresholdPercent, (event, rawPercent: unknown) => {
+    windows.windowForSender(event.sender);
+    const percent = expectAutoCompactThresholdPercent(rawPercent);
+    return run(event, () => owners.state.setAutoCompactThresholdPercent(percent));
   });
   ipcMain.handle(desktopIpc.openExternal, (event, rawUrl: unknown) => {
     windows.windowForSender(event.sender);

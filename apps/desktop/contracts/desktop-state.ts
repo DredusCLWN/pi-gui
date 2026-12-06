@@ -68,6 +68,19 @@ export function clampUiScalePercent(value: number): number {
   if (!Number.isFinite(value)) return 100;
   return Math.min(UI_SCALE_MAX_PERCENT, Math.max(UI_SCALE_MIN_PERCENT, Math.round(value)));
 }
+
+export const AUTO_COMPACT_MIN_PERCENT = 50;
+export const AUTO_COMPACT_MAX_PERCENT = 95;
+
+/**
+ * Auto-compaction threshold in percent of the context window; keeps
+ * out-of-range values inside the supported 50–95% band so a session still
+ * keeps a usable working budget after compacting.
+ */
+export function clampAutoCompactThresholdPercent(value: number): number {
+  if (!Number.isFinite(value)) return 90;
+  return Math.min(AUTO_COMPACT_MAX_PERCENT, Math.max(AUTO_COMPACT_MIN_PERCENT, Math.round(value)));
+}
 export type ComposerDraftSyncSource =
   | "state"
   | "selection"
@@ -536,6 +549,11 @@ export interface DesktopAppState {
   readonly uiScalePercent: number;
   /** Text-colour override (`#rrggbb`); `undefined` follows the theme preset. */
   readonly textColor: string | undefined;
+  /**
+   * Global auto-compaction threshold in percent of the context window
+   * (50–95); `undefined` follows pi's own compaction settings.
+   */
+  readonly autoCompactThresholdPercent: number | undefined;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
   readonly revision: number;
   readonly lastError?: string;
@@ -598,6 +616,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     enableTransparency: false,
     uiScalePercent: 100,
     textColor: undefined,
+    autoCompactThresholdPercent: undefined,
     startupDiagnostics: [],
     revision: 0,
   };

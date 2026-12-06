@@ -24,7 +24,11 @@ export function toolFailureLesson(text: string): string | undefined {
     return "Count files, bytes and lines separately. File Length is bytes, not line count; do not combine -Line with -Sum.";
   if (/PathNotFound|ObjectNotFound|Cannot find path|не удается найти путь/i.test(text))
     return "The attempted path was not found. List its known parent once, use the actual returned path and read it; do not invent another location.";
-  if (/Select-String/i.test(text) && /Recurse/i.test(text) && /parameter|параметр|cannot be found|не удается/i.test(text))
+  if (
+    /Select-String/i.test(text) &&
+    /Recurse/i.test(text) &&
+    /parameter|параметр|cannot be found|не удается/i.test(text)
+  )
     return "Select-String has no -Recurse parameter. Use the grep tool, or enumerate with Get-ChildItem -Recurse -Filter *.ts | Select-String -Pattern <pattern>.";
   if (/TerminatorExpectedAtEndOfString|ParserError/i.test(text))
     return "The shell command did not parse. Correct quoting once or use the file tool; do not treat this as a source-code failure.";
@@ -209,7 +213,7 @@ export const localWorkflowCheckpointExtension: ExtensionFactory = (pi) => {
         const progress = JSON.stringify({
           stage: data.stage,
           criteria: Array.isArray(data.criteria)
-            ? data.criteria.map((criterion) =>
+            ? (data.criteria as unknown[]).map((criterion) =>
                 typeof criterion === "object" && criterion !== null
                   ? [
                       (criterion as Record<string, unknown>).id,
