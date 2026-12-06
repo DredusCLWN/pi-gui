@@ -163,6 +163,8 @@ import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
 import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
+import { deriveRunPhase, isBusyPhase } from "./run-phase.js";
+import { recordsToEvict } from "./record-lru.js";
 import {
   createDesktopExtensionBridge,
   type PiDesktopExtensionObserver,
@@ -236,6 +238,8 @@ export interface PiSdkDriverOptions {
   readonly desktopExtensions?: PiDesktopExtensionObserver;
   readonly onTurnCaptureBoundary?: import("@pi-gui/session-driver").TurnCaptureObserver;
   readonly turnCaptureTimeoutMs?: number;
+  /** Idle sessions kept resident; older ones are reopened from disk. Default 12. */
+  readonly maxResidentSessions?: number;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: import("./thread-title-generator.js").GenerateThreadTitleOptions,
@@ -399,6 +403,10 @@ export class SessionSupervisor {
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
   private readonly turnCaptureTimeoutMs: number | undefined;
   private readonly records = new Map<string, ManagedSessionRecord>();
+  /** Monotonic access order for bounded resident sessions (see evictIdleRecords). */
+  private readonly accessOrder = new Map<string, number>();
+  private accessCounter = 0;
+  private readonly maxResidentSessions: number;
   /** Latest plan limits a provider reported, shared by every session on that provider. */
   private readonly planLimitsByProvider = new Map<string, SessionPlanLimits>();
   private readonly ensureRecordInFlight = new Map<string, Promise<ManagedSessionRecord>>();
@@ -452,6 +460,7 @@ export class SessionSupervisor {
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
     this.turnCaptureTimeoutMs = options.turnCaptureTimeoutMs;
     this.agentDir = options.agentDir;
+    this.maxResidentSessions = options.maxResidentSessions ?? 12;
   }
 
   /**
@@ -2053,20 +2062,63 @@ export class SessionSupervisor {
     });
   }
 
+  private touchRecord(key: string): void {
+    this.accessOrder.set(key, ++this.accessCounter);
+  }
+
+  /**
+   * Drop the least-recently-used idle records above the cap. A record with a
+   * listener, an in-flight run, a pending dialog or queued work is never dropped;
+   * reopening an evicted chat rebuilds it from the session file.
+   */
+  private async evictIdleRecords(exceptKey?: string): Promise<void> {
+    if (this.records.size <= this.maxResidentSessions) return;
+    const entries = [...this.records.entries()].map(([key, record]) => ({
+      key,
+      access: this.accessOrder.get(key) ?? 0,
+      busy: isRecordBusy(record),
+      listeners: record.listeners.size,
+      pending:
+        record.pendingHostUiRequests.size > 0 ||
+        record.queuedMessages.length > 0 ||
+        record.startingQueuedMessage !== undefined ||
+        record.queuedStartScheduled ||
+        record.reloadPending ||
+        record.reloadInFlight !== undefined,
+      closed: record.closed,
+    }));
+    for (const key of recordsToEvict(entries, this.maxResidentSessions)) {
+      if (key === exceptKey) continue;
+      const record = this.records.get(key);
+      if (!record) continue;
+      const wasClosed = record.closed;
+      record.closed = true;
+      record.unsubscribeAgent?.();
+      record.unsubscribeAgent = undefined;
+      if (!wasClosed) await this.disposeRecordRuntimeSafely(record);
+      this.records.delete(key);
+      this.accessOrder.delete(key);
+    }
+  }
+
   private async ensureRecord(sessionRef: SessionRef): Promise<ManagedSessionRecord> {
     const key = sessionKey(sessionRef);
     if (this.deletingSessionKeys.has(key)) throw new Error("This chat is being deleted.");
     const existing = this.records.get(key);
     if (existing && existing.session && !existing.closed) {
+      this.touchRecord(key);
       return existing;
     }
 
     // Dedupe concurrent reopen/create for the same session. Without this, two
     // callers both pass the guard above, both build a runtime across the awaits
     // below, and the second overwrites (and leaks) the first.
-    return singleFlight(this.ensureRecordInFlight, key, () =>
+    const record = await singleFlight(this.ensureRecordInFlight, key, () =>
       this.createOrReopenRecord(sessionRef, key),
     );
+    this.touchRecord(key);
+    void this.evictIdleRecords(key);
+    return record;
   }
 
   private async createOrReopenRecord(
@@ -4371,11 +4423,13 @@ function toDriverEvents(
 
 /** A turn (or the steps before it), a compaction or an extension command is running. */
 function isRecordBusy(record: ManagedSessionRecord): boolean {
-  return (
-    record.runningRunId !== undefined ||
-    record.promptStarting ||
-    record.session?.isStreaming === true ||
-    record.session?.isCompacting === true ||
-    record.extensionCommandsRunning > 0
+  return isBusyPhase(
+    deriveRunPhase({
+      runningRunId: record.runningRunId,
+      promptStarting: record.promptStarting,
+      streaming: record.session?.isStreaming === true,
+      compacting: record.session?.isCompacting === true,
+      extensionCommandsRunning: record.extensionCommandsRunning,
+    }),
   );
 }
