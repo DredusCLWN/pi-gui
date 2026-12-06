@@ -12,6 +12,24 @@ import { updateSnapshot } from "../../app/desktop-app-state";
 import { useI18n } from "../../i18n";
 import { CheckIcon } from "../../ui/icons";
 
+const FULL_ACCESS_ACKNOWLEDGED = "pi-gui.full-access-acknowledged";
+
+function fullAccessAcknowledged(): boolean {
+  try {
+    return window.localStorage.getItem(FULL_ACCESS_ACKNOWLEDGED) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function acknowledgeFullAccess(): void {
+  try {
+    window.localStorage.setItem(FULL_ACCESS_ACKNOWLEDGED, "1");
+  } catch {
+    // A blocked storage API only means the warning shows again next time.
+  }
+}
+
 export function useAgentPermissionControl(
   api: PiDesktopApi | null | undefined,
   snapshot: DesktopAppState | null,
@@ -119,6 +137,14 @@ export function AgentPermissionSelector({
               type="button"
               className={`model-selector__item permission-selector__option${mode === option.value ? " model-selector__item--active" : ""}`}
               onClick={() => {
+                if (option.value === "full" && mode !== "full" && !fullAccessAcknowledged()) {
+                  if (!window.confirm(t("permissions.fullConfirm"))) {
+                    setOpen(false);
+                    button.current?.focus();
+                    return;
+                  }
+                  acknowledgeFullAccess();
+                }
                 onChange(option.value);
                 setOpen(false);
                 button.current?.focus();

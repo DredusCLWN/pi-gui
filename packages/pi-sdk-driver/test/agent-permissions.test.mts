@@ -173,3 +173,21 @@ await test("a declined command is refused without a second dialog, including hos
   );
   assert.equal(confirmCalls, 1, "no second dialog for a declined command");
 });
+
+await test("every run records the permission mode, including repeated full-access runs", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-policy-audit-"));
+  const events: { event?: string; mode?: string }[] = [];
+  let mode: "ask" | "auto" | "full" = "full";
+  const policy = createAgentPermissionPolicy(root, {
+    getMode: () => mode,
+    audit: { record: (event) => events.push(event as { event?: string; mode?: string }) },
+  });
+  policy.captureMode();
+  policy.captureMode();
+  mode = "ask";
+  policy.captureMode();
+  assert.deepEqual(
+    events.filter((event) => event.event === "permission-mode").map((event) => event.mode),
+    ["full", "full", "ask"],
+  );
+});

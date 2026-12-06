@@ -43,6 +43,8 @@ export const en = {
   "permissions.full": "Full access",
   "permissions.fullDescription":
     "No sandbox or confirmations. Actions use your computer permissions, including network access.",
+  "permissions.fullConfirm":
+    "Full access runs every command with your computer permissions, including network access, and skips all confirmations. Switch to Full access?",
   "permissions.folder": "Sandbox folder",
   "permissions.chooseFolder": "Choose a project folder",
   "permissions.network":

@@ -18,6 +18,7 @@ import {
   launchDesktop,
   type DesktopHarness,
 } from "../../../../apps/desktop/tests/helpers/electron-app";
+import { chooseAgentPermissionMode } from "../../../../apps/desktop/tests/helpers/host-command-approval";
 
 const execFileAsync = promisify(execFile);
 const evidence = process.env.PI_GUI_PROOF_DIR ?? ".artifacts/verify-pi-gui/run-t814";
@@ -98,7 +99,7 @@ const badge = () => page.getByTestId("agent-permission-selector");
 const dialog = () => page.getByTestId("extension-dialog");
 
 const setMode = async (mode: "ask" | "auto" | "full") => {
-  const labels = { ask: "Ask permission", auto: "Approve for me", full: "Full access" };
+  const labels = { ask: "Ask permission", auto: "Approve for me", full: "Full access" } as const;
   if (!(await badge().count())) {
     await page
       .getByRole("complementary")
@@ -106,9 +107,7 @@ const setMode = async (mode: "ask" | "auto" | "full") => {
       .click();
   }
   await expect(badge()).toBeVisible({ timeout: 15_000 });
-  await badge().click();
-  await page.getByRole("menuitemradio").filter({ hasText: labels[mode] }).click();
-  await expect(badge()).toHaveText(labels[mode], { timeout: 10_000 });
+  await chooseAgentPermissionMode(page, labels[mode]);
 };
 
 const start = async (prompt: string) => {

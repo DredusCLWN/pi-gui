@@ -1,6 +1,6 @@
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Dialog } from "@playwright/test";
 import {
   createNamedThread,
   launchDesktop,
@@ -113,7 +113,25 @@ test("permission modes enforce native boundaries, recover an empty Strata final 
     await dialog.getByTestId("extension-dialog-cancel").click();
     await expect(window.getByTestId("transcript")).toContainText("Outside writes were blocked.");
     expect(await readFile(outside, "utf8")).toBe("private");
+    await chooseAgentPermissionMode(window, "Full access", "dismiss");
+    await expect(window.getByTestId("agent-permission-selector")).toHaveText("Approve for me");
     await chooseAgentPermissionMode(window, "Full access");
+    // The warning is acknowledged once per profile; the next switch must not prompt.
+    await chooseAgentPermissionMode(window, "Ask permission");
+    const unexpectedDialogs: string[] = [];
+    const dismissUnexpected = async (confirmation: Dialog) => {
+      unexpectedDialogs.push(confirmation.message());
+      await confirmation.dismiss();
+    };
+    window.on("dialog", dismissUnexpected);
+    try {
+      await window.getByTestId("agent-permission-selector").click();
+      await window.getByRole("menuitemradio", { name: /Full access/ }).click();
+      await expect(window.getByTestId("agent-permission-selector")).toHaveText("Full access");
+    } finally {
+      window.off("dialog", dismissUnexpected);
+    }
+    expect(unexpectedDialogs).toEqual([]);
     await composer.fill("Use explicitly selected full access for this scratch file.");
     await composer.press("Enter");
     await expect(window.getByTestId("transcript")).toContainText("Full access completed.");

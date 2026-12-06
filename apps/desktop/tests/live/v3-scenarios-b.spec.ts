@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { TimelineToolCall, TranscriptMessage } from "../../contracts/timeline-types";
+import { chooseAgentPermissionMode } from "../helpers/host-command-approval";
 import {
   createNamedThread,
   getDesktopState,
@@ -32,9 +33,12 @@ const HINT_TEXT = "already present in the file";
 
 interface LaunchOptions {
   /** Mutate the copied models.json (e.g. shrink contextWindow to force compaction). */
-  readonly modelsOverride?: (models: {
-    providers: Record<string, { models: { id: string }[] }>;
-  }) => void;
+  readonly modelsOverride?: (
+    models: {
+      providers: Record<string, { models: { id: string }[] }>;
+    },
+    selectedModel: string,
+  ) => void;
 }
 
 async function launchV3B(
@@ -50,7 +54,7 @@ async function launchV3B(
     const models = JSON.parse(await readFile(join(authSource, "models.json"), "utf8")) as {
       providers: Record<string, { models: { id: string }[] }>;
     };
-    options.modelsOverride(models);
+    options.modelsOverride(models, model);
     await writeFile(join(dir, "models.json"), JSON.stringify(models));
     authSource = dir;
   }
@@ -73,8 +77,7 @@ async function launchV3B(
  */
 async function startScenario(window: Page, title: string) {
   await createNamedThread(window, title);
-  await window.getByTestId("agent-permission-selector").click();
-  await window.getByRole("menuitemradio", { name: /full/i }).click();
+  await chooseAgentPermissionMode(window, "Full access");
   await expect.poll(async () => (await getDesktopState(window)).agentPermissionMode).toBe("full");
 }
 
@@ -224,9 +227,9 @@ test("S11: small declared context window compacts and the checklist survives (S1
     (_, index) => `line ${index + 1} ${"filler ".repeat(9)}`,
   );
   const { harness, window, workspacePath, profile } = await launchV3B({
-    modelsOverride: (models) => {
+    modelsOverride: (models, selectedModel) => {
       const entry = models.providers.strata.models.find(
-        (candidate) => candidate.id === "inkling-2-mini-gsq-rco-iq3_s",
+        (candidate) => candidate.id === selectedModel,
       );
       if (entry) Object.assign(entry, { contextWindow: 12_288, maxTokens: 4_096 });
     },

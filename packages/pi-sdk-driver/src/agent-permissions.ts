@@ -30,12 +30,10 @@ const DECLINED_NOTE =
 
 export function createAgentPermissionPolicy(root: string, options: AgentPermissionOptions = {}) {
   let mode: AgentPermissionMode = options.getMode?.() ?? (isLocalOnly() ? "ask" : "full");
-  let auditedMode: AgentPermissionMode | undefined;
+  // Record every run, not only mode changes: an audit reader must see which
+  // authority a silent run used even when the setting stayed the same.
   const auditMode = () => {
-    if (options.audit && mode !== auditedMode) {
-      auditedMode = mode;
-      options.audit.record({ event: "permission-mode", mode });
-    }
+    options.audit?.record({ event: "permission-mode", mode });
   };
   const sandbox =
     options.sandboxExec ?? windowsSandboxOperations(options.helperPath, options.runtimeRoots).exec;
