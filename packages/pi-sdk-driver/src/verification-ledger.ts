@@ -75,10 +75,13 @@ function lastAssistantText(branch: readonly { type?: string; message?: unknown }
  */
 export const verificationLedgerExtension: ExtensionFactory = (pi) => {
   const failed = new Map<string, string>();
-  let nudged = false;
+  // One nudge can be ignored or answered with a superficial acknowledgement.
+  // A second one is cheap and bounded; a third would only add latency.
+  const MAX_NUDGES = 2;
+  let nudges = 0;
   pi.on("before_agent_start", () => {
     failed.clear();
-    nudged = false;
+    nudges = 0;
   });
   pi.on("tool_result", (event, ctx) => {
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
@@ -88,7 +91,7 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
     else failed.delete(entry.key);
   });
   pi.on("agent_before_settle", (event, ctx) => {
-    if (event.outcome !== "completed" || nudged || failed.size === 0) return;
+    if (event.outcome !== "completed" || nudges >= MAX_NUDGES || failed.size === 0) return;
     if (!event.context.canContinue) return;
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
     const text = lastAssistantText(ctx.sessionManager.getBranch());
@@ -97,7 +100,7 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
       reportTokens(key).some((token) => text.toLowerCase().includes(token.toLowerCase())),
     );
     if (admittedFailure && mentioned) return;
-    nudged = true;
+    nudges += 1;
     const labels = [...failed.values()].slice(0, 3);
     return {
       continue: true,

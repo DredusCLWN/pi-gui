@@ -1,4 +1,5 @@
 import { access, readFile, realpath, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { repairJsonStringFields } from "./argument-repair.js";
 import { approveLocalCommand } from "./local-operation-safety.js";
@@ -22,6 +23,11 @@ async function exists(path: string): Promise<boolean> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
+}
+
+/** Ties checklist evidence to the exact check output, not just a tool-call ID. */
+function verificationDigest(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
 export async function planProjectCheck(root: string, check: Check): Promise<string> {
@@ -149,7 +155,14 @@ export function projectVerificationExtension(
                 text: `Verified ${files.length} nonempty files: ${files.join(", ")}\nCheck ID: ${id}`,
               },
             ],
-            details: { verification: { success: true, check: "files", files } },
+            details: {
+              verification: {
+                success: true,
+                check: "files",
+                files,
+                digest: verificationDigest(files.join("\n")),
+              },
+            },
           };
         }
         const timeout = params.timeout ?? 300;
@@ -174,6 +187,12 @@ export function projectVerificationExtension(
             : createBashTool(root, { ...(operations ? { operations } : {}) });
         const result = await shell.execute(id, { command, timeout }, signal, onUpdate);
         const success = result.isError !== true;
+        const output = result.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+        const exitCode = (result.structuredContent as { exit_code?: unknown } | undefined)
+          ?.exit_code;
         return {
           ...result,
           content: result.content.map((part, index) =>
@@ -185,7 +204,16 @@ export function projectVerificationExtension(
                 }
               : part,
           ),
-          details: { ...result.details, verification: { success, check: params.check, command } },
+          details: {
+            ...result.details,
+            verification: {
+              success,
+              check: params.check,
+              command,
+              digest: verificationDigest(output),
+              ...(typeof exitCode === "number" ? { exitCode } : {}),
+            },
+          },
         };
       },
     });

@@ -94,11 +94,12 @@ await test("non-verification failures and aborted runs do not trigger the ledger
   assert.equal(h.settle("aborted"), undefined);
 });
 
-await test("the ledger nudges once per run and resets with the next run", async () => {
+await test("the ledger nudges at most twice per run and resets with the next run", async () => {
   const h = await setup(assistantText("Готово."));
   h.result(failedPlaywright);
   assert.equal(h.settle()?.continue, true);
-  assert.equal(h.settle(), undefined);
+  assert.equal(h.settle()?.continue, true);
+  assert.equal(h.settle(), undefined, "a third nudge would only add latency");
   h.reset();
   h.result(failedPlaywright);
   assert.equal(h.settle()?.continue, true);

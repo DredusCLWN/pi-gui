@@ -272,6 +272,38 @@ await test("custom verification commands need an explanation and old-task eviden
   );
 });
 
+await test("a no-op command cannot verify a criterion even with a reason", () => {
+  for (const command of [
+    "true",
+    "exit 0",
+    'powershell -NoProfile -Command "exit 0"',
+    'node -e "process.exit(0)"',
+  ]) {
+    const noop = {
+      ...call,
+      message: {
+        ...call.message,
+        content: [{ ...call.message.content[0], arguments: { command } }],
+      },
+    };
+    assert.throws(
+      () =>
+        updateTaskReadiness([request, noop, check], {
+          criteria: [
+            {
+              ...criteria[0],
+              status: "verified",
+              evidence: "check1",
+              reason: "Custom check",
+            },
+          ],
+        }),
+      /successful check/,
+      command,
+    );
+  }
+});
+
 await test("checkpoints retain stage and next step, with explicit continuation across requests", () => {
   const state = updateTaskReadiness([request], {
     criteria,

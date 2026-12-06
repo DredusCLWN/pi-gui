@@ -64,6 +64,14 @@ await test("a failing declared check cannot be reported as passed", async () => 
     (result.details as { verification: { success: boolean } }).verification.success,
     false,
   );
+  const verification = (result.details as { verification: { digest: string; exitCode?: number } })
+    .verification;
+  assert.match(verification.digest, /^[a-f0-9]{16}$/);
+  assert.ok((verification.exitCode ?? 0) > 0);
+  assert.equal(
+    verification.exitCode,
+    (result.structuredContent as { exit_code: number }).exit_code,
+  );
 });
 
 await test("project checks use declared scripts and file assertions inspect actual files", async () => {
@@ -124,6 +132,10 @@ await test("a successful check names its call ID so checklist evidence is not in
     {} as never,
   );
   assert.match(JSON.stringify(files.content), /Check ID: call_verify_files_1/);
+  assert.match(
+    (files.details as { verification: { digest: string } }).verification.digest,
+    /^[a-f0-9]{16}$/,
+  );
 
   const command = await tool.execute(
     "call_verify_test_1",

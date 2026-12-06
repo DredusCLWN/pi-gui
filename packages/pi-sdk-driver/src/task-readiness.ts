@@ -36,12 +36,16 @@ const STATES = ["pending", "verified", "blocked", "not_applicable"];
 const CHECK_COMMAND =
   /^(?:cargo\s+(?:check|test|build|clippy)|(?:npm|pnpm|yarn|bun)(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|git\s+diff\s+--check)\b/i;
 
+const NO_OP_COMMAND =
+  /^(?:true|:|exit\s+0|cmd(?:\.exe)?\s+\/c\s+exit\s+0|node(?:\.exe)?\s+-e\s+["']process\.exit\(0\)["']|(?:powershell|pwsh)(?:\.exe)?\s+.*\bexit\s+0["']?)$/i;
+
 function checkCommand(command: string, reason?: string): boolean {
   const standalone = command.trim().replace(/\s+2>&1$/, "");
   if (
     !standalone ||
     /[;&|`$\r\n]/.test(standalone) ||
-    /(?:^|\s)--(?:help|version)(?:\s|$)/.test(standalone)
+    /(?:^|\s)--(?:help|version)(?:\s|$)/.test(standalone) ||
+    NO_OP_COMMAND.test(standalone)
   )
     return false;
   if (CHECK_COMMAND.test(standalone)) return true;
