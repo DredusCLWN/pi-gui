@@ -209,7 +209,7 @@ export function createComputerUseTool(
               (target) =>
                 ctx.ui.confirm(
                   "Computer Use",
-                  `Разрешить агенту управлять только окном «${target.title}» (${target.id})?\n\n${target.kind !== "pigui" ? "Приложение управляется с вашими правами вне командной песочницы. Используется системная мышь. " : "Системная мышь остаётся свободной. "}Esc — немедленно выйти. Доступ действует до завершения текущего запуска.`,
+                  `Разрешить агенту управлять только окном «${target.title}» (${target.kind}: ${target.id})?\n\n${target.kind !== "pigui" ? "Приложение управляется с вашими правами вне командной песочницы. Используется системная мышь. " : "Системная мышь остаётся свободной. "}Esc — немедленно выйти. Доступ действует до завершения текущего запуска.`,
                 ),
               signal,
             );
@@ -262,12 +262,17 @@ export function createComputerUseTool(
               await desktop.controller.act(
                 owner,
                 input as unknown as ComputerAction,
-                (description, leaseSignal) =>
-                  ctx.ui.confirm(
+                (description, leaseSignal) => {
+                  const target = desktop.controller.target;
+                  const context = target
+                    ? `Computer Use (${target.kind}: ${target.title}). `
+                    : "Computer Use. ";
+                  return ctx.ui.confirm(
                     "Подтвердить действие",
-                    `Агент собирается выполнить: ${description}.\n\nРазрешить это действие в выбранном окне? Esc/Stop отменяют управление.`,
+                    `${context}Агент собирается выполнить: ${description}.\n\nРазрешить это действие в выбранном окне? Esc/Stop отменяют управление.`,
                     { signal: signal ? AbortSignal.any([signal, leaseSignal]) : leaseSignal },
-                  ),
+                  );
+                },
               ),
               false,
               undefined,

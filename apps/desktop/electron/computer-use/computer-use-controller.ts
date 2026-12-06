@@ -103,6 +103,10 @@ export class ComputerUseController {
   get owner(): string | undefined {
     return this.lease?.owner;
   }
+  /** The window a confirmation is about; lets the dialog name its kind and title. */
+  get target(): ComputerTarget | undefined {
+    return this.lease?.target;
+  }
   beginRun(owner: string, abortRun?: () => void): void {
     const old = this.budgets.get(owner);
     if (old?.timer) clearTimeout(old.timer);
