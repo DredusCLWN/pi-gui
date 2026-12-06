@@ -31,6 +31,8 @@ const durableStateOwners = [
       "apps/desktop/electron/persistence/app-store-persistence.ts",
       "apps/desktop/electron/persistence/attachment-store.ts",
       "apps/desktop/electron/scheduled-tasks/scheduled-task-store.ts",
+      // usage-stats.json is this store's durable file; the atomic writer belongs to an owner.
+      "apps/desktop/electron/usage-store.ts",
       reviewedStore,
       checkpointStore,
     ],
