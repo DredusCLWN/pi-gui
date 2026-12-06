@@ -347,9 +347,8 @@ await test("small local windows leave a practical summary reserve and compactabl
   assert.equal(explicit.getCompactionSettings(model).keepRecentTokens, 256);
 });
 
-await test("a large local window is compacted at the working budget, not the server maximum", async () => {
-  const { configureLocalCompaction, localWorkingTokens, DEFAULT_LOCAL_CONTEXT_BUDGET } =
-    await import("../dist/local-context-budget.js");
+await test("a large local window keeps pi's window-based compaction defaults", async () => {
+  const { configureLocalCompaction } = await import("../dist/local-context-budget.js");
   const { SettingsManager } = await import("@earendil-works/pi-coding-agent");
   const model = {
     id: "inkling",
@@ -358,41 +357,26 @@ await test("a large local window is compacted at the working budget, not the ser
     api: "openai-completions",
     contextWindow: 204_800,
   };
-  // This host may carry an ambient override (1000000 was set once); the default path must be
-  // tested without it, otherwise the test measures the machine, not the code.
-  const ambient = process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
-  delete process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
-  try {
-    assert.equal(localWorkingTokens(204_800, undefined), DEFAULT_LOCAL_CONTEXT_BUDGET);
-    assert.equal(localWorkingTokens(24_576, undefined), 24_576);
-    assert.equal(localWorkingTokens(204_800, "48000"), 48_000);
-    assert.equal(localWorkingTokens(204_800, "garbage"), DEFAULT_LOCAL_CONTEXT_BUDGET);
+  const settings = SettingsManager.fromStorage({
+    withLock(_scope, callback) {
+      callback("{}");
+    },
+  });
+  configureLocalCompaction(settings, model);
+  assert.deepEqual(settings.getCompactionSettings(model), {
+    enabled: true,
+    reserveTokens: Math.ceil(204_800 * 0.3),
+    keepRecentTokens: Math.floor(204_800 * 0.18),
+  });
 
-    const settings = SettingsManager.fromStorage({
-      withLock(_scope, callback) {
-        callback("{}");
-      },
-    });
-    configureLocalCompaction(settings, model);
-    assert.deepEqual(settings.getCompactionSettings(model), {
-      enabled: true,
-      reserveTokens: 204_800 - DEFAULT_LOCAL_CONTEXT_BUDGET,
-      keepRecentTokens: Math.floor(DEFAULT_LOCAL_CONTEXT_BUDGET / 4),
-    });
-
-    process.env.PI_GUI_LOCAL_CONTEXT_BUDGET = "48000";
-    const wider = SettingsManager.fromStorage({
-      withLock(_scope, callback) {
-        callback("{}");
-      },
-    });
-    configureLocalCompaction(wider, model);
-    assert.equal(wider.getCompactionSettings(model).reserveTokens, 204_800 - 48_000);
-    assert.equal(wider.getCompactionSettings(model).keepRecentTokens, 12_000);
-  } finally {
-    if (ambient === undefined) delete process.env.PI_GUI_LOCAL_CONTEXT_BUDGET;
-    else process.env.PI_GUI_LOCAL_CONTEXT_BUDGET = ambient;
-  }
+  // An explicit user reserve still wins: the threshold belongs to the user and the model window.
+  const explicit = SettingsManager.fromStorage({
+    withLock(_scope, callback) {
+      callback('{"compaction":{"reserveTokens":12345}}');
+    },
+  });
+  configureLocalCompaction(explicit, model);
+  assert.equal(explicit.getCompactionSettings(model).reserveTokens, 12345);
 });
 
 await test("local overflow creates a bounded summary without asking the model", async () => {

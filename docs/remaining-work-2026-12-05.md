@@ -10,7 +10,7 @@ smoke/conversation/maintenance — зелёные.
 | Пункт | Где | Проверка |
 | --- | --- | --- |
 | `build_state`: какой билд обслуживает чат (dev `out/` или packaged), время сборки и старта, нужен ли перезапуск; dev-entry резолвится через `process.mainModule` | `packages/pi-sdk-driver/src/build-state.ts` | `test/build-state.test.mts` |
-| Рабочий бюджет контекста локальных моделей: компакция на 32 000 токенов вместо серверных 204 800 (`PI_GUI_LOCAL_CONTEXT_BUDGET` для замеров) | `local-context-budget.ts` | `test/local-context-budget.test.mts` |
+| Порог авто-сжатия: глобальный процент в Settings (слайдер, live-применение, «Pi default», сброс) | `auto-compact-threshold.ts`, settings UI/state | `test/auto-compact-threshold.test.mts`, core `settings-compaction` |
 | Стабильная проекция: граница старых результатов/write-аргументов привязана к последнему user-сообщению. Замер на qwen4-35b: старая граница — 0 кэша и 2,3→7,4 с, новая — весь предыдущий промпт в кэше и ~2,2 с. Включена по умолчанию, `PI_GUI_STABLE_PROJECTION=0` отключает | `projection-flags.ts`, `local-context-budget.ts`, `context-assets.ts` | `test/context-assets.test.mts`, `docs/agent-shell-speed-report.md` |
 | Классы shell-ошибок для правила «три одинаковых сбоя»; отдельный урок для `Select-String -Recurse` | `local-only.ts`, `local-workflow-checkpoint.ts` | `test/local-agent-workflow.test.mts`, `test/local-workflow-checkpoint.test.mts` |
 | `firstChunkMs` считается на каждое сообщение ассистента | `session-supervisor.ts` | `test/session-supervisor-persist.test.mts` |
@@ -70,7 +70,7 @@ pnpm exec playwright test -c apps/desktop/playwright.config.ts `
 
 ## Оговорки
 
-- Бюджет 32k — компромисс: ходы ~30–40 с вместо 2–3 мин, но компакция чаще. При потере качества
-  поднять `PI_GUI_LOCAL_CONTEXT_BUDGET`; при проверке кэша сравнить с `PI_GUI_STABLE_PROJECTION=0`.
+- Порог сжатия задаётся слайдером Auto-compaction и окном модели; скрытого бюджета больше нет.
+  При проверке кэша сравнить с `PI_GUI_STABLE_PROJECTION=0`.
 - `build_state` сообщает только о процессе, в котором работает текущий чат.
 - Коммит `wip(desktop)` в истории — снимок незавершённой работы второго потока, а не проверенный результат.

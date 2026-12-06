@@ -691,22 +691,10 @@ export function isLocalCompletions(model: { api: unknown; baseUrl: string }): bo
 
 /**
  * Local mini models lose speed and quality well before the server's maximum window: measured
- * turns take ~7 s below 20k tokens and 2-3 min past 110k. Keep the working budget below that;
- * the server window stays the hard limit. Override for measurement with PI_GUI_LOCAL_CONTEXT_BUDGET.
+ * turns take ~7 s below 20k tokens and 2-3 min past 110k. The threshold stays pi's own
+ * window-based default; the user controls it with the auto-compaction percent in Settings and
+ * with the model's context window, so no hidden budget rewrites either of them.
  */
-export const DEFAULT_LOCAL_CONTEXT_BUDGET = 32_000;
-
-/** The compaction threshold for a local model: its window, capped by the working budget. */
-export function localWorkingTokens(window: number, configured?: string): number {
-  if (!(window > 0)) return window;
-  const parsed = configured?.trim();
-  const budget =
-    parsed && /^\d+$/.test(parsed) && Number(parsed) > 0
-      ? Number(parsed)
-      : DEFAULT_LOCAL_CONTEXT_BUDGET;
-  return Math.min(window, budget);
-}
-
 export function configureLocalCompaction(
   settings: SettingsManager,
   model: Pick<
@@ -720,21 +708,10 @@ export function configureLocalCompaction(
   const global = settings.getGlobalSettings().compaction;
   const project = settings.getProjectSettings().compaction;
   const smallWindow = window <= 12_288;
-  const budget = localWorkingTokens(window, process.env.PI_GUI_LOCAL_CONTEXT_BUDGET);
-  const defaults =
-    budget < window
-      ? {
-          // The reserve holds the threshold at the working budget instead of the server window.
-          reserveTokens: window - budget,
-          keepRecentTokens: Math.min(
-            Math.floor(window * (smallWindow ? 0.1 : 0.18)),
-            Math.floor(budget / 4),
-          ),
-        }
-      : {
-          reserveTokens: Math.ceil(window * (smallWindow ? 0.4 : 0.3)),
-          keepRecentTokens: Math.floor(window * (smallWindow ? 0.1 : 0.18)),
-        };
+  const defaults = {
+    reserveTokens: Math.ceil(window * (smallWindow ? 0.4 : 0.3)),
+    keepRecentTokens: Math.floor(window * (smallWindow ? 0.1 : 0.18)),
+  };
   const overrides: Partial<typeof defaults> = {};
   for (const field of ["reserveTokens", "keepRecentTokens"] as const) {
     if (
