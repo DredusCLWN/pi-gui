@@ -1,6 +1,7 @@
 import { ipcMain, shell, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
+import type { AgentDiagnostics } from "../../contracts/agent-diagnostics";
 import type {
   ComposerAttachment,
   DesktopAppState,
@@ -190,6 +191,7 @@ type SettingsOwner = Pick<
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
+  | "setModelBehaviorInstructions"
   | "setEnableTransparency"
   | "getSkillFilePath"
   | "getExtensionFilePath"
@@ -256,6 +258,8 @@ export interface DesktopIpcCapabilities {
     options: { readonly sourcePath?: string },
   ) => Promise<void>;
   readonly relaunchApplication: () => void;
+  readonly readAgentDiagnostics: () => Promise<AgentDiagnostics>;
+  readonly openAgentDiagnosticsFolder: () => Promise<void>;
 }
 
 export interface RegisterDesktopIpcOptions {
@@ -352,6 +356,16 @@ export function registerDesktopIpc({
   );
   handleMainFrame(desktopIpc.saveDiagnosticReport, validateDiagnosticReport, (json, { window }) =>
     saveDiagnosticReport(window, json),
+  );
+  handleMainFrame(
+    desktopIpc.getAgentDiagnostics,
+    () => undefined,
+    () => capabilities.readAgentDiagnostics(),
+  );
+  handleMainFrame(
+    desktopIpc.openAgentDiagnosticsFolder,
+    () => undefined,
+    () => capabilities.openAgentDiagnosticsFolder(),
   );
   registerReviewRequests(handleMainFrame, owners.review);
   registerExtensionViewRequests(handleMainFrame, windows, owners.extensionViews);
@@ -855,6 +869,11 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.setModelBehaviorInstructions, (event, rawInstructions: unknown) =>
+    run(event, () =>
+      owners.settings.setModelBehaviorInstructions(expectString(rawInstructions, "instructions")),
     ),
   );
   ipcMain.handle(desktopIpc.setEnableTransparency, async (event, rawEnabled: unknown) => {

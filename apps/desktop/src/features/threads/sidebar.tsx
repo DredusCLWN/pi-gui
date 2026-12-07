@@ -116,7 +116,6 @@ interface SidebarProps {
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
   readonly onOpenSettings: (workspaceId?: string) => void;
-  readonly onOpenAgentTest?: () => void;
   readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSetSessionPinned: (
@@ -792,10 +791,6 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
       <div className="sidebar__footer">
-        <button className="sidebar__nav-item" type="button" onClick={props.onOpenAgentTest}>
-          <CheckIcon />
-          <span>Agent Test</span>
-        </button>
         <button
           className="sidebar__nav-item sidebar__settings"
           type="button"

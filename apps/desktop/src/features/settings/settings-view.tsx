@@ -13,6 +13,7 @@ import type {
 import type { CustomProviderConfig } from "../../../contracts/ipc";
 import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
+import { SettingsBehaviorSection } from "./settings-behavior-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
 import { SettingsModelsSection } from "./settings-models-section";
@@ -56,6 +57,8 @@ interface SettingsViewProps {
   readonly onDeleteCustomProvider: (providerId: string) => Promise<string | undefined>;
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
+  readonly modelBehaviorInstructions: string;
+  readonly onSetModelBehaviorInstructions: (instructions: string) => void;
   readonly uiScalePercent: number;
   readonly onSetUiScalePercent: (percent: number) => void;
   /** Global auto-compaction threshold (% of the context window); undefined follows pi's settings. */
@@ -63,11 +66,9 @@ interface SettingsViewProps {
   readonly onSetAutoCompactThresholdPercent: (percent: number | null) => void;
   readonly themeMode: ThemeMode;
   readonly themePresetId: ThemePresetId;
-  readonly enableTransparency: boolean;
   readonly textColor: string | undefined;
   readonly onSetThemeMode: (mode: ThemeMode) => void;
   readonly onSetThemePresetId: (presetId: ThemePresetId) => void;
-  readonly onSetEnableTransparency: (enabled: boolean) => void;
   readonly onSetTextColor: (color: string | null) => void;
   readonly mcpActions: McpSettingsActions;
 }
@@ -97,17 +98,17 @@ export function SettingsView({
   onDeleteCustomProvider,
   onSetNotificationPreferences,
   onSetIntegratedTerminalShell,
+  modelBehaviorInstructions,
+  onSetModelBehaviorInstructions,
   uiScalePercent,
   onSetUiScalePercent,
   autoCompactThresholdPercent,
   onSetAutoCompactThresholdPercent,
   themeMode,
   themePresetId,
-  enableTransparency,
   textColor,
   onSetThemeMode,
   onSetThemePresetId,
-  onSetEnableTransparency,
   onSetTextColor,
   mcpActions,
 }: SettingsViewProps) {
@@ -172,11 +173,9 @@ export function SettingsView({
               onSetUiScalePercent={onSetUiScalePercent}
               themeMode={themeMode}
               themePresetId={themePresetId}
-              enableTransparency={enableTransparency}
               textColor={textColor}
               onSetThemeMode={onSetThemeMode}
               onSetThemePresetId={onSetThemePresetId}
-              onSetEnableTransparency={onSetEnableTransparency}
               onSetTextColor={onSetTextColor}
             />
           ) : null}
@@ -206,6 +205,13 @@ export function SettingsView({
               onRefreshModels={onRefreshModels}
               onSetScopedModelPatterns={onSetScopedModelPatterns}
               onSetThinkingLevel={onSetThinkingLevel}
+            />
+          ) : null}
+
+          {section === "behavior" ? (
+            <SettingsBehaviorSection
+              modelBehaviorInstructions={modelBehaviorInstructions}
+              onSetModelBehaviorInstructions={onSetModelBehaviorInstructions}
             />
           ) : null}
 

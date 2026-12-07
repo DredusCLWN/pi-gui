@@ -15,9 +15,9 @@ export const en = {
   "settings.models.ram.hint":
     "Private RAM of llama-server.exe. Clear to disable. Saves when leaving this field.",
   "settings.models.ram.unit": "GiB",
-  "settings.models.ram.saving": "SavingРІР‚В¦",
-  "settings.models.ram.enable": "LM Studio Р’В· enter a limit to enable",
-  "settings.models.ram.reload": "LM Studio Р’В· reload at {value} GiB",
+  "settings.models.ram.saving": "Saving…",
+  "settings.models.ram.enable": "LM Studio · enter a limit to enable",
+  "settings.models.ram.reload": "LM Studio · reload at {value} GiB",
   "settings.models.ram.invalid": "Enter a limit from 0.1 to 1024 GiB.",
   "files.openFailed":
     'Could not open "{path}" in project "{project}". The file may be missing or inaccessible.',
@@ -89,13 +89,13 @@ export const en = {
     "Required by the storage format. For vLLM started with ",
   "ui.enterThatKeyForOllamaOrOtherServersWithoutAuthLeaveBlank":
     ", enter that key. For Ollama or other servers without auth, leave blank and a placeholder is saved.",
-  "ui.detecting": "DetectingРІР‚В¦",
+  "ui.detecting": "Detecting…",
   "ui.detectModels": "Detect models",
   "ui.toolCallingIsRequiredSmallerModels7BOftenDoNotEmitOpenAI":
     "Tool calling is required. Smaller models (< 7B) often do not emit OpenAI-style function calls cleanly.",
   "ui.saveChanges": "Save changes",
   "ui.clickDetectModelsOrTypeAModelIDBelowToAddOne":
-    "Click РІР‚СљDetect modelsРІР‚Сњ or type a model ID below to add one manually.",
+    "Click “Detect models” or type a model ID below to add one manually.",
   "ui.enableValue3": "Enable {id}",
   "ui.addModelIDManually": "Add model ID manually",
   "ui.add": "Add",
@@ -109,7 +109,7 @@ export const en = {
   "ui.letsTheModelRunScriptsThatCallToolsTurningItOnAlso":
     "Lets the model run scripts that call tools. Turning it on also applies to open threads; turning it off applies to new threads. Off, pi turns it on when an MCP server needs it.",
   "ui.codeModeAlwaysOn": "Code mode always on",
-  "ui.thisProjectValue": "This project Р’В· {target}",
+  "ui.thisProjectValue": "This project · {target}",
   "ui.enableValue4": "Enable {name}",
   "ui.addServer": "Add server",
   "ui.savedToValue": "Saved to {configPath}.",
@@ -147,7 +147,7 @@ export const en = {
   "ui.onlyEnabledModelsAppearInModelPickers": "Only enabled models appear in model pickers.",
   "ui.noConnectedModelsAvailableYetConnectAProviderToAddModels":
     "No connected models available yet. Connect a provider to add models.",
-  "ui.noConnectedModelsMatchValue": "No connected models match РІР‚Сљ{value}РІР‚Сњ.",
+  "ui.noConnectedModelsMatchValue": "No connected models match “{value}”.",
   "ui.enableValue5": "Enable {pattern}",
   "ui.notConnected": "Not connected",
   "ui.connectAProvider": "Connect a provider",
@@ -166,7 +166,7 @@ export const en = {
   "ui.searchProviders": "Search providers",
   "ui.signInWithOAuthOrSaveAnAPIKeyToConnectA":
     "Sign in with OAuth or save an API key to connect a provider.",
-  "ui.noProvidersMatchValue": "No providers match РІР‚Сљ{value}РІР‚Сњ.",
+  "ui.noProvidersMatchValue": "No providers match “{value}”.",
   "ui.everyProviderIsConnected": "No other providers in the current list.",
   "ui.showValueMore2": "Show {hiddenAvailableCount} more",
   "ui.valueAPIKey": "{name} API key",
@@ -182,7 +182,7 @@ export const en = {
   "secondarySurface.sectionsLabel": "{title} sections",
   "secondarySurface.searchLabel": "Search {title}",
   "secondarySurface.searchPlaceholder": "Search",
-  "secondarySurface.noMatches": "No matches for РІР‚Сљ{query}РІР‚Сњ",
+  "secondarySurface.noMatches": "No matches for “{query}”",
   "settings.title": "Settings",
   "settings.thisWorkspace": "this workspace",
   "settings.selectWorkspace.title": "Select a workspace",
@@ -195,13 +195,15 @@ export const en = {
   "settings.nav.shortcuts": "Keyboard shortcuts",
   "settings.nav.providers": "Providers",
   "settings.nav.models": "Models",
+  "settings.nav.behavior": "Behavior",
   "settings.nav.mcp": "MCP servers",
   "settings.nav.customize": "Skills and extensions",
+  "settings.nav.agentTest": "Agent Test",
   "settings.nav.usage": "Usage",
   "usage.title": "Usage statistics",
   "usage.tab.app": "Application usage",
   "usage.tab.tariff": "Personal tariff",
-  "usage.tab.tariffHint": "Coming soon РІР‚вЂќ personal tariff is not implemented yet.",
+  "usage.tab.tariffHint": "Coming soon — personal tariff is not implemented yet.",
   "usage.card.total": "Total tokens",
   "usage.card.peak": "Peak tokens",
   "usage.card.longest": "Longest session",
@@ -235,6 +237,7 @@ export const en = {
   "settings.group.app": "App",
   "settings.group.agent": "Agent",
   "settings.group.customize": "Customize",
+  "settings.group.tests": "Tests",
   "settings.section.general.description": "App and runtime defaults.",
   "settings.section.appearance.description":
     "Choose light, dark or system mode and a color preset.",
@@ -245,6 +248,14 @@ export const en = {
     "Choose the default model and which models appear in pickers.",
   "settings.section.mcp.description":
     "Add, remove and switch the MCP servers pi connects in each thread.",
+  "settings.section.behavior.description":
+    "Instructions appended to every model's system prompt in every session.",
+  "settings.behavior.instructions.title": "Model behavior instructions",
+  "settings.behavior.instructions.description":
+    "Added to the system prompt of every model in every session. Use it to set tone, rules or standing preferences.",
+  "settings.behavior.instructions.label": "Model behavior instructions",
+  "settings.behavior.instructions.placeholder":
+    "e.g. Always answer in a concise, bullet-point style.",
   "settings.general.groupAgent": "Agent",
   "settings.general.modelScope.title": "Model settings scope",
   "settings.general.modelScope.description":
@@ -267,6 +278,16 @@ export const en = {
   "settings.general.shell.description":
     "The shell the integrated terminal starts. Leave blank to use your login shell.",
   "settings.general.shell.label": "Shell of integrated terminal",
+  "settings.diagnostics.title": "Agent diagnostics",
+  "settings.diagnostics.description":
+    "Read-only counts from the local lifecycle audit. Prompts and command text are never included.",
+  "settings.diagnostics.summary.title": "Recent events",
+  "settings.diagnostics.summary.value":
+    "Approvals: {approvals} · Denials: {denials} · Compactions: {compactions} · Context overflows: {overflows}",
+  "settings.diagnostics.loading": "Reading…",
+  "settings.diagnostics.unavailable": "Diagnostics unavailable.",
+  "settings.diagnostics.openFolder": "Open log folder",
+  "settings.diagnostics.path.title": "Lifecycle log",
   "settings.appearance.groupTheme": "Theme",
   "settings.appearance.themeLabel": "Theme",
   "settings.appearance.mode.system": "System",
@@ -283,16 +304,12 @@ export const en = {
   "settings.appearance.colorPreset.label": "Color preset",
   "settings.appearance.colorPreset.description":
     "Pick the interface color preset. Applies immediately.",
-  "settings.appearance.transparency.title": "Window transparency",
   "settings.appearance.groupInterface": "Interface",
   "settings.appearance.scale.title": "Interface size",
   "settings.appearance.scale.description":
     "Zoom the whole interface. Applies immediately, from 80% to 150%.",
   "settings.appearance.scale.label": "Interface size",
   "settings.appearance.scale.reset": "Reset",
-  "settings.appearance.transparency.description":
-    "Let desktop colors show through supported surfaces.",
-  "settings.appearance.transparency.label": "Window transparency",
   "settings.appearance.textColor.title": "Text color",
   "settings.appearance.textColor.description":
     "Pick a text color from the palette. Applies immediately.",
@@ -346,7 +363,7 @@ export const en = {
   "settings.shortcuts.toggleReview": "Toggle review",
   "settings.shortcuts.switchSidePanelTab": "Switch to side panel tab",
   "settings.shortcuts.closeWorkbenchTab": "Close workbench tab",
-  "settings.controls.choose": "ChooseРІР‚В¦",
+  "settings.controls.choose": "Choose…",
   "settings.thinking.off": "Off",
   "settings.thinking.minimal": "Minimal",
   "settings.thinking.low": "Low",
@@ -354,10 +371,10 @@ export const en = {
   "settings.thinking.high": "High",
   "settings.thinking.xhigh": "Extra High",
   "settings.thinking.max": "Max",
-  "settings.provider.status.oauth": "OAuth Р’В· connected",
-  "settings.provider.status.authFile": "API key Р’В· connected",
-  "settings.provider.status.env": "Environment variable Р’В· connected",
-  "settings.provider.status.externalConnected": "Configured externally Р’В· connected",
+  "settings.provider.status.oauth": "OAuth · connected",
+  "settings.provider.status.authFile": "API key · connected",
+  "settings.provider.status.env": "Environment variable · connected",
+  "settings.provider.status.externalConnected": "Configured externally · connected",
   "settings.provider.status.configureExternally": "Configure externally",
   "settings.provider.status.oauthOrApiKey": "OAuth or API key",
   "settings.provider.status.oauthOnly": "OAuth",
@@ -392,7 +409,7 @@ export type PluralFormKey = `${PluralBaseKey}_${PluralCategory}`;
 
 /**
  * Every plain key, values widened to `string`. Plural variants (`key_one`,
- * `key_few`, РІР‚В¦) are optional because a language only defines the categories its
+ * `key_few`, …) are optional because a language only defines the categories its
  * grammar has; `translate.ts` reuses the plain key for the ones it leaves out.
  * Other locales are typed `Partial<Messages>` and fall back to English.
  */

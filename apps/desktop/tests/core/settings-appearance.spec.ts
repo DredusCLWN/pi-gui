@@ -45,8 +45,9 @@ test("restores saved appearance choices and exposes the Appearance page", async 
       const appearance = window.getByRole("button", { name: "Appearance", exact: true });
       await expect(appearance).toBeVisible();
       await appearance.click();
-      await expect(window.getByTestId("settings-scale-slider")).toBeVisible();
-      await expect(window.getByTestId("settings-scale-value")).toHaveText("100%");
+      const scaleSelect = window.getByLabel("Interface size", { exact: true });
+      await expect(scaleSelect).toBeVisible();
+      await expect(scaleSelect).toHaveValue("100");
       await expect(window.getByTestId("settings-scale-reset")).toBeDisabled();
       // The theme controls are live and reflect the restored choice.
       await expect(window.getByTestId("settings-theme-preset-nord")).toBeVisible();

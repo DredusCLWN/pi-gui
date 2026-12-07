@@ -18,7 +18,7 @@ import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
-import { toolFilePath } from "./tool-file-path";
+import { readRangeLabel, toolFilePath } from "./tool-file-path";
 import { responseDetails } from "./response-details";
 import { toolFailure } from "./tool-error";
 import { toolGroupCounts, toolGroupExpansionId } from "./timeline-tool-groups";
@@ -782,6 +782,10 @@ function toolGlyph(toolName: string) {
 }
 
 function buildCompactLabel(item: TimelineToolCall): string {
+  if (item.toolName === "read") {
+    const range = readRangeLabel(item.input);
+    if (range) return `${item.label} · ${range}`;
+  }
   if (isWriteTool(item.toolName)) {
     const filename = toolFilePath(item.input);
     if (filename) {

@@ -136,6 +136,12 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setModelRamLimit, { modelId, limit }) as Promise<void>,
   saveDiagnosticReport: (json) =>
     ipcRenderer.invoke(desktopIpc.saveDiagnosticReport, json) as Promise<boolean>,
+  getAgentDiagnostics: () =>
+    ipcRenderer.invoke(desktopIpc.getAgentDiagnostics) as ReturnType<
+      PiDesktopApi["getAgentDiagnostics"]
+    >,
+  openAgentDiagnosticsFolder: () =>
+    ipcRenderer.invoke(desktopIpc.openAgentDiagnosticsFolder) as Promise<void>,
   readMemoryUsage: () =>
     ipcRenderer.invoke(desktopIpc.readMemoryUsage) as ReturnType<PiDesktopApi["readMemoryUsage"]>,
   readSystemTemperature: () =>
@@ -519,6 +525,11 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(
       desktopIpc.setIntegratedTerminalShell,
       shellPath,
+    ) as Promise<DesktopAppState>,
+  setModelBehaviorInstructions: (instructions: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.setModelBehaviorInstructions,
+      instructions,
     ) as Promise<DesktopAppState>,
   setEnableTransparency: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,

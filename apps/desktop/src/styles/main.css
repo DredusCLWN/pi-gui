@@ -2475,6 +2475,20 @@
   font-size: 12.5px;
 }
 
+.settings-textarea {
+  width: min(560px, 100%);
+  min-height: 160px;
+  padding: 10px 12px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
 .custom-endpoint-model-list__item {
   display: flex;
   flex: 1;

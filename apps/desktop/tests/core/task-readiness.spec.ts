@@ -111,7 +111,9 @@ test("criteria show evidence, reject invented checks and invalidate after anothe
     await waitForAutomaticRun(window);
     const transcript = window.getByTestId("transcript");
     await expect(transcript).toContainText("Ready with a checked build.");
-    await expect(transcript.getByTestId("extension-card")).toContainText("1/1 verified");
+    await expect(transcript.getByRole("region", { name: "Task checks" })).toContainText(
+      "1/1 verified",
+    );
     await expect(transcript).toContainText("Updated task checks");
     await expect(transcript).not.toContainText("Explored files with task_checklist");
     expect(JSON.stringify(server.requests)).toContain("successful check");

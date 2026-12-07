@@ -54,6 +54,7 @@ import type {
 import type { CreateProjectInput, RenameProjectInput, SetProjectFoldersInput } from "./projects";
 import type { AgentTestRequest, AgentTestReply } from "./agent-test";
 import type { UsageStatsSnapshot } from "./usage-stats";
+import type { AgentDiagnostics } from "./agent-diagnostics";
 
 export type DesktopNotificationPermissionStatus =
   "granted" | "denied" | "default" | "unsupported" | "unknown";
@@ -200,6 +201,7 @@ export const desktopIpc = {
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
+  setModelBehaviorInstructions: "pi-gui:set-model-behavior-instructions",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   setUiScalePercent: "pi-gui:set-ui-scale-percent",
   setTextColor: "pi-gui:set-text-color",
@@ -261,6 +263,8 @@ export const desktopIpc = {
   readSystemTemperature: "app:read-system-temperature",
   readUsageStats: "app:read-usage-stats",
   saveDiagnosticReport: "app:save-diagnostic-report",
+  getAgentDiagnostics: "app:get-agent-diagnostics",
+  openAgentDiagnosticsFolder: "app:open-agent-diagnostics-folder",
   getNotificationSound: "app:get-notification-sound",
   chooseNotificationSound: "app:choose-notification-sound",
   resetNotificationSound: "app:reset-notification-sound",
@@ -760,6 +764,8 @@ export interface PiDesktopApi {
   readSystemTemperature(): Promise<SystemTemperatureSample>;
   readUsageStats(): Promise<UsageStatsSnapshot>;
   saveDiagnosticReport(json: string): Promise<boolean>;
+  getAgentDiagnostics(): Promise<AgentDiagnostics>;
+  openAgentDiagnosticsFolder(): Promise<void>;
   getNotificationSound(): Promise<NotificationSoundClip>;
   chooseNotificationSound(): Promise<NotificationSoundClip | undefined>;
   resetNotificationSound(): Promise<NotificationSoundClip>;
@@ -890,6 +896,8 @@ export interface PiDesktopApi {
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
+  /** Sets user-written instructions appended to every model's system prompt in every session. */
+  setModelBehaviorInstructions(instructions: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   /** Sets the interface zoom (80–150%); applied to every window without a restart. */
   setUiScalePercent(percent: number): Promise<DesktopAppState>;

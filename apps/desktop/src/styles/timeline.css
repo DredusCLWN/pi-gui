@@ -1242,6 +1242,98 @@
   overflow-wrap: anywhere;
 }
 
+/* Task-checklist criteria rows: status as a pill, reason as muted text. */
+.extension-card__row--checklist {
+  align-items: center;
+  transition: background var(--motion-fast) var(--ease-out);
+}
+
+.extension-card__row--checklist:hover {
+  background: var(--overlay-subtle);
+}
+
+/* Align the status pills in a right-hand column: the criterion text takes the
+   remaining width so every pill sits at the same right edge. */
+.extension-card__row--checklist .extension-card__label {
+  flex: 1 1 auto;
+}
+
+.extension-card__row--checklist .extension-card__value {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Completed criteria get a green wash across the whole row. */
+.extension-card__row--verified {
+  background: color-mix(in srgb, var(--success) 7%, transparent);
+}
+
+.extension-card__row--verified:hover {
+  background: color-mix(in srgb, var(--success) 11%, transparent);
+}
+
+.extension-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: var(--font-medium);
+  line-height: 1.5;
+  text-transform: lowercase;
+}
+
+/* Status dot — color = state, matching the pill's ink. */
+.extension-card__status::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.extension-card__status--verified {
+  color: var(--success-ink);
+  background: color-mix(in srgb, var(--success) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 50%, transparent);
+}
+
+/* Verified shows a checkmark instead of the status dot. */
+.extension-card__status--verified::before {
+  content: "\2713";
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.extension-card__status--pending {
+  color: var(--muted-soft);
+  background: var(--surface-muted);
+  box-shadow: inset 0 0 0 1px var(--border-default);
+}
+
+.extension-card__status--blocked,
+.extension-card__status--not-applicable {
+  color: var(--warning-ink);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 26%, transparent);
+}
+
+.extension-card__reason {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted-soft);
+}
+
 .extension-card__action .extension-card__label {
   color: var(--text);
 }
@@ -1252,6 +1344,48 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.extension-card__question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.extension-card__question-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.extension-card__question-option {
+  text-align: left;
+  cursor: pointer;
+}
+
+.extension-card__question-option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.extension-card__question-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.extension-card__question-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 12.5px;
 }
 
 .timeline-tool__images {

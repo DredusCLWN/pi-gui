@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { translate, type MessageKey, type Translate } from "../../i18n";
 import {
   BellIcon,
+  ChatIcon,
   ChartIcon,
+  CheckIcon,
   ExtensionIcon,
   KeyboardIcon,
   ModelIcon,
@@ -111,6 +113,21 @@ export const SETTINGS_SECTIONS = [
     needsWorkspace: true,
   },
   {
+    id: "behavior",
+    titleKey: "settings.nav.behavior",
+    groupKey: "settings.group.agent",
+    icon: <ChatIcon />,
+    keywords: [
+      "behavior",
+      "instructions",
+      "system prompt",
+      "custom instructions",
+      "personality",
+    ],
+    descriptionKey: "settings.section.behavior.description",
+    needsWorkspace: false,
+  },
+  {
     id: "mcp",
     titleKey: "settings.nav.mcp",
     groupKey: "settings.group.agent",
@@ -126,6 +143,9 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 /** Skills and extensions live in the settings nav but are their own app views. */
 export const CUSTOMIZE_SECTION_ID = "customize";
 
+/** Agent Test lives in the settings nav under Tests but is its own app view. */
+export const AGENT_TEST_SECTION_ID = "agent-test";
+
 /** The settings nav in one language: every section, then Skills and extensions. */
 export function settingsNavItems(t: Translate) {
   return [
@@ -136,6 +156,13 @@ export function settingsNavItems(t: Translate) {
       icon: section.icon,
       keywords: section.keywords,
     })),
+    {
+      id: AGENT_TEST_SECTION_ID,
+      title: t("settings.nav.agentTest"),
+      group: t("settings.group.tests"),
+      icon: <CheckIcon />,
+      keywords: ["agent test", "tests", "verification", "stages"],
+    },
     {
       id: CUSTOMIZE_SECTION_ID,
       title: t("settings.nav.customize"),

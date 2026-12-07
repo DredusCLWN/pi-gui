@@ -333,6 +333,7 @@ export class DesktopAppStore {
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
       getAgentPermissionMode: () => this.state.agentPermissionMode,
+      getModelBehaviorInstructions: () => this.state.modelBehaviorInstructions,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagValuesForSession: (sessionRef) =>
@@ -1520,6 +1521,22 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  async setModelBehaviorInstructions(modelBehaviorInstructions: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const normalized = modelBehaviorInstructions.trim();
+    if (this.state.modelBehaviorInstructions === normalized) {
+      return structuredClone(this.state);
+    }
+    this.state = {
+      ...this.state,
+      modelBehaviorInstructions: normalized,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.persistUiState();
+    return this.emit();
+  }
+
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
@@ -2436,6 +2453,8 @@ export class DesktopAppStore {
       },
       integratedTerminalShell:
         persisted.integratedTerminalShell ?? this.state.integratedTerminalShell,
+      modelBehaviorInstructions:
+        persisted.modelBehaviorInstructions ?? this.state.modelBehaviorInstructions,
       lastViewedAtBySession: persisted.lastViewedAtBySession ?? {},
       lastInteractedAtBySession: persisted.lastInteractedAtBySession ?? {},
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
@@ -4490,6 +4509,7 @@ export class DesktopAppStore {
           ? [...this.disabledBuiltinExtensions].sort()
           : undefined,
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
+      modelBehaviorInstructions: this.state.modelBehaviorInstructions || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),
       pinnedAtBySession: mapToRecord(this.sessionState.pinnedAtBySession),

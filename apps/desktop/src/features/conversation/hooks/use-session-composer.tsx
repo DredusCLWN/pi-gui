@@ -44,6 +44,8 @@ interface UseSessionComposerParams {
   readonly appendNewThreadAttachment: (attachment: ComposerImageAttachment) => void;
   readonly onNewThreadComposerError: (message: string) => void;
   readonly annotations: TranscriptAnnotations;
+  /** Called once a message was accepted for sending, so the chat can follow it. */
+  readonly onSubmitted?: () => void;
 }
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
@@ -67,6 +69,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     appendNewThreadAttachment,
     onNewThreadComposerError,
     annotations,
+    onSubmitted,
   } = params;
 
   // Attachments optimistically hidden while their submit is in flight. Scoped to the
@@ -141,6 +144,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (submittedIds.size > 0) {
       setSubmittedAttachmentIds(submittedIds);
     }
+    // The message is accepted; move the transcript to the end so the user sees it.
+    onSubmitted?.();
     void (async () => {
       const nextState = await updateSnapshot(setSnapshot, () =>
         api.submitComposer(

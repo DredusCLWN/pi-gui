@@ -43,12 +43,6 @@ test("applies theme mode, preset, transparency and text colour live, and persist
       .poll(async () => (await getDesktopState(window)).themePresetId, { timeout: 10_000 })
       .toBe("nord");
 
-    // Window transparency toggles the html class and the stored flag.
-    await window.getByRole("switch").click();
-    await expect(window.locator("html")).toHaveClass(/enable-transparency/);
-    await expect
-      .poll(async () => (await getDesktopState(window)).enableTransparency, { timeout: 10_000 })
-      .toBe(true);
 
     // The text-colour override rewrites the theme's text tokens immediately.
     await window.getByTestId("settings-text-color-0").click();
@@ -87,12 +81,11 @@ test("applies theme mode, preset, transparency and text colour live, and persist
           JSON.parse(await readFile(join(userDataDir, "ui-state.json"), "utf8")) as {
             themeMode?: string;
             themePresetId?: string;
-            enableTransparency?: boolean;
             textColor?: string;
           },
         { timeout: 10_000 },
       )
-      .toMatchObject({ themeMode: "light", themePresetId: "nord", enableTransparency: true });
+      .toMatchObject({ themeMode: "light", themePresetId: "nord" });
     await window.screenshot({ path: test.info().outputPath("theme-live.png") });
   } finally {
     await harness.close();
@@ -104,11 +97,9 @@ test("applies theme mode, preset, transparency and text colour live, and persist
     const window = await restarted.firstWindow();
     await expect(window.locator("html")).toHaveAttribute("data-theme-preset", "nord");
     await expect(window.locator("html")).not.toHaveClass(/dark/);
-    await expect(window.locator("html")).toHaveClass(/enable-transparency/);
     const state = await getDesktopState(window);
     expect(state.themeMode).toBe("light");
     expect(state.themePresetId).toBe("nord");
-    expect(state.enableTransparency).toBe(true);
     expect(state.textColor).toBeUndefined();
   } finally {
     await restarted.close();

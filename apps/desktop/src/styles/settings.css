@@ -125,16 +125,13 @@
   gap: 14px;
 }
 
-.settings-scale-control input {
-  width: clamp(140px, 22vw, 260px);
-  accent-color: var(--accent);
+.settings-scale-control .settings-select-control select {
+  width: clamp(120px, 16vw, 180px);
 }
 
-.settings-scale-value {
-  min-width: 4.5ch;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+.settings-scale-slider {
+  width: clamp(140px, 22vw, 260px);
+  accent-color: var(--accent);
 }
 
 /* Theme preset picker: one swatch card per preset, the active one outlined. */

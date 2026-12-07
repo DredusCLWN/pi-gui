@@ -20,7 +20,7 @@ import type {
   ExtensionContext,
   ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
@@ -39,6 +39,8 @@ import {
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
+import { installCrashLogging } from "./platform/crash-log";
+import { readAgentDiagnostics } from "./platform/agent-diagnostics";
 import { initializeModelRamLimits, modelRamGuard } from "./platform/model-ram-limits";
 import { preparePiSandboxHelper, preparePiSandboxRuntime } from "./platform/pi-sandbox-helper";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -879,6 +881,7 @@ app.setName("pi");
 
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
+installCrashLogging(configuredUserDataDir);
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -1233,6 +1236,12 @@ app
         getFileDiff,
         stageFile,
         relaunchApplication: requestApplicationRelaunch,
+        readAgentDiagnostics: () => readAgentDiagnostics(configuredUserDataDir),
+        openAgentDiagnosticsFolder: async () => {
+          const dir = path.join(configuredUserDataDir, "audit");
+          await mkdir(dir, { recursive: true });
+          await shell.openPath(dir);
+        },
       },
     });
 

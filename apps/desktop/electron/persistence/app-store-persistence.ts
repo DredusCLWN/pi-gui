@@ -49,6 +49,7 @@ export interface PersistedUiState {
   /** Names of pi-gui built-in extensions the user switched off. */
   readonly disabledBuiltinExtensions?: readonly string[];
   readonly integratedTerminalShell?: string;
+  readonly modelBehaviorInstructions?: string;
   readonly lastViewedAtBySession?: Record<string, string>;
   readonly lastInteractedAtBySession?: Record<string, string>;
   readonly pinnedAtBySession?: Record<string, string>;
@@ -123,6 +124,10 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     integratedTerminalShell:
       typeof candidate.integratedTerminalShell === "string"
         ? candidate.integratedTerminalShell
+        : undefined,
+    modelBehaviorInstructions:
+      typeof candidate.modelBehaviorInstructions === "string"
+        ? candidate.modelBehaviorInstructions
         : undefined,
     lastViewedAtBySession: toStringRecord(candidate.lastViewedAtBySession),
     lastInteractedAtBySession: toStringRecord(candidate.lastInteractedAtBySession),
@@ -243,6 +248,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "notificationPreferences",
       "disabledBuiltinExtensions",
       "integratedTerminalShell",
+      "modelBehaviorInstructions",
       "lastViewedAtBySession",
       "lastInteractedAtBySession",
       "pinnedAtBySession",
@@ -294,6 +300,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "selectedSessionId",
     "composerDraft",
     "integratedTerminalShell",
+    "modelBehaviorInstructions",
   ])
     optional(root, key, string);
   for (const key of [

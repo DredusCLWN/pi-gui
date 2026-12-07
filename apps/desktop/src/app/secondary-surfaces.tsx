@@ -13,6 +13,7 @@ import type { CustomProviderConfig } from "../../contracts/ipc";
 import { CustomizePage } from "../features/extensions/customize-page";
 import { SettingsView, type SettingsSection } from "../features/settings/settings-view";
 import {
+  AGENT_TEST_SECTION_ID,
   CUSTOMIZE_SECTION_ID,
   SETTINGS_SECTIONS,
   settingsNavItems,
@@ -41,6 +42,8 @@ interface SecondarySurfacesProps {
   /** Settings and the Skills and extensions page are separate app views. */
   readonly onSelectView: (view: Extract<AppView, "settings" | "skills" | "extensions">) => void;
   readonly onTrySkill: (command: string) => void;
+  /** Agent Test is a separate app view opened from the settings nav. */
+  readonly onOpenAgentTest: () => void;
 }
 
 export function SecondarySurfaces({
@@ -60,6 +63,7 @@ export function SecondarySurfaces({
   onBack,
   onSelectView,
   onTrySkill,
+  onOpenAgentTest,
 }: SecondarySurfacesProps) {
   const { t } = useTranslation();
   // Rebuilt only when the locale changes, so the nav list keeps a stable identity.
@@ -329,6 +333,14 @@ export function SecondarySurfaces({
     });
   };
 
+  const handleSetModelBehaviorInstructions = (instructions: string) => {
+    void saveSetting(() => api.setModelBehaviorInstructions(instructions)).catch(
+      (error: unknown) => {
+        console.error("[renderer] setModelBehaviorInstructions failed", error);
+      },
+    );
+  };
+
   const handleSetUiScalePercent = (percent: number) => {
     void saveSetting(() => api.setUiScalePercent(percent)).catch((error: unknown) => {
       console.error("[renderer] setUiScalePercent failed", error);
@@ -344,12 +356,6 @@ export function SecondarySurfaces({
   const handleSetThemePresetId = (presetId: ThemePresetId) => {
     void saveSetting(() => api.setThemePresetId(presetId)).catch((error: unknown) => {
       console.error("[renderer] setThemePresetId failed", error);
-    });
-  };
-
-  const handleSetEnableTransparency = (enabled: boolean) => {
-    void saveSetting(() => api.setEnableTransparency(enabled)).catch((error: unknown) => {
-      console.error("[renderer] setEnableTransparency failed", error);
     });
   };
 
@@ -389,6 +395,10 @@ export function SecondarySurfaces({
       navItems={navItems}
       onBack={onBack}
       onSelectNav={(id) => {
+        if (id === AGENT_TEST_SECTION_ID) {
+          onOpenAgentTest();
+          return;
+        }
         if (id === CUSTOMIZE_SECTION_ID) {
           if (!customizeTab) onSelectView("skills");
           return;
@@ -469,17 +479,17 @@ export function SecondarySurfaces({
           }}
           onSetNotificationPreferences={handleSetNotificationPreferences}
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
+          modelBehaviorInstructions={snapshot.modelBehaviorInstructions}
+          onSetModelBehaviorInstructions={handleSetModelBehaviorInstructions}
           uiScalePercent={snapshot.uiScalePercent}
           onSetUiScalePercent={handleSetUiScalePercent}
           autoCompactThresholdPercent={snapshot.autoCompactThresholdPercent}
           onSetAutoCompactThresholdPercent={handleSetAutoCompactThresholdPercent}
           themeMode={snapshot.themeMode}
           themePresetId={snapshot.themePresetId}
-          enableTransparency={snapshot.enableTransparency}
           textColor={snapshot.textColor}
           onSetThemeMode={handleSetThemeMode}
           onSetThemePresetId={handleSetThemePresetId}
-          onSetEnableTransparency={handleSetEnableTransparency}
           onSetTextColor={handleSetTextColor}
           onSetScopedModelPatterns={handleSetScopedModelPatterns}
           onSetThinkingLevel={handleSetThinkingLevel}

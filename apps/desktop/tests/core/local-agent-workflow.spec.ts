@@ -169,7 +169,7 @@ test("local workflow loads scoped context, saves notes, journals duration and st
     await composer.press("Enter");
     await waitForAutomaticRun(window);
     await expect(window.getByTestId("transcript")).toContainText("Checks and notes saved.");
-    await expect(window.getByTestId("extension-card")).toContainText("Verified");
+    await expect(window.getByRole("region", { name: "Task checks" })).toContainText("Verified");
     await expect(window.getByTestId("tool-duration").first()).toBeVisible();
     expect(JSON.stringify(server.requests)).toContain("WORKFLOW_RULE");
     expect(JSON.stringify(server.requests)).toMatch(/timed out|timeout/i);
@@ -222,10 +222,18 @@ test("local workflow loads scoped context, saves notes, journals duration and st
     await composer.fill("Continue the task with the saved build note.");
     await composer.press("Enter");
     await expect(window.getByTestId("transcript")).toContainText("Resumed with build note.");
-    const resumedMessages = server.requests[requestsBefore]?.messages ?? [];
+    // A restarted session may first run a recovery continuation; target the request that
+    // carries the user's resume prompt instead of assuming it is the first new one.
+    const resumedMessages =
+      server.requests.find((request) =>
+        JSON.stringify(request.messages).includes("Continue the task with the saved build note."),
+      )?.messages ?? [];
+    // The recovery continuation becomes the last message, so select the message that
+    // actually carries the turn reference instead of assuming it is last.
     const resumed = JSON.stringify(
       resumedMessages.filter(
-        (message, index) => message.role === "system" || index === resumedMessages.length - 1,
+        (message) =>
+          message.role === "system" || JSON.stringify(message).includes("Project reference data"),
       ),
     );
     // The timeout command created a source file after saving the note: retain it
@@ -233,7 +241,9 @@ test("local workflow loads scoped context, saves notes, journals duration and st
     expect(resumed).not.toContain("Use npm run build to check this project.");
     expect(resumed).not.toContain("WORKFLOW_RULE");
     expect(resumed).toContain("Workspace recovery");
-    await expect(window.getByTestId("extension-card")).toContainText("Checking follow-up");
+    await expect(window.getByRole("region", { name: "Task checks" })).toContainText(
+      "Checking follow-up",
+    );
     await composer.fill("Start the cancellable command.");
     await composer.press("Enter");
     await expect

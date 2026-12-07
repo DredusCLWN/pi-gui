@@ -459,6 +459,7 @@ export default function App() {
     composerDraftRef,
     setComposerDraft,
     focusComposer,
+    onMessageSent: viewport.jumpToLatest,
   });
 
   const dismissSchemaSkewNotice = useCallback((sessionKey: string) => {
@@ -610,6 +611,7 @@ export default function App() {
     appendNewThreadAttachment: newThread.appendAttachment,
     onNewThreadComposerError: newThread.setComposerError,
     annotations: transcriptAnnotations,
+    onSubmitted: viewport.jumpToLatest,
   });
 
   useEffect(() => {
@@ -962,6 +964,7 @@ export default function App() {
           onBack={() => setActiveView("threads")}
           onSelectView={setActiveView}
           onTrySkill={handleTrySkill}
+          onOpenAgentTest={() => setAgentTestOpen(true)}
         />
         {commandPalette}
       </>
@@ -1009,7 +1012,6 @@ export default function App() {
           )}
           onSetActiveView={setActiveView}
           onOpenSettings={openSettings}
-          onOpenAgentTest={() => setAgentTestOpen(true)}
           onArchiveSession={threadMenu.archive}
           onSelectSession={sidebarDrawer.thenDismiss(handleSelectSession)}
           onSetSessionPinned={threadMenu.setPinned}

@@ -99,6 +99,42 @@ export default function ciCards(pi) {
       });
     },
   });
+  pi.registerCommand("checklist-card", {
+    description: "Show task-checklist criteria as a card",
+    handler: async () => {
+      pi.appendEntry("pi-gui.card", {
+        key: "readiness-demo",
+        title: "Task checks",
+        subtitle: "1/2 verified",
+        tone: "neutral",
+        rows: [
+          { label: "The build passes", value: "verified" },
+          { label: "The tests pass", value: "pending · waiting for CI" },
+        ],
+      });
+    },
+  });
+  pi.registerCommand("long-checklist-card", {
+    description: "Show task-checklist criteria with very long text",
+    handler: async () => {
+      pi.appendEntry("pi-gui.card", {
+        key: "long-text-demo",
+        title: "Long text checks",
+        subtitle: "layout stress test",
+        tone: "neutral",
+        rows: [
+          {
+            label: "Verify that the build passes on every supported platform and architecture including Windows x64, Windows ARM64, macOS x64, macOS ARM64, Linux x64 and Linux ARM64 without regressing the bundle size budget",
+            value: "pending · The CI pipeline is still running the full test suite across all platforms and architectures and this criterion cannot be marked as verified until every single job completes successfully and the coverage threshold is met",
+          },
+          {
+            label: "SupercalifragilisticexpialidociousAntidisestablishmentarianismPneumonoultramicroscopicsilicovolcanoconiosis",
+            value: "blocked · waiting",
+          },
+        ],
+      });
+    },
+  });
   pi.registerCommand("broken-card", {
     description: "Append a card with no title",
     handler: async () => {
@@ -185,6 +221,23 @@ test("extension cards appear live beside a streaming reply, survive relaunch onc
     await expect(card.nth(1)).toContainText("Deployed to production");
     await expect(card.nth(1).locator(".extension-card__tone")).toHaveText("Passed");
 
+    // Task-checklist criteria render as status pills, not raw "verified"/"pending" text.
+    await sendComposer(window, "/checklist-card ");
+    await expect(card).toHaveCount(3);
+    const checklist = card.nth(2);
+    await expect(checklist.locator(".extension-card__status--verified")).toHaveText("verified");
+    await expect(checklist.locator(".extension-card__status--pending")).toHaveText("pending");
+    await expect(checklist.locator(".extension-card__reason")).toHaveText("waiting for CI");
+
+    // A very long criterion (long sentence + one unbroken word) plus a long reason must
+    // render as pills and wrap inside the card instead of overflowing it.
+    await sendComposer(window, "/long-checklist-card ");
+    await expect(card).toHaveCount(4);
+    const longChecklist = card.nth(3);
+    await expect(longChecklist.locator(".extension-card__status--pending")).toHaveText("pending");
+    await expect(longChecklist.locator(".extension-card__status--blocked")).toHaveText("blocked");
+    await expect(longChecklist).toContainText("Supercalifragilisticexpialidocious");
+
     await sendComposer(window, "/broken-card ");
     const broken = window.getByTestId("timeline-custom-message");
     await expect(broken).toContainText("pi-gui.card");
@@ -201,13 +254,14 @@ test("extension cards appear live beside a streaming reply, survive relaunch onc
     await expect(window.locator(".timeline-item--assistant .message__content")).toHaveText([
       "Checking CI. The search test fails on a blank query.",
     ]);
-    await expect(card).toHaveCount(2);
+    await expect(card).toHaveCount(4);
     await expect(card.first()).toContainText("CI failed on main");
     await waitForTimelineLayout(window);
     const reopenedReplyBox = await window.locator(".timeline-item--assistant").boundingBox();
     const reopenedCardBox = await card.first().boundingBox();
     expect(reopenedCardBox!.y + reopenedCardBox!.height).toBeLessThanOrEqual(reopenedReplyBox!.y);
     await expect(card.nth(1)).toContainText("Deployed to production");
+    await expect(card.nth(3)).toContainText("Supercalifragilisticexpialidocious");
     await expect(window.getByTestId("timeline-custom-message")).toHaveCount(1);
 
     await waitForTimelineLayout(window);

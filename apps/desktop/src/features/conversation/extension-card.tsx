@@ -1,6 +1,33 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { ExtensionAction, ExtensionCard, ExtensionCardTone } from "@pi-gui/session-driver";
 import { ExtensionIcon } from "../../ui/icons";
+
+type QuestionAction = Extract<ExtensionAction, { type: "question" }>;
+
+/** Statuses a task-checklist criterion can carry; rendered as pills instead of plain text. */
+const CHECKLIST_STATUSES = ["pending", "verified", "blocked", "not applicable"] as const;
+type ChecklistStatus = (typeof CHECKLIST_STATUSES)[number];
+
+function checklistStatus(value: string): ChecklistStatus | undefined {
+  const normalized = value.trim().toLowerCase().replaceAll("_", " ");
+  return CHECKLIST_STATUSES.find((status) => status === normalized);
+}
+
+/**
+ * Splits a task-checklist row value ("<status>[ · <reason>]" or free text) into a status pill
+ * and the remaining text, so criteria render as labelled pills instead of raw strings.
+ */
+function splitChecklistValue(value: string): { status?: ChecklistStatus; rest: string } {
+  const separator = value.indexOf(" · ");
+  if (separator === -1) {
+    const status = checklistStatus(value);
+    return status ? { status, rest: "" } : { rest: value };
+  }
+  const head = value.slice(0, separator);
+  const rest = value.slice(separator + 3);
+  const status = checklistStatus(head);
+  return status ? { status, rest } : { rest: value };
+}
 
 /** Asks the app to run one of the fixed actions an extension's button can name. */
 export type RunExtensionAction = (action: ExtensionAction) => void;
@@ -43,33 +70,136 @@ export function ExtensionCardItem({
       </header>
       {hasBody ? (
         <ul className="turn-changes__files">
-          {card.rows.map((row, index) => (
-            <li className="extension-card__row" key={`row:${index}`}>
-              <span className="extension-card__label">{row.label}</span>
-              <span className="extension-card__value">{row.value}</span>
-            </li>
-          ))}
-          {card.actions.map((action, index) => {
-            const target = actionTarget(action);
+          {card.rows.map((row, index) => {
+            const checklist = splitChecklistValue(row.value);
             return (
-              <li key={`action:${index}`}>
-                <button
-                  type="button"
-                  className="turn-changes__file extension-card__action"
-                  data-action-type={action.type}
-                  disabled={!onAction}
-                  title={target}
-                  onClick={() => onAction?.(action)}
-                >
-                  <span className="extension-card__label">{action.label}</span>
-                  <span className="extension-card__action-target">{target}</span>
-                </button>
+              <li
+                className={`extension-card__row${checklist.status ? ` extension-card__row--checklist extension-card__row--${checklist.status.replaceAll(" ", "-")}` : ""}`}
+                key={`row:${index}`}
+              >
+                <span className="extension-card__label">{row.label}</span>
+                <span className="extension-card__value">
+                  {checklist.status ? (
+                    <>
+                      <span
+                        className={`extension-card__status extension-card__status--${checklist.status.replaceAll(" ", "-")}`}
+                      >
+                        {checklist.status}
+                      </span>
+                      {checklist.rest ? <span className="extension-card__reason">{checklist.rest}</span> : null}
+                    </>
+                  ) : (
+                    row.value
+                  )}
+                </span>
               </li>
             );
           })}
+          {card.actions.map((action, index) =>
+            action.type === "question" ? (
+              <li key={`action:${index}`}>
+                <QuestionActionBlock action={action} onAction={onAction} />
+              </li>
+            ) : (
+              <li key={`action:${index}`}>
+                <ActionButton action={action} onAction={onAction} />
+              </li>
+            ),
+          )}
         </ul>
       ) : null}
     </section>
+  );
+}
+
+/** One clickable action button: its label plus what the click will touch. */
+function ActionButton({
+  action,
+  onAction,
+}: {
+  readonly action: Exclude<ExtensionAction, QuestionAction>;
+  readonly onAction?: RunExtensionAction;
+}) {
+  const target = actionTarget(action);
+  return (
+    <button
+      type="button"
+      className="turn-changes__file extension-card__action"
+      data-action-type={action.type}
+      disabled={!onAction}
+      title={target}
+      onClick={() => onAction?.(action)}
+    >
+      <span className="extension-card__label">{action.label}</span>
+      <span className="extension-card__action-target">{target}</span>
+    </button>
+  );
+}
+
+/**
+ * A question action: its options as clickable answers plus a free-text input. Each answer is
+ * sent as a user message, so the model receives it as the user's next message.
+ */
+function QuestionActionBlock({
+  action,
+  onAction,
+}: {
+  readonly action: QuestionAction;
+  readonly onAction?: RunExtensionAction;
+}) {
+  const [draft, setDraft] = useState("");
+  // Once an answer is sent the card is spent: disable the controls so a double-click or a
+  // stray Enter cannot send the same answer twice.
+  const [answered, setAnswered] = useState(false);
+  const answer = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || answered) return;
+    setAnswered(true);
+    onAction?.({ type: "send", label: trimmed, text: trimmed });
+  };
+  return (
+    <div className="extension-card__question">
+      <div className="extension-card__question-options">
+        {action.options.map((option, index) => (
+          <button
+            key={`option:${index}`}
+            type="button"
+            className="turn-changes__file extension-card__action extension-card__question-option"
+            data-action-type="send"
+            disabled={!onAction || answered}
+            title="Sends as your message"
+            onClick={() => answer(option)}
+          >
+            <span className="extension-card__label">{option}</span>
+          </button>
+        ))}
+      </div>
+      <form
+        className="extension-card__question-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          answer(draft);
+          setDraft("");
+        }}
+      >
+        <input
+          className="extension-card__question-input"
+          type="text"
+          aria-label={action.label}
+          placeholder="Type your own answer…"
+          value={draft}
+          disabled={!onAction || answered}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button
+          type="submit"
+          className="button button--secondary"
+          disabled={!onAction || answered || !draft.trim()}
+        >
+          Send
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -80,6 +210,10 @@ function actionTarget(action: ExtensionAction): string {
       return action.line ? `${action.path}:${action.line}` : action.path;
     case "composer":
       return "Adds to message";
+    case "send":
+      return "Sends as your message";
+    case "question":
+      return "Pick an answer";
     case "url":
       return new URL(action.url).host;
     case "command":

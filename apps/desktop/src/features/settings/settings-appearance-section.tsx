@@ -1,14 +1,12 @@
-import {
-  UI_SCALE_MAX_PERCENT,
-  UI_SCALE_MIN_PERCENT,
-  type ThemeMode,
-  type ThemePresetId,
-} from "../../../contracts/desktop-state";
+import { type ThemeMode, type ThemePresetId } from "../../../contracts/desktop-state";
 import { themePresets, themeSwatches, textColorPalette } from "../../../contracts/theme";
 import { useTranslation, type MessageKey } from "../../i18n";
 import { useActiveTheme } from "../../ui/active-theme";
-import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
+import { SettingsSegmented, SettingsSelect } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
+
+/** Discrete interface size choices; the slider was replaced by a dropdown. */
+const UI_SCALE_OPTIONS = [75, 90, 100, 110, 125, 150] as const;
 
 const PRESET_DESCRIPTION_KEY: Record<ThemePresetId, MessageKey> = {
   default: "settings.appearance.preset.default",
@@ -26,11 +24,9 @@ interface SettingsAppearanceSectionProps {
   readonly onSetUiScalePercent: (percent: number) => void;
   readonly themeMode: ThemeMode;
   readonly themePresetId: ThemePresetId;
-  readonly enableTransparency: boolean;
   readonly textColor: string | undefined;
   readonly onSetThemeMode: (mode: ThemeMode) => void;
   readonly onSetThemePresetId: (presetId: ThemePresetId) => void;
-  readonly onSetEnableTransparency: (enabled: boolean) => void;
   readonly onSetTextColor: (color: string | null) => void;
 }
 
@@ -44,15 +40,18 @@ export function SettingsAppearanceSection({
   onSetUiScalePercent,
   themeMode,
   themePresetId,
-  enableTransparency,
   textColor,
   onSetThemeMode,
   onSetThemePresetId,
-  onSetEnableTransparency,
   onSetTextColor,
 }: SettingsAppearanceSectionProps) {
   const { t } = useTranslation();
   const { variant } = useActiveTheme();
+  // Interface size used to be a continuous slider (80–150%); keep a saved value
+  // that is not one of the discrete choices visible instead of dropping it.
+  const scaleChoices: number[] = UI_SCALE_OPTIONS.some((percent) => percent === uiScalePercent)
+    ? [...UI_SCALE_OPTIONS]
+    : [...UI_SCALE_OPTIONS, uiScalePercent].sort((a, b) => a - b);
   return (
     <>
       <SettingsGroup title={t("settings.appearance.groupTheme")}>
@@ -143,16 +142,6 @@ export function SettingsAppearanceSection({
             </button>
           </div>
         </SettingsRow>
-        <SettingsRow
-          title={t("settings.appearance.transparency.title")}
-          description={t("settings.appearance.transparency.description")}
-        >
-          <SettingsSwitch
-            checked={enableTransparency}
-            label={t("settings.appearance.transparency.label")}
-            onChange={onSetEnableTransparency}
-          />
-        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title={t("settings.appearance.groupInterface")}>
         <SettingsRow
@@ -160,20 +149,15 @@ export function SettingsAppearanceSection({
           description={t("settings.appearance.scale.description")}
         >
           <div className="settings-scale-control">
-            <input
-              aria-label={t("settings.appearance.scale.label")}
-              className="settings-scale-slider"
-              data-testid="settings-scale-slider"
-              max={UI_SCALE_MAX_PERCENT}
-              min={UI_SCALE_MIN_PERCENT}
-              step={5}
-              type="range"
-              value={uiScalePercent}
-              onChange={(event) => onSetUiScalePercent(Number(event.target.value))}
+            <SettingsSelect<string>
+              label={t("settings.appearance.scale.label")}
+              options={scaleChoices.map((percent) => ({
+                value: String(percent),
+                label: `${percent}%`,
+              }))}
+              value={String(uiScalePercent)}
+              onChange={(value) => onSetUiScalePercent(Number(value))}
             />
-            <span className="settings-scale-value" data-testid="settings-scale-value">
-              {uiScalePercent}%
-            </span>
             <button
               className="button button--secondary"
               data-testid="settings-scale-reset"

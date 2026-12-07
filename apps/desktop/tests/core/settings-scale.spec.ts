@@ -25,16 +25,16 @@ test("interface scale applies live to the window and persists", async () => {
       await page.getByRole("button", { name: "Settings", exact: true }).click();
     }
     await page.getByRole("button", { name: "Appearance", exact: true }).click();
-    const slider = page.getByTestId("settings-scale-slider");
-    await expect(slider).toBeVisible();
-    await expect(page.getByTestId("settings-scale-value")).toHaveText("100%");
+    const scaleSelect = page.getByLabel("Interface size", { exact: true });
+    await expect(scaleSelect).toBeVisible();
+    await expect(scaleSelect).toHaveValue("100");
     await expect(page.getByTestId("settings-scale-reset")).toBeDisabled();
 
     // Zooming in shrinks the layout viewport in CSS pixels by the same ratio,
     // which proves the window re-zoomed without a restart.
     const viewportBefore = await page.evaluate(() => document.documentElement.clientWidth);
-    await slider.fill("125");
-    await expect(page.getByTestId("settings-scale-value")).toHaveText("125%");
+    await scaleSelect.selectOption("125");
+    await expect(scaleSelect).toHaveValue("125");
     await expect(page.getByTestId("settings-scale-reset")).toBeEnabled();
     await expect
       .poll(

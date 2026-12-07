@@ -8,6 +8,7 @@ import {
 import { LOCALES, useI18n } from "../../i18n";
 import { SettingsSegmented, SettingsSwitch, SettingsSelect } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
+import { SettingsDiagnosticsSection } from "./settings-diagnostics-section";
 
 interface SettingsGeneralSectionProps {
   readonly runtime?: RuntimeSnapshot;
@@ -142,6 +143,8 @@ export function SettingsGeneralSection({
           />
         </SettingsRow>
       </SettingsGroup>
+
+      <SettingsDiagnosticsSection />
     </>
   );
 }

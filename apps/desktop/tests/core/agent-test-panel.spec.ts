@@ -7,6 +7,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   createNamedThread,
+  selectSession,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -73,9 +74,12 @@ test("Agent Test opens like Settings, starts its service lazily, shows logs and 
   let ownedPid: number | undefined;
   try {
     const window = await harness.firstWindow();
+    // Agent Test moved from the sidebar into Settings → Tests.
+    if (!(await window.getByTestId("settings-surface").isVisible())) {
+      await window.getByRole("button", { name: "Settings", exact: true }).click();
+    }
     const entry = window.getByRole("button", { name: "Agent Test", exact: true });
-    const settings = window.getByRole("button", { name: "Settings", exact: true });
-    expect((await entry.boundingBox())!.y).toBeLessThan((await settings.boundingBox())!.y);
+    await expect(entry).toBeVisible();
     await entry.click();
     await expect(window.getByTestId("agent-test-surface")).toBeVisible();
     await expect(window.getByRole("button", { name: "Запустить тесты" })).toBeDisabled();
@@ -84,6 +88,9 @@ test("Agent Test opens like Settings, starts its service lazily, shows logs and 
     await window.getByRole("button", { name: /Back to app/ }).click();
     await createNamedThread(window, "Agent Test UI proof");
     await window.getByTestId("composer").fill("Несохранённый черновик перед Agent Test");
+    if (!(await window.getByTestId("settings-surface").isVisible())) {
+      await window.getByRole("button", { name: "Settings", exact: true }).click();
+    }
     await window.getByRole("button", { name: "Agent Test", exact: true }).click();
     await expect(window.getByText("Модель чата: scripted")).toBeVisible();
     await window.getByRole("button", { name: "Запустить тесты" }).click();
@@ -167,6 +174,9 @@ test("Agent Test opens like Settings, starts its service lazily, shows logs and 
     await expect(window.getByTestId("agent-test-surface")).toContainText("Сервис на связи");
     await expect(window.getByRole("button", { name: "Запустить тесты" })).toBeEnabled();
     await window.getByRole("button", { name: /Back to app/ }).click();
+    // Agent Test is opened from Settings, so Back returns to Settings, not the chat.
+    await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await selectSession(window, "Agent Test UI proof");
     await expect(window.getByTestId("composer")).toBeVisible();
     await expect(window.getByTestId("composer")).toHaveValue(
       "Несохранённый черновик перед Agent Test",
@@ -251,6 +261,9 @@ test("Agent Test explains report states and keeps offline export available", asy
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Agent Test states");
+    if (!(await window.getByTestId("settings-surface").isVisible())) {
+      await window.getByRole("button", { name: "Settings", exact: true }).click();
+    }
     await window.getByRole("button", { name: "Agent Test", exact: true }).click();
     await window.getByRole("button", { name: "Запустить тесты" }).click();
     await expect(window.getByTestId("agent-test-log")).toContainText("PIGUI fixture log");
