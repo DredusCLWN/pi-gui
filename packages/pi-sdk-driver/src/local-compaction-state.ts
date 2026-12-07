@@ -1,4 +1,5 @@
 import { messageText } from "./session-supervisor-utils.js";
+import { isSmallContextWindow, summaryExcerptChars } from "./context-policy.js";
 import { toolFailureLesson } from "./local-workflow-checkpoint.js";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -14,8 +15,8 @@ export function protectCompactionSummary(
   const fromEnd = [...branch].reverse().findIndex((entry) => record(entry)?.type === "compaction");
   if (fromEnd < 0) return summary;
   const cutoff = branch.length - fromEnd - 1;
-  const small = contextWindow > 0 && contextWindow <= 12_288;
-  const limit = small ? 180 : 440;
+  const small = isSmallContextWindow(contextWindow);
+  const limit = summaryExcerptChars(contextWindow);
   const excerpt = (text: string) => {
     const flat = text.replace(/\s+/g, " ").trim();
     return flat.length <= limit

@@ -11,6 +11,7 @@ import {
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { assertWorkspacePath } from "./local-operation-safety.js";
+import { classifyCommandRisk, describeCommandRisk } from "./command-risk.js";
 import { isLocalOnly } from "./local-only.js";
 import { windowsSandboxOperations } from "./windows-sandbox.js";
 import { permissionPath } from "./permission-path.js";
@@ -37,14 +38,20 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
   };
   const sandbox =
     options.sandboxExec ?? windowsSandboxOperations(options.helperPath, options.runtimeRoots).exec;
-  const shellAuditMeta = (decision: string, command: string, hostAccess: boolean) => ({
-    event: "shell-exec",
-    decision,
-    hostAccess,
-    // Correlate repeated commands without storing their text (audit holds no payloads).
-    commandHash: hashForAudit(command),
-    commandChars: command.length,
-  });
+  const shellAuditMeta = (decision: string, command: string, hostAccess: boolean) => {
+    const risk = classifyCommandRisk(command);
+    return {
+      event: "shell-exec",
+      decision,
+      hostAccess,
+      // Fixed labels only: the audit never stores command text.
+      risk: risk.level,
+      riskReasons: risk.reasons,
+      // Correlate repeated commands without storing their text (audit holds no payloads).
+      commandHash: hashForAudit(command),
+      commandChars: command.length,
+    };
+  };
   // Actions the user declined stay declined for this session; a retry of the
   // same action (same command, different permission flag or tool name) is
   // refused without another dialog.
@@ -81,14 +88,26 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
           );
       }
     },
-    async confirmOnce(ctx: Ui, key: string, title: string, text: string, signal?: AbortSignal) {
+    async confirmOnce(
+      ctx: Ui,
+      key: string,
+      title: string,
+      text: string,
+      signal?: AbortSignal,
+      auditExtra: Record<string, unknown> = {},
+    ) {
       const auditKey = {
         kind: key.slice(0, Math.max(0, key.indexOf(":"))),
         hash: hashForAudit(key),
       };
       if (declinedActions.has(key)) {
         guiMutationDenied = true;
-        options.audit?.record({ event: "approval", decision: "repeat-blocked", ...auditKey });
+        options.audit?.record({
+          event: "approval",
+          decision: "repeat-blocked",
+          ...auditKey,
+          ...auditExtra,
+        });
         throw new Error(`This action was declined earlier in this session. ${DECLINED_NOTE}`);
       }
       signal?.throwIfAborted();
@@ -100,6 +119,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
         event: "approval",
         decision: granted ? "granted" : "denied",
         ...auditKey,
+        ...auditExtra,
       });
       if (!granted) {
         guiMutationDenied = true;
@@ -195,6 +215,9 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
         );
       };
       if (mode === "full") return auditShell("host-full", host.exec(command, cwd, execOptions));
+      const commandRisk = classifyCommandRisk(command);
+      const riskNote = describeCommandRisk(commandRisk);
+      const riskAudit = { risk: commandRisk.level, riskReasons: commandRisk.reasons };
       if (declinedActions.has(`command:${command}`)) {
         options.audit?.record(shellAuditMeta("repeat-blocked", command, hostAccess));
         throw new Error(
@@ -206,8 +229,9 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
           ctx,
           `command:${command}`,
           "Run outside the Pi sandbox?",
-          `This command can change files outside ${root} and access the network with your permissions. Approval applies only to this command.\n\n${command}`,
+          `${riskNote ? `${riskNote}\n\n` : ""}This command can change files outside ${root} and access the network with your permissions. Approval applies only to this command.\n\n${command}`,
           execOptions.signal,
+          riskAudit,
         );
         return auditShell("host", host.exec(command, cwd, execOptions));
       }
@@ -216,8 +240,9 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
           ctx,
           `command:${command}`,
           "Run in the Pi sandbox?",
-          `Folder: ${root}\nNetwork: blocked\n\n${command}`,
+          `Folder: ${root}\nNetwork: blocked\n\n${riskNote ? `${riskNote}\n\n` : ""}${command}`,
           execOptions.signal,
+          riskAudit,
         );
       await assertWorkspacePath(root, cwd);
       return auditShell("sandbox", sandbox(command, root, execOptions));

@@ -1,10 +1,18 @@
 import { withLocalRamGuard, type LocalRamGuardOptions } from "./local-ram-guard.js";
 import {
   assertLocalModel,
+  createLocalToolGuards,
   isLocalOnly,
-  limitRepeatedLocalTools,
   localResourceOptions,
 } from "./local-only.js";
+import { toSessionTreeNodeSnapshots } from "./session-tree.js";
+import {
+  cloneQueuedMessage,
+  forgetDeliveredQueuedMessages,
+  queuedMessageFromInput,
+  reconcileQueuedMessagesForStartedUserMessage,
+  takeStartingQueuedMessage,
+} from "./session-queue.js";
 import { localOverflowCompactionExtension } from "./local-context-budget.js";
 import { patchAutoCompactSettings } from "./auto-compact-threshold.js";
 import { unparsedToolCallExtension } from "./unparsed-tool-call.js";
@@ -15,12 +23,14 @@ import { defaultVisionAnalyzer } from "./vision-helper-backend.js";
 import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { taskReadinessExtension } from "./task-readiness.js";
+import { askUserExtension } from "./ask-user.js";
 import { verificationLedgerExtension } from "./verification-ledger.js";
 import { taskRecoveryExtension } from "./task-recovery.js";
 import { executeAgentSelfCheck } from "./agent-self-check.js";
 import { projectVerificationExtension } from "./project-verification.js";
 import { localToolGuidanceExtension } from "./local-tool-guidance.js";
-import { localWorkflowCheckpointExtension } from "./local-workflow-checkpoint.js";
+import { createLocalWorkflowCheckpointExtension } from "./local-workflow-checkpoint.js";
+import { RecoveryTracker } from "./recovery-state.js";
 import { createLocalOperationSafetyExtension } from "./local-operation-safety.js";
 import { shellOutputCapExtension } from "./local-shell-output-cap.js";
 import {
@@ -236,6 +246,11 @@ export interface PiSdkDriverOptions {
     sessionRef: SessionRef,
   ) => ExtensionFlagValues | undefined;
   readonly desktopExtensions?: PiDesktopExtensionObserver;
+  /**
+   * User-written instructions appended to every model's system prompt in every session,
+   * read at each turn so edits apply without a restart. Absent or empty adds nothing.
+   */
+  readonly getModelBehaviorInstructions?: () => string | undefined;
   readonly onTurnCaptureBoundary?: import("@pi-gui/session-driver").TurnCaptureObserver;
   readonly turnCaptureTimeoutMs?: number;
   /** Idle sessions kept resident; older ones are reopened from disk. Default 12. */
@@ -399,6 +414,7 @@ export class SessionSupervisor {
   private readonly permissionOwnedTools: () => ReadonlySet<string>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
+  private readonly modelBehaviorInstructions: PiSdkDriverOptions["getModelBehaviorInstructions"];
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
   private readonly turnCaptureTimeoutMs: number | undefined;
@@ -456,6 +472,7 @@ export class SessionSupervisor {
       );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
     this.desktopExtensions = options.desktopExtensions;
+    this.modelBehaviorInstructions = options.getModelBehaviorInstructions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
     this.turnCaptureTimeoutMs = options.turnCaptureTimeoutMs;
@@ -477,6 +494,8 @@ export class SessionSupervisor {
     extensionFlagValues: ExtensionFlagValues | undefined,
   ): PiCreateAgentSessionOptions {
     const permissionPolicy = createAgentPermissionPolicy(workspace.path, this.permissionOptions);
+    // One recovery state per session, shared by the guard extension and the checkpoint.
+    const recovery = new RecoveryTracker();
     const createOptions: PiCreateAgentSessionOptions = {
       cwd: workspace.path,
       sessionManager,
@@ -503,7 +522,7 @@ export class SessionSupervisor {
                 {
                   name: "pi-gui-local-tool-repeats",
                   hidden: true,
-                  factory: limitRepeatedLocalTools,
+                  factory: createLocalToolGuards(recovery),
                 },
                 {
                   name: "pi-gui-local-tool-search",
@@ -548,10 +567,23 @@ export class SessionSupervisor {
           {
             name: "pi-gui-local-workflow-checkpoint",
             hidden: true,
-            factory: localWorkflowCheckpointExtension,
+            factory: createLocalWorkflowCheckpointExtension(recovery),
           },
           { name: "pi-gui-edit-recovery-hint", hidden: true, factory: editRecoveryHintExtension },
           { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
+          { name: "pi-gui-ask-user", hidden: true, factory: askUserExtension },
+          {
+            name: "pi-gui-model-behavior",
+            hidden: true,
+            factory: (pi) => {
+              pi.on("before_agent_start", (event) => {
+                const instructions = this.modelBehaviorInstructions?.() ?? "";
+                const trimmed = instructions.trim();
+                if (trimmed)
+                  event.systemPromptOptions.appendSystemPrompt += `\nUser instructions:\n${trimmed}`;
+              });
+            },
+          },
           {
             name: "pi-gui-verification-ledger",
             hidden: true,
@@ -3781,7 +3813,6 @@ function resolvedCatalogSessionTitle(existingTitle: string | undefined, infoTitl
 
 const DEFAULT_SESSION_THINKING_LEVEL = "medium";
 const THINKING_LEVEL_ORDER = ["off", "low", "medium", "high", "xhigh", "max"] as const;
-type SessionTreeNodeRecord = ReturnType<SessionManager["getTree"]>[number];
 type SessionBranchEntry = ReturnType<SessionManager["getBranch"]>[number];
 type SessionMessageBranchEntry = Extract<SessionBranchEntry, { type: "message" }>;
 
@@ -3955,310 +3986,6 @@ function getSkills(session: AgentSession): readonly SkillAdapter[] {
   return session.resourceLoader.getSkills().skills as readonly SkillAdapter[];
 }
 
-interface TreeToolCallRecord {
-  readonly name: string;
-  readonly arguments: Readonly<Record<string, unknown>>;
-}
-
-function toSessionTreeNodeSnapshots(
-  roots: readonly SessionTreeNodeRecord[],
-): SessionTreeNodeSnapshot[] {
-  // Iterative on purpose: one path can be thousands of entries deep.
-  type Pending = {
-    readonly node: SessionTreeNodeRecord;
-    readonly toolCalls: ReadonlyMap<string, TreeToolCallRecord>;
-  };
-  const snapshots: SessionTreeNodeSnapshot[] = [];
-  const stack: Pending[] = [...roots].reverse().map((node) => ({ node, toolCalls: new Map() }));
-  while (stack.length > 0) {
-    const { node, toolCalls } = stack.pop()!;
-    snapshots.push(toSessionTreeNodeSnapshot(node, toolCalls));
-    const childToolCalls = extendTreeToolCalls(toolCalls, node.entry);
-    for (const child of [...node.children].reverse()) {
-      stack.push({ node: child, toolCalls: childToolCalls });
-    }
-  }
-  return snapshots;
-}
-
-function toSessionTreeNodeSnapshot(
-  node: SessionTreeNodeRecord,
-  toolCalls: ReadonlyMap<string, TreeToolCallRecord>,
-): SessionTreeNodeSnapshot {
-  const role = treeNodeRole(node.entry);
-  const customType = treeNodeCustomType(node.entry);
-  const preview = treeNodePreview(node.entry, toolCalls);
-  return {
-    id: node.entry.id,
-    parentId: node.entry.parentId,
-    kind: node.entry.type,
-    timestamp: node.entry.timestamp,
-    ...(node.label ? { label: node.label } : {}),
-    ...(role ? { role } : {}),
-    ...(customType ? { customType } : {}),
-    title: treeNodeTitle(node.entry),
-    ...(preview ? { preview } : {}),
-  };
-}
-
-function extendTreeToolCalls(
-  toolCalls: ReadonlyMap<string, TreeToolCallRecord>,
-  entry: SessionTreeNodeRecord["entry"],
-): ReadonlyMap<string, TreeToolCallRecord> {
-  if (entry.type !== "message" || entry.message.role !== "assistant") {
-    return toolCalls;
-  }
-
-  const content = entry.message.content;
-  if (!Array.isArray(content)) {
-    return toolCalls;
-  }
-
-  let nextToolCalls: Map<string, TreeToolCallRecord> | undefined;
-  for (const block of content) {
-    if (
-      typeof block !== "object" ||
-      block === null ||
-      !("type" in block) ||
-      block.type !== "toolCall" ||
-      !("id" in block) ||
-      typeof block.id !== "string" ||
-      !("name" in block) ||
-      typeof block.name !== "string"
-    ) {
-      continue;
-    }
-    nextToolCalls ??= new Map(toolCalls);
-    nextToolCalls.set(block.id, {
-      name: block.name,
-      arguments:
-        "arguments" in block && typeof block.arguments === "object" && block.arguments !== null
-          ? (block.arguments as Record<string, unknown>)
-          : {},
-    });
-  }
-
-  return nextToolCalls ?? toolCalls;
-}
-
-function treeNodeRole(entry: SessionTreeNodeRecord["entry"]): string | undefined {
-  if (entry.type !== "message") {
-    return undefined;
-  }
-  return entry.message.role;
-}
-
-function treeNodeCustomType(entry: SessionTreeNodeRecord["entry"]): string | undefined {
-  if (entry.type === "custom" || entry.type === "custom_message") {
-    return entry.customType;
-  }
-  return undefined;
-}
-
-function treeNodeTitle(entry: SessionTreeNodeRecord["entry"]): string {
-  switch (entry.type) {
-    case "message":
-      switch (entry.message.role) {
-        case "user":
-          return "User";
-        case "assistant":
-          return "Assistant";
-        case "toolResult":
-          return "Tool result";
-        case "bashExecution":
-          return "Shell";
-        case "branchSummary":
-          return "Branch summary";
-        case "compactionSummary":
-          return "Compaction";
-        default:
-          return entry.message.role;
-      }
-    case "custom_message":
-      return entry.customType;
-    case "compaction":
-      return "Compaction";
-    case "branch_summary":
-      return "Branch summary";
-    case "model_change":
-      return "Model";
-    case "thinking_level_change":
-      return "Thinking";
-    case "custom":
-      return "Custom";
-    case "label":
-      return "Label";
-    case "session_info":
-      return "Title";
-    case "context_edit":
-      return "Context edit";
-    case "usage":
-      return "Usage";
-  }
-  return "Entry";
-}
-
-function treeNodePreview(
-  entry: SessionTreeNodeRecord["entry"],
-  toolCalls: ReadonlyMap<string, TreeToolCallRecord>,
-): string | undefined {
-  switch (entry.type) {
-    case "message":
-      return previewForTreeMessage(entry.message as unknown as Record<string, unknown>, toolCalls);
-    case "custom_message":
-      return previewForTreeContent(entry.content);
-    case "compaction":
-      return `${Math.max(1, Math.round(entry.tokensBefore / 1000))}k token summary`;
-    case "branch_summary":
-      return truncate(entry.summary);
-    case "model_change":
-      return `${entry.provider}:${entry.modelId}`;
-    case "thinking_level_change":
-      return entry.thinkingLevel;
-    case "custom":
-      return entry.customType;
-    case "label":
-      return entry.label ?? "(cleared)";
-    case "session_info":
-      return entry.name || "(empty)";
-    case "context_edit":
-      return `${entry.replacement === null ? "Omit" : "Replace"} ${entry.targetId} in model context`;
-    case "usage":
-      return entry.note ?? `${entry.kind}: ${entry.provider}:${entry.model}`;
-    default:
-      return undefined;
-  }
-}
-
-function previewForTreeMessage(
-  message: Record<string, unknown>,
-  toolCalls: ReadonlyMap<string, TreeToolCallRecord>,
-): string | undefined {
-  if (message.role === "toolResult") {
-    return previewForTreeToolResult(message, toolCalls);
-  }
-  const content = message.content;
-  if (typeof content === "string") {
-    return truncate(content.trim()) || undefined;
-  }
-  if (Array.isArray(content)) {
-    const preview = truncate(
-      content
-        .flatMap((part: unknown) =>
-          typeof part === "object" &&
-          part !== null &&
-          "type" in part &&
-          part.type === "text" &&
-          "text" in part &&
-          typeof part.text === "string"
-            ? [part.text]
-            : [],
-        )
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim(),
-    );
-    if (preview) {
-      return preview;
-    }
-  }
-  if (message.role === "bashExecution" && typeof message.command === "string") {
-    return truncate(message.command);
-  }
-  return undefined;
-}
-
-function previewForTreeToolResult(
-  message: Record<string, unknown>,
-  toolCalls: ReadonlyMap<string, TreeToolCallRecord>,
-): string | undefined {
-  const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : undefined;
-  const toolName = typeof message.toolName === "string" ? message.toolName : undefined;
-  const toolCall = toolCallId ? toolCalls.get(toolCallId) : undefined;
-
-  if (toolCall) {
-    return formatTreeToolCall(toolCall.name, toolCall.arguments);
-  }
-
-  if (toolName) {
-    return `[${toolName}]`;
-  }
-
-  return "[tool]";
-}
-
-function formatTreeToolCall(name: string, args: Readonly<Record<string, unknown>>): string {
-  switch (name) {
-    case "read": {
-      const path = shortenHomePath(String(args.path ?? args.file_path ?? ""));
-      const offset = typeof args.offset === "number" ? args.offset : undefined;
-      const limit = typeof args.limit === "number" ? args.limit : undefined;
-      let display = path;
-      if (offset !== undefined || limit !== undefined) {
-        const start = offset ?? 1;
-        const end = limit !== undefined ? start + limit - 1 : undefined;
-        display += `:${start}${end !== undefined ? `-${end}` : ""}`;
-      }
-      return `[read: ${display}]`;
-    }
-    case "write":
-      return `[write: ${shortenHomePath(String(args.path ?? args.file_path ?? ""))}]`;
-    case "edit":
-      return `[edit: ${shortenHomePath(String(args.path ?? args.file_path ?? ""))}]`;
-    case "bash": {
-      const rawCommand = String(args.command ?? "")
-        .replace(/[\n\t]/g, " ")
-        .trim();
-      return `[bash: ${truncate(rawCommand, 50)}]`;
-    }
-    case "grep":
-      return `[grep: /${String(args.pattern ?? "")}/ in ${shortenHomePath(String(args.path ?? "."))}]`;
-    case "find":
-      return `[find: ${String(args.pattern ?? "")} in ${shortenHomePath(String(args.path ?? "."))}]`;
-    case "ls":
-      return `[ls: ${shortenHomePath(String(args.path ?? "."))}]`;
-    default: {
-      const json = JSON.stringify(args);
-      return truncate(`[${name}: ${json}]`, 80);
-    }
-  }
-}
-
-function shortenHomePath(path: string): string {
-  const homePath = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  if (homePath && path.startsWith(homePath)) {
-    return `~${path.slice(homePath.length)}`;
-  }
-  return path;
-}
-
-function previewForTreeContent(content: unknown): string | undefined {
-  if (typeof content === "string") {
-    return truncate(content.trim()) || undefined;
-  }
-  if (!Array.isArray(content)) {
-    return undefined;
-  }
-  return (
-    truncate(
-      content
-        .flatMap((part: unknown) =>
-          typeof part === "object" &&
-          part !== null &&
-          "type" in part &&
-          part.type === "text" &&
-          "text" in part &&
-          typeof part.text === "string"
-            ? [part.text]
-            : [],
-        )
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim(),
-    ) || undefined
-  );
-}
-
 const extensionUiThemeStub = new Proxy(
   {},
   {
@@ -4270,109 +3997,6 @@ const extensionUiThemeStub = new Proxy(
       },
   },
 ) as ExtensionUIContext["theme"];
-
-function cloneQueuedMessage(message: SessionQueuedMessage): SessionQueuedMessage {
-  return {
-    ...message,
-    ...(message.attachments
-      ? {
-          attachments: message.attachments.map(
-            (attachment: NonNullable<SessionQueuedMessage["attachments"]>[number]) => ({
-              ...attachment,
-            }),
-          ),
-        }
-      : {}),
-  };
-}
-
-function queuedMessageFromInput(
-  input: SessionMessageInput,
-  timestamp: string,
-): SessionQueuedMessage {
-  return {
-    id: crypto.randomUUID(),
-    mode: input.deliverAs!,
-    text: input.text,
-    ...(input.attachments
-      ? {
-          attachments: input.attachments.map((attachment) => ({ ...attachment })),
-        }
-      : {}),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-}
-
-/**
- * A message pi delivered stays listed when its text did not match the started one (pi expanded
- * a template, say). pi queues each kind in list order and takes from the front, so what it still
- * holds is the last of each kind, as many as it counts; the rest count as started. Call it only
- * when pi's queue was built from the list (no rebuild in flight).
- */
-function forgetDeliveredQueuedMessages(
-  record: ManagedSessionRecord,
-  session: AgentSession,
-): SessionQueuedMessage[] {
-  const steers = record.queuedMessages.filter((message) => message.mode === "steer");
-  const followUps = record.queuedMessages.filter((message) => message.mode === "followUp");
-  const held = new Set([
-    ...steers.slice(Math.max(0, steers.length - session.getSteeringMessages().length)),
-    ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
-  ]);
-  for (const message of record.queuedMessages) {
-    if (!held.has(message)) record.startedQueuedMessageIds.add(message.id);
-  }
-  record.queuedMessages = record.queuedMessages.filter((message) => held.has(message));
-  return record.queuedMessages;
-}
-
-/** pi's first user message after a queued message started a turn is that message. */
-function takeStartingQueuedMessage(
-  record: ManagedSessionRecord,
-  timestamp: string,
-): SessionQueuedMessage | undefined {
-  const started = record.startingQueuedMessage;
-  if (!started) return undefined;
-  record.startingQueuedMessage = undefined;
-  record.updatedAt = timestamp;
-  return started;
-}
-
-function reconcileQueuedMessagesForStartedUserMessage(
-  record: ManagedSessionRecord,
-  message: unknown,
-  timestamp: string,
-): SessionQueuedMessage | undefined {
-  if (typeof message !== "object" || message === null) {
-    return undefined;
-  }
-
-  const text = messageText(message as Record<string, unknown>);
-  if (!text) {
-    return undefined;
-  }
-
-  const steeringIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "steer" && item.text === text,
-  );
-  if (steeringIndex !== -1) {
-    const [started] = record.queuedMessages.splice(steeringIndex, 1);
-    record.updatedAt = timestamp;
-    return started;
-  }
-
-  const followUpIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "followUp" && item.text === text,
-  );
-  if (followUpIndex !== -1) {
-    const [started] = record.queuedMessages.splice(followUpIndex, 1);
-    record.updatedAt = timestamp;
-    return started;
-  }
-
-  return undefined;
-}
 
 /**
  * Pi stores the message's own content, so identity ties the entry to the event; the entry is

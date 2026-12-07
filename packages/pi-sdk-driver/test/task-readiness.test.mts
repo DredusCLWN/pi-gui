@@ -9,16 +9,29 @@ const request = {
 };
 const criteria = [{ id: "build", check: "The project builds", status: "pending" }];
 
-await test("saved acceptance criteria cannot be rewritten to match a changed implementation", () => {
+await test("pending acceptance criteria can be refined but verified ones cannot", () => {
   const state = updateTaskReadiness([request], {
     criteria: [
       { id: "export", check: "require('./solution.cjs') returns a function", status: "pending" },
     ],
   });
   const saved = { customType: "pi-gui.readiness.v1", data: state };
+  const revisionCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "revision1", name: "bash", arguments: { command: "npm run build" } },
+      ],
+    },
+  };
+  const revisionResult = {
+    type: "message",
+    message: { role: "toolResult", toolName: "bash", isError: false, toolCallId: "revision1" },
+  };
   assert.throws(
     () =>
-      updateTaskReadiness([request, saved], {
+      updateTaskReadiness([request, revisionCall, revisionResult, saved], {
         criteria: [
           {
             id: "export",
@@ -27,11 +40,108 @@ await test("saved acceptance criteria cannot be rewritten to match a changed imp
           },
         ],
       }),
-    /original.*contract|acceptance.*criteria/i,
+    /revised:true/,
+  );
+  const refined = updateTaskReadiness([request, revisionCall, revisionResult, saved], {
+    criteria: [
+      {
+        id: "export",
+        check: "require('./solution.cjs').median returns a function",
+        status: "pending",
+        revised: true,
+        reason: "The user's requirement is median, not just a function export",
+        evidence: "revision1",
+      },
+    ],
+  });
+  assert.equal(refined.criteria[0]?.check, "require('./solution.cjs').median returns a function");
+  assert.equal(refined.criteria[0]?.revised, true);
+
+  const pending = { customType: "pi-gui.readiness.v1", data: refined };
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "check1", name: "bash", arguments: { command: "npm run build" } },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: { role: "toolResult", toolName: "bash", isError: false, toolCallId: "check1" },
+  };
+  const verified = updateTaskReadiness([request, pending, checkCall, checkResult], {
+    criteria: [
+      { id: "build", check: "The project builds", status: "verified", evidence: "check1" },
+    ],
+  });
+  const frozen = { customType: "pi-gui.readiness.v1", data: verified };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, frozen, checkCall, checkResult], {
+        criteria: [
+          { id: "build", check: "The project builds successfully", status: "pending" },
+        ],
+      }),
+    /verified.*fixed/i,
   );
   assert.equal(
-    updateTaskReadiness([request, saved], {}).criteria[0]?.check,
-    state.criteria[0]?.check,
+    updateTaskReadiness([request, frozen, checkCall, checkResult], {}).criteria.find(
+      (row) => row.id === "build",
+    )?.check,
+    "The project builds",
+  );
+});
+
+await test("rejected evidence names the checks that are eligible after the last edit", () => {
+  const edit = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit1" },
+  };
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "check1", name: "bash", arguments: { command: "npm run build" } },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: { role: "toolResult", toolName: "bash", isError: false, toolCallId: "check1" },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, edit, checkCall, checkResult], {
+        criteria: [{ id: "build", check: "Build passes", status: "verified", evidence: "missing" }],
+      }),
+    /Eligible checks after the last edit: check1 \("npm run build"\)/,
+  );
+});
+
+await test("an obsolete or unverifiable criterion can be removed with a reason", () => {
+  const state = updateTaskReadiness([request], {
+    criteria: [
+      { id: "clarify", check: "Questions were answered in chat", status: "pending" },
+      { id: "build", check: "The project builds", status: "pending" },
+    ],
+  });
+  const saved = { customType: "pi-gui.readiness.v1", data: state };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, saved], {
+        criteria: [{ id: "clarify", remove: true }],
+      }),
+    /needs a reason/,
+  );
+  const updated = updateTaskReadiness([request, saved], {
+    criteria: [{ id: "clarify", remove: true, reason: "Answered in chat; not checkable" }],
+  });
+  assert.deepEqual(
+    updated.criteria.map((row) => row.id),
+    ["build"],
   );
 });
 

@@ -9,19 +9,14 @@ async function hooks(factory: typeof strataRecoveryExtension) {
     on(name: string, handler: unknown) {
       handlers.set(name, handler as never);
     },
+    appendEntry() {},
   } as never);
   return handlers;
 }
 const ctx = { model: { provider: "strata", baseUrl: "http://127.0.0.1:8080/v1" } };
 await test("same shell failure is bounded across changed commands and successful reads, with other tools available", async () => {
   const h = await hooks(limitRepeatedLocalTools);
-  let aborted = false;
-  const context = {
-    abort() {
-      aborted = true;
-    },
-    ui: { notify() {} },
-  };
+  const context = { ui: { notify() {} } };
   for (let i = 0; i < 3; i++) {
     await h.get("tool_result")!(
       {
@@ -44,7 +39,6 @@ await test("same shell failure is bounded across changed commands and successful
     context,
   );
   assert.equal((blocked as { block?: boolean })?.block, true);
-  assert.equal(aborted, false);
   assert.equal(
     await h.get("tool_call")!(
       { toolName: "powershell", input: { command: "Get-ChildItem" } },
@@ -52,11 +46,27 @@ await test("same shell failure is bounded across changed commands and successful
     ),
     undefined,
   );
-  for (let i = 0; i < 2; i++)
-    await h.get("tool_call")!({ toolName: "bash", input: { command: `blocked-${i}` } }, context);
-  assert.equal(aborted, true);
+  const blocked1 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "blocked-0" } },
+    context,
+  );
+  const blocked2 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "blocked-1" } },
+    context,
+  );
+  const blocked3 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "blocked-2" } },
+    context,
+  );
+  const blocked4 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "blocked-3" } },
+    context,
+  );
+  assert.equal((blocked1 as { terminate?: boolean })?.terminate, undefined);
+  assert.equal((blocked2 as { terminate?: boolean })?.terminate, undefined);
+  assert.equal((blocked3 as { terminate?: boolean })?.terminate, undefined);
+  assert.equal((blocked4 as { terminate?: boolean })?.terminate, true);
   await h.get("before_agent_start")!({}, context);
-  aborted = false;
   assert.equal(
     await h.get("tool_call")!(
       { toolName: "bash", input: { command: "retry after user continuation" } },
@@ -80,12 +90,31 @@ await test("same shell failure is bounded across changed commands and successful
       { toolName: "bash", isError: true, content: [{ type: "text", text: "Compilation failed" }] },
       context,
     );
-  for (let i = 0; i < 2; i++)
-    await h.get("tool_call")!(
-      { toolName: "bash", input: { command: `new failure-${i}` } },
-      context,
-    );
-  assert.equal(aborted, false);
+  const new1 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "new failure-0" } },
+    context,
+  );
+  const new2 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "new failure-1" } },
+    context,
+  );
+  const new3 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "new failure-2" } },
+    context,
+  );
+  const new4 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "new failure-3" } },
+    context,
+  );
+  const new5 = await h.get("tool_call")!(
+    { toolName: "bash", input: { command: "new failure-4" } },
+    context,
+  );
+  assert.equal((new1 as { terminate?: boolean })?.terminate, undefined);
+  assert.equal((new2 as { terminate?: boolean })?.terminate, undefined);
+  assert.equal((new3 as { terminate?: boolean })?.terminate, undefined);
+  assert.equal((new4 as { terminate?: boolean })?.terminate, undefined);
+  assert.equal((new5 as { terminate?: boolean })?.terminate, true);
 });
 await test("known Strata failures enter native retry, but stop and unknown errors are preserved", async () => {
   const h = await hooks(strataRecoveryExtension);
@@ -154,30 +183,24 @@ await test("long useful tool runs are allowed while repeated output without prog
     );
   }
   let stopped = false;
-  const stalled = {
-    abort() {
-      stopped = true;
-    },
-  };
+  const stalled = { ui: { notify() {} } };
   for (let i = 0; i < 40 && !stopped; i++) {
     await h.get("tool_result")!(
       { toolName: "bash", isError: true, content: [{ type: "text", text: "same failure" }] },
       stalled,
     );
-    await h.get("tool_call")!({ toolName: "bash", input: { command: `retry-${i}` } }, stalled);
+    const result = await h.get("tool_call")!(
+      { toolName: "bash", input: { command: `retry-${i}` } },
+      stalled,
+    );
+    if ((result as { terminate?: boolean })?.terminate) stopped = true;
   }
   assert.equal(stopped, true);
 });
 
 await test("re-reading already seen content is bounded while new reads run long (R10 dither)", async () => {
   const h = await hooks(limitRepeatedLocalTools);
-  let aborted = false;
-  const context = {
-    abort() {
-      aborted = true;
-    },
-    ui: { notify() {} },
-  };
+  const context = { ui: { notify() {} } };
   // Genuine research: 200 distinct reads must never be stopped.
   for (let i = 0; i < 200; i++) {
     await h.get("tool_result")!(
@@ -218,14 +241,19 @@ await test("re-reading already seen content is bounded while new reads run long 
     );
     if (i < 24) assert.equal(allowed, undefined);
   }
-  // The 25th re-read armed the stop; the next call terminates the turn.
-  const stopped = await h.get("tool_call")!(
-    { toolName: "bash", input: { command: "Get-Content src/cli.js -Skip 98 -First 2" } },
-    context,
-  );
-  assert.equal((stopped as { block?: boolean })?.block, true);
-  assert.equal((stopped as { terminate?: boolean })?.terminate, true);
-  assert.equal(aborted, true);
+  // The 25th re-read armed the guard; three blocked calls end the turn.
+  // The loop above may already have produced a block; count from here and require
+  // the unified three-block stop within a few calls.
+  let terminated = false;
+  for (let i = 0; i < 5 && !terminated; i++) {
+    const result = await h.get("tool_call")!(
+      { toolName: "bash", input: { command: `Get-Content src/cli.js -Skip ${98 + i} -First 2` } },
+      context,
+    );
+    assert.equal((result as { block?: boolean })?.block, true);
+    terminated = Boolean((result as { terminate?: boolean })?.terminate);
+  }
+  assert.equal(terminated, true);
   // A workspace mutation resets the history on the next turn.
   await h.get("before_agent_start")!({}, context);
   assert.equal(

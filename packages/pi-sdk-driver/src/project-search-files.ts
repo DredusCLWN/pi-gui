@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
+import { readdir } from "node:fs/promises";
 import { promisify } from "node:util";
-import { basename, extname } from "node:path";
+import { basename, extname, join } from "node:path";
 import { createFindTool } from "@earendil-works/pi-coding-agent";
 
 const exec = promisify(execFile);
@@ -63,7 +64,53 @@ export function searchableProjectFile(path: string): boolean {
 export interface ProjectFileList {
   readonly paths: string[];
   readonly truncated: boolean;
-  readonly enumerator: "rg" | "sdk-find";
+  readonly enumerator: "rg" | "sdk-find" | "node";
+}
+
+/**
+ * Dependency-free fallback for environments where rg or Pi's fd binary is not on
+ * PATH (the Electron runtime, for example). It follows the same SKIP set and
+ * never follows links, so the fingerprint depends only on project files.
+ */
+export async function listProjectFilesWithNode(
+  root: string,
+  signal?: AbortSignal,
+): Promise<ProjectFileList> {
+  signal?.throwIfAborted();
+  // A missing or unreadable root is unavailable coverage, not an empty project.
+  await readdir(root, { withFileTypes: true });
+  const paths: string[] = [];
+  let truncated = false;
+  const walk = async (directory: string, prefix: string): Promise<void> => {
+    signal?.throwIfAborted();
+    if (truncated) return;
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (truncated) return;
+      if (SKIP.has(entry.name)) continue;
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        await walk(join(directory, entry.name), relative);
+        continue;
+      }
+      if (!searchableProjectFile(relative)) continue;
+      if (entry.isFile()) {
+        paths.push(relative);
+        if (paths.length > 4000) truncated = true;
+      }
+    }
+  };
+  await walk(root, "");
+  return {
+    paths: paths.sort(),
+    truncated,
+    enumerator: "node",
+  };
 }
 
 /** rg honors nested ignore files; no shell, network calls or link following. */

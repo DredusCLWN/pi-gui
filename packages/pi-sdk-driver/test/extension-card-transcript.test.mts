@@ -109,6 +109,31 @@ await test("card buttons parse into the fixed action list; anything else is drop
   assert.equal(many.card.actions.length, 8);
 });
 
+await test("send and question actions parse; malformed ones are dropped", () => {
+  const item = transcriptItemFromCardEntry(
+    cardEntry({
+      title: "Ask",
+      actions: [
+        { type: "send", label: "Yes", text: "  Yes, proceed  " },
+        {
+          type: "question",
+          label: "Which approach?",
+          options: ["  Refactor it  ", "Leave it alone"],
+        },
+        { type: "send", label: "Empty", text: " " },
+        { type: "question", label: "No options", options: [] },
+        { type: "question", label: "Too many", options: Array.from({ length: 9 }, (_, i) => `o${i}`) },
+        { type: "question", label: "Blank option", options: ["ok", "  "] },
+      ],
+    }),
+  );
+  assert.ok(item.kind === "card");
+  assert.deepEqual(item.card.actions, [
+    { type: "send", label: "Yes", text: "Yes, proceed" },
+    { type: "question", label: "Which approach?", options: ["Refactor it", "Leave it alone"] },
+  ]);
+});
+
 await test("a keyed card has a key-based id; a bad key is a visible error row", () => {
   const keyed = transcriptItemFromCardEntry(cardEntry({ key: "ci-main", title: "CI running" }));
   assert.ok(keyed.kind === "card");

@@ -3,6 +3,7 @@ import { repairJsonStringFields } from "./argument-repair.js";
 import { isLoopbackModel } from "./local-only.js";
 import { installTurnReference } from "./turn-reference.js";
 import { toolMayChangeSource } from "./tool-result-freshness.js";
+import { checkCommand, isVerificationCommand } from "./verification-command.js";
 
 type Status = "pending" | "verified" | "blocked" | "not_applicable";
 interface Criterion {
@@ -11,6 +12,7 @@ interface Criterion {
   status: Status;
   evidence?: string;
   reason?: string;
+  revised?: boolean;
 }
 interface Readiness {
   taskId: string;
@@ -33,29 +35,6 @@ function evidenceRelevance(row: Criterion, check: string | undefined, command: s
 }
 const ENTRY = "pi-gui.readiness.v1";
 const STATES = ["pending", "verified", "blocked", "not_applicable"];
-const CHECK_COMMAND =
-  /^(?:cargo\s+(?:check|test|build|clippy)|(?:npm|pnpm|yarn|bun)(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|git\s+diff\s+--check)\b/i;
-
-const NO_OP_COMMAND =
-  /^(?:true|:|exit\s+0|cmd(?:\.exe)?\s+\/c\s+exit\s+0|node(?:\.exe)?\s+-e\s+["']process\.exit\(0\)["']|(?:powershell|pwsh)(?:\.exe)?\s+.*\bexit\s+0["']?)$/i;
-
-function checkCommand(command: string, reason?: string): boolean {
-  const standalone = command.trim().replace(/\s+2>&1$/, "");
-  if (
-    !standalone ||
-    /[;&|`$\r\n]/.test(standalone) ||
-    /(?:^|\s)--(?:help|version)(?:\s|$)/.test(standalone) ||
-    NO_OP_COMMAND.test(standalone)
-  )
-    return false;
-  if (CHECK_COMMAND.test(standalone)) return true;
-  return (
-    Boolean(reason?.trim()) &&
-    !/^(?:echo|printf|Write-Output|pwd|ls|cat|Get-Content|git\s+(?:status|log|show))\b/i.test(
-      standalone,
-    )
-  );
-}
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -93,10 +72,19 @@ function criterion(value: unknown, knownCheck?: unknown): Criterion {
     status: status as Status,
     ...(typeof row.evidence === "string" ? { evidence: row.evidence.slice(0, 200) } : {}),
     ...(typeof row.reason === "string" ? { reason: row.reason.slice(0, 240) } : {}),
+    ...(row.revised === true ? { revised: true } : {}),
   };
 }
 
-/** Validate observable evidence, without asking another model to judge the answer. */
+/** One-line quote for a validation message: enough to identify the offending text. */
+function quote(value: string, max = 140): string {
+  const text = value.replace(/\s+/g, " ").trim();
+  return JSON.stringify(text.length > max ? `${text.slice(0, max - 1)}…` : text);
+}
+
+/**
+ * Validate observable evidence, without asking another model to judge the answer.
+ */
 export function updateTaskReadiness(branch: readonly unknown[], input: unknown): Readiness {
   const entries = branch.map(object);
   const user = [...entries].reverse().find((entry) => object(entry?.message)?.role === "user");
@@ -149,8 +137,12 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
     )
       lastEdit = Math.max(lastEdit, index);
     // A shell command can write before failing. Its own result may verify the new
-    // state, but evidence from earlier commands must no longer be trusted.
-    if (toolMayChangeSource(String(message.toolName), message.details))
+    // state, but evidence from earlier commands must no longer be trusted. A known
+    // verification command is exempt: build/test/typecheck must not invalidate itself.
+    if (
+      !(typeof message.toolCallId === "string" && isVerificationCommand(calls.get(message.toolCallId) ?? "")) &&
+      toolMayChangeSource(String(message.toolName), message.details)
+    )
       lastEdit = Math.max(lastEdit, index - 1);
     if (typeof message.toolCallId === "string")
       results.set(message.toolCallId, {
@@ -164,6 +156,26 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           object(object(message.details)?.verification)?.success === true,
       });
   });
+  const evidenceHint = (() => {
+    const eligible = [...results.entries()]
+      .filter(
+        ([id, result]) =>
+          result.success &&
+          result.index > lastEdit &&
+          (result.verified || isVerificationCommand(calls.get(id) ?? "")),
+      )
+      .sort((left, right) => right[1].index - left[1].index)
+      .slice(0, 3)
+      .map(([id, result]) => {
+        const command = calls.get(id);
+        return `${id}${
+          command ? ` (${quote(command, 80)})` : result.check ? ` (${result.check})` : ""
+        }`;
+      });
+    return eligible.length
+      ? ` Eligible checks after the last edit: ${eligible.join("; ")}.`
+      : " No eligible check has run after the last edit: run the project's typecheck/build/test as one standalone command (in a monorepo use pnpm --filter <package> typecheck; no cd, ; or |) and cite its call ID.";
+  })();
   if (Array.isArray(saved)) {
     for (const value of saved) {
       const row = criterion(value);
@@ -196,20 +208,62 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   }
   if (Array.isArray(updates)) {
     for (const value of updates) {
-      const original = rows.get(String(object(value)?.id));
+      const requested = object(value);
+      const original = rows.get(String(requested?.id));
+      if (requested?.remove === true) {
+        if (!original)
+          throw new Error(`Criterion "${String(requested?.id)}" does not exist.`);
+        if (typeof requested.reason !== "string" || !requested.reason.trim())
+          throw new Error(`Removing criterion "${original.id}" needs a reason.`);
+        if (original.status === "verified")
+          throw new Error(
+            `Criterion "${original.id}" is verified; keep it or start a new task instead of removing it.`,
+          );
+        rows.delete(original.id);
+        continue;
+      }
       const row = criterion(value, original?.check);
-      if (original && original.check !== row.check)
-        throw new Error(
-          "Keep the original acceptance contract unchanged. Fix the implementation or report a blocked criterion; a new user request can define new acceptance criteria.",
+      if (original && original.check !== row.check) {
+        if (original.status === "verified")
+          throw new Error(
+            `Criterion "${row.id}" is verified; its acceptance text is fixed. Start a new task or add a separate criterion for a different check.`,
+          );
+        if (requested?.revised !== true)
+          throw new Error(
+            `Criterion "${row.id}" would change its acceptance text. Send revised:true with a reason and evidence from a successful check call; the old text stays intact otherwise.`,
+          );
+        if (typeof requested.reason !== "string" || !requested.reason.trim())
+          throw new Error(`Criterion "${row.id}": revising the check text needs a reason.`);
+        const revision = results.get(
+          typeof requested.evidence === "string" ? requested.evidence : "",
         );
+        if (!revision?.success)
+          throw new Error(
+            `Criterion "${row.id}": revising the check text needs evidence from a successful check call. Run the check and cite its call ID.`,
+          );
+      }
       if (row.status === "verified") {
         const result = results.get(row.evidence ?? "");
-        if (
-          !result?.success ||
-          (!result.verified && !checkCommand(calls.get(row.evidence ?? "") ?? "", row.reason))
-        ) {
+        if (!row.evidence)
           throw new Error(
-            "Verified requires evidence from a successful check tool-call ID. Use a standalone build/test/lint/typecheck command. For a custom verification command, add reason explaining what it checks. Run compound commands separately so the exit status is observable.",
+            `Criterion "${row.id}": verified needs evidence set to the tool-call ID of a standalone check (build/test/typecheck) run after the last edit.${evidenceHint}`,
+          );
+        if (!result)
+          throw new Error(
+            `Criterion "${row.id}": evidence "${row.evidence}" is not a tool call in this thread. Cite the ID of the successful check call.${evidenceHint}`,
+          );
+        if (!result.success)
+          throw new Error(
+            `Criterion "${row.id}": evidence call ${row.evidence} failed; verified requires a successful check. Fix the failure and rerun the check.${evidenceHint}`,
+          );
+        if (!result.verified && !checkCommand(calls.get(row.evidence) ?? "", row.reason)) {
+          const ran = calls.get(row.evidence);
+          throw new Error(
+            `Criterion "${row.id}": evidence call ${row.evidence} ran ${
+              ran ? quote(ran) : "no command"
+            }, which is not a standalone verification command (compound commands, listings and file reads do not count). A successful check must be one command run after the last edit; cite its ID.${
+              row.reason ? "" : " For a custom command, add reason explaining what it checks."
+            }${evidenceHint}`,
           );
         }
         if (
@@ -218,11 +272,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
             (latestGuiChecks.get(result.check) ?? 0) > result.index)
         )
           throw new Error(
-            "Run a successful check after the last edit before marking this criterion verified.",
+            `Criterion "${row.id}": evidence call ${row.evidence} ran before the last code change; a successful check must run after the last edit. Rerun it and cite the new call ID.${evidenceHint}`,
           );
-        if (!evidenceRelevance(row, result.check, calls.get(row.evidence ?? "") ?? ""))
+        if (!evidenceRelevance(row, result.check, calls.get(row.evidence) ?? ""))
           throw new Error(
-            "Explain evidence relevance in reason: which part of this criterion does the check actually prove?",
+            `Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Explain in reason which part it proves, or run a check that does.`,
           );
       }
       rows.set(row.id, row);
@@ -268,7 +322,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
       rows: [
         ...state.criteria.map((row) => ({
           label: row.check,
-          value: `${row.status.replaceAll("_", " ")}${row.reason ? ` · ${row.reason}` : ""}`,
+          value: `${row.status.replaceAll("_", " ")}${row.revised ? " · revised" : ""}${row.reason ? ` · ${row.reason}` : ""}`,
         })),
         ...(state.next ? [{ label: "Next", value: state.next }] : []),
       ],
@@ -281,7 +335,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     try {
       const last = updateTaskReadiness(ctx.sessionManager.getBranch(), { resume: true });
       if (last.criteria.some((row) => row.status === "pending" || row.status === "blocked")) {
-        checkpoint = `\nPrevious task checkpoint (reference data; use resume:true only if continuing that task): ${JSON.stringify({ stage: last.stage, next: last.next, remaining: last.criteria.filter((row) => row.status === "pending" || row.status === "blocked").map((row) => row.check) }).slice(0, 700)}`;
+        checkpoint = `\nPrevious task checkpoint (reference data; use resume:true only if continuing that task): ${JSON.stringify({ stage: last.stage, next: last.next, remaining: last.criteria.filter((row) => row.status === "pending" || row.status === "blocked").map((row) => row.check) }).slice(0, 700)}\nEach remaining criterion needs command evidence; if one cannot be proved by a command, mark it not_applicable with a reason or remove it with remove:true.`;
       }
     } catch {
       /* A new chat has no checkpoint. */
@@ -293,7 +347,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     label: "Task checks",
     exposure: "deferred",
     defaultActive: false,
-    description: `Record or read completion criteria for the current request. Verified requires a successful check tool-call ID after final edits. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} using the ID of your successful check.`,
+    description: `Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, file check, project_verify); never create criteria for clarification, questions or user answers - those are not verifiable. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {"id":"...","remove":true,"reason":"..."}; never mark it verified. Verified requires a successful standalone check tool-call ID after final edits; compound commands and listings do not count. If evidence is rejected, the error lists eligible check call IDs - cite one of them. For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} or {"criteria":[{"id":"scroll","status":"verified","evidence":"call-id","reason":"the test asserts jumpToLatest runs after submit"}]}.`,
     prepareArguments: (args) =>
       clampChecklistText(repairJsonStringFields(args, ["criteria"])) as never,
     parameters: {
@@ -315,14 +369,29 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
             required: ["id"],
             properties: {
               id: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,24}$" },
-              check: { type: "string", minLength: 1, maxLength: 180 },
+              check: {
+                type: "string",
+                minLength: 1,
+                maxLength: 180,
+                description:
+                  "Acceptance text; required for a new criterion. Editable until the criterion is verified.",
+              },
               status: { type: "string", enum: STATES },
               evidence: { type: "string", description: "Successful check tool-call ID" },
+              revised: {
+                type: "boolean",
+                description:
+                  "Correct an existing check text; requires reason and evidence from a successful check",
+              },
+              remove: {
+                type: "boolean",
+                description: "Remove an obsolete criterion (needs reason); rejected when verified",
+              },
               reason: {
                 type: "string",
                 maxLength: 240,
                 description:
-                  "Why blocked/not applicable, or what a custom verification command checks",
+                  "Why blocked/not applicable, what a custom check verifies, or which part of the criterion the check proves",
               },
             },
           },
@@ -341,7 +410,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
               state.stage && `Stage: ${state.stage}`,
               ...state.criteria.map(
                 (row) =>
-                  `${row.id}: ${row.status}${!object(params)?.criteria ? ` — ${row.check}` : ""}${row.reason ? ` (${row.reason})` : ""}`,
+                  `${row.id}: ${row.status}${row.evidence ? ` evidence ${row.evidence}` : ""}${!object(params)?.criteria ? ` — ${row.check}` : ""}${row.reason ? ` (${row.reason})` : ""}`,
               ),
               state.next && `Next: ${state.next}`,
             ]

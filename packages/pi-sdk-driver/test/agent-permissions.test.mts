@@ -191,3 +191,60 @@ await test("every run records the permission mode, including repeated full-acces
     ["full", "full", "ask"],
   );
 });
+
+await test("the confirmation names high command risk and the audit records it without the text", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-policy-risk-"));
+  let dialogText = "";
+  const events: Record<string, unknown>[] = [];
+  const policy = createAgentPermissionPolicy(root, {
+    getMode: () => "ask",
+    audit: { record: (event) => events.push(event as Record<string, unknown>) },
+  });
+  const ctx = {
+    hasUI: true,
+    ui: {
+      confirm: async (_title: string, text: string) => {
+        dialogText = text;
+        return false;
+      },
+    },
+  };
+  await assert.rejects(
+    () =>
+      policy.execute("rm -rf build", root, {} as never, ctx as never, {
+        exec: async () => ({ exitCode: 0 }),
+      }),
+    /declined/,
+  );
+  assert.match(dialogText, /High risk: recursive delete/);
+  const approval = events.find(
+    (event) => event.event === "approval" && event.decision === "denied",
+  );
+  assert.equal(approval?.risk, "high");
+  assert.deepEqual(approval?.riskReasons, ["recursive delete"]);
+  assert.equal(typeof approval?.hash, "string");
+  assert.equal(JSON.stringify(approval).includes("rm -rf build"), false);
+});
+
+await test("an ordinary command gets no risk warning", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-policy-risk-low-"));
+  let dialogText = "";
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "ask" });
+  const ctx = {
+    hasUI: true,
+    ui: {
+      confirm: async (_title: string, text: string) => {
+        dialogText = text;
+        return false;
+      },
+    },
+  };
+  await assert.rejects(
+    () =>
+      policy.execute("npm test", root, {} as never, ctx as never, {
+        exec: async () => ({ exitCode: 0 }),
+      }),
+    /declined/,
+  );
+  assert.doesNotMatch(dialogText, /(?:High )?Risk: /);
+});

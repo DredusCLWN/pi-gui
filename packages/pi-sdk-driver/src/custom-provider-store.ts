@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { chmod, readFile } from "node:fs/promises";
 import { writeJsonFileAtomic } from "@pi-gui/catalogs/node/atomic-write";
 import {
   BUILT_IN_PROVIDER_IDS,
@@ -531,6 +531,22 @@ async function readModelsJson(path: string): Promise<ModelsJson> {
 
 async function atomicWriteJson(path: string, data: Record<string, unknown>): Promise<void> {
   await writeJsonFileAtomic(path, data);
+  await restrictToOwner(path);
+}
+
+/**
+ * models.json holds provider keys verbatim because Pi reads the same file from its CLI, so the
+ * file cannot be encrypted without breaking that contract. On POSIX keep it owner-only; on
+ * Windows the profile ACL is the boundary. The write itself always succeeds: a chmod problem
+ * must not turn a saved provider into an error.
+ */
+async function restrictToOwner(filePath: string): Promise<void> {
+  if (process.platform === "win32") return;
+  try {
+    await chmod(filePath, 0o600);
+  } catch {
+    // Best effort; the caller still owns the saved configuration.
+  }
 }
 
 function positiveContextLength(value: unknown): number | undefined {

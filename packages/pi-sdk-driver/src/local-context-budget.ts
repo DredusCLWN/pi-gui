@@ -1,4 +1,9 @@
 import { messageText } from "./session-supervisor-utils.js";
+import {
+  compactionDefaults,
+  isSmallContextWindow,
+  stripsReasoningHistory,
+} from "./context-policy.js";
 import { protectCompactionSummary } from "./local-compaction-state.js";
 import { compactHistoricalAssets } from "./context-assets.js";
 import { lastUserIndex, stableProjectionEnabled } from "./projection-flags.js";
@@ -98,7 +103,7 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
     (message) =>
       message.role === "system" && message.toolsAdded?.some((tool) => tool.name === "tool_search"),
   );
-  const smallWindow = contextWindow > 0 && contextWindow <= 12_288;
+  const smallWindow = isSmallContextWindow(contextWindow);
   let remaining = messages.filter((message) => message.role === "toolResult").length;
   const stableAnchor = stableProjectionEnabled() ? lastUserIndex(messages) : -1;
   return messages.map((message, index) => {
@@ -136,8 +141,7 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
       }
     }
     if (message.role !== "toolResult") return message;
-    const oldResult =
-      stableAnchor >= 0 ? index < stableAnchor : remaining-- > RECENT_TOOL_RESULTS;
+    const oldResult = stableAnchor >= 0 ? index < stableAnchor : remaining-- > RECENT_TOOL_RESULTS;
     const limit = oldResult ? OLD_RESULT_CHARS : CURRENT_RESULT_CHARS;
     // The current GUI result is already bounded by the capture backend. Its JSON
     // contains the frame ID and exact element coordinates: cutting text blocks
@@ -707,11 +711,7 @@ export function configureLocalCompaction(
   const key = `${model.provider}/${model.id}`;
   const global = settings.getGlobalSettings().compaction;
   const project = settings.getProjectSettings().compaction;
-  const smallWindow = window <= 12_288;
-  const defaults = {
-    reserveTokens: Math.ceil(window * (smallWindow ? 0.4 : 0.3)),
-    keepRecentTokens: Math.floor(window * (smallWindow ? 0.1 : 0.18)),
-  };
+  const defaults = compactionDefaults(window);
   const overrides: Partial<typeof defaults> = {};
   for (const field of ["reserveTokens", "keepRecentTokens"] as const) {
     if (
@@ -766,7 +766,7 @@ export function withLocalContextBudget(
         ("requiresThinkingAsText" in compat && compat.requiresThinkingAsText) ||
         ("thinkingFormat" in compat && compat.thinkingFormat === "qwen-chat-template"));
     const messages =
-      model.provider === "lmstudio" && model.id === "ternary-bonsai-2.5-27b" && !preservesReasoning
+      stripsReasoningHistory(model.provider, model.id) && !preservesReasoning
         ? compactBonsaiReasoningHistory(context.messages)
         : context.messages;
     const effectiveOptions = { ...options };
@@ -900,14 +900,12 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
     const modelKey = `${ctx.model.provider}/${ctx.model.id}`;
     const retryThreshold = event.reason === "threshold" && failedThresholdModel === modelKey;
     const smallThreshold =
-      event.reason === "threshold" &&
-      ctx.model.contextWindow > 0 &&
-      ctx.model.contextWindow <= 12_288;
+      event.reason === "threshold" && isSmallContextWindow(ctx.model.contextWindow);
     if (event.reason !== "overflow" && !retryThreshold && !smallThreshold) return;
     event.signal.throwIfAborted();
     if (failedThresholdModel === modelKey) failedThresholdModel = undefined;
     const preparation = event.preparation;
-    const smallWindow = ctx.model.contextWindow > 0 && ctx.model.contextWindow <= 12_288;
+    const smallWindow = isSmallContextWindow(ctx.model.contextWindow);
     const messages = [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages];
     const firstUser = messages.find((message) => message.role === "user");
     const header =

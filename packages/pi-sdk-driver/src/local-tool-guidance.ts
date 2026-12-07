@@ -1,4 +1,5 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { isSmallContextWindow } from "./context-policy.js";
 import { isLoopbackModel } from "./local-only.js";
 
 /** Short workflow hints. Parameter examples stay in tool descriptions loaded on demand. */
@@ -34,7 +35,7 @@ export function buildLocalToolGuidance(
     lines.push(
       options.compact
         ? "Known paths: use read(path,offset,limit), not shell reads. Skip tree enumeration. Preserve scope and explicit tool restrictions. Change files with edit/write; shell is for checks/processing."
-        : "Known file: use read with path, offset and limit, not Get-Content/cat through the shell. This preserves encoding and read-file tracking. Use the shell for commands or processing. After a path error, list the actual parent once and use a returned path. A failed command is not evidence that the file or product is broken.",
+        : "Known file: use read with path, offset and limit, not Get-Content/cat through the shell. This preserves encoding and read-file tracking. When the whole file matters, read it in one call or a few large ranges, not 50-line pages; the read tool caps output itself. Use the shell for commands or processing. After a path error, list the actual parent once and use a returned path. A failed command is not evidence that the file or product is broken.",
     );
     if (!options.compact)
       lines.push(
@@ -101,7 +102,7 @@ export function buildLocalToolGuidance(
     );
   if (has("task_checklist"))
     lines.push(
-      "General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion's check as one concrete observable check, not prose. Mark verified only with evidence set to the tool-call ID of a successful standalone check command (run compound commands separately); for a custom verification command add reason explaining what it verifies.",
+      "General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion's check as one concrete observable check, not prose. A criterion must be provable by a command or tool call; never add clarification, questions or user answers as criteria. An older criterion that no command can prove: mark not_applicable with a reason or remove it with remove:true, never verified. Correct an existing check text with revised:true, a reason and evidence from a successful check. Mark verified only with evidence set to the tool-call ID of a successful standalone check command (run compound commands separately); if evidence is rejected, cite one of the eligible call IDs listed in the error; for a custom verification command add reason explaining what it verifies. When a recovery message says the budget is exhausted, call ask_user with 2-3 concrete options instead of repeating the blocked action.",
     );
   if (has("project_verify"))
     lines.push(
@@ -158,7 +159,7 @@ export const localToolGuidanceExtension: ExtensionFactory = (pi) => {
     const allTools = pi.getAllTools();
     const tools = allTools.map((tool) => tool.name);
     const grepDeferred = allTools.find((tool) => tool.name === "grep")?.exposure === "deferred";
-    const compact = ctx.model.contextWindow > 0 && ctx.model.contextWindow <= 12_288;
+    const compact = isSmallContextWindow(ctx.model.contextWindow);
     const key = `${[...tools].sort().join("\n")}\u0000${pi.getFlag("clarify-first") === true ? 1 : 0}${pi.getFlag("tdd-first") === true ? 1 : 0}${compact ? 1 : 0}${grepDeferred ? 1 : 0}`;
     if (key !== lastKey) {
       lastKey = key;

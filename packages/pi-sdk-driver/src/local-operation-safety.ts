@@ -2,6 +2,7 @@ import type { ExtensionFactory, ExtensionContext } from "@earendil-works/pi-codi
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { isLocalOnly, isLoopbackModel } from "./local-only.js";
+import { classifyCommandRisk, describeCommandRisk } from "./command-risk.js";
 import { workspaceSourceFingerprint } from "./workspace-source-fingerprint.js";
 import { workspaceChangeState } from "./tool-result-freshness.js";
 import type { AgentPermissionPolicy } from "./agent-permissions.js";
@@ -14,12 +15,13 @@ export async function approveLocalCommand(
 ): Promise<void> {
   if (!isLocalOnly()) return;
   signal?.throwIfAborted();
+  const riskNote = describeCommandRisk(classifyCommandRisk(command));
   if (
     !ctx.hasUI ||
     !ctx.ui ||
     !(await ctx.ui.confirm(
       "Run host command?",
-      `This command runs with your permissions. It can change files outside this project and access the network. Local-only limits the model endpoint, not command permissions. Approval applies only to this invocation.\n\n${command}`,
+      `${riskNote ? `${riskNote}\n\n` : ""}This command runs with your permissions. It can change files outside this project and access the network. Local-only limits the model endpoint, not command permissions. Approval applies only to this invocation.\n\n${command}`,
       signal ? { signal } : undefined,
     ))
   )

@@ -31,15 +31,20 @@ async function setup(
     sendMessage(message: unknown) {
       messages.push(message);
     },
+    appendEntry() {},
   } as unknown as Parameters<ExtensionFactory>[0]);
+  let aborts = 0;
   const ctx = {
     model: { baseUrl },
-    abort() {},
+    abort() {
+      aborts++;
+    },
     sessionManager: { getBranch: () => branch },
   };
   return {
     ctx,
     messages,
+    aborts: () => aborts,
     call: (event: unknown) => hooks.get("tool_call")!(event, ctx) as HookResult,
     result: (event: unknown) => hooks.get("tool_result")!(event, ctx) as HookResult,
     reset: () => hooks.get("before_agent_start")!({}, ctx),
@@ -53,7 +58,7 @@ const readResult = (i: number) => ({
   content: [{ type: "text", text: `unique content ${i}` }],
 });
 async function explore(h: Awaited<ReturnType<typeof setup>>) {
-  for (let i = 0; i < 24; i++) h.result(readResult(i));
+  for (let i = 0; i < 48; i++) h.result(readResult(i));
 }
 await test("varied reads require a task checkpoint without forcing edits", async () => {
   const h = await setup();
@@ -143,29 +148,26 @@ await test("failed shell results keep their output and receive an actionable les
   assert.equal(h.result({ ...failure, isError: false }), undefined);
 });
 
-await test("unchanged timestamps do not fake checkpoint progress, and ignored reminders stop exploration", async () => {
+await test("ignored reminders end the turn with a reason instead of aborting the session", async () => {
   const h = await setup();
-  const state = { stage: "Analysis", next: "Inspect IPC", criteria: [], updatedAt: "old" };
-  h.result({ toolName: "task_checklist", isError: false, details: state, content: [] });
   await explore(h);
-  h.result({
-    toolName: "task_checklist",
-    isError: false,
-    details: { ...state, updatedAt: "new" },
-    content: [],
-  });
   assert.equal(h.call({ toolName: "read", input: {} }).block, true);
   h.nextTurn();
   assert.equal(h.call({ toolName: "grep", input: {} }).terminate, undefined);
   h.nextTurn();
-  assert.equal(h.call({ toolName: "ls", input: {} }).terminate, true);
+  assert.equal(h.call({ toolName: "ls", input: {} }).terminate, undefined);
+  h.nextTurn();
+  assert.equal(h.call({ toolName: "read", input: {} }).terminate, undefined);
+  h.nextTurn();
+  assert.equal(h.call({ toolName: "grep", input: {} }).terminate, true);
   const stopped = h.messages.at(-1) as { customType: string; display: boolean; content: string };
   assert.equal(stopped.customType, "pi-gui.run-stopped");
   assert.equal(stopped.display, true);
   assert.match(stopped.content, /without a changed task checkpoint/);
+  assert.equal(h.aborts(), 0);
 });
 
-await test("rewording next keeps ignored-reminder strikes; a new stage or criterion status clears them", async () => {
+await test("any accepted checklist update clears ignored-reminder strikes", async () => {
   const h = await setup();
   const state = {
     stage: "Filtering fixture models",
@@ -178,18 +180,19 @@ await test("rewording next keeps ignored-reminder strikes; a new stage or criter
       details: { ...state, next, ...patch },
       content: [],
     });
-  // Session 01a245df: five reminders in one run, each answered by a reworded next.
+  // Session 01a245df: reminders answered only by reworded next steps kept the strikes.
   await explore(h);
-  assert.equal(h.call({ toolName: "read", input: {} }).terminate, undefined);
+  assert.equal(h.call({ toolName: "read", input: {} }).block, true);
   save("Find how models are aggregated");
+  assert.equal(h.call({ toolName: "read", input: {} }), undefined);
   await explore(h);
-  assert.equal(h.call({ toolName: "read", input: {} }).terminate, undefined);
+  assert.equal(h.call({ toolName: "read", input: {} }).block, true);
   save("Inspect usage-store/view model aggregation to add exclusion filter");
+  assert.equal(h.call({ toolName: "read", input: {} }), undefined);
   await explore(h);
-  assert.equal(h.call({ toolName: "read", input: {} }).terminate, undefined);
+  assert.equal(h.call({ toolName: "read", input: {} }).block, true);
   save("Decide filter approach in usage-sessions or the aggregate layer");
-  await explore(h);
-  assert.equal(h.call({ toolName: "read", input: {} }).terminate, true);
+  assert.equal(h.call({ toolName: "read", input: {} }), undefined);
 
   const progressing = await setup();
   const progress = (details: object) =>
@@ -200,16 +203,13 @@ await test("rewording next keeps ignored-reminder strikes; a new stage or criter
     { ...state, next: "Narrowed again", criteria: [{ id: "filter", status: "verified" }] },
   ]) {
     await explore(progressing);
-    assert.equal(
-      progressing.call({ toolName: "read", input: {} }).terminate,
-      undefined,
-      JSON.stringify(change),
-    );
+    assert.equal(progressing.call({ toolName: "read", input: {} }).block, true);
     progress(change);
+    assert.equal(progressing.call({ toolName: "read", input: {} }), undefined);
   }
 });
 
-await test("unknown workspace effects cannot hide 24 shell reads like the reported session", async () => {
+await test("unknown workspace effects cannot hide 48 shell reads like the reported session", async () => {
   for (const workspace of [
     { changed: true },
     { changed: true, fingerprint: "after" },
@@ -217,7 +217,7 @@ await test("unknown workspace effects cannot hide 24 shell reads like the report
     { changed: true, changeState: "unknown", fingerprint: "after" },
   ]) {
     const h = await setup();
-    for (let i = 0; i < 24; i++)
+    for (let i = 0; i < 48; i++)
       h.result({ ...readResult(i), toolName: "bash", details: { piGuiWorkspace: workspace } });
     assert.equal(h.call({ toolName: "read", input: {} })?.block, true, JSON.stringify(workspace));
   }
@@ -293,13 +293,13 @@ await test("known source-replacement shell scripts route to edit while ordinary 
 
 await test("parallel tool batches reserve exploration slots before results arrive", async () => {
   const h = await setup();
-  for (let i = 0; i < 24; i++)
+  for (let i = 0; i < 48; i++)
     assert.equal(
       h.call({ toolCallId: `read-${i}`, toolName: "read", input: { path: `f${i}.ts` } }),
       undefined,
     );
   assert.equal(
-    h.call({ toolCallId: "overflow", toolName: "read", input: { path: "f24.ts" } }).block,
+    h.call({ toolCallId: "overflow", toolName: "read", input: { path: "f48.ts" } }).block,
     true,
   );
   h.result({ ...readResult(0), toolCallId: "read-0" });
@@ -331,10 +331,99 @@ await test("calls blocked by this extension do not consume exploration slots", a
       { type: "text", text: "Use the active edit or write tool for this source replacement" },
     ],
   });
-  for (let i = 0; i < 23; i++) redirected.result({ ...readResult(i), toolCallId: `read-${i}` });
+  for (let i = 0; i < 47; i++) redirected.result({ ...readResult(i), toolCallId: `read-${i}` });
   assert.equal(redirected.call({ toolName: "read", input: { path: "last.ts" } }), undefined);
-  redirected.result({ ...readResult(23), toolCallId: "read-23" });
+  redirected.result({ ...readResult(47), toolCallId: "read-47" });
   assert.equal(redirected.call({ toolName: "read", input: { path: "overflow.ts" } }).block, true);
+});
+
+await test("an identical failing call is blocked after two failures and ends the turn instead of looping", async () => {
+  const h = await setup();
+  const input = { path: "missing.ts" };
+  const failure = {
+    toolName: "read",
+    isError: true,
+    input,
+    content: [{ type: "text" as const, text: "ENOENT: missing.ts" }],
+  };
+  assert.equal(h.call({ toolCallId: "first", toolName: "read", input }), undefined);
+  h.result({ ...failure, toolCallId: "first" });
+  assert.equal(h.call({ toolCallId: "second", toolName: "read", input }), undefined);
+  h.result({ ...failure, toolCallId: "second" });
+  const blocked = h.call({ toolCallId: "third", toolName: "read", input });
+  assert.equal(blocked.block, true);
+  assert.match(blocked.reason, /already failed 2 times/);
+  assert.match(blocked.reason, /ENOENT/);
+  const fourth = h.call({ toolCallId: "fourth", toolName: "read", input });
+  const fifth = h.call({ toolCallId: "fifth", toolName: "read", input });
+  const sixth = h.call({ toolCallId: "sixth", toolName: "read", input });
+  const stopped = h.call({ toolCallId: "seventh", toolName: "read", input });
+  assert.equal(fourth.terminate, undefined);
+  assert.equal(fifth.terminate, undefined);
+  assert.equal(sixth.terminate, undefined);
+  assert.equal(stopped.terminate, true);
+  assert.match(stopped.reason, /already failed 2 times/);
+  const message = h.messages.at(-1) as { customType: string; display: boolean; content: string };
+  assert.equal(message.customType, "pi-gui.run-stopped");
+  assert.equal(message.display, true);
+  assert.match(message.content, /This exact call already failed/);
+});
+
+await test("a changed call or a successful edit clears the repeated-failure guard", async () => {
+  const h = await setup();
+  const input = { path: "missing.ts" };
+  const failure = {
+    toolName: "read",
+    isError: true,
+    input,
+    content: [{ type: "text" as const, text: "ENOENT: missing.ts" }],
+  };
+  h.call({ toolCallId: "a", toolName: "read", input });
+  h.result({ ...failure, toolCallId: "a" });
+  h.call({ toolCallId: "b", toolName: "read", input });
+  h.result({ ...failure, toolCallId: "b" });
+  // A different path is a different call and stays available.
+  assert.equal(h.call({ toolCallId: "other", toolName: "read", input: { path: "present.ts" } }), undefined);
+  h.result({ ...readResult(0), toolCallId: "other" });
+  // An unrelated success does not clear the failing call's history.
+  assert.equal(h.call({ toolCallId: "c", toolName: "read", input }).block, true);
+  h.result({ toolName: "edit", isError: false, input: {}, content: [] });
+  assert.equal(h.call({ toolCallId: "d", toolName: "read", input }), undefined);
+});
+
+await test("a repeatedly rejected checklist call is stopped with a criterion hint", async () => {
+  const h = await setup();
+  const input = { criteria: [{ id: "build", status: "verified" }], resume: true };
+  const failure = {
+    toolName: "task_checklist",
+    isError: true,
+    input,
+    content: [
+      { type: "text" as const, text: 'Criterion "build": verified needs evidence set to a tool-call ID.' },
+    ],
+  };
+  for (const toolCallId of ["a", "b"]) {
+    assert.equal(h.call({ toolCallId, toolName: "task_checklist", input }), undefined);
+    h.result({ ...failure, toolCallId });
+  }
+  const blocked = h.call({ toolCallId: "c", toolName: "task_checklist", input });
+  assert.equal(blocked.block, true);
+  assert.match(blocked.reason, /criterion or evidence/);
+  assert.match(blocked.reason, /already failed 2 times/);
+});
+
+await test("a verification command bypasses the exploration gate without consuming a slot", async () => {
+  const h = await setup();
+  await explore(h);
+  const check = {
+    toolCallId: "check",
+    toolName: "bash",
+    input: { command: "Set-Location apps/desktop; pnpm run typecheck 2>&1 | Select-Object -Last 5" },
+  };
+  assert.equal(h.call(check), undefined);
+  h.result({ toolName: "bash", toolCallId: "check", input: check.input, isError: false, content: [] });
+  // The check is allowed, but the checkpoint is still due: a read needs the checklist update.
+  assert.equal(h.call({ toolName: "read", input: { path: "after-check.ts" } }).block, true);
 });
 
 await test("an unregistered checklist disables the guard; a deferred one keeps it with a tool_search hint", async () => {
@@ -351,6 +440,7 @@ await test("an unregistered checklist disables the guard; a deferred one keeps i
 await test("parallel blocked calls receive one reminder per turn, not multiple ignored-reminder strikes", async () => {
   const h = await setup();
   await explore(h);
+  h.nextTurn();
   for (let i = 0; i < 5; i++)
     assert.equal(
       h.call({ toolName: "read", toolCallId: `blocked-${i}`, input: {} }).terminate,

@@ -548,3 +548,15 @@ await test("Strata models reporting reasoning efforts get exactly the levels pi 
     ]);
   });
 });
+
+await test(
+  "saved provider keys are owner-only on POSIX",
+  { skip: process.platform === "win32" },
+  async () => {
+    const { stat } = await import("node:fs/promises");
+    await withStore(async (store, path) => {
+      await store.set({ ...endpoint, apiKey: "secret-key" } as never);
+      assert.equal((await stat(path)).mode & 0o777, 0o600);
+    });
+  },
+);

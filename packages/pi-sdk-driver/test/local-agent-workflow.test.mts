@@ -43,6 +43,7 @@ async function hooksFor(factory: ExtensionFactory) {
     registerFlag() {},
     getFlag: () => undefined,
     registerMessageRenderer() {},
+    appendEntry() {},
   } as unknown as Parameters<ExtensionFactory>[0]);
   return hooks;
 }
@@ -82,6 +83,123 @@ await test("repeat limits reset only after successful file changes or a new requ
   assert.equal(await hooks.get("tool_call")!(command, {}), undefined);
   await hooks.get("before_agent_start")!({}, {});
   assert.equal(await hooks.get("tool_call")!(command, {}), undefined);
+});
+
+await test("stash creation and repeated verification intents are capped without blocking pop", async () => {
+  const hooks = await hooksFor(limitRepeatedLocalTools);
+  const call = (command: string) =>
+    hooks.get("tool_call")!({ toolName: "bash", input: { command } }, {}) as {
+      block?: boolean;
+    };
+  const push = (suffix = "") =>
+    call(`Set-Location D:\\Projects\\PIGUI; git stash push -- apps/desktop/src/App.tsx ${suffix}`);
+  assert.equal(push("")?.block, undefined);
+  assert.equal(push("| Out-String")?.block, undefined);
+  // Popping the existing stash must remain available: blocking it could strand changes.
+  assert.equal(call("Set-Location D:\\Projects\\PIGUI; git stash pop")?.block, undefined);
+  assert.equal(push("2>&1")?.block, true);
+
+  const verify = (suffix = "") =>
+    call(
+      `Set-Location D:\\Projects\\PIGUI; pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/extension-cards.spec.ts ${suffix}`,
+    );
+  assert.equal(verify("")?.block, undefined);
+  assert.equal(verify("--reporter=line")?.block, undefined);
+  assert.equal(verify("--workers=1")?.block, undefined);
+  assert.equal(verify("--max-failures=1")?.block, true);
+
+  // A successful rebuild is progress and starts a fresh verification budget.
+  assert.equal(call("cd D:\\Projects\\PIGUI\\packages\\pi-sdk-driver; pnpm build")?.block, undefined);
+  await hooks.get("tool_result")!(
+    {
+      toolName: "bash",
+      isError: false,
+      input: { command: "pnpm build" },
+      content: [],
+    },
+    {},
+  );
+  assert.equal(verify("after-build")?.block, undefined);
+
+  // A successful edit is real progress and resets both caps.
+  await hooks.get("tool_result")!({ toolName: "edit", isError: false }, {});
+  assert.equal(verify("after-edit")?.block, undefined);
+});
+
+await test("a piped test command is blocked because the pipe hides its exit code", async () => {
+  const hooks = await hooksFor(limitRepeatedLocalTools);
+  const call = (command: string) =>
+    hooks.get("tool_call")!({ toolName: "bash", input: { command } }, {}) as {
+      block?: boolean;
+      reason?: string;
+    };
+  const piped = call(
+    "Set-Location D:\\Projects\\PIGUI; pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/extension-cards.spec.ts 2>&1 | Select-Object -First 45",
+  );
+  assert.equal(piped.block, true);
+  assert.match(piped.reason ?? "", /hides its exit code/);
+  assert.equal(
+    call(
+      "Set-Location D:\\Projects\\PIGUI; pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/extension-cards.spec.ts",
+    )?.block,
+    undefined,
+  );
+  // Typecheck is not a test runner; its piped output is allowed.
+  assert.equal(
+    call("Set-Location D:\\Projects\\PIGUI; pnpm typecheck | Select-Object -Last 5")?.block,
+    undefined,
+  );
+});
+
+await test("blocked variants need a decision at three and stop at five", async () => {
+  const hooks = await hooksFor(limitRepeatedLocalTools);
+  const call = (toolCallId: string) =>
+    hooks.get("tool_call")!(
+      {
+        toolName: "bash",
+        toolCallId,
+        input: {
+          command:
+            "pnpm exec playwright test x.spec.ts 2>&1 | Select-Object -First 5",
+        },
+      },
+      { ui: { notify() {} } },
+    ) as { block?: boolean; terminate?: boolean };
+  const first = call("a");
+  assert.equal(first.block, true);
+  assert.equal(first.terminate, undefined);
+  const second = call("b");
+  assert.equal(second.block, true);
+  assert.equal(second.terminate, undefined);
+  const third = call("c");
+  assert.equal(third.block, true);
+  assert.equal(third.terminate, undefined);
+  const fourth = call("d");
+  assert.equal(fourth.terminate, undefined);
+  const fifth = call("e");
+  assert.equal(fifth.terminate, true);
+  // A real success between blocks resets the consecutive count.
+  const fresh = await hooksFor(limitRepeatedLocalTools);
+  const blocked = (toolCallId: string) =>
+    fresh.get("tool_call")!(
+      {
+        toolName: "bash",
+        toolCallId,
+        input: { command: "pnpm exec playwright test x.spec.ts | Select-Object -First 5" },
+      },
+      { ui: { notify() {} } },
+    ) as { block?: boolean; terminate?: boolean };
+  assert.equal(blocked("f").block, true);
+  assert.equal(blocked("g").block, true);
+  await fresh.get("tool_result")!(
+    { toolName: "read", toolCallId: "ok", isError: false, content: [] },
+    {},
+  );
+  assert.equal(blocked("h").terminate, undefined);
+  assert.equal(blocked("i").terminate, undefined);
+  assert.equal(blocked("j").terminate, undefined);
+  assert.equal(blocked("k").terminate, undefined);
+  assert.equal(blocked("l").terminate, true);
 });
 
 await test("shell failure kinds are classified by cause, not by exact message", () => {
