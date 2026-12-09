@@ -156,3 +156,31 @@ await test("first-chunk time is measured per assistant message, not once per run
   // Pi persists the timing entry at turn_end, after the per-message field is cleared.
   assert.equal(record.lastResponseChunkMs, secondEnded[1]);
 });
+
+await test("persistSnapshot stores the composer queue in the catalog", async () => {
+  const entries: Array<{ queuedMessages?: unknown }> = [];
+  const catalog = {
+    sessions: {
+      upsertSession: async (entry: { queuedMessages?: unknown }) => {
+        entries.push(structuredClone(entry));
+      },
+    },
+    setSessionFile: async () => undefined,
+  };
+  const supervisor = new SessionSupervisor({
+    catalogStorage: catalog as never,
+  }) as unknown as {
+    persistSnapshot(record: unknown): Promise<void>;
+  };
+  const { record } = makeRecord();
+  const queued = {
+    id: "queued-1",
+    mode: "followUp" as const,
+    text: "Run the tests after this",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  record.queuedMessages = [queued];
+  await supervisor.persistSnapshot(record);
+  assert.deepEqual(entries.at(-1)?.queuedMessages, [queued]);
+});

@@ -698,7 +698,7 @@ export class DesktopAppStore {
   }
 
   snapshot(): DesktopAppState {
-    return structuredClone(this.state);
+    return { ...structuredClone(this.state), sandboxAvailable: process.platform === "win32" };
   }
 
   applyView(view: DesktopAppViewState): DesktopAppState {
@@ -4648,7 +4648,11 @@ export class DesktopAppStore {
     // happens to climb back past the renderer's high-water mark. Stamp the
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
-    this.state = { ...this.state, revision: this.publishRevision };
+    this.state = {
+      ...this.state,
+      revision: this.publishRevision,
+      sandboxAvailable: process.platform === "win32",
+    };
     // Same reasoning as projectStateForView: listeners only read the snapshot or
     // send it over IPC, so it does not need a defensive deep copy.
     const snapshot = this.state;

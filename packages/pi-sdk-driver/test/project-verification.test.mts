@@ -147,3 +147,25 @@ await test("a successful check names its call ID so checklist evidence is not in
   assert.notEqual(command.isError, true);
   assert.match(JSON.stringify(command.content), /Check ID: call_verify_test_1/);
 });
+
+// Session 01a25608: the Unity project was on G: while the workspace was on D:, so the model
+// copied files into the workspace just to satisfy project_verify. An open folder is authority.
+await test("files in another open workspace are verified directly, not through copies", async () => {
+  const { verifyProjectFiles } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-verify-primary-"));
+  const other = await mkdtemp(join(tmpdir(), "pi-verify-other-"));
+  const manifest = join(other, "manifest.json");
+  await writeFile(manifest, JSON.stringify({ dependencies: { "com.unity.cinemachine": "3.1.8" } }));
+  await assert.rejects(verifyProjectFiles(root, [{ path: manifest }]), /open workspace/);
+  assert.deepEqual(
+    await verifyProjectFiles(root, [{ path: manifest, contains: "cinemachine" }], undefined, [
+      other,
+    ]),
+    [manifest],
+  );
+  // A relative path still resolves against the primary workspace.
+  await writeFile(join(root, "result.txt"), "compiled result");
+  assert.deepEqual(await verifyProjectFiles(root, [{ path: "result.txt" }], undefined, [other]), [
+    "result.txt",
+  ]);
+});

@@ -4,13 +4,16 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type KeyboardEvent as ReactKeyboardEvent,
   type SetStateAction,
 } from "react";
+import { createPortal } from "react-dom";
 import type { AgentPermissionMode, DesktopAppState } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { updateSnapshot } from "../../app/desktop-app-state";
 import { useI18n } from "../../i18n";
-import { CheckIcon } from "../../ui/icons";
+import { trapDialogFocus } from "../../ui/dialog-focus";
+import { CheckIcon, StatusIcon } from "../../ui/icons";
 
 const FULL_ACCESS_ACKNOWLEDGED = "pi-gui.full-access-acknowledged";
 
@@ -54,6 +57,7 @@ export function useAgentPermissionControl(
         mode={snapshot.agentPermissionMode}
         folder={folder}
         below={below}
+        sandboxAvailable={snapshot.sandboxAvailable !== false}
         disabled={!below && running}
         onChange={onChange}
       />
@@ -65,16 +69,19 @@ export function AgentPermissionSelector({
   folder,
   disabled = false,
   below = false,
+  sandboxAvailable = true,
   onChange,
 }: {
   readonly mode: AgentPermissionMode;
   readonly folder: string;
   readonly disabled?: boolean;
   readonly below?: boolean;
+  readonly sandboxAvailable?: boolean;
   readonly onChange: (mode: AgentPermissionMode) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [confirmingFull, setConfirmingFull] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const options = [
@@ -105,6 +112,15 @@ export function AgentPermissionSelector({
         onClick={() => setOpen(!open)}
       >
         {options.find((option) => option.value === mode)?.label}
+        {sandboxAvailable ? null : (
+          <span
+            className="permission-selector__no-sandbox"
+            title={t("permissions.sandboxUnavailable")}
+            aria-label={t("permissions.sandboxUnavailable")}
+          >
+            !
+          </span>
+        )}
       </button>
       {open ? (
         <div
@@ -138,12 +154,9 @@ export function AgentPermissionSelector({
               className={`model-selector__item permission-selector__option${mode === option.value ? " model-selector__item--active" : ""}`}
               onClick={() => {
                 if (option.value === "full" && mode !== "full" && !fullAccessAcknowledged()) {
-                  if (!window.confirm(t("permissions.fullConfirm"))) {
-                    setOpen(false);
-                    button.current?.focus();
-                    return;
-                  }
-                  acknowledgeFullAccess();
+                  setOpen(false);
+                  setConfirmingFull(true);
+                  return;
                 }
                 onChange(option.value);
                 setOpen(false);
@@ -164,6 +177,105 @@ export function AgentPermissionSelector({
           </p>
         </div>
       ) : null}
+      {confirmingFull ? (
+        <FullAccessConfirmDialog
+          cancelLabel={t("permissions.fullConfirmCancel")}
+          confirmLabel={t("permissions.fullConfirmEnable")}
+          description={t("permissions.fullConfirm")}
+          title={t("permissions.fullConfirmTitle")}
+          onCancel={() => {
+            setConfirmingFull(false);
+            button.current?.focus();
+          }}
+          onConfirm={() => {
+            acknowledgeFullAccess();
+            setConfirmingFull(false);
+            onChange("full");
+            button.current?.focus();
+          }}
+        />
+      ) : null}
     </span>
+  );
+}
+
+function FullAccessConfirmDialog({
+  title,
+  description,
+  cancelLabel,
+  confirmLabel,
+  onCancel,
+  onConfirm,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly cancelLabel: string;
+  readonly confirmLabel: string;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    dialogRef.current?.querySelector<HTMLButtonElement>(".full-access-confirm__cancel")?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Tab") trapDialogFocus(event, dialogRef.current);
+  };
+
+  return createPortal(
+    <div
+      aria-label={title}
+      aria-modal="true"
+      className="full-access-confirm"
+      data-testid="full-access-confirm"
+      role="dialog"
+      tabIndex={-1}
+      ref={dialogRef}
+      onKeyDown={onKeyDown}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <div className="full-access-confirm__card">
+        <header className="full-access-confirm__header">
+          <span aria-hidden="true" className="full-access-confirm__icon">
+            <StatusIcon />
+          </span>
+          <div>
+            <h2>{title}</h2>
+            <p>{description}</p>
+          </div>
+        </header>
+        <footer className="full-access-confirm__actions">
+          <button
+            className="full-access-confirm__cancel"
+            data-testid="full-access-confirm-cancel"
+            type="button"
+            onClick={onCancel}
+          >
+            {cancelLabel}
+          </button>
+          <button
+            className="full-access-confirm__enable"
+            data-testid="full-access-confirm-enable"
+            type="button"
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </button>
+        </footer>
+      </div>
+    </div>,
+    document.body,
   );
 }

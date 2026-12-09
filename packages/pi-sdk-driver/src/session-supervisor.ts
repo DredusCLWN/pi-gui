@@ -597,7 +597,12 @@ export class SessionSupervisor {
           {
             name: "pi-gui-project-verification",
             hidden: true,
-            factory: projectVerificationExtension(workspace.path, permissionPolicy),
+            factory: projectVerificationExtension(workspace.path, permissionPolicy, async () => {
+              const listing = await this.catalogs.workspaces.listWorkspaces();
+              return listing.workspaces
+                .map((entry) => entry.path)
+                .filter((path) => path !== workspace.path);
+            }),
           },
           {
             name: "pi-gui-project-notes",
@@ -1724,9 +1729,43 @@ export class SessionSupervisor {
     try {
       await record.session.abort();
     } catch (error) {
-      // Abort is best-effort. Even if the runtime reports a failure we still
-      // reset local run state below so the UI does not stay stuck on "running".
+      // The runtime did not confirm cancellation. Claiming idle here would hide a
+      // still-running turn and drop its queue, so keep the run state and surface
+      // the failure instead. Stop can be retried.
       console.warn(`[pi-sdk-driver] abort failed for ${sessionKey(record.ref)}:`, error);
+      record.cancellationRequested = false;
+      record.stopBeforeSettle = false;
+      record.abortOnRunStart = false;
+      const message = error instanceof Error ? error.message : String(error);
+      record.preview = `Stop failed: ${message}`;
+      const card = {
+        title: "Stop failed",
+        subtitle: "The run may still be active; press Stop again.",
+        tone: "error" as const,
+        rows: [{ label: "Error", value: message.slice(0, 300) }],
+        actions: [],
+      };
+      try {
+        const id = record.session.sessionManager.appendCustomEntry("pi-gui.card", card);
+        const timestamp = nowIso();
+        this.queueDriverEvents(
+          record,
+          [
+            {
+              type: "transcriptItemAppended",
+              sessionRef: record.ref,
+              timestamp,
+              item: { kind: "card", id, createdAt: timestamp, card },
+            },
+          ],
+          { persistSnapshot: false },
+        );
+      } catch (appendError) {
+        console.warn("[pi-sdk-driver] could not record stop failure:", appendError);
+      }
+      await this.persistSnapshot(record);
+      await this.emit(record, sessionUpdatedEvent(record));
+      throw error;
     }
 
     // Aborting ends the current turn, so any steer/follow-up messages queued
@@ -2149,7 +2188,7 @@ export class SessionSupervisor {
       this.createOrReopenRecord(sessionRef, key),
     );
     this.touchRecord(key);
-    void this.evictIdleRecords(key);
+    this.evictIdleRecords(key).catch(() => undefined);
     return record;
   }
 
@@ -2211,6 +2250,8 @@ export class SessionSupervisor {
     record.updatedAt = sessionEntry.updatedAt;
     record.archivedAt = sessionEntry.archivedAt;
     record.stoppedReplyId = sessionEntry.stoppedReplyId;
+    if (!existing)
+      record.queuedMessages = (sessionEntry.queuedMessages ?? []).map(cloneQueuedMessage);
     record.preview = sessionEntry.previewSnippet ?? undefined;
     record.config = deriveSessionConfig(session.sessionManager);
     record.closed = false;
@@ -3611,6 +3652,7 @@ export class SessionSupervisor {
       title: snapshot.title,
       updatedAt: snapshot.updatedAt,
       status: snapshot.status,
+      queuedMessages: record.queuedMessages,
       ...(snapshot.archivedAt !== undefined ? { archivedAt: snapshot.archivedAt } : {}),
       ...(snapshot.preview !== undefined ? { previewSnippet: snapshot.preview } : {}),
       ...(record.sessionFile ? { sessionFilePath: record.sessionFile } : {}),

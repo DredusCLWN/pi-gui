@@ -33,6 +33,94 @@ function evidenceRelevance(row: Criterion, check: string | undefined, command: s
     (kind && (!command || new RegExp(`\\b${kind}(?:s|[\\w:-]*)\\b`, "i").test(command))),
   );
 }
+
+/**
+ * Concrete tokens a criterion is about: paths, extensions, dotted ids and camel-case
+ * identifiers. Generic words are excluded so "The project builds" stays a kind check.
+ * Session 01a25608 marked `input_old` and `copy_assets` verified with an unrelated csc
+ * typecheck because any non-empty reason counted; these tokens require the check itself
+ * to be about the criterion.
+ */
+const GENERIC_TOKENS = new Set([
+  "file",
+  "files",
+  "project",
+  "build",
+  "builds",
+  "test",
+  "tests",
+  "lint",
+  "typecheck",
+  "pass",
+  "passes",
+  "passing",
+  "present",
+  "exists",
+  "valid",
+  "correct",
+  "scene",
+  "console",
+  "unity",
+  "assets",
+  "asset",
+  "package",
+  "packages",
+  "manifest",
+  "component",
+  "components",
+  "player",
+  "export",
+  "exported",
+  "copied",
+  "set",
+  "same",
+]);
+
+export function criterionTokens(check: string): string[] {
+  const tokens = new Set<string>();
+  const add = (value: string | undefined) => {
+    if (!value) return;
+    const token = value
+      .trim()
+      .replace(/^["'`]|["'`]$/g, "")
+      .toLowerCase();
+    if (token.length < 4 || token.length > 80) return;
+    if (GENERIC_TOKENS.has(token)) return;
+    tokens.add(token);
+  };
+  for (const match of check.matchAll(/"([^"]{2,80})"|'([^']{2,80})'|`([^`]{2,80})`/g))
+    add(match[1] ?? match[2] ?? match[3]);
+  // Dotted ids and file names: ProjectSettings.asset, com.unity.cinemachine, .anim, .controller.
+  for (const match of check.matchAll(/\b[\w-]+(?:\.[\w-]+){1,3}\b/g)) add(match[0]);
+  for (const match of check.matchAll(/\.[a-z0-9]{2,6}\b/gi)) add(match[0]);
+  // Internal capitals: activeInputHandler, AudioClip, Texture2D, FirstPersonMovement.
+  for (const match of check.matchAll(/\b[a-z]+(?:[A-Z][\w]*){1,4}\b/g)) add(match[0]);
+  for (const match of check.matchAll(/[A-Za-z]:\\[^\s"']+|\b[\w.-]+[\\/][\w .\\/-]+\b/g))
+    add(match[0].replace(/\\/g, "/"));
+  return [...tokens].slice(0, 6);
+}
+
+/** Runtime-capable tools whose call itself is check evidence (with a reason). */
+const RUNTIME_TOOL =
+  /^(?:computer_use|mcp__[A-Za-z0-9_]+__(?:read_console|refresh_unity|manage_editor|playmode|enter_playmode|[A-Za-z0-9_]*play[A-Za-z0-9_]*))$/i;
+
+/** What proves runtime behavior: reading a console, play mode, or a real GUI/browser run. */
+const RUNTIME_EVIDENCE =
+  /(?:read_console|console|playmode|play[ _-]?mode|\bplay\b|browser|computer_use|screenshot|isplaying)/i;
+
+/** A check must be about the criterion, not merely a successful command with a nice reason. */
+function evidenceMatchesCriterion(
+  row: Criterion,
+  command: string,
+  resultText: string,
+  check: string | undefined,
+): boolean {
+  const tokens = criterionTokens(row.check);
+  if (!tokens.length) return evidenceRelevance(row, check, command);
+  const haystack = `${command}\n${resultText}`.toLowerCase().replace(/\\/g, "/");
+  return tokens.some((token) => haystack.includes(token));
+}
+
 const ENTRY = "pi-gui.readiness.v1";
 const STATES = ["pending", "verified", "blocked", "not_applicable"];
 
@@ -106,24 +194,60 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const rows = new Map<string, Criterion>();
   let lastEdit = entries.findIndex((entry) => entry?.id === taskId);
   const calls = new Map<string, string>();
+  const evidenceTexts = new Map<string, string>();
+  const projectFiles = new Map<string, string[]>();
   const latestGuiChecks = new Map<string, number>();
   const results = new Map<
     string,
-    { index: number; success: boolean; verified: boolean; check?: string }
+    {
+      index: number;
+      success: boolean;
+      verified: boolean;
+      check?: string;
+      toolName?: string;
+      text?: string;
+    }
   >();
   entries.forEach((entry, index) => {
     const message = object(entry?.message);
     if (message?.role === "assistant" && Array.isArray(message.content)) {
       for (const value of message.content) {
         const call = object(value);
-        const command = object(call?.arguments)?.command;
-        if (
-          call?.type === "toolCall" &&
-          typeof call.id === "string" &&
-          ["bash", "powershell"].includes(String(call.name)) &&
-          typeof command === "string"
-        )
+        if (call?.type !== "toolCall" || typeof call.id !== "string") continue;
+        const args = object(call.arguments);
+        const command = args?.command;
+        if (["bash", "powershell"].includes(String(call.name)) && typeof command === "string") {
           calls.set(call.id, command);
+          evidenceTexts.set(call.id, command.slice(0, 3000));
+          continue;
+        }
+        if (call.name === "project_verify") {
+          const files = Array.isArray(args?.files) ? args.files.map(object) : [];
+          const paths = files
+            .map((file) => (typeof file?.path === "string" ? file.path : ""))
+            .filter(Boolean);
+          projectFiles.set(call.id, paths);
+          evidenceTexts.set(
+            call.id,
+            `${String(args?.check ?? "")} ${paths.join(" ")} ${files
+              .map((file) => (typeof file?.contains === "string" ? file.contains : ""))
+              .join(" ")}`.slice(0, 3000),
+          );
+          continue;
+        }
+        // MCP and Computer Use calls prove runtime behavior by their tool name and arguments;
+        // their results need not contain the word "console" (session 01a25608).
+        if (
+          typeof call.name === "string" &&
+          (call.name.startsWith("mcp__") || call.name === "computer_use")
+        ) {
+          evidenceTexts.set(call.id, `${call.name} ${JSON.stringify(args ?? {})}`.slice(0, 3000));
+          continue;
+        }
+        const text = [args?.path, args?.pattern, args?.query, args?.glob].find(
+          (value): value is string => typeof value === "string",
+        );
+        if (text) evidenceTexts.set(call.id, text.slice(0, 3000));
       }
     }
     if (message?.role !== "toolResult") return;
@@ -140,14 +264,26 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
     // state, but evidence from earlier commands must no longer be trusted. A known
     // verification command is exempt: build/test/typecheck must not invalidate itself.
     if (
-      !(typeof message.toolCallId === "string" && isVerificationCommand(calls.get(message.toolCallId) ?? "")) &&
+      !(
+        typeof message.toolCallId === "string" &&
+        isVerificationCommand(calls.get(message.toolCallId) ?? "")
+      ) &&
       toolMayChangeSource(String(message.toolName), message.details)
     )
       lastEdit = Math.max(lastEdit, index - 1);
-    if (typeof message.toolCallId === "string")
+    if (typeof message.toolCallId === "string") {
+      const text = Array.isArray(message.content)
+        ? message.content
+            .map((part) => object(part)?.text)
+            .filter((part): part is string => typeof part === "string")
+            .join("\n")
+            .slice(0, 4000)
+        : "";
       results.set(message.toolCallId, {
         index,
         success: message.isError === false,
+        toolName: String(message.toolName ?? ""),
+        text,
         ...(typeof object(object(message.details)?.verification)?.check === "string"
           ? { check: String(object(object(message.details)?.verification)?.check) }
           : {}),
@@ -155,6 +291,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           (message.toolName === "project_verify" || message.toolName === "computer_use") &&
           object(object(message.details)?.verification)?.success === true,
       });
+    }
   });
   const evidenceHint = (() => {
     const eligible = [...results.entries()]
@@ -186,7 +323,12 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           result.index <= lastEdit ||
           (result.check?.startsWith("GUI ") &&
             (latestGuiChecks.get(result.check) ?? 0) > result.index) ||
-          !evidenceRelevance(row, result.check, calls.get(row.evidence ?? "") ?? "") ||
+          !evidenceMatchesCriterion(
+            row,
+            evidenceTexts.get(row.evidence ?? "") ?? calls.get(row.evidence ?? "") ?? "",
+            result.text ?? "",
+            result.check,
+          ) ||
           (!result.verified && !checkCommand(calls.get(row.evidence ?? "") ?? "", row.reason)))
       ) {
         row.status = "pending";
@@ -211,8 +353,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       const requested = object(value);
       const original = rows.get(String(requested?.id));
       if (requested?.remove === true) {
-        if (!original)
-          throw new Error(`Criterion "${String(requested?.id)}" does not exist.`);
+        if (!original) throw new Error(`Criterion "${String(requested?.id)}" does not exist.`);
         if (typeof requested.reason !== "string" || !requested.reason.trim())
           throw new Error(`Removing criterion "${original.id}" needs a reason.`);
         if (original.status === "verified")
@@ -256,7 +397,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           throw new Error(
             `Criterion "${row.id}": evidence call ${row.evidence} failed; verified requires a successful check. Fix the failure and rerun the check.${evidenceHint}`,
           );
-        if (!result.verified && !checkCommand(calls.get(row.evidence) ?? "", row.reason)) {
+        if (
+          !result.verified &&
+          !checkCommand(calls.get(row.evidence) ?? "", row.reason) &&
+          !(RUNTIME_TOOL.test(result.toolName ?? "") && row.reason?.trim())
+        ) {
           const ran = calls.get(row.evidence);
           throw new Error(
             `Criterion "${row.id}": evidence call ${row.evidence} ran ${
@@ -274,10 +419,45 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           throw new Error(
             `Criterion "${row.id}": evidence call ${row.evidence} ran before the last code change; a successful check must run after the last edit. Rerun it and cite the new call ID.${evidenceHint}`,
           );
-        if (!evidenceRelevance(row, result.check, calls.get(row.evidence) ?? ""))
+        const cited = projectFiles.get(row.evidence) ?? [];
+        if (
+          cited.length > 0 &&
+          cited.every((path) => /(^|[\\/])_verify([\\/]|$)/i.test(path)) &&
+          !/_verify/i.test(row.check)
+        )
           throw new Error(
-            `Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Explain in reason which part it proves, or run a check that does.`,
+            `Criterion "${row.id}": evidence call ${row.evidence} verified copies under _verify, not the real project files. Point project_verify at the actual files (absolute paths inside an open workspace are allowed).`,
           );
+        // A clean compile is not a working game. A criterion that talks about runtime
+        // behavior needs evidence from the actual flow, not a typecheck (session 01a25608
+        // reported "COMPLETE, console 0 errors" before the play-mode exception appeared).
+        if (
+          /\b(console|play mode|playmode|runtime|in-game|browser|scene runs)\b/i.test(row.check) &&
+          !result.check?.startsWith("GUI ")
+        ) {
+          const ran = `${result.toolName ?? ""}\n${evidenceTexts.get(row.evidence) ?? ""}\n${
+            result.text ?? ""
+          }`;
+          if (!RUNTIME_EVIDENCE.test(ran))
+            throw new Error(
+              `Criterion "${row.id}" is about runtime behavior; a build, typecheck or file check cannot verify it. Run the real flow (play mode, console after play, browser) and cite that call.`,
+            );
+        }
+        if (
+          !evidenceMatchesCriterion(
+            row,
+            evidenceTexts.get(row.evidence) ?? calls.get(row.evidence) ?? "",
+            result.text ?? "",
+            result.check,
+          )
+        ) {
+          const tokens = criterionTokens(row.check);
+          throw new Error(
+            tokens.length
+              ? `Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Run a check whose command or output names it, or cite a call that does.`
+              : `Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Explain in reason which part it proves, or run a check that does.`,
+          );
+        }
       }
       rows.set(row.id, row);
     }
@@ -429,7 +609,9 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
   let seenEntries = 0;
   let lastUserId: string | undefined;
   let taskActiveForLastUser = false;
-  pi.on("agent_before_settle", (_event, ctx) => {
+  let sourcesChangedForLastUser = false;
+  let completionNudgedForLastUser = false;
+  pi.on("agent_before_settle", (event, ctx) => {
     const branch = ctx.sessionManager.getBranch();
     const fresh = seenEntries <= branch.length ? branch.slice(seenEntries) : branch;
     seenEntries = branch.length;
@@ -437,6 +619,17 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
       if (entry.type === "message" && entry.message.role === "user") {
         lastUserId = typeof entry.id === "string" ? entry.id : lastUserId;
         taskActiveForLastUser = false;
+        sourcesChangedForLastUser = false;
+        completionNudgedForLastUser = false;
+        continue;
+      }
+      if (entry.type === "message" && entry.message.role === "toolResult") {
+        const toolName = entry.message.toolName;
+        if (
+          !entry.message.isError &&
+          (toolName === "write" || toolName === "edit" || toolName === "apply_patch")
+        )
+          sourcesChangedForLastUser = true;
         continue;
       }
       if (entry.type === "custom" && entry.customType === ENTRY) {
@@ -445,8 +638,35 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
           taskActiveForLastUser = true;
       }
     }
-    if (!taskActiveForLastUser) return;
-    show(updateTaskReadiness(branch, {}));
+    if (taskActiveForLastUser) {
+      show(updateTaskReadiness(branch, {}));
+      return;
+    }
+    // A source change without any recorded criteria can settle with no evidence at all.
+    // One bounded nudge keeps the local workflow honest without turning completion into a loop.
+    if (
+      event.outcome === "completed" &&
+      event.context.canContinue &&
+      sourcesChangedForLastUser &&
+      !completionNudgedForLastUser &&
+      ctx.model &&
+      isLoopbackModel(ctx.model)
+    ) {
+      completionNudgedForLastUser = true;
+      return {
+        continue: true,
+        entries: [
+          {
+            type: "custom_message" as const,
+            customType: "pi-gui.completion-gate",
+            display: true,
+            content:
+              "You changed source files without recording a task_checklist. Record the observable " +
+              "criteria and cite successful check calls before finishing, or state why no check applies.",
+          },
+        ],
+      };
+    }
   });
   pi.on("tool_result", (event, ctx) => {
     if (!event.isError || !ctx.model || !isLoopbackModel(ctx.model)) return;

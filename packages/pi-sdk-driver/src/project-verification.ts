@@ -64,23 +64,39 @@ export async function verifyProjectFiles(
   root: string,
   files: readonly { path: string; contains?: string }[],
   signal?: AbortSignal,
+  extraRoots: readonly string[] = [],
 ): Promise<string[]> {
   if (!Array.isArray(files) || files.length < 1 || files.length > 16)
     throw new Error("Provide 1–16 files.");
   const base = await realpath(root);
+  // A session can verify a project that lives in another open folder (session 01a25608:
+  // workspace on D:, Unity project on G:). Registered folders are explicit authority.
+  const roots = [base];
+  for (const extra of extraRoots) {
+    if (!extra) continue;
+    try {
+      const resolved = await realpath(extra);
+      if (!roots.includes(resolved)) roots.push(resolved);
+    } catch {
+      // An unregistered or removed folder is not authority.
+    }
+  }
+  const inside = (target: string) =>
+    roots.some((allowed) => {
+      const rel = relative(allowed, target);
+      return rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
+    });
   const verified: string[] = [];
   for (const file of files as readonly { path: string; contains?: string }[]) {
     signal?.throwIfAborted();
     if (!file || typeof file.path !== "string" || !file.path.trim() || file.path.length > 512)
-      throw new Error("Each file needs a workspace-relative path.");
-    const path = resolve(base, file.path);
-    const inside = (target: string) => {
-      const rel = relative(base, target);
-      return rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel);
-    };
-    if (isAbsolute(file.path) || !inside(path))
-      throw new Error("File must stay inside the workspace.");
-    if (!inside(await realpath(path))) throw new Error("File symlink leaves the workspace.");
+      throw new Error("Each file needs a workspace-relative or allowed absolute path.");
+    const path = isAbsolute(file.path) ? resolve(file.path) : resolve(base, file.path);
+    if (!inside(path))
+      throw new Error(
+        `File must stay inside an open workspace. Allowed folders: ${roots.join(", ")}. Use a relative path or an absolute path inside one of them.`,
+      );
+    if (!inside(await realpath(path))) throw new Error("File symlink leaves the allowed folders.");
     const info = await stat(path);
     if (!info.isFile() || info.size === 0)
       throw new Error(`${file.path} is missing, empty or not a regular file.`);
@@ -101,6 +117,7 @@ export async function verifyProjectFiles(
 export function projectVerificationExtension(
   root: string,
   policy?: AgentPermissionPolicy,
+  extraRoots?: () => Promise<readonly string[]>,
 ): ExtensionFactory {
   return (pi) => {
     pi.registerTool({
@@ -109,7 +126,7 @@ export function projectVerificationExtension(
       exposure: "deferred",
       defaultActive: false,
       description:
-        'Run a declared Node/Rust build, test, typecheck or lint, or assert nonempty workspace files. Real checks; no model judge. Example: {"check":"files","files":[{"path":"dist/main.js","contains":"export"}]}. Use its successful call ID as checklist evidence; choose checks relevant to the task.',
+        'Run a declared Node/Rust build, test, typecheck or lint, or assert nonempty files. Real checks; no model judge. File paths may be absolute when they point inside an open workspace, so a project in another open folder is verified directly; never point it at copies. Example: {"check":"files","files":[{"path":"dist/main.js","contains":"export"}]}. Use its successful call ID as checklist evidence; choose checks relevant to the task.',
       prepareArguments: (args) => repairJsonStringFields(args, ["files"]) as never,
       parameters: {
         type: "object",
@@ -144,10 +161,11 @@ export function projectVerificationExtension(
           files?: { path: string; contains?: string }[];
         };
         if (params.check === "files") {
+          const roots = extraRoots ? await extraRoots().catch(() => []) : [];
           if (policy)
             for (const file of params.files ?? [])
               await policy.authorizeFile(ctx, file.path, false);
-          const files = await verifyProjectFiles(root, params.files ?? [], signal);
+          const files = await verifyProjectFiles(root, params.files ?? [], signal, roots);
           return {
             content: [
               {

@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { taskReadinessExtension } from "../dist/task-readiness.js";
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+
+async function hooksFor() {
+  const hooks = new Map<string, Handler>();
+  const entries: unknown[] = [];
+  const pi = {
+    on(name: string, handler: Handler) {
+      hooks.set(name, handler);
+    },
+    registerTool() {},
+    registerFlag() {},
+    getFlag: () => undefined,
+    registerMessageRenderer() {},
+    appendEntry(_type: string, data: unknown) {
+      entries.push(data);
+    },
+  };
+  await taskReadinessExtension(pi as never);
+  return { hooks, entries };
+}
+
+const user = { id: "user-1", type: "message", message: { role: "user", content: "Fix it" } };
+const write = {
+  type: "message",
+  message: { role: "toolResult", toolName: "write", isError: false, toolCallId: "write-1" },
+};
+const ctx = (baseUrl = "http://127.0.0.1:1234/v1", branch: unknown[] = [user, write]) => ({
+  model: { baseUrl },
+  sessionManager: { getBranch: () => branch },
+});
+
+await test("a source change without a checklist gets one bounded completion nudge", async () => {
+  const { hooks, entries } = await hooksFor();
+  const settle = hooks.get("agent_before_settle")!;
+  const loopback = ctx();
+
+  const first = settle({ outcome: "completed", context: { canContinue: true } }, loopback) as {
+    continue?: boolean;
+    entries?: { content?: string }[];
+  };
+
+  assert.equal(first.continue, true);
+  assert.match(first.entries?.[0]?.content ?? "", /task_checklist/);
+  assert.equal(entries.length, 0, "a nudge must not render a checklist card");
+  assert.equal(
+    settle({ outcome: "completed", context: { canContinue: true } }, loopback),
+    undefined,
+    "the nudge is bounded to one per user request",
+  );
+});
+
+await test("remote models and aborted runs are not nudged", async () => {
+  const { hooks } = await hooksFor();
+  const settle = hooks.get("agent_before_settle")!;
+
+  assert.equal(
+    settle(
+      { outcome: "completed", context: { canContinue: true } },
+      ctx("https://api.example.com/v1"),
+    ),
+    undefined,
+  );
+  assert.equal(settle({ outcome: "cancelled", context: { canContinue: true } }, ctx()), undefined);
+});
+
+await test("an active checklist is shown and does not trigger the completion nudge", async () => {
+  const { hooks, entries } = await hooksFor();
+  const settle = hooks.get("agent_before_settle")!;
+  const checklist = {
+    type: "custom",
+    customType: "pi-gui.readiness.v1",
+    data: {
+      taskId: "user-1",
+      requestId: "user-1",
+      criteria: [{ id: "build", check: "The build passes", status: "pending" }],
+    },
+  };
+
+  assert.equal(
+    settle(
+      { outcome: "completed", context: { canContinue: true } },
+      ctx("http://127.0.0.1:1234/v1", [user, write, checklist]),
+    ),
+    undefined,
+  );
+  assert.equal(entries.length, 1, "the existing checklist card is refreshed");
+});
+
+await test("a new user request re-arms the completion nudge", async () => {
+  const { hooks } = await hooksFor();
+  const settle = hooks.get("agent_before_settle")!;
+  const branch: unknown[] = [user, write];
+
+  assert.equal(
+    (
+      settle({ outcome: "completed", context: { canContinue: true } }, ctx(undefined, branch)) as {
+        continue?: boolean;
+      }
+    ).continue,
+    true,
+  );
+
+  branch.push(
+    { id: "user-2", type: "message", message: { role: "user", content: "Fix another one" } },
+    {
+      type: "message",
+      message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit-2" },
+    },
+  );
+  assert.equal(
+    (
+      settle({ outcome: "completed", context: { canContinue: true } }, ctx(undefined, branch)) as {
+        continue?: boolean;
+      }
+    ).continue,
+    true,
+  );
+});

@@ -42,6 +42,14 @@ export function buildLocalToolGuidance(
         "Answer the requested questions only; omit unsupported extra defects. Negative claims about missing manifest keys require checking those exact keys. Do not infer compilation failure from a missing import or a snippet alone: transforms and runtime settings may supply it. Report build behavior as unknown until an actual check or a verified version-specific contract supports it.",
       );
   }
+  if (has("bash") && !tools.some((name) => name.startsWith("mcp__")))
+    lines.push(
+      "External app integration: MCP tools appear as mcp__<server>__<tool>. When the task needs one and none is listed, ask the user to add or enable the server in Settings -> MCP; do not build an ad-hoc HTTP/JSON-RPC bridge or drive the app through undocumented endpoints.",
+    );
+  if (has("bash") && (has("edit") || has("write")))
+    lines.push(
+      "Project files: prefer the tracked edit/write tools over shell rewrites. Do not rewrite file timestamps to force a reimport (use the editor's refresh), and do not vendor compiled DLLs or switch a render pipeline without ask_user; install a matching package instead.",
+    );
   if (has("project_pointers") && has("read"))
     lines.push(
       "Unknown code location: project_pointers, then read the returned range. Start with a specific folder or symbol; broaden only when needed. Known location: read directly.",
@@ -53,6 +61,10 @@ export function buildLocalToolGuidance(
   if (has("read") && (has("edit") || has("write")))
     lines.push(
       "Before editing existing files, read current affected ranges; preserve existing user changes and unrelated code. Make the change with edit or write, not shell string replacement, heredocs or redirection; do not probe files with shell commands to re-derive text you already hold.",
+    );
+  if (has("read") && (has("edit") || has("write")))
+    lines.push(
+      "Ambiguity and conflicts: if the request has no concrete target, metric or scope (for example 'make it faster', 'improve it', or 'fix it' with no symptom), ask one short question with 2-3 options before editing. If it conflicts with AGENTS.md, a design/spec file, or a test, ask which source is authoritative; never rewrite the spec or test to match the request.",
     );
   if (has("edit") || has("write"))
     lines.push(
@@ -102,7 +114,7 @@ export function buildLocalToolGuidance(
     );
   if (has("task_checklist"))
     lines.push(
-      "General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion's check as one concrete observable check, not prose. A criterion must be provable by a command or tool call; never add clarification, questions or user answers as criteria. An older criterion that no command can prove: mark not_applicable with a reason or remove it with remove:true, never verified. Correct an existing check text with revised:true, a reason and evidence from a successful check. Mark verified only with evidence set to the tool-call ID of a successful standalone check command (run compound commands separately); if evidence is rejected, cite one of the eligible call IDs listed in the error; for a custom verification command add reason explaining what it verifies. When a recovery message says the budget is exhausted, call ask_user with 2-3 concrete options instead of repeating the blocked action.",
+      "General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion's check as one concrete observable check, not prose. A criterion must be provable by a command or tool call; never add clarification, questions or user answers as criteria. An older criterion that no command can prove: mark not_applicable with a reason or remove it with remove:true, never verified. Correct an existing check text with revised:true, a reason and evidence from a successful check. Mark verified only with evidence set to the tool-call ID of a successful standalone check command (run compound commands separately); if evidence is rejected, cite one of the eligible call IDs listed in the error; for a custom verification command add reason explaining what it verifies. When a recovery message says the budget is exhausted, call ask_user with 2-3 concrete options instead of repeating the blocked action. A build, typecheck or clean editor console is not runtime proof: for a game, editor or UI criterion, run the real flow (play mode, console after play, browser) and cite that check before marking it verified.",
     );
   if (has("project_verify"))
     lines.push(

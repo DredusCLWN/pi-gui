@@ -36,6 +36,35 @@ export interface ProjectSearchStats {
 const CACHE_VERSION = 1;
 const MAX_FILE_BYTES = 200 * 1024;
 
+/**
+ * Lexicographic order groups one top-level folder before the next. Slicing the first N
+ * paths above the cap can omit whole trees (for example `tests/` after a large `src/`).
+ * Round-robin by top-level folder keeps a deterministic sample across the repository.
+ */
+export function selectIndexedPaths(paths: readonly string[], limit: number): string[] {
+  const max = Math.max(0, Math.floor(limit));
+  if (!Number.isFinite(max) || max === 0) return [];
+  if (paths.length <= max) return [...paths];
+  const buckets = new Map<string, string[]>();
+  for (const path of paths) {
+    const slash = path.indexOf("/");
+    const folder = slash === -1 ? "" : path.slice(0, slash);
+    const bucket = buckets.get(folder);
+    if (bucket) bucket.push(path);
+    else buckets.set(folder, [path]);
+  }
+  const rounds = Math.max(...[...buckets.values()].map((bucket) => bucket.length));
+  const selected: string[] = [];
+  for (let index = 0; index < rounds && selected.length < max; index += 1) {
+    for (const bucket of buckets.values()) {
+      const path = bucket[index];
+      if (path !== undefined) selected.push(path);
+      if (selected.length >= max) break;
+    }
+  }
+  return selected;
+}
+
 export class ProjectSearchIndex {
   private files = new Map<string, FileRecord>();
   private ranking = new RankedCodeIndex([]);
@@ -160,7 +189,7 @@ export class ProjectSearchIndex {
     let updated = 0;
     let reused = 0;
     let skipped = Math.max(0, listing.paths.length - this.limits.files);
-    for (const path of listing.paths.slice(0, this.limits.files)) {
+    for (const path of selectIndexedPaths(listing.paths, this.limits.files)) {
       signal.throwIfAborted();
       const absolute = resolve(this.root, path);
       const rel = relative(resolve(this.root), absolute);

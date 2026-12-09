@@ -163,6 +163,14 @@ await test("editing guidance bans shell surgery and asks to document user-visibl
   assert.match(text, /update usage\/help text and README/);
 });
 
+await test("guidance asks before ambiguous or conflicting edits", () => {
+  const editing = buildLocalToolGuidance(["read", "edit", "write"]);
+  assert.match(editing, /Ambiguity and conflicts/);
+  assert.match(editing, /ask one short question/);
+  assert.match(editing, /never rewrite the spec or test/);
+  assert.doesNotMatch(buildLocalToolGuidance(["read"]), /Ambiguity and conflicts/);
+});
+
 await test("guidance is byte-stable per tool set for prompt-prefix caching", async () => {
   const { buildLocalToolGuidance: build } = await import("../dist/local-tool-guidance.js");
   // Deterministic for the same input, order-insensitive like the extension key.
@@ -219,6 +227,17 @@ await test("task_checklist guidance teaches the live-run contract (cap, evidence
     /evidence set to the tool-call ID of a successful standalone check command/,
   );
   assert.match(withChecklist, /for a custom verification command add reason/);
+  assert.match(withChecklist, /not runtime proof/);
+});
+
+await test("local guidance routes MCP integration and blocks risky project shortcuts", () => {
+  const noMcp = buildLocalToolGuidance(["read", "bash", "edit"]);
+  assert.match(noMcp, /mcp__<server>__<tool>/);
+  assert.match(noMcp, /do not build an ad-hoc HTTP\/JSON-RPC bridge/);
+  assert.match(noMcp, /Do not rewrite file timestamps/);
+  assert.match(noMcp, /do not vendor compiled DLLs/);
+  const withMcp = buildLocalToolGuidance(["read", "bash", "edit", "mcp__unity__manage_gameobject"]);
+  assert.doesNotMatch(withMcp, /do not build an ad-hoc/);
 });
 
 await test("opt-in modes and new tools only appear when present or enabled", () => {

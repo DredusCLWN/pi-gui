@@ -21,7 +21,12 @@ await test("pending acceptance criteria can be refined but verified ones cannot"
     message: {
       role: "assistant",
       content: [
-        { type: "toolCall", id: "revision1", name: "bash", arguments: { command: "npm run build" } },
+        {
+          type: "toolCall",
+          id: "revision1",
+          name: "bash",
+          arguments: { command: "npm run build" },
+        },
       ],
     },
   };
@@ -80,9 +85,7 @@ await test("pending acceptance criteria can be refined but verified ones cannot"
   assert.throws(
     () =>
       updateTaskReadiness([request, frozen, checkCall, checkResult], {
-        criteria: [
-          { id: "build", check: "The project builds successfully", status: "pending" },
-        ],
+        criteria: [{ id: "build", check: "The project builds successfully", status: "pending" }],
       }),
     /verified.*fixed/i,
   );
@@ -528,4 +531,244 @@ await test("over-long checkpoint text is clamped instead of rejecting the call",
   assert.match(clamped.stage, /…$/);
   assert.deepEqual(clampChecklistText({ stage: "fix", next: "" }), { stage: "fix", next: "" });
   assert.equal(clampChecklistText(null), null);
+});
+
+await test("a plausible reason cannot make an unrelated typecheck verify a file criterion", () => {
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "csc",
+          name: "bash",
+          arguments: { command: "csc /out:typecheck.dll Assets/Scripts/*.cs" },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "csc",
+      isError: false,
+      content: [{ type: "text", text: "0 errors, 29 warnings" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, call, result], {
+        criteria: [
+          {
+            id: "input",
+            check: "Active Input Handling set to Old in ProjectSettings.asset",
+            status: "verified",
+            evidence: "csc",
+            reason: "the typecheck passed with zero errors",
+          },
+        ],
+      }),
+    /does not mention anything this criterion is about/,
+  );
+});
+
+await test("a check whose command names the criterion is accepted", () => {
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "settings",
+          name: "project_verify",
+          arguments: {
+            check: "files",
+            files: [{ path: "ProjectSettings.asset", contains: "activeInputHandler: 0" }],
+          },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "project_verify",
+      toolCallId: "settings",
+      isError: false,
+      details: { verification: { success: true, check: "files" } },
+      content: [{ type: "text", text: "Verified 1 nonempty files: ProjectSettings.asset" }],
+    },
+  };
+  const state = updateTaskReadiness([request, call, result], {
+    criteria: [
+      {
+        id: "input",
+        check: "Active Input Handling set to Old in ProjectSettings.asset",
+        status: "verified",
+        evidence: "settings",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+});
+
+await test("copies under _verify cannot stand in for the real project files", () => {
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "copies",
+          name: "project_verify",
+          arguments: {
+            check: "files",
+            files: [{ path: "_verify/manifest.json", contains: "com.unity.cinemachine" }],
+          },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "project_verify",
+      toolCallId: "copies",
+      isError: false,
+      details: { verification: { success: true, check: "files" } },
+      content: [{ type: "text", text: "Verified 1 nonempty files: _verify/manifest.json" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, call, result], {
+        criteria: [
+          {
+            id: "cinemachine",
+            check: "Cinemachine package in manifest.json",
+            status: "verified",
+            evidence: "copies",
+          },
+        ],
+      }),
+    /verified copies under _verify/,
+  );
+});
+
+await test("a runtime criterion rejects a build but accepts an MCP console or play-mode check", () => {
+  const buildCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "build", name: "bash", arguments: { command: "npm run build" } },
+      ],
+    },
+  };
+  const buildResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "build",
+      isError: false,
+      content: [{ type: "text", text: "build passed" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, buildCall, buildResult], {
+        criteria: [
+          {
+            id: "console",
+            check: "Console has no errors after the build",
+            status: "verified",
+            evidence: "build",
+            reason: "the build passed",
+          },
+        ],
+      }),
+    /runtime behavior/,
+  );
+
+  const consoleCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "console",
+          name: "mcp__unity__read_console",
+          arguments: { action: "get", types: ["error"] },
+        },
+      ],
+    },
+  };
+  const consoleResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "mcp__unity__read_console",
+      toolCallId: "console",
+      isError: false,
+      content: [{ type: "text", text: "0 errors" }],
+    },
+  };
+  const accepted = updateTaskReadiness([request, consoleCall, consoleResult], {
+    criteria: [
+      {
+        id: "console",
+        check: "Console has no errors after the build",
+        status: "verified",
+        evidence: "console",
+        reason: "read the Unity console after entering play mode",
+      },
+    ],
+  });
+  assert.equal(accepted.criteria[0]?.status, "verified");
+
+  const playCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "play",
+          name: "mcp__unity__manage_editor",
+          arguments: { action: "play" },
+        },
+      ],
+    },
+  };
+  const playResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "mcp__unity__manage_editor",
+      toolCallId: "play",
+      isError: false,
+      content: [{ type: "text", text: "entered play mode" }],
+    },
+  };
+  const running = updateTaskReadiness([request, playCall, playResult], {
+    criteria: [
+      {
+        id: "scene",
+        check: "Scene runs in play mode without missing components",
+        status: "verified",
+        evidence: "play",
+        reason: "entered play mode and inspected the scene",
+      },
+    ],
+  });
+  assert.equal(running.criteria[0]?.status, "verified");
 });

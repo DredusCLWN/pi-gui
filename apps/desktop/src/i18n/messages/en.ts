@@ -34,6 +34,8 @@ export const en = {
   "timeline.tools.other_one": "Used {count} tool",
   "timeline.tools.other_other": "Used {count} tools",
   "permissions.label": "How should Pi approve actions?",
+  "permissions.sandboxUnavailable":
+    "No OS sandbox on this platform: commands run with your permissions.",
   "permissions.ask": "Ask permission",
   "permissions.askDescription":
     "Confirm file changes and commands. Commands stay in the Pi sandbox unless you approve host access.",
@@ -44,7 +46,10 @@ export const en = {
   "permissions.fullDescription":
     "No sandbox or confirmations. Actions use your computer permissions, including network access.",
   "permissions.fullConfirm":
-    "Full access runs every command with your computer permissions, including network access, and skips all confirmations. Switch to Full access?",
+    "Full access runs every command with your computer permissions, including network access, and skips all confirmations.",
+  "permissions.fullConfirmTitle": "Enable Full access?",
+  "permissions.fullConfirmEnable": "Enable Full access",
+  "permissions.fullConfirmCancel": "Cancel",
   "permissions.folder": "Sandbox folder",
   "permissions.chooseFolder": "Choose a project folder",
   "permissions.network":

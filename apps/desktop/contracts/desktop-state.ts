@@ -539,6 +539,8 @@ export interface DesktopAppState {
   readonly workspaceOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly agentPermissionMode: AgentPermissionMode;
+  /** False when this host has no OS sandbox backend, so `auto` cannot isolate commands. */
+  readonly sandboxAvailable?: boolean;
   readonly globalModelSettings: ModelSettingsSnapshot;
   readonly themeMode: ThemeMode;
   readonly themePresetId: ThemePresetId;
@@ -608,6 +610,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     workspaceOrder: [],
     modelSettingsScopeMode: "app-global",
     agentPermissionMode: "ask",
+    sandboxAvailable: true,
     globalModelSettings: {
       enabledModelPatterns: [],
     },
