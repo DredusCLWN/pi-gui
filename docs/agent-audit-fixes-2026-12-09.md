@@ -34,20 +34,20 @@
 
 ## Статус после первой итерации (2026-12-10)
 
-| #   | Статус    | Что реально сделано                                                                        | Доказательство                                                                |
-| --- | --------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| A1  | Выполнено | 20 in-app задач на 5 fixtures; после guidance-фикса T18/T19 — 20/20 pass на Strata         | `.artifacts/agent-eval`, `tests/live/benchmark-tasks.spec.ts`; ~20 мин        |
-| A2  | Частично  | Completion nudge при write/edit без чеклиста; evidence-проверки усилены                    | `task-readiness-settle.test.mts`; 4/4 pass; облачный ledger не менялся        |
-| A3  | Частично  | Failed Stop сохраняет run/очередь; очередь теперь персистится в каталоге и переживает sync | `session-supervisor-cancel-failure`, catalog queue tests; state machine — нет |
-| A4  | Выполнено | Явный отказ без host fallback + статус «нет песочницы» в permission selector               | `windows-sandbox-posix.test.mts`, core `agent-permissions-linux.spec.ts`      |
-| B1  | Не начато | Секреты MCP и models.json остаются plaintext; integrity-warning не выводится в UI          | —                                                                             |
-| B2  | Частично  | Индекс при превышении лимита берёт файлы по кругу из всех top-level папок                  | `project-search-selection.test.mts`; 3/3 pass                                 |
-| B3  | Не начато | Замеров и оптимизаций песочницы/индекса нет                                                | —                                                                             |
-| C1  | Выполнено | In-app диалог `Full access` уже был в рабочем дереве; проверен на Electron                 | core `full-access-dialog.spec.ts`; 1/1 pass                                   |
-| C2  | Частично  | README исправлен про нативный computer use; владельцы модулей/счётчики не обновлены        | diff README                                                                   |
-| C3  | Не начато | `pnpm audit` и major-обновления не трогались                                               | —                                                                             |
+| #   | Статус    | Что реально сделано                                                                          | Доказательство                                                           |
+| --- | --------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A1  | Выполнено | 20 in-app задач на 5 fixtures; после guidance-фикса T18/T19 — 20/20 pass на Strata           | `.artifacts/agent-eval`, `tests/live/benchmark-tasks.spec.ts`; ~20 мин   |
+| A2  | Частично  | Completion nudge при write/edit без чеклиста; evidence-проверки усилены                      | `task-readiness-settle.test.mts`; 4/4 pass; облачный ledger не менялся   |
+| A3  | Частично  | Failed Stop сохраняет run/очередь; очередь персистится; явная state machine жизненного цикла | `run-state.test.mts`, queue/cancel tests; ~35 флагов ещё не сведены      |
+| A4  | Выполнено | Явный отказ без host fallback + статус «нет песочницы» в permission selector                 | `windows-sandbox-posix.test.mts`, core `agent-permissions-linux.spec.ts` |
+| B1  | Блок      | Шифрование `models.json`/`mcp.json` сломает Pi CLI, который читает те же файлы               | design-решение нужно согласовать с контрактом Pi; plaintext остаётся     |
+| B2  | Частично  | Индекс при превышении лимита берёт файлы по кругу из всех top-level папок                    | `project-search-selection.test.mts`; 3/3 pass                            |
+| B3  | Частично  | Индекс измерен: 4 000 файлов — cold 3,4 с, warm 0,83 с; песочница не измерена                | `scripts/agent-eval/perf/index-benchmark.mjs`; 1 hit, partial=false      |
+| C1  | Выполнено | In-app диалог `Full access` уже был в рабочем дереве; проверен на Electron                   | core `full-access-dialog.spec.ts`; 1/1 pass                              |
+| C2  | Частично  | README исправлен про нативный computer use; владельцы модулей/счётчики не обновлены          | diff README                                                              |
+| C3  | Не начато | `pnpm audit` и major-обновления не трогались                                                 | —                                                                        |
 
-**Проверки после правок:** драйвер `551` тест — `549 pass, 2 skip`; catalogs — `32 pass`;
+**Проверки после правок:** драйвер `555` тестов — `553 pass, 2 skip`; catalogs — `32 pass`;
 desktop unit — `539 pass, 3 skip`; core `full-access-dialog` — `1 pass`, Linux no-sandbox
 spec — skip на Windows; live `tool-calls` — `2 pass`; benchmark — `20/20 pass`;
 `desktop typecheck`, `check:architecture`, build и eslint по изменённым файлам — чисто.
@@ -60,10 +60,12 @@ ask-user и **не меняет файлы**, итог — **20/20**. Пять �
 были слишком узкими и после первого прогона исправлены как ложные ожидания; их повторные
 прогоны засчитаны. Артефакты — `.artifacts/agent-eval/`.
 
-**Ограничения итерации.** State machine не выделена; POSIX-песочница не реализована
-(только честный статус и отказ); секреты MCP не зашифрованы; производительность не
-измерялась; `pnpm audit` не разбирался. 20/20 — один прогон на одной модели, не pass@3
-и не сравнение моделей.
+**Ограничения итерации.** Из state machine выделен жизненный цикл run (start/stop/settle/
+fail), но ~35 флагов промпта и очереди ещё не сведены. POSIX-песочница не реализована
+(только честный статус и отказ). Секреты at rest заблокированы контрактом Pi CLI:
+`models.json` и `mcp.json` читаются CLI напрямую, поэтому шифрование файла без upstream
+изменения ломает совместимость. Песочница не измерена; индекс измерен. `pnpm audit` не
+разбирался. 20/20 — один прогон на одной модели, не pass@3 и не сравнение моделей.
 
 **Полный `pnpm check`.** Останавливается на `format:check`: 49 файлов уже были
 неотформатированы в рабочем дереве до этих правок (activity-bell, preview-panel,

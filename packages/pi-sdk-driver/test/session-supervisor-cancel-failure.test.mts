@@ -11,6 +11,7 @@ await test("a failed abort keeps the run state, queue and a visible error card",
     workspace: { workspaceId: "workspace", path: "/synthetic/workspace", name: "Workspace" },
     title: "Stop failure",
     status: "running",
+    runState: "running",
     updatedAt: new Date().toISOString(),
     runningRunId: "run",
     cancellationRequested: false,
@@ -60,6 +61,7 @@ await test("a failed abort keeps the run state, queue and a visible error card",
   await assert.rejects(supervisor.cancelCurrentRun(record.ref), /runtime refused to abort/);
 
   assert.equal(record.status, "running");
+  assert.equal(record.runState, "running");
   assert.equal(record.cancellationRequested, false);
   assert.equal(record.stopBeforeSettle, false);
   assert.equal(record.abortOnRunStart, false);

@@ -1,3 +1,4 @@
+import { transitionRunState, type RunState } from "./run-state.js";
 import { withLocalRamGuard, type LocalRamGuardOptions } from "./local-ram-guard.js";
 import {
   assertLocalModel,
@@ -277,6 +278,8 @@ interface ManagedSessionRecord {
   session: AgentSession | undefined;
   sessionFile: string | undefined;
   status: SessionStatus;
+  /** Explicit lifecycle; flags below still describe queue/prompt bookkeeping. */
+  runState?: RunState;
   updatedAt: string;
   archivedAt: string | undefined;
   preview: string | undefined;
@@ -1502,6 +1505,7 @@ export class SessionSupervisor {
         if (record.session?.isStreaming || isRecordBusy(record)) record.status = "running";
       } else {
         record.status = isExtensionCommand ? "idle" : "failed";
+        if (!isExtensionCommand) record.runState = transitionRunState(record.runState, "fail");
       }
       record.updatedAt = nowIso();
       record.preview = error instanceof Error ? error.message : String(error);
@@ -1722,6 +1726,7 @@ export class SessionSupervisor {
     }
 
     record.cancellationRequested = true;
+    record.runState = transitionRunState(record.runState, "stop-requested");
     if (record.runAwaitingSettle) record.stopBeforeSettle = true;
     if (record.promptStarting && !record.session.isStreaming) {
       record.abortOnRunStart = true;
@@ -1733,6 +1738,7 @@ export class SessionSupervisor {
       // still-running turn and drop its queue, so keep the run state and surface
       // the failure instead. Stop can be retried.
       console.warn(`[pi-sdk-driver] abort failed for ${sessionKey(record.ref)}:`, error);
+      record.runState = transitionRunState(record.runState, "stop-failed");
       record.cancellationRequested = false;
       record.stopBeforeSettle = false;
       record.abortOnRunStart = false;
@@ -1768,6 +1774,7 @@ export class SessionSupervisor {
       throw error;
     }
 
+    record.runState = transitionRunState(record.runState, "stop-confirmed");
     // Aborting ends the current turn, so any steer/follow-up messages queued
     // against it can never be delivered. Clear both the SDK queue and our
     // mirror so the composer stops showing orphaned pending messages — matching
@@ -1780,6 +1787,7 @@ export class SessionSupervisor {
     }).catch(() => undefined);
     record.runningRunId = undefined;
     record.status = "idle";
+    record.runState = transitionRunState(record.runState, "settle");
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
     this.whenIdle(record);
@@ -2283,6 +2291,7 @@ export class SessionSupervisor {
       session,
       sessionFile: session.sessionFile ?? session.sessionManager.getSessionFile(),
       status: "idle",
+      runState: "idle",
       updatedAt: nowIso(),
       archivedAt: undefined,
       preview: undefined,
@@ -3285,6 +3294,10 @@ export class SessionSupervisor {
         this.markStoppedReply(record, undefined);
         record.runAwaitingSettle = true;
         record.status = "running";
+        record.runState = transitionRunState(
+          transitionRunState(record.runState, "start"),
+          "prompt-started",
+        );
         return [sessionUpdatedEvent(record)];
       case "turn_start":
         record.status = "running";
@@ -3508,6 +3521,10 @@ export class SessionSupervisor {
         const runId = record.runningRunId;
         record.runningRunId = undefined;
         record.status = outcome?.status === "failed" ? "failed" : "idle";
+        record.runState = transitionRunState(
+          record.runState,
+          outcome?.status === "failed" ? "fail" : "settle",
+        );
         record.updatedAt = timestamp;
         if (outcome?.status === "failed") {
           record.preview = outcome.error.message;
