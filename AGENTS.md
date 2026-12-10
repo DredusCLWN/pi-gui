@@ -2,6 +2,23 @@
 
 These rules apply for the full session.
 
+## PIGUI principles
+
+- Build a Codex-style desktop app for `pi` with Electron/React and the Pi SDK runtime contracts. Rust services are partial; this is not an all-Rust agent.
+- Reuse upstream Pi behavior first. Keep `pi-sdk-driver` thin over `pi-mono`; add only confirmed missing logic and avoid duplicating runtime mechanisms.
+- Native Pi session history is the source of truth. Transcript/timeline is its projection; reuse native anchors and preserve existing UI identities and their mapping instead of creating a competing history store.
+- Keep model context and tool results bounded, and load tools on demand. Additional model calls or always-loaded models require a concrete measured benefit; measure full costs before claiming savings.
+- Preserve the default local-only launcher, the VS Code appearance, and Strata's monitor-only memory handling. RAM-triggered reload belongs to the LM Studio guard.
+- Preserve renderer/preload/main boundaries and bounded state ownership. Do not expose broad Node or runtime internals to the renderer.
+- Treat transcript/timeline behavior, session correctness, and Codex-style UX as product features. Preserve user history, durable-data compatibility, and existing behavior outside the agreed scope.
+- Verify desktop changes on the real Electron surface, not only with unit tests. On this Windows host, use the second display (`PI_APP_TEST_DISPLAY=secondary`).
+- Prefer the simplest sufficient solution and clean reimplementation over patching around local complexity. Avoid unrelated refactoring, duplicate paths, and speculative abstractions.
+
+## Applying the principles
+
+- Before making changes, read this file and applicable nested `AGENTS.md` files, identify the principles affected by the task, and define observable success criteria and proportionate verification. For non-trivial work, record the relevant constraints and checks in the plan; do not repeat the whole principles list.
+- Before finishing, review the actual diff against the affected principles, run the relevant checks, and report the outcome and any unverified behavior or blockers. Do not claim compliance based only on intent or passing unrelated tests.
+
 ## Workflow
 
 - When developing through the PIGUI agent with `agent_self_check` available, record expectations/errors/tests with `plan` before implementation; finish `baseline`, then obtain assertion failures with `red` before changing implementation; run `verify` afterward with unchanged tests and the same model. Report completion, regressions and readiness separately. See `docs/AGENT_GUIDE.md` → «Проверка изменений» for the phase contract. Standard `run` is only a fixed health check.
@@ -12,20 +29,9 @@ These rules apply for the full session.
 - Commit in small focused checkpoints; don’t batch unrelated changes.
 - Before closing non-trivial implementation work, review the diff for unnecessary abstractions, duplicate paths, unsafe escapes, and obsolete code; simplify within scope and rerun affected checks.
 
-## Product
-
-- This repo is building a Codex-style desktop app for `pi`; preserve that product direction.
-- Desktop work is not done until it is verified on the real Electron surface, not only by unit tests.
-- Transcript/timeline behavior, session correctness, and Codex-style UX are product features, not polish.
-- Prefer clean reimplementation over patching around local complexity.
-
 ## Local fork
 
-- Keep the Pi agent economical: bounded context/results and on-demand tools; extra model calls or always-loaded models need a concrete measured benefit.
-- Preserve the default local-only launcher, the VS Code appearance, and Strata's monitor-only memory handling. RAM-triggered reload belongs to the LM Studio guard.
-- Keep the Electron/React UI and Pi SDK runtime contracts. Rust services are partial; this is not an all-Rust agent.
 - For relevant implementation details, read the matching section of [the cross-agent guide](docs/AGENT_GUIDE.md), rather than loading the whole guide into every task.
-- On this user's Windows host, run visible Pi GUI checks on the second display (`PI_APP_TEST_DISPLAY=secondary`).
 
 ## Safety
 
@@ -37,10 +43,8 @@ These rules apply for the full session.
 
 - Prefer path-scoped guidance in nested `AGENTS.md` files over growing this file.
 - Follow the ownership and migration guidance in [docs/architecture.md](docs/architecture.md); target folders are not evidence that a migration is complete.
-- Keep the desktop renderer/main/preload boundary tight; avoid broad Node exposure to the renderer.
-- Keep `pi-sdk-driver` thin over `pi-mono`; don’t fork or reimplement `pi` runtime behavior unless necessary.
 
 ## Source Of Truth
 
 - Root `AGENTS.md` is the repo instruction source of truth.
-- Root `CLAUDE.md` should remain a symlink to `AGENTS.md`.
+- Keep repository instructions agent-neutral in `AGENTS.md` and applicable nested `AGENTS.md` files; do not maintain agent-specific instruction files such as `CLAUDE.md`, `QWEN.md`, or `GEMINI.md`.
