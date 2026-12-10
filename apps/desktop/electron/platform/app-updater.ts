@@ -4,6 +4,7 @@ import type { AppUpdateState } from "../../contracts/app-update";
 
 const INITIAL_CHECK_DELAY_MS = 10_000;
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const ERROR_RETRY_DELAY_MS = 5 * 60 * 1000;
 
 function errorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -20,6 +21,7 @@ export class AppUpdater {
   private checkInFlight: Promise<AppUpdateState> | undefined;
   private initialTimer: ReturnType<typeof setTimeout> | undefined;
   private interval: ReturnType<typeof setInterval> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
 
   constructor(private readonly broadcast: (state: AppUpdateState) => void) {
@@ -29,14 +31,19 @@ export class AppUpdater {
 
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.logger = console;
     // Staging/test feeds can point the packaged app at a local latest.yml.
     const feedUrl = process.env.PI_APP_UPDATE_FEED_URL?.trim();
     if (feedUrl) autoUpdater.setFeedURL({ provider: "generic", url: feedUrl });
     autoUpdater.on("checking-for-update", () => this.publish({ status: "checking" }));
-    autoUpdater.on("update-available", (info) =>
-      this.publish({ status: "available", version: info.version }),
-    );
-    autoUpdater.on("update-not-available", () => this.publish({ status: "idle" }));
+    autoUpdater.on("update-available", (info) => {
+      this.clearErrorRetry();
+      this.publish({ status: "available", version: info.version });
+    });
+    autoUpdater.on("update-not-available", () => {
+      this.clearErrorRetry();
+      this.publish({ status: "idle" });
+    });
     autoUpdater.on("download-progress", (progress) => {
       if (this.state.status !== "downloading") return;
       this.publish({
@@ -44,10 +51,15 @@ export class AppUpdater {
         percent: Math.min(100, Math.max(0, Math.round(progress.percent))),
       });
     });
-    autoUpdater.on("update-downloaded", (info) =>
-      this.publish({ status: "ready", version: info.version }),
-    );
-    autoUpdater.on("error", (error) => this.publish({ status: "error", error: errorMessage(error) }));
+    autoUpdater.on("update-downloaded", (info) => {
+      this.clearErrorRetry();
+      this.publish({ status: "ready", version: info.version });
+    });
+    autoUpdater.on("error", (error) => {
+      this.publish({ status: "error", error: errorMessage(error) });
+      // A transient network failure must not hide the update for four hours.
+      this.scheduleErrorRetry();
+    });
   }
 
   /** Starts the periodic background check; the renderer only reflects the result. */
@@ -64,8 +76,22 @@ export class AppUpdater {
     this.stopped = true;
     if (this.initialTimer) clearTimeout(this.initialTimer);
     if (this.interval) clearInterval(this.interval);
+    this.clearErrorRetry();
     this.initialTimer = undefined;
     this.interval = undefined;
+  }
+
+  private clearErrorRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+  }
+
+  private scheduleErrorRetry(): void {
+    if (!this.supported || this.stopped || this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      void this.check();
+    }, ERROR_RETRY_DELAY_MS);
   }
 
   getState(): AppUpdateState {
