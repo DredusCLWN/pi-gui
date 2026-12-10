@@ -5,6 +5,16 @@ import {
   completedResponseMessageIds,
 } from "../../src/features/conversation/timeline-turns";
 
+test("an incomplete last run appends a warning status row", () => {
+  const transcript = [message("u1", "user", 0)];
+  const incomplete = buildDisplayTimelineItems(transcript, { lastRunOutcome: "incomplete" });
+  expect(incomplete.at(-1)).toMatchObject({
+    kind: "run-status",
+    tone: "warning",
+    label: "Last run did not finish",
+  });
+});
+
 test("a stopped or failed last run appends a run-status row after the transcript", () => {
   const transcript = [message("u1", "user", 0), message("a1", "assistant", 2)];
   const stopped = buildDisplayTimelineItems(transcript, { lastRunOutcome: "stopped" });

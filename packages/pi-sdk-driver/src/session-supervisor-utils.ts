@@ -52,7 +52,10 @@ export interface SnapshotSource {
   readonly session?:
     | {
         readonly messages: readonly unknown[];
-        readonly sessionManager?: { getBranch(): readonly unknown[] };
+        readonly sessionManager?: {
+          getBranch(): readonly unknown[];
+          buildSessionContext?(): { readonly messages: readonly unknown[] };
+        };
       }
     | undefined;
   readonly stoppedReplyId?: string | undefined;
@@ -82,7 +85,9 @@ export function lastRunOutcome(messages: readonly unknown[]): SessionRunOutcome 
         return "incomplete";
     }
   }
-  return undefined;
+  // An input with no assistant reply at all is the first-turn crash case: the
+  // newest input was never answered.
+  return unansweredUserMessage ? "incomplete" : undefined;
 }
 
 /** The entry id of the newest assistant reply on a pi session branch. */
@@ -113,11 +118,21 @@ export function sessionRunOutcome(source: {
   readonly session: NonNullable<SnapshotSource["session"]>;
   readonly stoppedReplyId?: string | undefined;
 }): SessionRunOutcome | undefined {
-  const outcome = lastRunOutcome(source.session.messages);
+  const outcome = lastRunOutcome(outcomeMessages(source.session));
   if (outcome !== "completed" || source.stoppedReplyId === undefined) return outcome;
   // Without the branch the mark cannot be ruled out, so it counts: an archive is refused.
   const branch = source.session.sessionManager?.getBranch();
   return !branch || newestReplyEntryId(branch) === source.stoppedReplyId ? "stopped" : outcome;
+}
+
+/**
+ * A freshly opened session can have an empty agent state until its first run; the
+ * persisted context is then the authority for what the last turn did.
+ */
+function outcomeMessages(session: NonNullable<SnapshotSource["session"]>): readonly unknown[] {
+  const messages = session.messages;
+  if (messages.some((message) => isRecord(message) && message.role !== "system")) return messages;
+  return session.sessionManager?.buildSessionContext?.().messages ?? messages;
 }
 
 export function buildSnapshot(source: SnapshotSource): SessionSnapshot {

@@ -185,6 +185,14 @@ function runStatusItem(
       label: "Interrupted — stopped by user",
     };
   }
+  if (outcome === "incomplete") {
+    return {
+      kind: "run-status",
+      id: "run-status:last",
+      tone: "warning",
+      label: "Last run did not finish",
+    };
+  }
   if (outcome === "failed") {
     return {
       kind: "run-status",

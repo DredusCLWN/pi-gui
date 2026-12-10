@@ -148,13 +148,13 @@ await test("transcriptFromMessages shows displayed custom messages the way termi
   ]);
 });
 
-await test("lastRunOutcome reports how the newest assistant reply ended", () => {
+await test("lastRunOutcome reports how the newest assistant reply ended, or an unanswered input", () => {
   const reply = (stopReason: string) => [
     { role: "user", content: "go" },
     { role: "assistant", stopReason, content: "partial" },
   ];
   assert.equal(lastRunOutcome([]), undefined);
-  assert.equal(lastRunOutcome([{ role: "user", content: "go" }]), undefined);
+  assert.equal(lastRunOutcome([{ role: "user", content: "go" }]), "incomplete");
   assert.equal(lastRunOutcome(reply("stop")), "completed");
   assert.equal(lastRunOutcome(reply("aborted")), "stopped");
   assert.equal(lastRunOutcome(reply("error")), "failed");
@@ -186,6 +186,35 @@ await test("a session stopped after partial text snapshots as stopped, not compl
     "stopped",
   );
   assert.equal(buildSnapshot(source).lastRunOutcome, undefined);
+});
+
+await test("a freshly opened session reads the outcome from its persisted context", () => {
+  const source = {
+    ref: { workspaceId: "workspace", sessionId: "session" },
+    workspace: { workspaceId: "workspace", path: "/synthetic/workspace" },
+    title: "Crash before reply",
+    status: "idle" as const,
+    updatedAt: new Date().toISOString(),
+    archivedAt: undefined,
+    preview: undefined,
+    config: undefined,
+    runningRunId: undefined,
+    queuedMessages: [],
+  };
+  const persisted = [{ role: "user", content: "prompt before the crash" }];
+  assert.equal(
+    buildSnapshot({
+      ...source,
+      session: {
+        messages: [],
+        sessionManager: {
+          getBranch: () => [],
+          buildSessionContext: () => ({ messages: persisted }),
+        },
+      },
+    }).lastRunOutcome,
+    "incomplete",
+  );
 });
 
 await test("a stopped reply reads as stopped only while it is still the newest reply", () => {

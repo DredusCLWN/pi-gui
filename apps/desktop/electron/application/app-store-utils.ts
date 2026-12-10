@@ -10,6 +10,7 @@ import type {
   SessionConfig,
   SessionQueuedMessage,
   SessionRef,
+  SessionRunOutcome,
 } from "@pi-gui/session-driver";
 import type {
   ComposerAttachment,
@@ -152,6 +153,7 @@ export function buildWorkspaceRecords(
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
   pinnedAtBySession: Map<string, string>,
+  lastRunOutcomeBySession: Map<string, SessionRunOutcome>,
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
 
@@ -181,6 +183,7 @@ export function buildWorkspaceRecords(
             lastViewedAtBySession,
             lastInteractedAtBySession,
             pinnedAtBySession,
+            lastRunOutcomeBySession,
           ),
         ),
     };
@@ -279,6 +282,7 @@ function buildSessionRecord(
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
   pinnedAtBySession: Map<string, string>,
+  lastRunOutcomeBySession: Map<string, SessionRunOutcome>,
 ): SessionRecord {
   const key = sessionKey(session.sessionRef);
   const transcript = transcriptCache.get(key) ?? [];
@@ -297,6 +301,7 @@ function buildSessionRecord(
     preview,
     status: session.status,
     runningSince: runningSinceBySession.get(key),
+    lastRunOutcome: lastRunOutcomeBySession.get(key),
     hasUnseenUpdate: hasUnseenSessionUpdate(
       session.status,
       session.updatedAt,
