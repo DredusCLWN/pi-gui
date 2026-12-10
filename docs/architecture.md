@@ -2,7 +2,7 @@
 
 pi-gui keeps the desktop app, portable contracts, catalogs, and Pi adapter separate. Code is grouped by the component that owns behavior and mutable state. Folder placement alone is not an ownership boundary; types and repository guards enforce the important dependency rules.
 
-The review/capture and custom extension-view additions are **implemented and verified within the documented macOS scope** as of September 22, 2026. The [final verification report](workspace-redesign-verification.md) separates baseline checks, Core Electron, real-provider workflows, external local-package loading and local packaged-app proof from the older [workspace foundation evidence](workspace-redesign-plan.md). It does not claim Windows/Linux validation or a notarized/published release.
+The review/capture and custom extension-view additions are **implemented and verified within the documented macOS scope** as of September 22, 2026. The final verification separated baseline checks, Core Electron, real-provider workflows, external local-package loading and local packaged-app proof from the older workspace-foundation evidence; both historical reports are retained in repository history. It does not claim Windows/Linux validation or a notarized/published release.
 
 ## Execution path
 
@@ -83,7 +83,7 @@ The [view host](../apps/desktop/electron/extensions/extension-view-owner.ts) val
 
 Runtime invalidation revokes capabilities before asynchronous cleanup. Backend activation defaults to a 10-second timeout; late activation is disposed. The frame has a 10-second ready deadline and 128-message pre-mount buffers. The transport bounds messages at 2,000,000 encoded characters and pending calls/subscriptions/updates at 256; host actions have a separate 32-pending limit. Disconnect rejects browser waits, while explicit cancellation and backend lifetime remain separate. No unknown-outcome operation is automatically replayed.
 
-The [local author workflow](../examples/desktop-extensions/README.md) covers the file-based [PR Review](../examples/desktop-extensions/pr-review/README.md) and [Test Runs](../examples/desktop-extensions/test-runs/README.md) examples. Browser edits use a checked-in build and Reload view; backend edits use an idle Pi reload. These use Pi's ordinary discovery/trust path without a second installer or marketplace; independently installed local tarballs also passed actual Pi loading. npm publication and a dedicated extension-authoring task button are not implemented. See the [extension design](chord-desktop-extension-design.md) for example limits and the [verification report](workspace-redesign-verification.md) for completed proof.
+The [local author workflow](../examples/desktop-extensions/README.md) covers the file-based [PR Review](../examples/desktop-extensions/pr-review/README.md) and [Test Runs](../examples/desktop-extensions/test-runs/README.md) examples. Browser edits use a checked-in build and Reload view; backend edits use an idle Pi reload. These use Pi's ordinary discovery/trust path without a second installer or marketplace; independently installed local tarballs also passed actual Pi loading. npm publication and a dedicated extension-authoring task button are not implemented. Example limits and the completed verification evidence are retained in repository history.
 
 ## Current placement
 
