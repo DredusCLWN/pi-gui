@@ -94,6 +94,9 @@ win:
 
 nsis:
   artifactName: ${productName}-${version}-${arch}-setup.${ext}
+  # Assisted installer so the user can pick the install folder.
+  oneClick: false
+  allowToChangeInstallationDirectory: true
 
 portable:
   artifactName: ${productName}-${version}-${arch}-portable.${ext}
