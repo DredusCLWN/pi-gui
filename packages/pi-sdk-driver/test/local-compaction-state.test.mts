@@ -228,3 +228,51 @@ await test("compaction retains unresolved criteria and explicitly locates omitte
   assert.match(result, /omitted|truncated/i);
   assert.match(result, /Preserve tail requirement/);
 });
+
+await test("a repeated search survives compaction as a dead end to stop", () => {
+  const guid = "7108fe287d6073ca4a1bd68a4ff06c1b";
+  const calls = [
+    `Select-String -Pattern ${guid} -Path *.meta`,
+    `Get-ChildItem -Recurse | Select-String ${guid}`,
+    `Test-Path ${guid}`,
+    `Invoke-WebRequest -Uri https://example.invalid/${guid}`,
+    `Get-Content ${guid}.txt`,
+  ].map((command) => ({
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", name: "bash", arguments: { command } }],
+    },
+  }));
+  const branch = [
+    { type: "message", message: { role: "user", content: "Find the component." } },
+    ...calls,
+    { type: "compaction", summary: "Working" },
+  ];
+  const result = protectCompactionSummary("Working", branch, 32768);
+  assert.match(result, /Searches without a positive result/);
+  assert.match(result, new RegExp(guid));
+  assert.match(result, /different ways/);
+  assert.match(result, /do not treat the summary wording as evidence/);
+});
+
+await test("the last blocked guard action is carried across a compaction", () => {
+  const branch = [
+    { type: "message", message: { role: "user", content: "Continue." } },
+    {
+      customType: "pi-gui.card",
+      data: {
+        key: "recovery-task",
+        title: "Recovery",
+        rows: [
+          { label: "Failure", value: "Search for 7108fe28 already ran 5 different ways." },
+          { label: "Next", value: "Switch source or ask_user." },
+        ],
+      },
+    },
+    { type: "compaction", summary: "Working" },
+  ];
+  const result = protectCompactionSummary("Working", branch, 32768);
+  assert.match(result, /Blocked action/);
+  assert.match(result, /Switch source or ask_user/);
+});

@@ -5,6 +5,7 @@ import {
   stripsReasoningHistory,
 } from "./context-policy.js";
 import { protectCompactionSummary } from "./local-compaction-state.js";
+import { DeadEndTracker, searchIntents, searchLiterals } from "./local-dead-end.js";
 import { compactHistoricalAssets } from "./context-assets.js";
 import { lastUserIndex, stableProjectionEnabled } from "./projection-flags.js";
 import type {
@@ -942,6 +943,40 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
     const { read, edited, written } = preparation.fileOps;
     const readFiles = [...read];
     const modifiedFiles = [...new Set([...edited, ...written])];
+    // A deterministic summary must not restart a blocked loop or imply that a compile is
+    // runtime proof. Session 01a25608 lost both facts in its local overflow summaries.
+    const deadEnds = new DeadEndTracker();
+    const blockedActions: string[] = [];
+    for (const message of messages) {
+      if (message.role === "assistant" && Array.isArray(message.content)) {
+        for (const part of message.content) {
+          const call = part as {
+            type?: unknown;
+            name?: unknown;
+            arguments?: Record<string, unknown>;
+          } | null;
+          if (call?.type !== "toolCall" || typeof call.name !== "string") continue;
+          const args = call.arguments ?? {};
+          deadEnds.observe(
+            `${call.name}:${JSON.stringify(args)}`,
+            searchLiterals(call.name, args),
+            searchIntents(call.name, args),
+          );
+        }
+      }
+      if (message.role === "toolResult" && message.isError) {
+        const text = messageText(message as unknown as Record<string, unknown>)
+          .replace(/\s+/g, " ")
+          .trim();
+        if (
+          /blocked call did not execute|same intent is blocked|different ways with no new result|Recovery budget exhausted|re-initialized \d+ times|probed \d+ different ways/i.test(
+            text,
+          )
+        )
+          blockedActions.push(text.slice(0, 220));
+      }
+    }
+    const deadEndsFound = deadEnds.snapshot();
     const summary = [
       header,
       originalRequest ||
@@ -949,10 +984,25 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
           `Initial user request: ${messageText(firstUser as unknown as Record<string, unknown>)
             .replace(/\s+/g, " ")
             .slice(0, 700)}`),
+      blockedActions.length > 0 &&
+        `Blocked actions (guard; do not repeat): ${[...new Set(blockedActions)].slice(-2).join(" | ")}`,
+      deadEndsFound.length > 0 &&
+        `Known dead ends (do not repeat): ${deadEndsFound
+          .slice(-3)
+          .map(({ literal, attempts, kind }) =>
+            kind === "intent"
+              ? `${literal} probed ${attempts} ways`
+              : `${literal} searched ${attempts} ways`,
+          )
+          .join(" | ")}`,
       modifiedFiles.length > 0 &&
         `Modified files: ${modifiedFiles.join(", ").slice(0, smallWindow ? 120 : 350)}`,
       readFiles.length > 0 &&
-        `Read files: ${readFiles.join(", ").slice(0, smallWindow ? 120 : 350)}`,
+        `Read files: ${readFiles
+          .slice(-8)
+          .join(", ")
+          .slice(0, smallWindow ? 120 : 350)}`,
+      "A claim counts as established only with a successful check; a build, typecheck or clean console is not runtime proof.",
       ...(smallWindow ? highlights.reverse() : highlights),
       earlierHighlights &&
         `Previous summary: ${earlierHighlights.replace(/\s+/g, " ").slice(0, smallWindow ? 250 : 650)}`,

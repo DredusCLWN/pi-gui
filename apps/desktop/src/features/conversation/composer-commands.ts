@@ -21,7 +21,9 @@ export type ComposerSlashCommandKind =
   | "login"
   | "logout"
   | "settings"
-  | "scoped-models";
+  | "scoped-models"
+  | "skill"
+  | "review";
 
 export interface ComposerSlashCommand {
   readonly id: string;
@@ -165,6 +167,27 @@ const HOST_ACTION_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
     template: "/name New thread title",
     title: "Rename",
     description: "Rename the current session",
+    submitMode: "prefill",
+    section: "host",
+  },
+  {
+    id: "host:review",
+    kind: "review",
+    command: "/review",
+    template: "/review",
+    title: "Review",
+    description: "Open the Review tab to compare this thread's changes",
+    submitMode: "immediate",
+    section: "host",
+  },
+  {
+    id: "host:skill",
+    kind: "skill",
+    command: "/skill",
+    template:
+      "Create a reusable skill from this thread. Review the completed steps, the files and commands used, and the checks that passed. Write .pi/skills/<short-name>/SKILL.md with YAML frontmatter (name, description), when to use it, required inputs, numbered steps, and how to verify the result. Replace one-off paths and values with placeholders; never include secrets. Ask me for the skill name if it is unclear.",
+    title: "Save as skill",
+    description: "Draft a reusable SKILL.md from this thread",
     submitMode: "prefill",
     section: "host",
   },

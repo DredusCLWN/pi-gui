@@ -1,5 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { isOmissionNotice } from "./context-assets.js";
+import { DeadEndTracker, deadEndReason, searchIntents, searchLiterals } from "./local-dead-end.js";
 import { isLoopbackModel } from "./local-only.js";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { successfulSourceCalls } from "./transcript-assets.js";
@@ -21,6 +22,13 @@ const EXPLORATION_LIMIT = 48;
 
 /** An identical call failing this many times is blocked instead of being sent again. */
 const REPEATED_FAILURE_LIMIT = 2;
+
+/**
+ * Accepted checklist updates that refill the exploration budget in one run without a
+ * source change. Session 01a25608 reworded `next` every few minutes and refilled the
+ * 48-request budget indefinitely, so a checklist rewrite alone must stop refilling it.
+ */
+const CHECKLIST_REFILL_LIMIT = 3;
 
 /** Canonical call signature so reordered keys still count as the same call. */
 function callSignature(toolName: string, input: Record<string, unknown>): string {
@@ -91,6 +99,12 @@ export function createLocalWorkflowCheckpointExtension(
     recovery.attach(pi);
     let exploration = 0;
     let checkpoint = "";
+    let checklistRefills = 0;
+    let runStartedAt = 0;
+    let lastStatusAt = 0;
+    let toolCalls = 0;
+    let lastAction = "";
+    const deadEnds = new DeadEndTracker();
     const failures = new Map<string, { message: string; count: number }>();
     const pending = new Set<string>();
     const signatures = new Map<string, string>();
@@ -118,11 +132,39 @@ export function createLocalWorkflowCheckpointExtension(
     pi.on("before_agent_start", () => {
       reset();
       checkpoint = "";
+      checklistRefills = 0;
+      runStartedAt = Date.now();
+      lastStatusAt = 0;
+      toolCalls = 0;
+      lastAction = "";
+      deadEnds.reset();
       redirectedReads.clear();
       suppressed.clear();
     });
+    // Long silent runs (session 01a25608: 37 minutes without a user-visible update) get a
+    // visible status card, so the user can see the run is alive and what it last touched.
+    pi.on("turn_end", (_event, ctx) => {
+      if (!ctx.model || !isLoopbackModel(ctx.model) || !runStartedAt) return;
+      const now = Date.now();
+      if (now - runStartedAt < 20 * 60_000 || now - lastStatusAt < 20 * 60_000) return;
+      lastStatusAt = now;
+      pi.appendEntry("pi-gui.card", {
+        key: `long-run-${runStartedAt}`,
+        title: "Long run",
+        subtitle: `${Math.round((now - runStartedAt) / 60_000)} min · ${toolCalls} tool calls`,
+        tone: "neutral",
+        rows: lastAction ? [{ label: "Last action", value: lastAction.slice(0, 200) }] : [],
+        actions: [],
+      });
+    });
     pi.on("tool_call", (event, ctx) => {
       if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+      toolCalls += 1;
+      const runCommand = (event.input as { command?: unknown } | undefined)?.command;
+      lastAction =
+        typeof runCommand === "string"
+          ? `${event.toolName}: ${runCommand.replace(/\s+/g, " ").slice(0, 120)}`
+          : event.toolName;
       const deny = (reason: string) => {
         const verdict = recovery.block(
           ctx,
@@ -196,6 +238,20 @@ export function createLocalWorkflowCheckpointExtension(
         runsVerificationCommand(command);
       if (verification && typeof event.toolCallId === "string")
         verificationCalls.add(event.toolCallId);
+      // A lookup that "succeeds" with "not found" looks like progress to every result-based
+      // guard, so the same literal can be searched for hours in new phrasings. Counting
+      // distinct variants of one search breaks that loop where it starts.
+      if (!verification) {
+        const deadEnd = deadEnds.observe(
+          signature,
+          searchLiterals(event.toolName, event.input as Record<string, unknown>),
+          searchIntents(event.toolName, event.input as Record<string, unknown>),
+        );
+        if (deadEnd) {
+          if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
+          return deny(deadEndReason(deadEnd));
+        }
+      }
       // A deferred checklist can be loaded with tool_search; an unregistered one cannot.
       if (
         pi.getAllTools().some((tool) => tool.name === "task_checklist") &&
@@ -204,8 +260,12 @@ export function createLocalWorkflowCheckpointExtension(
         exploration + pending.size >= EXPLORATION_LIMIT
       ) {
         if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
+        const advice =
+          checklistRefills >= CHECKLIST_REFILL_LIMIT
+            ? "checklist-only updates no longer refill this budget in this run: make a concrete source change, run the verification a criterion needs, deliver the report, or call ask_user with the blocker."
+            : "call task_checklist (load it with tool_search first if it is not active) to update stage and next with findings and the next missing fact; keep criteria pending, do not mark them verified now. Create 1-8 observable criteria if no checklist exists. Then retry the blocked calls still needed for the authorized task. An unchanged checklist does not advance it.";
         return deny(
-          `${EXPLORATION_LIMIT} completed or in-flight read/search/shell requests without a changed task checkpoint. This is an INTERMEDIATE checkpoint, not final verification: call task_checklist (load it with tool_search first if it is not active) to update stage and next with findings and the next missing fact; keep criteria pending, do not mark them verified now. Create 1-8 observable criteria if no checklist exists. Then retry the blocked calls still needed for the authorized task. An unchanged checklist does not advance it. This blocked call did not execute: do not infer unread content from filenames or patterns. For an analysis task, deliver the report when sufficient. This does not authorize edits or require code changes.`,
+          `${EXPLORATION_LIMIT} completed or in-flight read/search/shell requests without a changed task checkpoint. This is an INTERMEDIATE checkpoint, not final verification: ${advice} This blocked call did not execute: do not infer unread content from filenames or patterns. For an analysis task, deliver the report when sufficient. This does not authorize edits or require code changes.`,
         );
       }
       if (EXPLORATION.has(event.toolName) && !verification && typeof event.toolCallId === "string")
@@ -236,18 +296,51 @@ export function createLocalWorkflowCheckpointExtension(
           "Use the active edit or write tool for this source replacement, preserving tracked changes and exact matches. Keep shell commands for checks or processing. If the shell-specific behavior itself is explicitly required, retry the same command once.",
           event.toolCallId,
         );
-      if (process.platform !== "win32" || !active.includes("read")) return;
-      // Redirect only a single literal file read. Pipelines, processing, variables,
-      // wildcards and compound commands retain normal shell semantics.
-      const match =
-        /^\s*Get-Content\s+(?:(?:-LiteralPath|-Path)\s+)?(?:"([^"`$]+)"|'([^']+)'|([^\s'";$`|&()]+))\s*$/i.exec(
-          command,
-        );
-      const path = match?.[1] ?? match?.[2] ?? match?.[3];
-      if (path && !/[?*\[\]]/.test(path) && !path.startsWith("-")) {
+      // A reimport is driven by the editor; rewriting mtimes breaks its incremental import
+      // and the app's own workspace fingerprints (session 01a25608 did this to every script).
+      if (/(?:LastWriteTime|CreationTime)\s*=\s*(?:Get-Date|\[DateTime\])/i.test(command))
         return redirect(
           command,
-          `Use the active read tool with path ${JSON.stringify(path)}. It preserves UTF-8, range controls and Pi's read-file tracking. Shell pipelines and actual processing remain available. If shell-specific semantics are required, retry the same explicit command once.`,
+          "Do not rewrite file timestamps to force a reimport: it breaks incremental import and the app's workspace fingerprints. Use the editor's refresh/import (refresh_unity) or make a real file change.",
+          event.toolCallId,
+        );
+      // Vendoring game DLLs changes the runtime; a pipeline/package conflict is a user decision.
+      if (/(?:Copy-Item|cp)\b[\s\S]*\.dll[\s\S]*[\\/]Assets[\\/]Plugins/i.test(command))
+        return redirect(
+          command,
+          "Copying compiled DLLs into Assets/Plugins changes the runtime and does not resolve a package conflict. Ask the user about the render pipeline and package version, then install the matching package.",
+          event.toolCallId,
+        );
+      if (process.platform !== "win32") return;
+      // Redirect a single literal file read, including the common `| Select-Object -First N`
+      // page, to the tracked read tool. Other pipelines and processing keep shell semantics.
+      if (active.includes("read")) {
+        const match =
+          /^\s*Get-Content\s+(?:(?:-LiteralPath|-Path)\s+)?(?:"([^"`$]+)"|'([^']+)'|([^\s'";$`|&()]+))(?:\s*\|\s*Select-Object\s+(?:-First|-Head)\s+(\d{1,4}))?\s*$/i.exec(
+            command,
+          );
+        const path = match?.[1] ?? match?.[2] ?? match?.[3];
+        const limit = match?.[4] ? Number(match[4]) : undefined;
+        if (path && !/[?*\[\]]/.test(path) && !path.startsWith("-")) {
+          return redirect(
+            command,
+            `Use the active read tool with path ${JSON.stringify(path)}${limit ? ` and limit ${limit}` : ""}. It preserves UTF-8, range controls and Pi's read-file tracking. Shell pipelines and actual processing remain available. If shell-specific semantics are required, retry the same explicit command once.`,
+            event.toolCallId,
+          );
+        }
+      }
+      if (!active.includes("grep")) return;
+      // Single-file Select-String is a grep; keep pipelines and variables in the shell.
+      const search =
+        /^\s*Select-String\s+-Path\s+(?:"([^"`$]+)"|'([^']+)'|([^\s'";$`|&()]+))\s+(?:-Pattern\s+)?(?:"([^"]+)"|'([^']+)'|([^\s'";$`|&()]+))\s*$/i.exec(
+          command,
+        );
+      const searchPath = search?.[1] ?? search?.[2] ?? search?.[3];
+      const pattern = search?.[4] ?? search?.[5] ?? search?.[6];
+      if (searchPath && pattern && !/[?*\[\]]/.test(searchPath) && !searchPath.startsWith("-")) {
+        return redirect(
+          command,
+          `Use the active grep tool with path ${JSON.stringify(searchPath)} and pattern ${JSON.stringify(pattern)}. It is bounded and tracked; shell pipelines remain available. If shell-specific semantics are required, retry the same explicit command once.`,
           event.toolCallId,
         );
       }
@@ -280,8 +373,12 @@ export function createLocalWorkflowCheckpointExtension(
       if (
         !event.isError &&
         (["edit", "write"].includes(event.toolName) || toolConfirmedSourceChange(event.details))
-      )
+      ) {
         reset();
+        // A real source change is new evidence: earlier dead ends no longer bound the run.
+        deadEnds.reset();
+        checklistRefills = 0;
+      }
       if (
         !event.isError &&
         event.toolName === "task_checklist" &&
@@ -295,9 +392,13 @@ export function createLocalWorkflowCheckpointExtension(
           (data.stage || data.next || (Array.isArray(data.criteria) && data.criteria.length))
         ) {
           // Any accepted checklist update is a checkpoint: clear exploration pressure and
-          // ignored-reminder strikes, even when only the wording of `next` changed.
+          // ignored-reminder strikes, even when only the wording of `next` changed. The
+          // refill itself is bounded, otherwise rewording `next` refills it forever.
           checkpoint = key;
-          reset();
+          if (checklistRefills < CHECKLIST_REFILL_LIMIT) {
+            checklistRefills += 1;
+            reset();
+          }
         }
       }
       if (EXPLORATION.has(event.toolName) && !verification) exploration++;

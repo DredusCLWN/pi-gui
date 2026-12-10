@@ -5,7 +5,7 @@ export const MAX_WORKBENCH_FILE_TABS = 100;
 export const MAX_WORKBENCH_TOOLS = 32;
 
 /** Every built-in tool; its presentation table must cover each kind. */
-export const BUILTIN_TOOL_KINDS = ["files", "changes", "terminal"] as const;
+export const BUILTIN_TOOL_KINDS = ["files", "changes", "terminal", "preview"] as const;
 /** Removed tools; a saved layout that lists one loses that tab, not the whole layout. */
 const RETIRED_TOOL_KINDS: readonly unknown[] = ["worktrees"];
 export type BuiltinToolKind = (typeof BUILTIN_TOOL_KINDS)[number];
@@ -40,6 +40,8 @@ export interface TaskWorkbenchTemplate {
     readonly workspaceId: string;
     readonly selectedPath: string | null;
     readonly scope: ReviewScope;
+    /** Show every checkout of the task grouped per repository, for working scopes. */
+    readonly allCheckouts?: boolean;
   };
 }
 
@@ -117,7 +119,9 @@ export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTempla
     if (active === null) fail("line without active file");
     line = { start, end };
   }
-  const changes = record(root.changes, ["workspaceId", "selectedPath", "scope"]);
+  const changes = record(root.changes, ["workspaceId", "selectedPath", "scope", "allCheckouts"]);
+  if (changes.allCheckouts !== undefined && typeof changes.allCheckouts !== "boolean")
+    fail("allCheckouts");
   return {
     visibility: root.visibility,
     tools,
@@ -131,6 +135,7 @@ export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTempla
       selectedPath: changes.selectedPath === null ? null : text(changes.selectedPath),
       scope:
         changes.scope === undefined ? { kind: "uncommitted" } : decodeReviewScope(changes.scope),
+      ...(changes.allCheckouts === true ? { allCheckouts: true } : {}),
     },
   };
 }

@@ -790,44 +790,108 @@
   }
 }
 
-/* ---- Empty state -------------------------------------------------------- */
+/* ---- Empty state: the same calm welcome as the new-thread hero ---------- */
+
+.timeline--empty {
+  max-width: none;
+  min-height: 100%;
+  place-content: center;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Low-contrast accent wash behind the welcome, drifting slowly like the new-thread one. */
+.timeline--empty::before {
+  content: "";
+  position: absolute;
+  inset: 8% 4%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      42% 36% at 36% 40%,
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      44% 38% at 64% 58%,
+      color-mix(in srgb, var(--accent) 8%, transparent),
+      transparent 74%
+    );
+  filter: blur(48px);
+  opacity: 0.6;
+  animation: motion-aurora 26s var(--ease-in-out) infinite alternate;
+}
 
 .transcript-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 4px;
-  padding: 64px 24px;
+  gap: 5px;
+  padding: 48px 24px;
 }
 
 .transcript-empty__glyph {
-  width: 40px;
-  height: 40px;
+  width: 52px;
+  height: 52px;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-pill);
-  background: var(--accent-tint-bg);
-  color: var(--accent);
-  margin-bottom: 8px;
+  color: var(--text-strong);
+  margin-bottom: 10px;
+  position: relative;
+  isolation: isolate;
+  animation: motion-rise-in 520ms var(--ease-out) backwards;
+}
+
+/* The breathing halo mirrors the new-thread mark, at a quieter opacity. */
+.transcript-empty__glyph::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  z-index: -1;
+  border-radius: var(--radius-round);
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--accent) 26%, transparent),
+    transparent 68%
+  );
+  filter: blur(9px);
+  animation: motion-halo 6s var(--ease-in-out) infinite;
 }
 
 .transcript-empty__glyph svg {
-  width: 20px;
-  height: 20px;
+  width: 44px;
+  height: 44px;
+  transform-origin: center;
+  animation: motion-breathe 6s var(--ease-in-out) infinite;
 }
 
 .transcript-empty__title {
   margin: 0;
   color: var(--text-strong);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  animation: motion-rise-in 520ms 70ms var(--ease-out) backwards;
 }
 
 .transcript-empty__hint {
   margin: 0;
   color: var(--muted-soft);
   font-size: 13px;
+  animation: motion-rise-in 520ms 130ms var(--ease-out) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline--empty::before,
+  .transcript-empty__glyph,
+  .transcript-empty__glyph::before,
+  .transcript-empty__glyph svg,
+  .transcript-empty__title,
+  .transcript-empty__hint {
+    animation: none;
+  }
 }
 
 .transcript-hydrate-error {

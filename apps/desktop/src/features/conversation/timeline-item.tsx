@@ -16,7 +16,7 @@ import type {
 import { StatusPill } from "../../ui/status-pill";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
-import { extensionToolRowLabel } from "../../../contracts/tool-labels";
+import { extensionToolRowLabel, toolUsageLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
 import { readRangeLabel, toolFilePath } from "./tool-file-path";
 import { responseDetails } from "./response-details";
@@ -49,6 +49,7 @@ import {
   ForkIcon,
   PencilIcon,
   RefreshIcon,
+  SkillIcon,
   SparkIcon,
   TerminalIcon,
 } from "../../ui/icons";
@@ -540,6 +541,7 @@ function TimelineToolCallItem({
   const hasContent = item.input !== undefined || item.output !== undefined;
   // An extension's tool shows the label it registered instead of a guess from its name.
   const extensionLabel = useExtensionToolLabel(item.toolName);
+  const usage = toolUsageLabel(item.toolName, item.input);
   const writeTool = isWriteTool(item.toolName);
   const diffText = writeTool ? extractDiffFromOutput(item.output) : undefined;
   const diffStats = useMemo(() => (diffText ? summarizeDiff(diffText) : undefined), [diffText]);
@@ -566,7 +568,17 @@ function TimelineToolCallItem({
     <article className={`timeline-tool timeline-tool--${item.status}`}>
       <div className="timeline-tool__header-row">
         <span className="timeline-tool__glyph" aria-hidden="true">
-          {extensionLabel === undefined || diffText ? toolGlyph(item.toolName) : <SparkIcon />}
+          {usage ? (
+            usage.kind === "skill" ? (
+              <SkillIcon />
+            ) : (
+              <SparkIcon />
+            )
+          ) : extensionLabel === undefined || diffText ? (
+            toolGlyph(item.toolName)
+          ) : (
+            <SparkIcon />
+          )}
         </span>
         <button
           className="timeline-tool__header"
@@ -599,7 +611,11 @@ function TimelineToolCallItem({
           <span className="timeline-tool__meta-inline">
             <StatusPill
               tone={
-                item.status === "success" ? "success" : item.status === "error" ? "error" : "running"
+                item.status === "success"
+                  ? "success"
+                  : item.status === "error"
+                    ? "error"
+                    : "running"
               }
               pulse={item.status === "running"}
               testId="tool-status-pill"

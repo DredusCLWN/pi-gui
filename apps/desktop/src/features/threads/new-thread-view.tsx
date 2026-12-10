@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
@@ -11,6 +12,7 @@ import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type {
   ComposerAttachment,
+  ComposerImageAttachment,
   NewThreadEnvironment,
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
@@ -31,6 +33,10 @@ import type {
 } from "../settings/model-onboarding";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
+
+/** Short alternatives the hero title cycles through; the first one is the default. */
+const TITLE_PHRASES = ["Let's build", "Let's ship", "Let's explore", "Let's make it"] as const;
+const TITLE_ROTATE_MS = 6_000;
 
 interface NewThreadViewProps {
   readonly permissionControl?: ReactNode;
@@ -78,6 +84,12 @@ interface NewThreadViewProps {
   ) => void;
   readonly onAddAttachments: (files: File[]) => void;
   readonly onRemoveAttachment: (attachmentId: string) => void;
+  readonly onCropAttachment?: (attachmentId: string, attachment: ComposerImageAttachment) => void;
+  readonly onAnnotateAttachment?: (
+    attachmentId: string,
+    attachment: ComposerImageAttachment,
+    summary: string,
+  ) => void;
   readonly onSubmit: () => void;
 }
 
@@ -125,10 +137,40 @@ export function NewThreadView({
   onEnableMentionExtension,
   onAddAttachments,
   onRemoveAttachment,
+  onCropAttachment,
+  onAnnotateAttachment,
   onSubmit,
 }: NewThreadViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
+  const [titleIndex, setTitleIndex] = useState(0);
+
+  // Rotate the hero title only when the user allows motion: the heading keeps a stable accessible
+  // name, so assistive tech reads one phrase while the visual cycles.
+  useEffect(() => {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let timer: number | undefined;
+    const stop = () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    };
+    const sync = () => {
+      stop();
+      if (reduceMotion.matches) return;
+      timer = window.setInterval(
+        () => setTitleIndex((index) => (index + 1) % TITLE_PHRASES.length),
+        TITLE_ROTATE_MS,
+      );
+    };
+    sync();
+    reduceMotion.addEventListener("change", sync);
+    return () => {
+      stop();
+      reduceMotion.removeEventListener("change", sync);
+    };
+  }, []);
 
   useEffect(() => {
     composerRef.current?.focus();
@@ -167,7 +209,11 @@ export function NewThreadView({
             <PiLogoMark />
           </div>
           <div className="new-thread__eyebrow">New thread</div>
-          <h1 className="new-thread__title">Let&apos;s build</h1>
+          <h1 className="new-thread__title" aria-label={TITLE_PHRASES[0]}>
+            <span key={titleIndex} className="new-thread__title-phrase" aria-hidden="true">
+              {TITLE_PHRASES[titleIndex]}
+            </span>
+          </h1>
           <label className="new-thread__workspace-picker">
             <span className="sr-only">Workspace</span>
             <select
@@ -217,6 +263,8 @@ export function NewThreadView({
               onRemoveQueuedMessage={() => undefined}
               onSteerQueuedMessage={() => undefined}
               onRemoveAttachment={onRemoveAttachment}
+              onCropAttachment={onCropAttachment}
+              onAnnotateAttachment={onAnnotateAttachment}
               onSelectSlashCommand={onSelectSlashCommand}
               onSelectSlashOption={onSelectSlashOption}
               showMentionMenu={showMentionMenu}

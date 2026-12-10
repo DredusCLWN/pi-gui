@@ -354,3 +354,35 @@ test("highlighting stays stable when the pinned VS Code dark theme ignores varia
     await harness.close();
   }
 });
+
+test("a diff line comment is sent to the composer with its file and line", async () => {
+  test.setTimeout(45_000);
+  const { harness, window } = await launchSeeded("Review UX comments");
+  try {
+    await selectSidePanel(window, "Review");
+    const diffPanel = window.locator(".diff-panel");
+    await expect(diffPanel).toBeVisible();
+    const commentButton = diffPanel.getByTestId("review-line-comment").first();
+    // The affordance appears when its diff row is hovered.
+    await commentButton.locator("../..").hover();
+    await expect(commentButton).toBeVisible();
+    // A real pointer click: the panel refreshes in the background, so locator.click
+    // waits for stability that never comes; the coordinates are stable on hover.
+    const box = await commentButton.boundingBox();
+    if (!box) throw new Error("Comment button has no box");
+    await window.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const input = diffPanel.getByTestId("review-comment-input");
+    await input.fill("Проверить эту строку");
+    await input.press("Enter");
+    await expect(diffPanel.getByTestId("review-line-note").first()).toContainText(
+      "Проверить эту строку",
+    );
+    await diffPanel.getByTestId("review-send-comments").click();
+    const composer = window.getByTestId("composer");
+    await expect(composer).toHaveValue(/Review comments/);
+    await expect(composer).toHaveValue(/Проверить эту строку/);
+    await expect(composer).toHaveValue(/src\/foo\.ts|script\.py|notes\.md/);
+  } finally {
+    await harness.close();
+  }
+});

@@ -220,6 +220,7 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
       if (
         next.workspaceId === changes.workspaceId &&
         next.selectedPath === changes.selectedPath &&
+        next.allCheckouts === changes.allCheckouts &&
         JSON.stringify(next.scope) === JSON.stringify(changes.scope)
       )
         return;

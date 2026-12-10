@@ -474,3 +474,214 @@
 .review-tree__status--untracked {
   color: var(--diff-untracked-ink);
 }
+
+/* Whole-comparison actions sit between the line totals and Refresh. */
+.review-panel__whole-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.review-panel__whole {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.review-panel__whole:disabled {
+  opacity: 0.45;
+}
+
+/* Per-hunk stage/unstage/discard buttons stay hidden until their hunk row is hovered. */
+.review-panel .diff-line {
+  position: relative;
+}
+
+.diff-line__hunk-actions {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.review-panel .diff-line:hover .diff-line__hunk-actions {
+  display: inline-flex;
+}
+
+.diff-hunk-action {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--muted-strong);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.diff-hunk-action:hover:not(:disabled) {
+  background: var(--overlay-hover);
+  color: var(--text-strong);
+}
+
+.diff-hunk-action:disabled {
+  opacity: 0.45;
+}
+
+/* The aggregated view stacks one tree per repository under a repository title. */
+.review-panel__groups {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.review-panel__group {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.review-panel__group-title {
+  padding: 6px 8px 4px;
+  overflow: hidden;
+  color: var(--muted-strong);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.review-panel__pr {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* GitHub PR review: fetch a diff with a read-only token, review it locally. */
+.pr-review {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(520px, calc(100vw - 32px));
+  height: fit-content;
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xl);
+  outline: none;
+}
+
+.pr-review h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+}
+
+.pr-review__note {
+  margin: 0;
+  color: var(--muted-strong);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pr-review__form {
+  display: flex;
+  gap: 8px;
+}
+
+.pr-review__input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 12px;
+}
+
+.pr-review__error {
+  margin: 0;
+  color: var(--danger, #b42318);
+  font-size: 12px;
+}
+
+/* Line comments: hover affordance on a diff row, the saved note and its editor. */
+.diff-line__comment-action {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  display: none;
+  align-items: center;
+}
+
+.review-panel .diff-line:hover .diff-line__comment-action,
+.diff-line__comment-action:focus-within {
+  display: inline-flex;
+}
+
+.diff-line__comment-button {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-strong);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.diff-line__comment-button:hover {
+  color: var(--text-strong);
+  border-color: var(--border-strong, var(--border));
+}
+
+.diff-line__comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 2px 3.5ch;
+  padding: 4px 8px;
+  border-left: 2px solid var(--accent);
+  background: var(--surface-raised, rgba(127, 127, 127, 0.08));
+  color: var(--text-strong);
+  font-style: italic;
+  white-space: pre-wrap;
+}
+
+.diff-line__comment-text {
+  flex: 1;
+}
+
+.diff-line__comment-remove {
+  border: 0;
+  background: transparent;
+  color: var(--muted-strong);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.diff-line__comment-editor {
+  padding: 4px 8px 6px 3.5ch;
+}
+
+.diff-line__comment-editor input {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 4px;
+  background: var(--surface, transparent);
+  color: var(--text-strong);
+  font: inherit;
+}

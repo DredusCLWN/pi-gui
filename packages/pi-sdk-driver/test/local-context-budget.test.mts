@@ -434,6 +434,46 @@ await test("local overflow creates a bounded summary without asking the model", 
   );
   assert.match(handler(threshold, { model }).compaction.summary, /Fix the compiler errors/);
   assert.ok(compaction.summary.length < 6000);
+  // A local overflow summary must carry blocked actions and dead ends forward.
+  const repeated = Array.from({ length: 5 }, (_, index) => ({
+    role: "assistant",
+    content: [
+      {
+        type: "toolCall",
+        name: "bash",
+        arguments: {
+          command: `Invoke-WebRequest -Uri "https://packages.unity.com/com.unity.animation.rigging/-/v${index}.tgz"`,
+        },
+      },
+    ],
+  }));
+  const withBlocked = handler(
+    {
+      ...event,
+      preparation: {
+        ...event.preparation,
+        messagesToSummarize: [
+          { role: "user", content: "Fix the compiler errors." },
+          ...repeated,
+          {
+            role: "toolResult",
+            toolName: "bash",
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "Search for 7108fe28 already ran 5 different ways with no new result; this variant is blocked.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    { model },
+  ).compaction.summary;
+  assert.match(withBlocked, /Blocked actions/);
+  assert.match(withBlocked, /Known dead ends/);
+  assert.match(withBlocked, /not runtime proof/);
   let summary = compaction.summary;
   for (let turn = 0; turn < 5; turn++) {
     summary = handler(

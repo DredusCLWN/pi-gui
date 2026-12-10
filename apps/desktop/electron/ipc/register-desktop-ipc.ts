@@ -2,8 +2,10 @@ import { ipcMain, shell, dialog, type BrowserWindow, type IpcMainInvokeEvent } f
 import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { AgentDiagnostics } from "../../contracts/agent-diagnostics";
+import type { AppUpdateState } from "../../contracts/app-update";
 import type {
   ComposerAttachment,
+  ComposerImageAttachment,
   DesktopAppState,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
@@ -46,6 +48,8 @@ import {
   promoteAgentTestChange,
 } from "../platform/agent-test";
 import { assertComposerAttachmentPixels } from "./composer-attachment-pixels";
+import type { ActivityHistorySnapshot } from "../../contracts/activity-history";
+import { fetchPullRequest } from "../platform/github-pr";
 import {
   expectAppView,
   expectBoolean,
@@ -105,6 +109,7 @@ type StateOwner = Pick<
   | "setUiScalePercent"
   | "setTextColor"
   | "setAutoCompactThresholdPercent"
+  | "flushPersistence"
 >;
 
 type WorkspaceOwner = Pick<
@@ -241,6 +246,12 @@ export interface DesktopIpcCapabilities {
     existing?: readonly ComposerAttachment[],
   ) => Promise<readonly ComposerAttachment[] | undefined>;
   readonly readClipboardImage: () => ClipboardImageRead;
+  readonly captureScreenAttachment: () => Promise<ComposerImageAttachment | null>;
+  readonly activityHistory: {
+    snapshot(): ActivityHistorySnapshot;
+    setEnabled(enabled: boolean): Promise<ActivityHistorySnapshot>;
+    clear(): Promise<ActivityHistorySnapshot>;
+  };
   readonly validateComposerAttachments: (
     attachments: readonly ComposerAttachment[],
   ) => readonly ComposerAttachment[];
@@ -260,6 +271,12 @@ export interface DesktopIpcCapabilities {
   readonly relaunchApplication: () => void;
   readonly readAgentDiagnostics: () => Promise<AgentDiagnostics>;
   readonly openAgentDiagnosticsFolder: () => Promise<void>;
+  readonly appUpdate: {
+    state(): AppUpdateState;
+    check(): Promise<AppUpdateState>;
+    download(): Promise<AppUpdateState>;
+    install(): boolean;
+  };
 }
 
 export interface RegisterDesktopIpcOptions {
@@ -992,6 +1009,39 @@ export function registerDesktopIpc({
       );
     }),
   );
+  ipcMain.handle(desktopIpc.fetchPullRequest, async (event, reference: unknown) => {
+    windows.windowForSender(event.sender);
+    const target = windows.targetForSender(event.sender);
+    const workspacePath = target
+      ? owners.workspace.getWorkspacePath(target.workspaceId)
+      : undefined;
+    if (!workspacePath) throw new Error("No workspace is open for this thread.");
+    return fetchPullRequest(expectNonEmptyString(reference, "pull request"), workspacePath);
+  });
+  ipcMain.handle(desktopIpc.getActivityHistory, (event) => {
+    windows.windowForSender(event.sender);
+    return capabilities.activityHistory.snapshot();
+  });
+  ipcMain.handle(desktopIpc.setActivityHistoryEnabled, (event, enabled: unknown) => {
+    windows.windowForSender(event.sender);
+    return capabilities.activityHistory.setEnabled(enabled === true);
+  });
+  ipcMain.handle(desktopIpc.clearActivityHistory, (event) => {
+    windows.windowForSender(event.sender);
+    return capabilities.activityHistory.clear();
+  });
+  ipcMain.handle(desktopIpc.captureScreenAttachment, (event) =>
+    runCatchingLimits(event, async () => {
+      const window = senderWindow(windows, event);
+      const target = windows.targetForSender(event.sender);
+      const attachment = await capabilities.captureScreenAttachment();
+      if (!attachment) return windows.stateForWindow(window);
+      assertComposerAttachmentPixels([attachment]);
+      return windows.runStateAction(window, () =>
+        owners.conversation.addComposerAttachments(target, [attachment]),
+      );
+    }),
+  );
   ipcMain.on(desktopIpc.readClipboardImage, (event) => {
     windows.windowForSender(event.sender);
     event.returnValue = capabilities.readClipboardImage();
@@ -1193,6 +1243,23 @@ export function registerDesktopIpc({
   });
   ipcMain.on(desktopIpc.closeWindow, (event) => {
     senderWindow(windows, event).close();
+  });
+  handleMainFrame(desktopIpc.getAppUpdateState, () => undefined, () =>
+    capabilities.appUpdate.state(),
+  );
+  handleMainFrame(desktopIpc.checkAppUpdate, () => undefined, () =>
+    capabilities.appUpdate.check(),
+  );
+  handleMainFrame(desktopIpc.downloadAppUpdate, () => undefined, () =>
+    capabilities.appUpdate.download(),
+  );
+  handleMainFrame(desktopIpc.installAppUpdate, () => undefined, async () => {
+    // Save every window's pending draft and the store before the installer quits the app.
+    await owners.composerDraftFlush.flush(windows.allWindows());
+    await owners.state.flushPersistence();
+    if (!capabilities.appUpdate.install()) {
+      throw new Error("No downloaded update is ready to install.");
+    }
   });
 }
 

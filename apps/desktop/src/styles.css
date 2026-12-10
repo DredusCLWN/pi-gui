@@ -13,6 +13,7 @@
 @import "./styles/usage-stats.css";
 @import "./styles/agent-test.css";
 @import "./styles/workbench.css";
+@import "./styles/preview.css";
 @import "./styles/review.css";
 @import "./styles/extension-views.css";
 @import "./styles/timeline.css";

@@ -26,7 +26,7 @@ import { toolGroupExpansionId } from "./timeline-tool-groups";
 import { completedResponseMessageIds } from "./timeline-turns";
 import type { LoadTurnFileDiff, OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
-import { SparkIcon } from "../../ui/icons";
+import { PiLogoMark } from "../../ui/icons";
 import { StatusPill } from "../../ui/status-pill";
 
 interface ThreadSearchModel {
@@ -204,7 +204,7 @@ export function ConversationTimeline({
                 <TranscriptSkeleton />
               </div>
             ) : transcript.length === 0 && !running ? (
-              <div className="timeline" data-testid="transcript">
+              <div className="timeline timeline--empty" data-testid="transcript">
                 <TranscriptEmptyState />
               </div>
             ) : (
@@ -322,7 +322,7 @@ function TranscriptEmptyState() {
   return (
     <div className="transcript-empty" data-testid="transcript-empty">
       <span className="transcript-empty__glyph" aria-hidden="true">
-        <SparkIcon />
+        <PiLogoMark />
       </span>
       <p className="transcript-empty__title">Start the conversation</p>
       <p className="transcript-empty__hint">Send a prompt below to begin this session.</p>

@@ -7,13 +7,7 @@ const NEEDS_USER_AT = 3;
 const TERMINATE_AT = 5;
 
 export type OutcomeClass =
-  | "assertion"
-  | "build"
-  | "stale-dist"
-  | "permission"
-  | "infra"
-  | "cycle"
-  | "unknown";
+  "assertion" | "build" | "stale-dist" | "permission" | "infra" | "cycle" | "unknown";
 
 export type RecoveryPhase = "working" | "diagnosing" | "retrying" | "needs_user";
 
@@ -103,7 +97,7 @@ function resultText(event: RecoveryResultEvent): string {
 }
 
 /** Directives are what the model should do next; the guard blocks only the failed action. */
-export function directiveFor(outcome: OutcomeClass, syntax?: string): string {
+export function directiveFor(outcome: OutcomeClass, syntax?: string, attempt = 1): string {
   if (outcome === "permission")
     return "Do not retry. Use an allowed alternative path/tool, or call ask_user with the blocker and concrete options.";
   if (outcome === "infra")
@@ -115,7 +109,9 @@ export function directiveFor(outcome: OutcomeClass, syntax?: string): string {
   if (outcome === "stale-dist")
     return "Rebuild the dependency whose dist is stale, then rerun the check.";
   if (outcome === "cycle")
-    return "Change the action class: inspect the previous result, edit the code, change the command form, or switch tools. Repeating the same intent is blocked.";
+    return attempt >= 2
+      ? "The same kind of action is still blocked. Stop and re-examine the premise: state what is already established with evidence, name the assumption you cannot verify this way, and move to a different evidence source, tool or method, or call ask_user. Another variant of the blocked action stays blocked."
+      : "Change the action class: inspect the previous result, edit the code, change the command form, or switch tools. Repeating the same intent is blocked.";
   if (syntax === "parse" || syntax === "unknown-parameter" || syntax === "regex")
     return "The command syntax is wrong. Fix the command once using the error text; do not change the implementation for a shell parse error.";
   if (syntax === "missing-path")
@@ -282,28 +278,17 @@ export class RecoveryTracker {
   attach(pi: ExtensionAPI): void {
     if (this.pi) return;
     this.pi = pi;
-    pi.on(
-      "before_agent_start",
-      ((_event: unknown, ctx: unknown) => this.beforeAgentStart(ctx as RecoveryContext)) as never,
-    );
-    pi.on(
-      "turn_start",
-      (() => {
-        this.sawTurnStart = true;
-        this.blockedThisTurn = false;
-      }) as never,
-    );
-    pi.on(
-      "tool_call",
-      ((event: unknown) => {
-        if ((event as { toolName?: unknown }).toolName === "ask_user") this.askedUser = true;
-      }) as never,
-    );
-    pi.on(
-      "turn_end",
-      ((event: unknown, ctx: unknown) =>
-        this.turnEnd(event as TurnEndLike, ctx as RecoveryContext)) as never,
-    );
+    pi.on("before_agent_start", ((_event: unknown, ctx: unknown) =>
+      this.beforeAgentStart(ctx as RecoveryContext)) as never);
+    pi.on("turn_start", (() => {
+      this.sawTurnStart = true;
+      this.blockedThisTurn = false;
+    }) as never);
+    pi.on("tool_call", ((event: unknown) => {
+      if ((event as { toolName?: unknown }).toolName === "ask_user") this.askedUser = true;
+    }) as never);
+    pi.on("turn_end", ((event: unknown, ctx: unknown) =>
+      this.turnEnd(event as TurnEndLike, ctx as RecoveryContext)) as never);
   }
 
   /** Test/embedding hook for a new turn when the host does not emit `turn_start`. */
@@ -345,7 +330,7 @@ export class RecoveryTracker {
       state,
       "cycle",
       reason,
-      directiveFor("cycle"),
+      directiveFor("cycle", undefined, this.blockedStreak),
       this.blockedStreak,
       needsUser,
       undefined,
@@ -364,7 +349,10 @@ export class RecoveryTracker {
     if (ignored) return;
     const blocked =
       typeof event.toolCallId === "string" && this.blockedCalls.delete(event.toolCallId);
-    if (!blocked && !event.isError) this.blockedStreak = 0;
+    // A successful call is not progress by itself: a lookup that returns "not found" also
+    // succeeds, and resetting here let a model alternate block/success forever without ever
+    // reaching NEEDS_USER_AT (session 01a25608). Only real progress, a new user message or
+    // clear() resets the streak.
     if (blocked) return;
     if (options.progress) {
       this.clear(ctx);
@@ -391,9 +379,7 @@ export class RecoveryTracker {
     );
   }
 
-  beforeAgentStart(
-    ctx: RecoveryContext,
-  ):
+  beforeAgentStart(ctx: RecoveryContext):
     | {
         message: {
           customType: string;

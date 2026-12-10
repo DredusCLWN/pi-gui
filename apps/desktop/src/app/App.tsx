@@ -25,6 +25,7 @@ import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel } from "../features/conversation/composer-panel";
 import { useAgentPermissionControl } from "../features/conversation/agent-permission-selector";
 import { DiffPanel } from "../features/workbench/diff-panel";
+import { PreviewPanel } from "../features/workbench/preview-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
 import { useWorkbench } from "../features/workbench/use-workbench";
@@ -47,6 +48,7 @@ import { deriveModelOnboardingState } from "../features/settings/model-onboardin
 import type { SettingsSection } from "../features/settings/settings-view";
 import { SecondarySurfaces } from "./secondary-surfaces";
 import { NewThreadView } from "../features/threads/new-thread-view";
+import { WorkspaceWelcome } from "../features/threads/workspace-welcome";
 import {
   buildThreadSidebarModel,
   sessionThreadKey,
@@ -65,6 +67,8 @@ import {
 } from "../features/threads/thread-switcher-order";
 import { useThreadSwitcher } from "../features/threads/hooks/use-thread-switcher";
 import { SidebarToggleButton } from "../features/threads/sidebar-toggle-button";
+import { AppUpdateButton } from "../features/update/app-update-button";
+import { useAppUpdate } from "../features/update/use-app-update";
 import { Topbar } from "./topbar";
 import { usePanePresence } from "../ui/use-pane-presence";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
@@ -125,6 +129,7 @@ export default function App() {
   } | null>(null);
   const [scheduledEditor, setScheduledEditor] = useState<ScheduledEditorState | null>(null);
   const api = window.piApp;
+  const appUpdate = useAppUpdate(api);
   const { t } = useTranslation();
   const [agentTestOpen, setAgentTestOpen] = useState(false);
   const permissionControl = useAgentPermissionControl(api, snapshot, setSnapshot);
@@ -527,6 +532,7 @@ export default function App() {
     updateSnapshot,
     allowTreeCommand: true,
     onRunTreeCommand: openTreeModal,
+    onOpenReview: () => workbench.openTool({ kind: "changes" }),
   });
 
   const enableSelectedMentionExtension = useCallback(
@@ -585,6 +591,9 @@ export default function App() {
     stopCurrentRun,
     handlePickAttachments,
     handleRemoveAttachment,
+    handleCropAttachment,
+    handleCaptureScreen,
+    handleAnnotateAttachment,
     handleEditQueuedMessage,
     handleCancelQueuedEdit,
     handleRemoveQueuedMessage,
@@ -972,6 +981,11 @@ export default function App() {
   }
 
   const shellClassName = `shell${snapshot.sidebarCollapsed ? " shell--sidebar-collapsed" : ""}`;
+  const runningChats = snapshot.workspaces.reduce(
+    (count, workspace) =>
+      count + workspace.sessions.reduce((sum, session) => sum + (session.status === "running" ? 1 : 0), 0),
+    0,
+  );
 
   return (
     <div className={shellClassName} data-platform={api?.platform}>
@@ -980,6 +994,14 @@ export default function App() {
           collapsed={snapshot.sidebarCollapsed}
           onToggle={commands.togglePrimarySidebar}
           ref={sidebarDrawer.toggleRef}
+        />
+      ) : null}
+      {primarySidebarToggleVisible ? (
+        <AppUpdateButton
+          runningChats={runningChats}
+          state={appUpdate.state}
+          onDownload={appUpdate.download}
+          onInstall={appUpdate.install}
         />
       ) : null}
       {sidebarPresent ? (
@@ -1120,6 +1142,17 @@ export default function App() {
                 onEnableMentionExtension={newThread.mentionMenu.enableMentionExtension}
                 onAddAttachments={newThread.addAttachments}
                 onRemoveAttachment={newThread.removeAttachment}
+                onCropAttachment={(attachmentId, attachment) => {
+                  newThread.appendAttachment(attachment);
+                  newThread.removeAttachment(attachmentId);
+                }}
+                onAnnotateAttachment={(attachmentId, attachment, summary) => {
+                  newThread.appendAttachment(attachment);
+                  newThread.removeAttachment(attachmentId);
+                  newThread.setPrompt((current) =>
+                    current.trim() ? `${current.trimEnd()}\n\n${summary}` : summary,
+                  );
+                }}
                 onSubmit={newThread.startThread}
               />
             ) : (
@@ -1218,6 +1251,9 @@ export default function App() {
                 onComposerDrop={handleComposerDrop}
                 onPickAttachments={handlePickAttachments}
                 onRemoveAttachment={handleRemoveAttachment}
+                onCropAttachment={handleCropAttachment}
+                onCaptureScreen={handleCaptureScreen}
+                onAnnotateAttachment={handleAnnotateAttachment}
                 onEditQueuedMessage={handleEditQueuedMessage}
                 onCancelQueuedEdit={handleCancelQueuedEdit}
                 onRemoveQueuedMessage={handleRemoveQueuedMessage}
@@ -1295,26 +1331,12 @@ export default function App() {
               ) : null}
             </>
           ) : selectedWorkspace ? (
-            <section className="canvas canvas--empty">
-              <div className="empty-panel">
-                <div className="session-header__eyebrow">Workspace</div>
-                <h1>{selectedWorkspace.name}</h1>
-                <p>Create a thread for this folder, then jump between sessions from the sidebar.</p>
-                <div className="empty-panel__actions">
-                  <button
-                    className="button button--primary"
-                    type="button"
-                    onClick={() =>
-                      newThread.openSurface(
-                        selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id,
-                      )
-                    }
-                  >
-                    New thread
-                  </button>
-                </div>
-              </div>
-            </section>
+            <WorkspaceWelcome
+              workspaceName={selectedWorkspace.name}
+              onNewThread={() =>
+                newThread.openSurface(selectedWorkspace.rootWorkspaceId ?? selectedWorkspace.id)
+              }
+            />
           ) : (
             <section className="canvas canvas--empty">
               <div className="empty-panel">
@@ -1373,6 +1395,12 @@ export default function App() {
                     selection={workbench.view.changes}
                     onSelectionChange={workbench.setChanges}
                     onOpenFile={workbench.openFile}
+                    onAddToChat={(text) => {
+                      setComposerDraft((current) =>
+                        current.trim() ? `${current.trimEnd()}\n\n${text}` : text,
+                      );
+                      focusComposer();
+                    }}
                     fileRequest={
                       diffFileRequest?.sessionKey === selectedSessionKey
                         ? diffFileRequest.request
@@ -1404,6 +1432,19 @@ export default function App() {
                     workspace={selectedWorkspace}
                     sessionId={selectedSession.id}
                     onHide={() => workbench.closeTool("terminal")}
+                  />
+                ),
+                preview: () => (
+                  <PreviewPanel
+                    onPickElement={(element) => {
+                      const context = `Preview element: ${element.selector} (${element.tag})${
+                        element.text ? ` — "${element.text}"` : ""
+                      }\nURL: ${element.url}`;
+                      setComposerDraft((current) =>
+                        current.trim() ? `${current.trimEnd()}\n\n${context}` : context,
+                      );
+                      focusComposer();
+                    }}
                   />
                 ),
               })

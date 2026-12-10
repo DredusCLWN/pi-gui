@@ -109,7 +109,10 @@ await test("stash creation and repeated verification intents are capped without 
   assert.equal(verify("--max-failures=1")?.block, true);
 
   // A successful rebuild is progress and starts a fresh verification budget.
-  assert.equal(call("cd D:\\Projects\\PIGUI\\packages\\pi-sdk-driver; pnpm build")?.block, undefined);
+  assert.equal(
+    call("cd D:\\Projects\\PIGUI\\packages\\pi-sdk-driver; pnpm build")?.block,
+    undefined,
+  );
   await hooks.get("tool_result")!(
     {
       toolName: "bash",
@@ -159,8 +162,7 @@ await test("blocked variants need a decision at three and stop at five", async (
         toolName: "bash",
         toolCallId,
         input: {
-          command:
-            "pnpm exec playwright test x.spec.ts 2>&1 | Select-Object -First 5",
+          command: "pnpm exec playwright test x.spec.ts 2>&1 | Select-Object -First 5",
         },
       },
       { ui: { notify() {} } },
@@ -178,7 +180,8 @@ await test("blocked variants need a decision at three and stop at five", async (
   assert.equal(fourth.terminate, undefined);
   const fifth = call("e");
   assert.equal(fifth.terminate, true);
-  // A real success between blocks resets the consecutive count.
+  // A successful lookup that returns nothing is not progress: it must not reset the
+  // consecutive count, or block/success alternation never reaches the decision threshold.
   const fresh = await hooksFor(limitRepeatedLocalTools);
   const blocked = (toolCallId: string) =>
     fresh.get("tool_call")!(
@@ -197,9 +200,13 @@ await test("blocked variants need a decision at three and stop at five", async (
   );
   assert.equal(blocked("h").terminate, undefined);
   assert.equal(blocked("i").terminate, undefined);
-  assert.equal(blocked("j").terminate, undefined);
+  assert.equal(blocked("j").terminate, true);
+  // A real source change is progress and resets the count.
+  await fresh.get("tool_result")!(
+    { toolName: "edit", toolCallId: "edit", isError: false, content: [] },
+    {},
+  );
   assert.equal(blocked("k").terminate, undefined);
-  assert.equal(blocked("l").terminate, true);
 });
 
 await test("shell failure kinds are classified by cause, not by exact message", () => {

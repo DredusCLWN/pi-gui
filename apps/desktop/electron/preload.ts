@@ -6,6 +6,9 @@ import type {
   ExtensionViewMessage,
   ExtensionViewCatalogChange,
 } from "../contracts/extension-views";
+import type { ActivityHistorySnapshot } from "../contracts/activity-history";
+import type { AppUpdateState } from "../contracts/app-update";
+import type { PullRequestReview } from "../contracts/github-pr";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { PRELOAD_DEV_RELOAD_MARKER } from "./dev-reload-preload-probe";
 import {
@@ -53,6 +56,9 @@ import type {
   SetReviewFileReviewedResult,
   ChangeReviewFileStageInput,
   ChangeReviewFileStageResult,
+  ChangeReviewHunkInput,
+  ChangeReviewWholeInput,
+  ChangeReviewActionResult,
 } from "../contracts/review";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type {
@@ -216,6 +222,12 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.changeReviewFileStage,
       input,
     ) as Promise<ChangeReviewFileStageResult>,
+  changeReviewHunk: (input: ChangeReviewHunkInput) =>
+    ipcRenderer.invoke(desktopIpc.changeReviewHunk, input) as Promise<ChangeReviewActionResult>,
+  revertReviewFile: (input: ReviewFileInput) =>
+    ipcRenderer.invoke(desktopIpc.revertReviewFile, input) as Promise<ChangeReviewActionResult>,
+  changeReviewWhole: (input: ChangeReviewWholeInput) =>
+    ipcRenderer.invoke(desktopIpc.changeReviewWhole, input) as Promise<ChangeReviewActionResult>,
   onStateChanged: (listener: PiDesktopStateListener) => {
     const handle = (_event: Electron.IpcRendererEvent, state: PiDesktopStatePush) => {
       listener(state);
@@ -626,8 +638,18 @@ contextBridge.exposeInMainWorld("piApp", {
       ipcRenderer.removeListener(desktopIpc.notificationPermissionStatusChanged, handler);
     };
   },
+  fetchPullRequest: (reference: string) =>
+    ipcRenderer.invoke(desktopIpc.fetchPullRequest, reference) as Promise<PullRequestReview>,
+  getActivityHistory: () =>
+    ipcRenderer.invoke(desktopIpc.getActivityHistory) as Promise<ActivityHistorySnapshot>,
+  setActivityHistoryEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke(desktopIpc.setActivityHistoryEnabled, enabled) as Promise<ActivityHistorySnapshot>,
+  clearActivityHistory: () =>
+    ipcRenderer.invoke(desktopIpc.clearActivityHistory) as Promise<ActivityHistorySnapshot>,
   pickComposerAttachments: () =>
     ipcRenderer.invoke(desktopIpc.pickComposerAttachments) as Promise<DesktopAppState>,
+  captureScreenAttachment: () =>
+    ipcRenderer.invoke(desktopIpc.captureScreenAttachment) as Promise<DesktopAppState>,
   readClipboardImage: () =>
     ipcRenderer.sendSync(desktopIpc.readClipboardImage) as ClipboardImageRead,
   addComposerAttachments: (attachments: readonly ComposerAttachment[]) =>
@@ -706,6 +728,14 @@ contextBridge.exposeInMainWorld("piApp", {
   toggleWindowMaximize: () => ipcRenderer.invoke(desktopIpc.toggleWindowMaximize) as Promise<void>,
   minimizeWindow: () => ipcRenderer.send(desktopIpc.minimizeWindow),
   closeWindow: () => ipcRenderer.send(desktopIpc.closeWindow),
+  getAppUpdateState: () =>
+    ipcRenderer.invoke(desktopIpc.getAppUpdateState) as Promise<AppUpdateState>,
+  checkAppUpdate: () => ipcRenderer.invoke(desktopIpc.checkAppUpdate) as Promise<AppUpdateState>,
+  downloadAppUpdate: () =>
+    ipcRenderer.invoke(desktopIpc.downloadAppUpdate) as Promise<AppUpdateState>,
+  installAppUpdate: () => ipcRenderer.invoke(desktopIpc.installAppUpdate) as Promise<void>,
+  onAppUpdateState: (listener: (state: AppUpdateState) => void) =>
+    subscribeIpc(desktopIpc.appUpdateState, listener),
   openExternal: (url: string) => ipcRenderer.invoke(desktopIpc.openExternal, url) as Promise<void>,
   getThemeMode: () =>
     ipcRenderer.invoke(desktopIpc.getThemeMode) as Promise<"system" | "light" | "dark">,

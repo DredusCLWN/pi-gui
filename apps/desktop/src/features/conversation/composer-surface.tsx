@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type { ComposerAttachment } from "../../../contracts/desktop-state";
+import type { ComposerAttachment, ComposerImageAttachment } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
 import type {
   ComposerSlashCommand,
@@ -57,6 +57,14 @@ interface ComposerSurfaceProps {
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   readonly onComposerDrop: (event: DragEvent<HTMLDivElement>) => void;
   readonly onRemoveAttachment: (attachmentId: string) => void;
+  /** Replace a pending image with a cropped PNG. */
+  readonly onCropAttachment?: (attachmentId: string, attachment: ComposerImageAttachment) => void;
+  /** Replace a pending image with an annotated PNG and append its coordinate summary. */
+  readonly onAnnotateAttachment?: (
+    attachmentId: string,
+    attachment: ComposerImageAttachment,
+    summary: string,
+  ) => void;
   readonly onEditQueuedMessage: (messageId: string) => void;
   readonly onCancelQueuedEdit: () => void;
   readonly onRemoveQueuedMessage: (messageId: string) => void;
@@ -106,6 +114,8 @@ export function ComposerSurface({
   onComposerPaste,
   onComposerDrop,
   onRemoveAttachment,
+  onCropAttachment,
+  onAnnotateAttachment,
   onEditQueuedMessage,
   onCancelQueuedEdit,
   onRemoveQueuedMessage,
@@ -228,6 +238,34 @@ export function ComposerSurface({
                 <ImageAttachmentThumb
                   className="composer-attachment__preview"
                   name={attachment.name}
+                  onCrop={
+                    onCropAttachment
+                      ? (image) =>
+                          onCropAttachment(attachment.id, {
+                            id: crypto.randomUUID(),
+                            kind: "image",
+                            name: image.name,
+                            mimeType: image.mimeType,
+                            data: image.data,
+                          })
+                      : undefined
+                  }
+                  onAnnotate={
+                    onAnnotateAttachment
+                      ? ({ image, summary }) =>
+                          onAnnotateAttachment(
+                            attachment.id,
+                            {
+                              id: crypto.randomUUID(),
+                              kind: "image",
+                              name: image.name,
+                              mimeType: image.mimeType,
+                              data: image.data,
+                            },
+                            summary,
+                          )
+                      : undefined
+                  }
                   src={`data:${attachment.mimeType};base64,${attachment.data}`}
                 />
               ) : (

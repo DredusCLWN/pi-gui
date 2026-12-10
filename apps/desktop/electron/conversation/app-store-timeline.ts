@@ -6,6 +6,7 @@ import type { TranscriptMessage } from "../../contracts/desktop-state";
 import {
   extensionToolRowLabel,
   toolInputSummary,
+  toolUsageLabel,
   truncate,
   type ExtensionToolLabels,
 } from "../../contracts/tool-labels";
@@ -492,6 +493,9 @@ export function operationDuration(output: unknown): number | undefined {
 }
 
 function toolLabel(toolName: string, input: unknown): string {
+  // Skills and MCP servers get a labelled row of their own, apart from grouped commands.
+  const usage = toolUsageLabel(toolName, input);
+  if (usage) return usage.label;
   if (toolName === "project_pointers") {
     const action =
       input && typeof input === "object" && "action" in input ? input.action : "search";

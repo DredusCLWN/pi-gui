@@ -1,4 +1,5 @@
 import type { DisplayTimelineItem, TimelineToolCall } from "../../../contracts/timeline-types";
+import { toolUsageLabel } from "../../../contracts/tool-labels";
 import { toolFilePath } from "./tool-file-path";
 import { toolOutputImages } from "./tool-output-images";
 
@@ -19,7 +20,13 @@ export function groupCompletedTools(
       item.status === "success" &&
       toolOutputImages(item.output).length === 0
     ) {
-      calls.push(item);
+      // A skill or MCP call keeps its own row: grouping it would hide that it was used at all.
+      if (toolUsageLabel(item.toolName, item.input)) {
+        flush();
+        result.push(item);
+      } else {
+        calls.push(item);
+      }
     } else {
       flush();
       result.push(item);

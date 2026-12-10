@@ -14,6 +14,7 @@ import type {
   SessionTreeSnapshot,
 } from "@pi-gui/session-driver/types";
 import type { ClipboardImageRead } from "./composer-attachments";
+import type { AppUpdateState } from "./app-update";
 import type { DesktopEditorList } from "./editors";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "./workbench";
@@ -28,6 +29,9 @@ import type {
   SetReviewFileReviewedResult,
   ChangeReviewFileStageInput,
   ChangeReviewFileStageResult,
+  ChangeReviewHunkInput,
+  ChangeReviewWholeInput,
+  ChangeReviewActionResult,
 } from "./review";
 import type {
   AppView,
@@ -51,6 +55,8 @@ import type {
   CreateScheduledTaskInput,
   UpdateScheduledTaskInput,
 } from "./desktop-state";
+import type { ActivityHistorySnapshot } from "./activity-history";
+import type { PullRequestReview } from "./github-pr";
 import type { CreateProjectInput, RenameProjectInput, SetProjectFoldersInput } from "./projects";
 import type { AgentTestRequest, AgentTestReply } from "./agent-test";
 import type { UsageStatsSnapshot } from "./usage-stats";
@@ -223,7 +229,12 @@ export const desktopIpc = {
   requestNotificationPermission: "pi-gui:request-notification-permission",
   openSystemNotificationSettings: "pi-gui:open-system-notification-settings",
   notificationPermissionStatusChanged: "pi-gui:notification-permission-status-changed",
+  fetchPullRequest: "pi-gui:fetch-pull-request",
+  getActivityHistory: "pi-gui:get-activity-history",
+  setActivityHistoryEnabled: "pi-gui:set-activity-history-enabled",
+  clearActivityHistory: "pi-gui:clear-activity-history",
   pickComposerAttachments: "pi-gui:pick-composer-attachments",
+  captureScreenAttachment: "pi-gui:capture-screen-attachment",
   readClipboardImage: "pi-gui:read-clipboard-image",
   addComposerAttachments: "pi-gui:add-composer-attachments",
   removeComposerAttachment: "pi-gui:remove-composer-attachment",
@@ -241,6 +252,11 @@ export const desktopIpc = {
   toggleWindowMaximize: "pi-gui:toggle-window-maximize",
   minimizeWindow: "pi-gui:minimize-window",
   closeWindow: "pi-gui:close-window",
+  getAppUpdateState: "pi-gui:get-app-update-state",
+  checkAppUpdate: "pi-gui:check-app-update",
+  downloadAppUpdate: "pi-gui:download-app-update",
+  installAppUpdate: "pi-gui:install-app-update",
+  appUpdateState: "pi-gui:app-update-state",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
   readWorkspaceFile: "pi-gui:read-workspace-file",
   revealWorkspaceFile: "pi-gui:reveal-workspace-file",
@@ -252,6 +268,9 @@ export const desktopIpc = {
   getReviewFile: "pi-gui:get-review-file",
   setReviewFileReviewed: "pi-gui:set-review-file-reviewed",
   changeReviewFileStage: "pi-gui:change-review-file-stage",
+  changeReviewHunk: "pi-gui:change-review-hunk",
+  revertReviewFile: "pi-gui:revert-review-file",
+  changeReviewWhole: "pi-gui:change-review-whole",
   getThemeMode: "pi-gui:get-theme-mode",
   getResolvedTheme: "pi-gui:get-resolved-theme",
   setThemeMode: "pi-gui:set-theme-mode",
@@ -940,7 +959,12 @@ export interface PiDesktopApi {
   onNotificationPermissionStatusChanged(
     callback: (status: DesktopNotificationPermissionStatus) => void,
   ): () => void;
+  fetchPullRequest(reference: string): Promise<PullRequestReview>;
+  getActivityHistory(): Promise<ActivityHistorySnapshot>;
+  setActivityHistoryEnabled(enabled: boolean): Promise<ActivityHistorySnapshot>;
+  clearActivityHistory(): Promise<ActivityHistorySnapshot>;
   pickComposerAttachments(): Promise<DesktopAppState>;
+  captureScreenAttachment(): Promise<DesktopAppState>;
   readClipboardImage(): ClipboardImageRead;
   addComposerAttachments(attachments: readonly ComposerAttachment[]): Promise<DesktopAppState>;
   removeComposerAttachment(attachmentId: string): Promise<DesktopAppState>;
@@ -992,9 +1016,18 @@ export interface PiDesktopApi {
   getReviewFile(input: ReviewFileInput): Promise<ReviewFileResult>;
   setReviewFileReviewed(input: SetReviewFileReviewedInput): Promise<SetReviewFileReviewedResult>;
   changeReviewFileStage(input: ChangeReviewFileStageInput): Promise<ChangeReviewFileStageResult>;
+  changeReviewHunk(input: ChangeReviewHunkInput): Promise<ChangeReviewActionResult>;
+  revertReviewFile(input: ReviewFileInput): Promise<ChangeReviewActionResult>;
+  changeReviewWhole(input: ChangeReviewWholeInput): Promise<ChangeReviewActionResult>;
   toggleWindowMaximize(): Promise<void>;
   minimizeWindow(): void;
   closeWindow(): void;
+  getAppUpdateState(): Promise<AppUpdateState>;
+  checkAppUpdate(): Promise<AppUpdateState>;
+  downloadAppUpdate(): Promise<AppUpdateState>;
+  /** Applies a downloaded update and quits; resolves once the installer is launched. */
+  installAppUpdate(): Promise<void>;
+  onAppUpdateState(listener: (state: AppUpdateState) => void): () => void;
   openExternal(url: string): Promise<void>;
   getThemeMode(): Promise<"system" | "light" | "dark">;
   getResolvedTheme(): Promise<"light" | "dark">;

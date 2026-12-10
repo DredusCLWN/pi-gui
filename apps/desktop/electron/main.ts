@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  desktopCapturer,
   dialog,
   nativeImage,
   nativeTheme,
@@ -12,6 +13,7 @@ import {
   type MessageBoxOptions,
 } from "electron";
 import { isValidHttpBaseUrl, stopAgentTestService } from "@pi-gui/pi-sdk-driver";
+import { isAllowedPreviewUrl } from "../contracts/preview-url";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -59,14 +61,16 @@ import { listWorkspaceFiles, readWorkspaceFile } from "./platform/files/app-stor
 import { resolveExistingWorkspacePath } from "./platform/files/workspace-paths";
 import { MAIN_DEV_RELOAD_MARKER } from "./dev-reload-main-probe";
 import { NotificationManager } from "./platform/notification-manager";
+import { ActivityHistoryStore } from "./platform/activity-history";
 import { NotificationSoundService } from "./platform/notification-sound";
 import { NotificationPermissionService } from "./platform/notification-permission";
-import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
+import { AppUpdater } from "./platform/app-updater";
 import { ThemeManager } from "./platform/theme-manager";
 import { EditorService } from "./platform/editors/editor-service";
 import { windowBackgroundFor } from "../contracts/theme";
 import { TerminalService } from "./platform/terminal-service";
 import type { DesktopAppState, DesktopAppViewState } from "../contracts/desktop-state";
+import type { AppUpdateState } from "../contracts/app-update";
 import {
   localOnlyArgument,
   desktopCommands,
@@ -115,6 +119,7 @@ const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
 let notificationManager: NotificationManager | undefined;
+let stopActivityHistory: (() => void) | undefined;
 let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
@@ -181,7 +186,7 @@ async function runScheduledTaskRuntimeToolForTest(
 }
 
 let stopNotifications: (() => void) | undefined;
-let stopUpdateChecker: (() => void) | undefined;
+let appUpdater: AppUpdater | undefined;
 let stopPruningTerminals: (() => void) | undefined;
 let retainedTerminalWorkspacePathSignature = "";
 const terminalFocusedWebContentsIds = new Set<number>();
@@ -454,6 +459,37 @@ function readClipboardImageAttachment(): ClipboardImageRead {
   };
 }
 
+/**
+ * Capture the display under the cursor as a pending composer image. The user then crops the
+ * region they actually mean, so a local vision model sees fewer, more relevant pixels.
+ */
+async function captureScreenAttachment(): Promise<ComposerImageAttachment | null> {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const scale = display.scaleFactor || 1;
+  const width = Math.max(1, Math.round(display.size.width * scale));
+  const height = Math.max(1, Math.round(display.size.height * scale));
+  const ratio = Math.min(1, 1920 / Math.max(width, height));
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: { width: Math.round(width * ratio), height: Math.round(height * ratio) },
+    fetchWindowIcons: false,
+  });
+  const source = sources.find((entry) => entry.display_id === String(display.id)) ?? sources[0];
+  if (!source) return null;
+  const png = source.thumbnail.toPNG();
+  if (!png.length) return null;
+  assertComposerImageBytes(png.length);
+  const size = source.thumbnail.getSize();
+  assertComposerImagePixels(size.width, size.height);
+  return {
+    id: randomUUID(),
+    kind: "image",
+    name: `screen-${Date.now()}.png`,
+    mimeType: "image/png",
+    data: png.toString("base64"),
+  };
+}
+
 function dispatchCloseFocusedSurface(window: BrowserWindow, event: Electron.Event): void {
   event.preventDefault();
   const webContentsId = window.webContents.id;
@@ -530,6 +566,9 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The Preview tool embeds a localhost-only webview; will-attach-webview below
+      // strips its preload and blocks any non-local navigation.
+      webviewTag: true,
       autoplayPolicy: "no-user-gesture-required",
       // Keep hidden test windows responsive so Playwright exercises the same UI flows.
       backgroundThrottling: !backgroundTestMode,
@@ -538,6 +577,27 @@ function createWindow(): BrowserWindow {
         ...(process.env.PI_GUI_LOCAL_ONLY === "1" ? [localOnlyArgument] : []),
       ],
     },
+  });
+
+  window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    delete (webPreferences as { preload?: string }).preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    if (!isAllowedPreviewUrl(String(params.src ?? ""))) event.preventDefault();
+  });
+  window.webContents.on("did-attach-webview", (_event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+    const blockRemote = (event: Electron.Event, url: string) => {
+      if (!isAllowedPreviewUrl(url)) event.preventDefault();
+    };
+    contents.on("will-navigate", blockRemote);
+    contents.on("will-redirect", blockRemote);
+    contents.session.setPermissionRequestHandler((_webContents, _permission, callback) =>
+      callback(false),
+    );
+    contents.session.setPermissionCheckHandler(() => false);
+    contents.session.on("will-download", (event) => event.preventDefault());
   });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -818,42 +878,60 @@ async function runManualUpdateCheck(): Promise<void> {
   const showDialog = (options: MessageBoxOptions) =>
     window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
 
-  try {
-    const result = await checkForUpdate();
+  if (!appUpdater?.supported) {
+    await showDialog({
+      type: "info",
+      title: "pi-gui",
+      message: "Updates are available in the installed Windows build.",
+      detail: "Portable and development builds are updated by replacing them manually.",
+      buttons: ["OK"],
+    });
+    return;
+  }
 
-    if (result.status === "update-available") {
-      // The manual menu path always confirms with a dialog — a notification may
-      // be silently suppressed if the OS permission is denied.
+  try {
+    const result = await appUpdater.check();
+
+    if (result.status === "available") {
       const choice = await showDialog({
         type: "info",
         title: "pi-gui",
-        message: `Version ${result.latestVersion} is available.`,
-        detail: `You have ${result.currentVersion}.`,
+        message: `Version ${result.version ?? "new"} is available.`,
+        detail: `You have ${app.getVersion()}. It will download in the background.`,
         buttons: ["Download", "Later"],
         defaultId: 0,
         cancelId: 1,
       });
-      if (choice.response === 0) {
-        await openReleasesPage(result.releaseUrl);
-      }
+      if (choice.response === 0) await appUpdater.download();
       return;
     }
 
-    if (result.status === "up-to-date") {
+    if (result.status === "ready") {
       await showDialog({
         type: "info",
         title: "pi-gui",
-        message: `You're up to date on version ${result.currentVersion}.`,
+        message: `Version ${result.version ?? "new"} is ready to install.`,
+        detail: "Use the green Restart button in the sidebar to finish updating.",
+        buttons: ["OK"],
+      });
+      return;
+    }
+
+    if (result.status === "error") {
+      await showDialog({
+        type: "warning",
+        title: "pi-gui",
+        message: "Could not check for updates right now.",
+        detail: result.error,
         buttons: ["OK"],
       });
       return;
     }
 
     await showDialog({
-      type: "warning",
+      type: "info",
       title: "pi-gui",
-      message: "Could not check for updates right now.",
-      detail: result.message,
+      message: `You're up to date on version ${app.getVersion()}.`,
       buttons: ["OK"],
     });
   } catch (error) {
@@ -1041,6 +1119,13 @@ app
         notificationPermissionService?.trackWindow(window);
       },
     });
+    appUpdater = new AppUpdater((state) => {
+      for (const window of windowOwner?.allWindows() ?? []) {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.send(desktopIpc.appUpdateState, state);
+        }
+      }
+    });
     await store.initialize();
     themeManager.setMode(store.snapshot().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
@@ -1080,6 +1165,7 @@ app
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
           emitSessionEvent: (event: SessionDriverEvent) => store.emitTestSessionEvent(event),
+          emitAppUpdateState: (state: AppUpdateState) => appUpdater?.publishForTest(state),
           handleWindowActivation: () => {
             if (mainWindow) {
               windowOwner.activate(mainWindow);
@@ -1145,9 +1231,34 @@ app
         ),
     );
     stopNotifications = notificationManager.start();
-    if (!isDev) {
-      stopUpdateChecker = initUpdateChecker();
-    }
+    const activityHistory = new ActivityHistoryStore(
+      path.join(app.getPath("userData"), "activity-history.json"),
+    );
+    await activityHistory.load();
+    stopActivityHistory = store.subscribeToSessionEvents((event) => {
+      if (event.type === "runCompleted") {
+        const totals = event.snapshot.usage?.totals;
+        void activityHistory.record({
+          workspaceId: event.snapshot.ref.workspaceId,
+          sessionId: event.snapshot.ref.sessionId,
+          title: event.snapshot.title,
+          outcome: "completed",
+          ...(totals ? { tokens: totals.input + totals.output } : {}),
+        });
+      } else if (event.type === "runFailed") {
+        const known = store
+          .snapshot()
+          .workspaces.flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === event.sessionRef.sessionId);
+        void activityHistory.record({
+          workspaceId: event.sessionRef.workspaceId,
+          sessionId: event.sessionRef.sessionId,
+          title: known?.title ?? "Thread",
+          outcome: "failed",
+        });
+      }
+    });
+    appUpdater.start();
 
     registerDesktopIpc({
       windows: windowOwner,
@@ -1179,6 +1290,7 @@ app
       },
       capabilities: {
         notificationSound,
+        activityHistory,
         ping: () =>
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`
@@ -1224,6 +1336,7 @@ app
           return readComposerAttachmentsFromPaths(result.filePaths, existing);
         },
         readClipboardImage: readClipboardImageAttachment,
+        captureScreenAttachment,
         validateComposerAttachments: (attachments) =>
           attachments.flatMap(validateComposerAttachmentPayload),
         listWorkspaceFiles,
@@ -1241,6 +1354,12 @@ app
           const dir = path.join(configuredUserDataDir, "audit");
           await mkdir(dir, { recursive: true });
           await shell.openPath(dir);
+        },
+        appUpdate: {
+          state: () => appUpdater?.getState() ?? { status: "idle" },
+          check: () => appUpdater?.check() ?? Promise.resolve({ status: "idle" }),
+          download: () => appUpdater?.download() ?? Promise.resolve({ status: "idle" }),
+          install: () => appUpdater?.install() ?? false,
         },
       },
     });
@@ -1269,11 +1388,13 @@ app
 app.on("window-all-closed", () => {
   stopNotifications?.();
   stopNotifications = undefined;
+  stopActivityHistory?.();
+  stopActivityHistory = undefined;
   notificationManager = undefined;
   notificationPermissionService?.dispose();
   notificationPermissionService = undefined;
-  stopUpdateChecker?.();
-  stopUpdateChecker = undefined;
+  appUpdater?.dispose();
+  appUpdater = undefined;
   stopPruningTerminals?.();
   stopPruningTerminals = undefined;
   terminalService?.dispose();
@@ -1284,11 +1405,13 @@ app.on("window-all-closed", () => {
 app.on("before-quit", (event) => {
   stopNotifications?.();
   stopNotifications = undefined;
+  stopActivityHistory?.();
+  stopActivityHistory = undefined;
   notificationManager = undefined;
   notificationPermissionService?.dispose();
   notificationPermissionService = undefined;
-  stopUpdateChecker?.();
-  stopUpdateChecker = undefined;
+  appUpdater?.dispose();
+  appUpdater = undefined;
   stopPruningTerminals?.();
   stopPruningTerminals = undefined;
   terminalService?.dispose();

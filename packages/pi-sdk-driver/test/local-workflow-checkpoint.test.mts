@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
   localWorkflowCheckpointExtension,
@@ -22,6 +22,7 @@ async function setup(
 ) {
   const hooks = new Map<string, Handler>();
   const messages: unknown[] = [];
+  const entries: { type: string; data: unknown }[] = [];
   await localWorkflowCheckpointExtension({
     on(name: string, handler: Handler) {
       hooks.set(name, handler);
@@ -31,7 +32,9 @@ async function setup(
     sendMessage(message: unknown) {
       messages.push(message);
     },
-    appendEntry() {},
+    appendEntry(type: string, data: unknown) {
+      entries.push({ type, data });
+    },
   } as unknown as Parameters<ExtensionFactory>[0]);
   let aborts = 0;
   const ctx = {
@@ -44,11 +47,13 @@ async function setup(
   return {
     ctx,
     messages,
+    entries,
     aborts: () => aborts,
     call: (event: unknown) => hooks.get("tool_call")!(event, ctx) as HookResult,
     result: (event: unknown) => hooks.get("tool_result")!(event, ctx) as HookResult,
     reset: () => hooks.get("before_agent_start")!({}, ctx),
     nextTurn: () => hooks.get("turn_start")!({}, ctx),
+    turnEnd: () => hooks.get("turn_end")!({}, ctx),
   };
 }
 const readResult = (i: number) => ({
@@ -383,7 +388,10 @@ await test("a changed call or a successful edit clears the repeated-failure guar
   h.call({ toolCallId: "b", toolName: "read", input });
   h.result({ ...failure, toolCallId: "b" });
   // A different path is a different call and stays available.
-  assert.equal(h.call({ toolCallId: "other", toolName: "read", input: { path: "present.ts" } }), undefined);
+  assert.equal(
+    h.call({ toolCallId: "other", toolName: "read", input: { path: "present.ts" } }),
+    undefined,
+  );
   h.result({ ...readResult(0), toolCallId: "other" });
   // An unrelated success does not clear the failing call's history.
   assert.equal(h.call({ toolCallId: "c", toolName: "read", input }).block, true);
@@ -399,7 +407,10 @@ await test("a repeatedly rejected checklist call is stopped with a criterion hin
     isError: true,
     input,
     content: [
-      { type: "text" as const, text: 'Criterion "build": verified needs evidence set to a tool-call ID.' },
+      {
+        type: "text" as const,
+        text: 'Criterion "build": verified needs evidence set to a tool-call ID.',
+      },
     ],
   };
   for (const toolCallId of ["a", "b"]) {
@@ -418,10 +429,18 @@ await test("a verification command bypasses the exploration gate without consumi
   const check = {
     toolCallId: "check",
     toolName: "bash",
-    input: { command: "Set-Location apps/desktop; pnpm run typecheck 2>&1 | Select-Object -Last 5" },
+    input: {
+      command: "Set-Location apps/desktop; pnpm run typecheck 2>&1 | Select-Object -Last 5",
+    },
   };
   assert.equal(h.call(check), undefined);
-  h.result({ toolName: "bash", toolCallId: "check", input: check.input, isError: false, content: [] });
+  h.result({
+    toolName: "bash",
+    toolCallId: "check",
+    input: check.input,
+    isError: false,
+    content: [],
+  });
   // The check is allowed, but the checkpoint is still due: a read needs the checklist update.
   assert.equal(h.call({ toolName: "read", input: { path: "after-check.ts" } }).block, true);
 });
@@ -540,4 +559,131 @@ await test("a copied notice for a never-written path asks for composed content, 
     cloud.call({ toolName: "write", input: { path: "view.tsx", content: omissionNotice } }),
     undefined,
   );
+});
+
+await test("a repeated search for one literal is blocked instead of reworded", async () => {
+  const h = await setup();
+  const guid = "7108fe287d6073ca4a1bd68a4ff06c1b";
+  const commands = [
+    `Select-String -Path *.meta -Pattern "${guid}"`,
+    `Get-ChildItem -Recurse -Filter *.meta | Select-String "${guid}"`,
+    `Get-ChildItem -Recurse -Filter *.dll.meta | Select-String -Pattern ${guid}`,
+    `Test-Path ${guid}`,
+    `Invoke-WebRequest -Uri "https://example.invalid/${guid}"`,
+  ];
+  commands.forEach((command, index) => {
+    assert.equal(
+      h.call({ toolName: "bash", toolCallId: `c${index}`, input: { command, host_access: true } }),
+      undefined,
+    );
+    h.result({
+      toolName: "bash",
+      toolCallId: `c${index}`,
+      isError: false,
+      input: { command, host_access: true },
+      content: [{ type: "text", text: "no matches" }],
+    });
+  });
+  const blocked = h.call({
+    toolName: "bash",
+    toolCallId: "c5",
+    input: { command: `Select-String -Path * -Pattern ${guid}`, host_access: true },
+  });
+  assert.equal(blocked?.block, true);
+  assert.match(blocked.reason, /7108fe28/);
+  assert.match(blocked.reason, /different ways/);
+  // A different literal is not blocked by this dead end.
+  assert.equal(
+    h.call({ toolName: "grep", input: { pattern: "24a0acb6545d17d1196875d5489e91b0" } }),
+    undefined,
+  );
+});
+
+await test("checklist rewrites stop refilling the exploration budget after three times", async () => {
+  const h = await setup();
+  const update = (next: string) =>
+    h.result({
+      toolName: "task_checklist",
+      isError: false,
+      content: [],
+      details: { stage: "stage", next, criteria: [{ id: "check", status: "pending" }] },
+    });
+  for (let index = 0; index < 3; index += 1) update(`next ${index}`);
+  await explore(h);
+  assert.equal(h.call({ toolName: "read", input: { path: "x.ts" } })?.block, true);
+  // A fourth rewrite is still a checkpoint, but it no longer refills the budget.
+  update("next 3");
+  const blocked = h.call({ toolName: "read", input: { path: "y.ts" } });
+  assert.equal(blocked?.block, true);
+  assert.match(blocked.reason, /no longer refill/);
+  // A real source change resets the budget and the refill allowance.
+  h.result({ toolName: "edit", isError: false, content: [] });
+  update("next 4");
+  assert.equal(h.call({ toolName: "read", input: { path: "z.ts" } }), undefined);
+});
+
+await test(
+  "single-file shell reads, paged reads and searches route to tracked tools; hacks are stopped once",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const h = await setup(undefined, ["read", "grep", "edit", "write"]);
+    assert.match(
+      h.call({
+        toolName: "bash",
+        input: { command: "Get-Content 'src/settings.ts' | Select-Object -First 20" },
+      }).reason,
+      /read.*limit 20/,
+    );
+    assert.match(
+      h.call({
+        toolName: "bash",
+        input: { command: "Select-String -Path 'src/app.ts' -Pattern 'TODO'" },
+      }).reason,
+      /grep.*TODO/,
+    );
+    assert.match(
+      h.call({
+        toolName: "bash",
+        input: { command: "Get-ChildItem Assets | ForEach-Object { $_.LastWriteTime = Get-Date }" },
+      }).reason,
+      /timestamps/,
+    );
+    assert.match(
+      h.call({
+        toolName: "bash",
+        input: {
+          command: "Copy-Item 'D:/game/Unity.HDRP.dll' 'G:/proj/Assets/Plugins/Unity.HDRP.dll'",
+        },
+      }).reason,
+      /DLLs/,
+    );
+    // A one-time nudge preserves explicitly retried shell semantics.
+    assert.equal(
+      h.call({
+        toolName: "bash",
+        input: { command: "Get-Content 'src/settings.ts' | Select-Object -First 20" },
+      }),
+      undefined,
+    );
+  },
+);
+
+await test("a long silent run shows a status card at most every twenty minutes", async () => {
+  mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  try {
+    const h = await setup();
+    h.reset();
+    h.call({ toolName: "read", input: { path: "a.ts" } });
+    mock.timers.tick(21 * 60_000);
+    h.turnEnd();
+    h.turnEnd();
+    const cards = h.entries.filter((entry) => entry.type === "pi-gui.card");
+    assert.equal(cards.length, 1);
+    assert.match(JSON.stringify(cards[0]), /Long run/);
+    mock.timers.tick(21 * 60_000);
+    h.turnEnd();
+    assert.equal(h.entries.filter((entry) => entry.type === "pi-gui.card").length, 2);
+  } finally {
+    mock.timers.reset();
+  }
 });

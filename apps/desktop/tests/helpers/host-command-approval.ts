@@ -1,4 +1,4 @@
-import { expect, type Dialog, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /** Exercise the same explicit approval surface a user sees; never auto-approve dialogs. */
 export async function approveHostCommand(window: Page, command: string) {
@@ -22,35 +22,29 @@ export async function chooseAgentPermissionMode(
     await expect(selector).toHaveText(label);
     return;
   }
+
+  await item.click();
+  const confirm = window.getByTestId("full-access-confirm");
+  const appeared = await confirm
+    .waitFor({ state: "visible", timeout: 1500 })
+    .then(() => true)
+    .catch(() => false);
+
   if (decision === "dismiss") {
-    const dismissed = new Promise<void>((resolve, reject) => {
-      window.once("dialog", async (dialog) => {
-        try {
-          expect(dialog.message()).toContain("Full access");
-          await dialog.dismiss();
-          resolve();
-        } catch (error) {
-          reject(error);
-        }
-      });
-    });
-    await item.click();
-    await dismissed;
+    if (appeared) {
+      await expect(confirm).toContainText(/Full access/);
+      await confirm.getByTestId("full-access-confirm-cancel").click();
+      await expect(confirm).toHaveCount(0);
+    }
+    await expect(selector).not.toHaveText(label);
     return;
   }
-  // The warning appears once per profile. Keep a listener for that case and
-  // remove it after the switch so it cannot auto-accept a later permission dialog.
-  const accept = async (dialog: Dialog) => {
-    expect(dialog.message()).toContain("Full access");
-    await dialog.accept();
-  };
-  window.on("dialog", accept);
-  try {
-    await item.click();
-    await expect(selector).toHaveText(label);
-  } finally {
-    window.off("dialog", accept);
+
+  // The warning appears once per profile; later switches land in the menu directly.
+  if (appeared) {
+    await confirm.getByTestId("full-access-confirm-enable").click();
   }
+  await expect(selector).toHaveText(label);
 }
 
 /** Auto mode has no approval dialogs to synchronize on; observe the actual run boundary. */

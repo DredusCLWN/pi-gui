@@ -72,6 +72,7 @@ import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
 import type { WorkspaceMenuState } from "./hooks/use-workspace-menu";
 import type { ThreadMenuState } from "./hooks/use-thread-actions";
 import { archiveThreadShortcut, ThreadActionsMenu } from "./thread-actions";
+import { ActivityBell } from "./activity-bell";
 import {
   recencyHistoryExpansionKey,
   flattenThreadTrees,
@@ -537,6 +538,14 @@ export function Sidebar(props: SidebarProps) {
           <PlusIcon />
           <span>New thread</span>
         </button>
+
+        <ActivityBell
+          entries={threadSidebarModel.recencyOrder}
+          selectedSession={selectedSession}
+          workspaces={visibleWorkspaces}
+          api={api}
+          onSelectSession={onSelectSession}
+        />
 
         {!api.localOnly ? (
           <div className="sidebar__nav">

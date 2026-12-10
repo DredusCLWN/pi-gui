@@ -40,3 +40,6 @@ index.html
 /.serena/
 /data/
 /apps/native/target/
+
+# Pull request diffs fetched for local review
+.pi/pr-review/

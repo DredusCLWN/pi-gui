@@ -11,6 +11,15 @@ import {
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { Dispatch, SetStateAction } from "react";
 import type { ScheduledEditorState } from "./scheduled-task-editor";
+import {
+  MoreIcon,
+  PauseIcon,
+  PencilIcon,
+  PlusIcon,
+  RestoreIcon,
+  SparkIcon,
+  TrashIcon,
+} from "../../ui/icons";
 
 interface ScheduledTasksViewProps {
   readonly tasks: readonly ScheduledTaskRecord[];
@@ -66,6 +75,7 @@ export function ScheduledTasksView({
               aria-expanded={createOpen}
               onClick={() => setCreateOpen((open) => !open)}
             >
+              <PlusIcon />
               Create
             </button>
             {createOpen ? (
@@ -79,6 +89,7 @@ export function ScheduledTasksView({
                     onCreateWithPi();
                   }}
                 >
+                  <SparkIcon />
                   Create with pi
                 </button>
                 <button
@@ -90,6 +101,7 @@ export function ScheduledTasksView({
                     onOpenEditor({ mode: "create" });
                   }}
                 >
+                  <PlusIcon />
                   Set up manually
                 </button>
               </div>
@@ -164,7 +176,7 @@ export function ScheduledTasksView({
                     setMenuTaskId((current) => (current === task.id ? undefined : task.id));
                   }}
                 >
-                  …
+                  <MoreIcon />
                 </button>
                 {menuTaskId === task.id ? (
                   <div className="workspace-menu scheduled-task-row__menu" role="menu">
@@ -181,6 +193,7 @@ export function ScheduledTasksView({
                           });
                         }}
                       >
+                        <RestoreIcon />
                         Resume
                       </button>
                     ) : task.status !== "completed" ? (
@@ -196,6 +209,7 @@ export function ScheduledTasksView({
                           });
                         }}
                       >
+                        <PauseIcon />
                         Pause
                       </button>
                     ) : null}
@@ -207,6 +221,7 @@ export function ScheduledTasksView({
                         onOpenEditor({ mode: "edit", taskId: task.id });
                       }}
                     >
+                      <PencilIcon />
                       Edit
                     </button>
                     <button
@@ -221,6 +236,7 @@ export function ScheduledTasksView({
                         });
                       }}
                     >
+                      <TrashIcon />
                       Delete
                     </button>
                   </div>

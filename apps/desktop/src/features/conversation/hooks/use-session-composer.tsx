@@ -196,6 +196,53 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     );
   };
 
+  const handleCaptureScreen = () => {
+    if (!api) {
+      return;
+    }
+    void updateSnapshot(setSnapshot, () => api.captureScreenAttachment()).catch(
+      (error: unknown) => {
+        setComposerLimitError(error);
+        console.error("[renderer] captureScreenAttachment failed", error);
+      },
+    );
+  };
+
+  const handleCropAttachment = (attachmentId: string, attachment: ComposerImageAttachment) => {
+    if (!api) {
+      return;
+    }
+    void updateSnapshot(setSnapshot, async () => {
+      // Add first: the original stays visible if the cropped image is rejected by limits.
+      await api.addComposerAttachments([attachment]);
+      return api.removeComposerAttachment(attachmentId);
+    }).catch((error: unknown) => {
+      setComposerLimitError(error);
+      console.error("[renderer] crop attachment failed", error);
+    });
+  };
+
+  const handleAnnotateAttachment = (
+    attachmentId: string,
+    attachment: ComposerImageAttachment,
+    summary: string,
+  ) => {
+    if (!api) {
+      return;
+    }
+    setComposerDraft((current) =>
+      current.trim() ? `${current.trimEnd()}\n\n${summary}` : summary,
+    );
+    composerRef.current?.focus();
+    void updateSnapshot(setSnapshot, async () => {
+      await api.addComposerAttachments([attachment]);
+      return api.removeComposerAttachment(attachmentId);
+    }).catch((error: unknown) => {
+      setComposerLimitError(error);
+      console.error("[renderer] annotate attachment failed", error);
+    });
+  };
+
   const handleEditQueuedMessage = (messageId: string) => {
     if (!api) {
       return;
@@ -407,6 +454,9 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     stopCurrentRun,
     handlePickAttachments,
     handleRemoveAttachment,
+    handleCropAttachment,
+    handleCaptureScreen,
+    handleAnnotateAttachment,
     handleEditQueuedMessage,
     handleCancelQueuedEdit,
     handleRemoveQueuedMessage,

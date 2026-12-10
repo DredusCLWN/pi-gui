@@ -22,14 +22,16 @@ you set up with the pi CLI carries over.
 
 Every task gets its own thread. Start it in your checkout or in a fresh git worktree, then
 start the next one while it works. The sidebar shows what is running, what finished and what
-needs you. Pin threads, group them by time or workspace, and archive the ones you are done with.
+needs you; the Activity tray groups running and unread threads in one place. Pin threads,
+group them by time or workspace, and archive the ones you are done with.
 
 <img src="./apps/website/public/media/threads.webp" alt="pi-gui running an agent thread while two other threads work in the sidebar" width="720">
 
 ### Review every change before it lands
 
 The Review tab shows exactly what the agent touched. Compare uncommitted work, a branch
-against its base, or a single turn, and stage or unstage it file by file.
+against its base, or a single turn; stage, unstage or discard a file or a single hunk, and
+leave a comment on any line to send it to the agent.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/review-dark.webp">
@@ -39,7 +41,8 @@ against its base, or a single turn, and stage or unstage it file by file.
 ### Terminal and files in the same window
 
 The workbench beside the conversation holds a real terminal, a file explorer and editor,
-the review tab, your worktrees, and tabs from desktop extensions. Each task keeps its own layout.
+the review tab, a localhost preview with an element picker, your worktrees, and tabs from
+desktop extensions. Each task keeps its own layout.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/terminal-dark.webp">
@@ -75,10 +78,18 @@ the review tab, your worktrees, and tabs from desktop extensions. Each task keep
   Pick the model and thinking level per thread.
 - **Fork and rewind.** Fork a thread from any message into the same checkout or a new
   worktree, and move around the session tree with `/tree`.
-- **Composer.** `@`-mention files, and paste or drop images into the prompt.
+- **Composer.** `@`-mention files, paste or drop images, or capture the screen, crop the
+  region, and draw over it with a colored pen; coordinate notes go to the agent.
+- **Workflow skills.** `/skill` turns the current thread into a reusable `SKILL.md` draft;
+  `/review` opens the Review tab.
+- **Pull requests.** Review → **PR…** fetches a GitHub PR diff with `GITHUB_TOKEN`/`GH_TOKEN`,
+  saves it under `.pi/pr-review`, and sends it for a local review; nothing is posted.
 - **Threads that run threads.** An agent can start, read and message other threads, which
   show up in the sidebar like any other.
 - **Notifications.** Get told when a background thread finishes, fails or needs you.
+- **Localhost preview.** Open a local page in the workbench and pick an element to send its
+  selector and text to the agent.
+- **Activity history.** Opt-in local log of finished runs, kept for 14 days and clearable.
 - **Themes.** Light and dark, plus presets like Catppuccin, Tokyo Night, Nord, Dracula,
   Gruvbox and GitHub.
 
@@ -197,10 +208,10 @@ Electron app, not only by unit tests.
 
 ## Computer use
 
-Native computer use is not built into pi-gui. Desktop and browser control is available
-separately through the standalone
-[`computer-use-mcp`](https://github.com/minghinmatthewlam/computer-use-mcp) server, which any
-MCP-capable agent can use.
+Native computer use is built into pi-gui on Windows, including the capture overlay,
+confirmation flow and text-model image analysis. Other platforms can use the standalone
+[`computer-use-mcp`](https://github.com/minghinmatthewlam/computer-use-mcp) server through
+MCP instead.
 
 ## Acknowledgements
 

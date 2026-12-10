@@ -11,12 +11,13 @@ import type { ExtensionFlagValues, SessionUsageSnapshot } from "@pi-gui/session-
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
   ComposerAttachment,
+  ComposerImageAttachment,
   QueuedComposerMessage,
   SessionExtensionNoticeRecord,
   SessionRecord,
 } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
-import { ArrowUpIcon, PlusIcon, StopSquareIcon } from "../../ui/icons";
+import { ArrowUpIcon, PlusIcon, ScreenCaptureIcon, StopSquareIcon } from "../../ui/icons";
 import type {
   ComposerSlashCommand,
   ComposerSlashCommandSection,
@@ -79,7 +80,15 @@ interface ComposerPanelProps {
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   readonly onComposerDrop: (event: DragEvent<HTMLDivElement>) => void;
   readonly onPickAttachments: () => void;
+  /** Capture the current screen into the composer; the user then crops a region. */
+  readonly onCaptureScreen?: () => void;
   readonly onRemoveAttachment: (attachmentId: string) => void;
+  readonly onCropAttachment?: (attachmentId: string, attachment: ComposerImageAttachment) => void;
+  readonly onAnnotateAttachment?: (
+    attachmentId: string,
+    attachment: ComposerImageAttachment,
+    summary: string,
+  ) => void;
   readonly onEditQueuedMessage: (messageId: string) => void;
   readonly onCancelQueuedEdit: () => void;
   readonly onRemoveQueuedMessage: (messageId: string) => void;
@@ -140,7 +149,10 @@ export function ComposerPanel({
   onComposerPaste,
   onComposerDrop,
   onPickAttachments,
+  onCaptureScreen,
   onRemoveAttachment,
+  onCropAttachment,
+  onAnnotateAttachment,
   onEditQueuedMessage,
   onCancelQueuedEdit,
   onRemoveQueuedMessage,
@@ -212,6 +224,8 @@ export function ComposerPanel({
           onComposerPaste={onComposerPaste}
           onComposerDrop={onComposerDrop}
           onRemoveAttachment={onRemoveAttachment}
+          onCropAttachment={onCropAttachment}
+          onAnnotateAttachment={onAnnotateAttachment}
           onEditQueuedMessage={onEditQueuedMessage}
           onCancelQueuedEdit={onCancelQueuedEdit}
           onRemoveQueuedMessage={onRemoveQueuedMessage}
@@ -255,6 +269,18 @@ export function ComposerPanel({
                   <UsageLimits usage={usage} local={selectedModelLocal} />
                 </div>
                 <div className="composer__actions">
+                  {onCaptureScreen ? (
+                    <button
+                      aria-label="Capture screen"
+                      className="icon-button composer__capture"
+                      data-testid="capture-screen"
+                      title="Capture the screen, then crop a region"
+                      type="button"
+                      onClick={onCaptureScreen}
+                    >
+                      <ScreenCaptureIcon />
+                    </button>
+                  ) : null}
                   <button
                     aria-label="Attach files"
                     className="icon-button composer__attach"

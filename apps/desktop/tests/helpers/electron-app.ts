@@ -1790,7 +1790,7 @@ export async function waitForTimelineLayout(window: Page): Promise<void> {
 
 export async function selectSidePanel(
   window: Page,
-  choice: "Files" | "Review" | "Terminal",
+  choice: "Files" | "Review" | "Terminal" | "Preview",
 ): Promise<void> {
   const workbench = window.getByTestId("workbench");
   // A closing pane is retained only for its exit animation and is inert.

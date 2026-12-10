@@ -79,6 +79,7 @@ interface UseSlashMenuParams {
   readonly allowTreeCommand?: boolean;
   readonly immediateCommandMode?: "submit" | "prefill";
   readonly onRunTreeCommand?: () => void;
+  readonly onOpenReview?: () => void;
   readonly onSelectModelOption?: (provider: string, modelId: string) => void;
   readonly onSelectThinkingOption?: (level: string) => void;
   readonly onSelectLoginProvider?: (providerId: string) => void;
@@ -126,6 +127,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     allowTreeCommand = true,
     immediateCommandMode = "submit",
     onRunTreeCommand,
+    onOpenReview,
     onSelectModelOption,
     onSelectThinkingOption,
     onSelectLoginProvider,
@@ -292,6 +294,13 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       resetSlashUi();
       setComposerDraft("");
       onRunTreeCommand?.();
+      return;
+    }
+
+    if (command.kind === "review") {
+      resetSlashUi();
+      setComposerDraft("");
+      onOpenReview?.();
       return;
     }
 

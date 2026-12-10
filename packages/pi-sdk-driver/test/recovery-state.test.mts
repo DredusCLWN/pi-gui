@@ -21,8 +21,7 @@ function setup() {
     ui: { notify() {} },
   };
   const recovery = () =>
-    [...entries].reverse().find((entry) => entry.customType === "pi-gui.recovery.v1")
-      ?.data as
+    [...entries].reverse().find((entry) => entry.customType === "pi-gui.recovery.v1")?.data as
       | {
           phase: string;
           failure?: { summary: string; count: number };
@@ -168,4 +167,24 @@ await test("real progress clears the card, and a user message resets needs_user"
   assert.equal(h.tracker.beforeAgentStart(h.ctx), undefined);
   assert.equal(h.recovery()?.phase, "working");
   assert.equal(h.recovery()?.failure, undefined);
+});
+
+await test("a successful lookup does not clear the block streak, but progress does", () => {
+  const h = setup();
+  const lookup = () =>
+    h.tracker.result(
+      h.ctx,
+      { toolName: "read", isError: false, content: [{ type: "text", text: "no matches" }] },
+      { progress: false },
+    );
+  h.tracker.block(h.ctx, "Repeated search for one GUID");
+  lookup();
+  h.tracker.block(h.ctx, "Repeated search for one GUID");
+  const escalated = h.recovery() as { next?: string } | undefined;
+  assert.match(escalated?.next ?? "", /different evidence source/);
+  lookup();
+  const third = h.tracker.block(h.ctx, "Repeated search for one GUID");
+  assert.equal(third.needsUser, true);
+  h.tracker.result(h.ctx, { toolName: "edit", isError: false }, { progress: true });
+  assert.equal(h.recovery()?.phase, "working");
 });

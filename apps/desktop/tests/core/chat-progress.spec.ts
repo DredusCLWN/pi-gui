@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
@@ -42,6 +42,7 @@ export default function progressFixture(pi) {
       if (stop) { text = results ? "Остановлено." : "Запущу длительную проверку; её можно остановить."; tools = results ? [] : [call("stop", "bash", { command: "Start-Sleep -Seconds 25; Write-Output 'STOP_SHOULD_NOT_FINISH'" })]; }
       if (failure) { text = results ? "Файл не найден. Изменений не делал." : "Проверю наличие файла."; tools = results ? [] : [call("missing", "read", { path: "missing.txt" })]; }
       if (prompt.includes("command-error-check")) { text = results ? "Команда завершилась с ошибкой. Причина показана выше." : "Проверю обработку ошибки команды."; tools = results ? [] : [call("command-error", "bash", { command: "Write-Output \"['_class_', '_dict_']\"; throw 'TypeError: expected bytes, got str'" })]; }
+      if (prompt.includes("skill-check")) { text = results ? "Скилл использован." : "Загружу инструкции скилла и прочитаю файл проекта."; tools = results ? [] : [call("skill-read", "read", { path: ".agents/skills/demo/SKILL.md" }), call("plain-read", "read", { path: "README.md" })]; }
       const message = { role: "assistant", content: [{ type: "text", text }, ...tools],
         api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(),
         stopReason: tools.length ? "toolUse" : "stop",
@@ -235,6 +236,55 @@ test("commentary separates expandable tool batches through switching and restart
     await page.getByRole("button", { name: "Stop run", exact: true }).click();
     await expect(page.locator(".timeline-tool--running")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Stop run", exact: true })).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a skill load keeps its own row with an English label", async () => {
+  test.setTimeout(120_000);
+  const profile = await makeUserDataDir();
+  const agentDir = join(profile, "agent");
+  const workspace = await makeWorkspace("skill-row");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "progress-test",
+      defaultModel: "scripted-with-an-intentionally-long-model-name-for-footer-layout-tests",
+      enabledModels: [
+        "progress-test/scripted-with-an-intentionally-long-model-name-for-footer-layout-tests",
+      ],
+      packages: [],
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  await mkdir(join(workspace, ".agents", "skills", "demo"), { recursive: true });
+  await writeFile(
+    join(workspace, ".agents", "skills", "demo", "SKILL.md"),
+    "---\nname: demo\ndescription: Demo skill\n---\nDemo instructions.\n",
+  );
+  await writeFile(join(workspace, "README.md"), "A project.\n");
+  await writeProjectExtension(workspace, "progress.ts", provider);
+  const harness = await launchDesktop(profile, {
+    agentDir,
+    initialWorkspaces: [workspace],
+    scrubProviderEnv: true,
+    testMode: "foreground",
+  });
+  try {
+    const page = await harness.firstWindow();
+    await waitForWorkspaceByPath(page, workspace);
+    await createNamedThread(page, "Skill row");
+    await chooseAgentPermissionMode(page, "Approve for me");
+    await page.getByTestId("composer").fill("skill-check");
+    await page.getByTestId("send").click();
+    const skillRow = page.locator(".timeline-tool").filter({ hasText: "Using skill: demo" });
+    await expect(skillRow).toBeVisible({ timeout: 30_000 });
+    // The plain read in the same batch must not swallow the skill row into a group.
+    await expect(page.getByTestId("timeline-tool-group")).toHaveCount(0);
+    await expect(page.getByTestId("transcript")).toContainText("Скилл использован.");
   } finally {
     await harness.close();
   }

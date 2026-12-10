@@ -4,6 +4,11 @@ import { ExtensionIcon } from "../../ui/icons";
 
 type QuestionAction = Extract<ExtensionAction, { type: "question" }>;
 
+/** A sent answer's label is only drawn by the parser's bounds; the answer itself is `text`. */
+const ANSWER_ACTION_LABEL = "Your answer";
+/** Matches the longest text a `send` action accepts. */
+const MAX_ANSWER_LENGTH = 10_000;
+
 /** Statuses a task-checklist criterion can carry; rendered as pills instead of plain text. */
 const CHECKLIST_STATUSES = ["pending", "verified", "blocked", "not applicable"] as const;
 type ChecklistStatus = (typeof CHECKLIST_STATUSES)[number];
@@ -86,7 +91,9 @@ export function ExtensionCardItem({
                       >
                         {checklist.status}
                       </span>
-                      {checklist.rest ? <span className="extension-card__reason">{checklist.rest}</span> : null}
+                      {checklist.rest ? (
+                        <span className="extension-card__reason">{checklist.rest}</span>
+                      ) : null}
                     </>
                   ) : (
                     row.value
@@ -155,7 +162,8 @@ function QuestionActionBlock({
     const trimmed = text.trim();
     if (!trimmed || answered) return;
     setAnswered(true);
-    onAction?.({ type: "send", label: trimmed, text: trimmed });
+    // The option or typed text can be longer than an action label (80), so it goes in `text`.
+    onAction?.({ type: "send", label: ANSWER_ACTION_LABEL, text: trimmed });
   };
   return (
     <div className="extension-card__question">
@@ -187,6 +195,7 @@ function QuestionActionBlock({
           type="text"
           aria-label={action.label}
           placeholder="Type your own answer…"
+          maxLength={MAX_ANSWER_LENGTH}
           value={draft}
           disabled={!onAction || answered}
           onChange={(event) => setDraft(event.target.value)}
