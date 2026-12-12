@@ -139,3 +139,22 @@ Warm rows use five warm-ups and 30 measured calls per variant; cold rows use fiv
 - Широкий поиск по 20 000 файлов может быть частичным; для восстановления нужно сузить область или использовать grep.
 - Сравнения README — собственные замеры разработки, а не независимый рейтинг, расчёт стоимости или гарантия для других моделей. Автоматический learner и дополнительная постоянно загруженная модель не добавлены.
 - Общая проверка репозитория на этом Windows-хосте не полностью зелёная: существующий offline integration test примера PR Review использует POSIX-фикстуру `gh` и разделитель PATH и падает до проверки расширения. Это отдельное ограничение, не результат проверки приложения в работе. Также существующий тест гонки lease не уложился в фиксированное время старта при параллельном прогоне; весь драйвер прошёл при последовательном запуске файлов: 598 успешных тестов и два платформенных пропуска.
+
+## Release validation / Проверка релиза
+
+Windows x64, one Electron worker on the secondary display / один Electron worker на втором дисплее.
+
+| Check / Проверка                                                                                                  | Result / Результат                                       |
+| ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Driver, serial files / Драйвер, последовательные файлы                                                            | 598 pass, 2 platform skips                               |
+| Desktop unit                                                                                                      | 548 pass, 3 skips                                        |
+| Selected real Electron regressions / Выбранные регрессии в Electron                                               | 8 pass                                                   |
+| Packaged app: startup, terminal, extension state / Упакованное приложение: запуск, терминал, состояние расширения | All three verified; extension check passed in foreground |
+| Release helpers / Релизные helpers                                                                                | 32 pass                                                  |
+| Final test-entrypoint and media guards / Финальные проверки точек запуска тестов и медиа                          | 12 pass                                                  |
+| Packaged dependency graph, imports, models and x64 PE / Граф зависимостей, импорты, модели и x64 PE               | Pass                                                     |
+| Installer and portable archive integrity / Целостность installer и portable                                       | Pass                                                     |
+
+The packaged extension counter check failed in background mode and passed unchanged in a foreground rerun. The earlier failed run is retained; this is not a claim that every run was green. The repository-wide check limitation is described above. Linux packages and a fresh full model comparison were not verified in this Windows release run.
+
+Проверка счётчика расширения в пакете упала в фоновом режиме и прошла без изменений при повторе с видимым окном. Первый неуспешный прогон сохранён; все прогоны не объявляются зелёными. Ограничение общей проверки репозитория описано выше. Linux-пакеты и новое полное сравнение моделей в этом Windows-прогоне не проверялись.
