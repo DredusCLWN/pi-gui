@@ -8,7 +8,5 @@ export function imageDisplayName(name: string): string {
   if (/^pasted-image\.png$/i.test(base)) return "Pasted image";
   const withoutExtension = base.replace(/\.[^.]+$/, "").trim();
   if (!withoutExtension) return "Image";
-  return withoutExtension.length > 48
-    ? `${withoutExtension.slice(0, 45)}…`
-    : withoutExtension;
+  return withoutExtension.length > 48 ? `${withoutExtension.slice(0, 45)}…` : withoutExtension;
 }

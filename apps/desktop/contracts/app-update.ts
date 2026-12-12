@@ -1,11 +1,5 @@
 /** In-app update state pushed from the main process to every window. */
-export type AppUpdateStatus =
-  | "idle"
-  | "checking"
-  | "available"
-  | "downloading"
-  | "ready"
-  | "error";
+export type AppUpdateStatus = "idle" | "checking" | "available" | "downloading" | "ready" | "error";
 
 export interface AppUpdateState {
   readonly status: AppUpdateStatus;

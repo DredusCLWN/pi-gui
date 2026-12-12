@@ -69,8 +69,7 @@ export function parseExtensionAction(value: unknown): ExtensionAction | undefine
       return text ? { type: "send", label, text } : undefined;
     }
     case "question": {
-      if (!Array.isArray(value.options) || value.options.length === 0)
-        return undefined;
+      if (!Array.isArray(value.options) || value.options.length === 0) return undefined;
       if (value.options.length > MAX_QUESTION_OPTIONS) return undefined;
       const options: string[] = [];
       for (const option of value.options) {

@@ -168,7 +168,13 @@ export function ImageCropDialog({
           }}
           ref={frameRef}
         >
-          <img alt={name} className="image-crop__image" draggable={false} ref={imageRef} src={src} />
+          <img
+            alt={name}
+            className="image-crop__image"
+            draggable={false}
+            ref={imageRef}
+            src={src}
+          />
           {selection ? (
             <div
               className="image-crop__selection"

@@ -43,7 +43,6 @@ test("applies theme mode, preset, transparency and text colour live, and persist
       .poll(async () => (await getDesktopState(window)).themePresetId, { timeout: 10_000 })
       .toBe("nord");
 
-
     // The text-colour override rewrites the theme's text tokens immediately.
     await window.getByTestId("settings-text-color-0").click();
     await expect

@@ -122,7 +122,11 @@ await test("send and question actions parse; malformed ones are dropped", () => 
         },
         { type: "send", label: "Empty", text: " " },
         { type: "question", label: "No options", options: [] },
-        { type: "question", label: "Too many", options: Array.from({ length: 9 }, (_, i) => `o${i}`) },
+        {
+          type: "question",
+          label: "Too many",
+          options: Array.from({ length: 9 }, (_, i) => `o${i}`),
+        },
         { type: "question", label: "Blank option", options: ["ok", "  "] },
       ],
     }),

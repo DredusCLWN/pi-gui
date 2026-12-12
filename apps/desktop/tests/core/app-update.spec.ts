@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { createNamedThread, launchDesktop, makeUserDataDir, makeWorkspace } from "../helpers/electron-app";
+import {
+  createNamedThread,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+} from "../helpers/electron-app";
 
 test("the sidebar shows a green update action only while an update exists", async () => {
   test.setTimeout(60_000);

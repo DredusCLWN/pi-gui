@@ -14,9 +14,7 @@ export function readRangeLabel(input: unknown): string | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   const record = input as Record<string, unknown>;
   const offset =
-    typeof record.offset === "number" && Number.isFinite(record.offset)
-      ? record.offset
-      : undefined;
+    typeof record.offset === "number" && Number.isFinite(record.offset) ? record.offset : undefined;
   const limit =
     typeof record.limit === "number" && Number.isFinite(record.limit) && record.limit > 0
       ? record.limit

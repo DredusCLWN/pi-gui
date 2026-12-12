@@ -112,12 +112,7 @@ export function CommentIcon() {
         strokeLinejoin="round"
         strokeWidth="1.35"
       />
-      <path
-        d="M7 7.4h6M7 9.8h4"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.35"
-      />
+      <path d="M7 7.4h6M7 9.8h4" stroke="currentColor" strokeLinecap="round" strokeWidth="1.35" />
     </Icon>
   );
 }

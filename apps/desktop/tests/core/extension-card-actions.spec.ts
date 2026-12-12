@@ -250,9 +250,7 @@ test("a question option sends its text as the next user message", async () => {
     // Full chain: renderer option click -> main runExtensionAction(send) -> submitComposer ->
     // model turn. The message must become a real user message, not just a card effect.
     await card.getByRole("button", { name: "Yes, proceed" }).click();
-    await expect(
-      window.locator(".timeline-item--user", { hasText: "Yes, proceed" }),
-    ).toBeVisible();
+    await expect(window.locator(".timeline-item--user", { hasText: "Yes, proceed" })).toBeVisible();
     await expect(window.getByText("MODEL RAN")).toBeVisible();
   } finally {
     await run.close();

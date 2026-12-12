@@ -99,10 +99,8 @@ export function parseWmiTemperatureReport(json: string): WmiTemperatureReport {
   const sensors: HardwareSensorEntry[] = Array.isArray(report.sensors)
     ? (report.sensors as HardwareSensorEntry[])
     : [];
-  const hottest = (
-    current: number | null,
-    value: number | null,
-  ): number | null => (value === null ? current : current === null ? value : Math.max(current, value));
+  const hottest = (current: number | null, value: number | null): number | null =>
+    value === null ? current : current === null ? value : Math.max(current, value);
   const collected = { ...EMPTY_WMI_REPORT } as Record<string, number | null>;
   for (const sensor of sensors) {
     if (typeof sensor?.name !== "string") continue;
