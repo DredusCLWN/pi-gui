@@ -131,7 +131,7 @@ export class CustomProviderStore {
         catalog.data
           .filter(isRecord)
           .filter((entry) => typeof entry.id === "string")
-          .map((entry) => [entry.id as string, reasoningEffortsOf(entry)]),
+          .map((entry) => [entry.id as string, reasoningEffortsOf(entry, true)]),
       );
       const windows = new Map(
         catalog.data
@@ -392,6 +392,7 @@ function enableReasoningEffort(model: Record<string, unknown>): void {
 }
 
 const PI_EFFORTS: ReadonlySet<string> = new Set([
+  "off",
   "minimal",
   "low",
   "medium",
@@ -401,12 +402,20 @@ const PI_EFFORTS: ReadonlySet<string> = new Set([
 ]);
 
 /** Effort names a local server reports that pi knows how to send. */
-function reasoningEffortsOf(entry: Record<string, unknown>): string[] {
+function reasoningEffortsOf(entry: Record<string, unknown>, strata = false): string[] {
   const reported = entry.supported_reasoning_efforts;
-  return Array.isArray(reported)
-    ? reported.filter(
-        (effort): effort is string => typeof effort === "string" && PI_EFFORTS.has(effort),
-      )
+  if (Array.isArray(reported))
+    return reported.filter(
+      (effort): effort is string => typeof effort === "string" && PI_EFFORTS.has(effort),
+    );
+  // Older Strata catalogs omit efforts. Its Qwen4 API accepts these exact words;
+  // omission means the server default, not off. Do not infer this for other hosts/models.
+  return strata &&
+    reported === undefined &&
+    entry.owned_by === "strata" &&
+    typeof entry.id === "string" &&
+    /^qwen4(?:[-_]|$)/i.test(entry.id)
+    ? ["off", "low", "high", "xhigh"]
     : [];
 }
 
@@ -414,8 +423,12 @@ function reasoningEffortsOf(entry: Record<string, unknown>): string[] {
 function applyServerEfforts(model: Record<string, unknown>, efforts: readonly string[]): boolean {
   if (efforts.length === 0) return false;
   const before = JSON.stringify(model);
+  const off = isRecord(model.thinkingLevelMap) ? model.thinkingLevelMap.off : undefined;
   model.reasoning = true;
-  model.thinkingLevelMap = Object.fromEntries(efforts.map((effort) => [effort, effort]));
+  model.thinkingLevelMap = {
+    ...Object.fromEntries(efforts.map((effort) => [effort, effort])),
+    ...(typeof off === "string" || off === null ? { off } : {}),
+  };
   enableReasoningEffort(model);
   return JSON.stringify(model) !== before;
 }
