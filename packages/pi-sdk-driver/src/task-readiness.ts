@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { repairJsonStringFields } from "./argument-repair.js";
 import { isLoopbackModel } from "./local-only.js";
 import { installTurnReference } from "./turn-reference.js";
-import { toolMayChangeSource } from "./tool-result-freshness.js";
+import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-freshness.js";
+import { messageText } from "./session-supervisor-utils.js";
 import { checkCommand, isVerificationCommand, runsTestCommand } from "./verification-command.js";
 
 type Status = "pending" | "verified" | "blocked" | "not_applicable";
@@ -810,6 +811,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
   let taskActiveForLastUser = false;
   let sourcesChangedForLastUser = false;
   let completionNudgedForLastUser = false;
+  let mutationClaim = false;
   pi.on("agent_before_settle", (event, ctx) => {
     const branch = ctx.sessionManager.getBranch();
     const fresh = seenEntries <= branch.length ? branch.slice(seenEntries) : branch;
@@ -820,13 +822,25 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
         taskActiveForLastUser = false;
         sourcesChangedForLastUser = false;
         completionNudgedForLastUser = false;
+        mutationClaim = false;
         continue;
+      }
+      if (entry.type === "message" && entry.message.role === "assistant") {
+        const text = messageText(entry.message as unknown as Record<string, unknown>);
+        // A narrow first-person mutation claim, not a generic "done" or analysis verdict.
+        mutationClaim =
+          /(?:^|[.!?\n]\s*|\bЯ\s+)(?:исправил|изменил|обновил|заменил|добавил|удалил)(?:а)?\s+(?:ссылк|файл|код|тест|импорт)|\bI (?:fixed|changed|updated|replaced|added|removed) (?:the )?(?:link|file|code|test|import)\b/i.test(
+            text,
+          );
       }
       if (entry.type === "message" && entry.message.role === "toolResult") {
         const toolName = entry.message.toolName;
         if (
           !entry.message.isError &&
-          (toolName === "write" || toolName === "edit" || toolName === "apply_patch")
+          (toolName === "write" ||
+            toolName === "edit" ||
+            toolName === "apply_patch" ||
+            toolConfirmedSourceChange(entry.message.details))
         )
           sourcesChangedForLastUser = true;
         continue;
@@ -836,6 +850,29 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
         if (lastUserId && (data?.taskId === lastUserId || data?.requestId === lastUserId))
           taskActiveForLastUser = true;
       }
+    }
+    if (
+      event.outcome === "completed" &&
+      lastUserId &&
+      mutationClaim &&
+      !sourcesChangedForLastUser &&
+      !completionNudgedForLastUser &&
+      ctx.model &&
+      isLoopbackModel(ctx.model)
+    ) {
+      completionNudgedForLastUser = true;
+      return {
+        continue: true,
+        entries: [
+          {
+            type: "custom_message" as const,
+            customType: "pi-gui.completion-gate",
+            display: true,
+            content:
+              "Your reply claims a file/code change, but this request has no successful source change recorded. Check the actual file and make the authorized edit, or correct the report. A rebuild or history search does not prove a mutation. Do not edit for an analysis-only request.",
+          },
+        ],
+      };
     }
     // Pi reports canContinue=false whenever the assistant owns the last message, which is
     // every completed run; a settle message is a valid continuation regardless.

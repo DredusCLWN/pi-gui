@@ -92,7 +92,7 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
   });
   pi.on("agent_before_settle", (event, ctx) => {
     if (event.outcome !== "completed" || nudges >= MAX_NUDGES || failed.size === 0) return;
-    if (!event.context.canContinue) return;
+    // The returned context entry makes continuation valid even after a final assistant reply.
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
     const text = lastAssistantText(ctx.sessionManager.getBranch());
     const admittedFailure =

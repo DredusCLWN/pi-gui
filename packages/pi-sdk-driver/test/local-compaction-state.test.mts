@@ -34,14 +34,14 @@ await test("a cancellation in the middle survives later follow-ups and repeated 
     {
       id: "cancel-animations",
       type: "message",
-      message: { role: "user", content: "Анимации больше не нужны, убери их из задачи." },
+      message: { role: "user", content: "ладно давай вообще уберем анимацию" },
     },
   ];
   for (let i = 0; i < 8; i++)
     branch.push({ type: "message", message: { role: "user", content: `Check button ${i}` } });
   branch.push({ type: "compaction", summary: "Animations still needed." });
   const summary = protectCompactionSummary("Animations still needed.", branch, 8192);
-  assert.match(summary, /Анимации больше не нужны/);
+  assert.match(summary, /ладно давай вообще уберем анимацию/);
   assert.match(summary, /cancel-animations/);
   assert.ok(summary.length < 2300);
   assert.equal(protectCompactionSummary(summary, branch, 8192), summary);

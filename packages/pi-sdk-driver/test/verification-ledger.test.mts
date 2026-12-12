@@ -24,9 +24,9 @@ async function setup(branch: unknown[] = []) {
   return {
     ctx,
     result: (event: unknown) => hooks.get("tool_result")!(event, ctx),
-    settle: (outcome = "completed") =>
+    settle: (outcome = "completed", canContinue = true) =>
       hooks.get("agent_before_settle")!(
-        { outcome, context: { canContinue: true }, entries: [] },
+        { outcome, context: { canContinue }, entries: [] },
         ctx,
       ) as SettleResult,
     reset: () => hooks.get("before_agent_start")!({}, ctx),
@@ -42,6 +42,12 @@ const failedPlaywright = {
   isError: true,
   content: [],
 };
+
+await test("a normal final assistant response still receives a failed-check correction", async () => {
+  const h = await setup(assistantText("Готово, все проверки прошли."));
+  h.result(failedPlaywright);
+  assert.equal(h.settle("completed", false)?.continue, true);
+});
 
 await test("verification commands are recognised without catching exploratory misses", () => {
   for (const command of [

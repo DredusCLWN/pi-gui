@@ -212,6 +212,8 @@ function shellIntents(command: string): string[] {
   )
     intents.push("git stash push");
   if (
+    (runsVerificationCommand(command) &&
+      /\bcargo\s+(?:check|test|build|clippy)\b/i.test(command)) ||
     /\b(?:pnpm|npm|yarn|bun)\b[^\n;&|]*\b(?:test|typecheck|lint)\b|\bplaywright\s+test\b|\bvitest\b|\bjest\b|\bnode\s+--test\b/i.test(
       command,
     )

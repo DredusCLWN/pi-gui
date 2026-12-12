@@ -14,6 +14,36 @@ async function hooks(factory: typeof strataRecoveryExtension) {
   return handlers;
 }
 const ctx = { model: { provider: "strata", baseUrl: "http://127.0.0.1:8080/v1" } };
+
+await test("varied cargo builds share the verification budget until a real change", async () => {
+  const h = await hooks(limitRepeatedLocalTools);
+  for (let i = 0; i < 3; i++) {
+    const command = `cargo build --package app${i}`;
+    assert.equal(
+      await h.get("tool_call")!({ toolName: "powershell", input: { command } }, ctx),
+      undefined,
+    );
+    await h.get("tool_result")!(
+      {
+        toolName: "powershell",
+        input: { command },
+        isError: true,
+        content: [{ type: "text", text: `error[E0${i}]: compile failed` }],
+      },
+      ctx,
+    );
+  }
+  const blocked = (await h.get("tool_call")!(
+    { toolName: "powershell", input: { command: "cargo check" } },
+    ctx,
+  )) as { block?: boolean } | undefined;
+  assert.equal(blocked?.block, true);
+  await h.get("tool_result")!({ toolName: "edit", isError: false, content: [] }, ctx);
+  assert.equal(
+    await h.get("tool_call")!({ toolName: "powershell", input: { command: "cargo check" } }, ctx),
+    undefined,
+  );
+});
 await test("same shell failure is bounded across changed commands and successful reads, with other tools available", async () => {
   const h = await hooks(limitRepeatedLocalTools);
   const context = { ui: { notify() {} } };

@@ -80,7 +80,7 @@ export function protectCompactionSummary(
       // Quote explicit scope revisions separately: recent follow-ups must not evict them.
       // These remain user data, not inferred permissions or a competing task history.
       if (
-        /\b(?:cancel|no longer|do not|don't|instead|leave unchanged)\b|не (?:нужн|делай|трогай|меняй|запускай)|отмен|убери|вместо|только /i.test(
+        /\b(?:cancel|no longer|do not|don't|instead|leave unchanged)\b|не (?:нужн|делай|трогай|меняй|запускай)|отмен|убер(?:и|ем|ём)|убрать|вместо|только /i.test(
           text,
         )
       ) {

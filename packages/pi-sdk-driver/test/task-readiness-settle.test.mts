@@ -33,6 +33,58 @@ const ctx = (baseUrl = "http://127.0.0.1:1234/v1", branch: unknown[] = [user, wr
   sessionManager: { getBranch: () => branch },
 });
 
+await test("claiming a fixed link without any successful mutation requests a correction", async () => {
+  const { hooks } = await hooksFor();
+  const branch = [
+    user,
+    {
+      type: "message",
+      message: { role: "assistant", content: [{ type: "text", text: "Исправил ссылку в файле." }] },
+    },
+  ];
+  const settle = hooks.get("agent_before_settle")!;
+  const result = settle(
+    { outcome: "completed", context: { canContinue: false } },
+    ctx(undefined, branch),
+  ) as { continue?: boolean; entries?: { content?: string }[] } | undefined;
+  assert.equal(result?.continue, true);
+  assert.match(result?.entries?.[0]?.content ?? "", /no successful source change/i);
+  assert.equal(
+    settle({ outcome: "completed", context: { canContinue: false } }, ctx(undefined, branch)),
+    undefined,
+  );
+});
+
+await test("an honest analysis or unchanged report does not ask for a mutation", async () => {
+  for (const text of [
+    "Ссылка уже исправлена, изменения не нужны.",
+    "Я не исправил ссылку: нет доступа.",
+    "Found the cause; no files changed.",
+  ]) {
+    const { hooks } = await hooksFor();
+    const branch = [
+      user,
+      { type: "message", message: { role: "assistant", content: [{ type: "text", text }] } },
+    ];
+    assert.equal(
+      hooks.get("agent_before_settle")!(
+        { outcome: "completed", context: { canContinue: false } },
+        ctx(undefined, branch),
+      ),
+      undefined,
+    );
+  }
+});
+
+await test("an ordinary completed edit does not force an extra checklist request", async () => {
+  const { hooks } = await hooksFor();
+  const result = hooks.get("agent_before_settle")!(
+    { outcome: "completed", context: { canContinue: false } },
+    ctx(),
+  ) as { continue?: boolean } | undefined;
+  assert.equal(result, undefined);
+});
+
 await test("a source change without a checklist gets one bounded completion nudge", async () => {
   const { hooks, entries } = await hooksFor();
   const settle = hooks.get("agent_before_settle")!;
