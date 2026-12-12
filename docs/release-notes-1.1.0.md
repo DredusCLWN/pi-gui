@@ -68,6 +68,7 @@ Warm rows use five warm-ups and 30 measured calls per variant; cold rows use fiv
 - Image capability inheritance requires a matching model/provider configuration; it does not enable images for every model whose name contains DeepSeek.
 - Broad searches of 20,000 files can remain partial; narrow the scope or use grep for recovery.
 - README comparisons are self-reported development runs, not independent rankings, billing estimates or guarantees for other models. No automatic learner or additional always-loaded model was introduced.
+- The repository-wide check is not fully green on this Windows host: the existing offline PR Review example integration test uses a POSIX `gh` executable fixture and PATH separator and fails before exercising the extension. This is separate from application runtime verification. An existing lease-race test also missed its fixed startup deadline in a concurrent run; the full driver suite passed when files ran serially (598 passed, two platform skips).
 
 ## Русский
 
@@ -135,3 +136,4 @@ Warm rows use five warm-ups and 30 measured calls per variant; cold rows use fiv
 - Наследование image input требует совпадающей конфигурации модели/провайдера; поддержка не включается всем моделям со словом DeepSeek в названии.
 - Широкий поиск по 20 000 файлов может быть частичным; для восстановления нужно сузить область или использовать grep.
 - Сравнения README — собственные замеры разработки, а не независимый рейтинг, расчёт стоимости или гарантия для других моделей. Автоматический learner и дополнительная постоянно загруженная модель не добавлены.
+- Общая проверка репозитория на этом Windows-хосте не полностью зелёная: существующий offline integration test примера PR Review использует POSIX-фикстуру `gh` и разделитель PATH и падает до проверки расширения. Это отдельное ограничение, не результат проверки приложения в работе. Также существующий тест гонки lease не уложился в фиксированное время старта при параллельном прогоне; весь драйвер прошёл при последовательном запуске файлов: 598 успешных тестов и два платформенных пропуска.
