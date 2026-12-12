@@ -50,6 +50,10 @@ pi-gui объединяет диалоги, код, тесты, изменени
 <details>
 <summary><strong>Посмотреть Review и встроенный терминал</strong></summary>
 
+### Проекты и диалоги рядом
+
+![Проекты и диалоги в боковой панели](./apps/website/public/media/threads.webp)
+
 ### Проверка изменений рядом с диалогом
 
 <picture>
@@ -62,6 +66,13 @@ pi-gui объединяет диалоги, код, тесты, изменени
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/terminal-dark.webp">
   <img src="./apps/website/public/media/terminal-light.webp" alt="Встроенный терминал рядом с диалогом агента" width="900">
+</picture>
+
+### Команды с клавиатуры
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/palette-dark.webp">
+  <img src="./apps/website/public/media/palette-light.webp" alt="Палитра команд с поиском действий приложения" width="900">
 </picture>
 
 Примеры интерфейса взяты из исходного проекта pi-gui.

@@ -50,6 +50,10 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 <details>
 <summary><strong>See the Review and terminal workbench</strong></summary>
 
+### Keep projects and threads close
+
+![Projects and threads in the sidebar](./apps/website/public/media/threads.webp)
+
 ### Review alongside the conversation
 
 <picture>
@@ -62,6 +66,13 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/terminal-dark.webp">
   <img src="./apps/website/public/media/terminal-light.webp" alt="Integrated terminal alongside an agent thread" width="900">
+</picture>
+
+### Reach commands from the keyboard
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/palette-dark.webp">
+  <img src="./apps/website/public/media/palette-light.webp" alt="Command palette with searchable application actions" width="900">
 </picture>
 
 These interface examples come from upstream pi-gui.
