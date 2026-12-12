@@ -1,223 +1,215 @@
+<div align="center">
+
 # pi-gui
 
-The desktop app for the [pi](https://github.com/earendil-works/pi) coding agent.
+**A local-first desktop coding agent, powered by Pi.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/minghinmatthewlam/pi-gui?include_prereleases&label=release)](https://github.com/minghinmatthewlam/pi-gui/releases)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey.svg)](#install)
+Work with your model. Inspect every tool call. Review changes in the same workspace.
 
-Run agents in parallel threads, each in its own git worktree if you want one. Review every
-change, run the tests in a real terminal, and ship without leaving the window. pi-gui is a
-desktop shell around [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent),
-not a separate agent: sessions, models, auth and tools all run through pi itself, so anything
-you set up with the pi CLI carries over.
+[English](./README.md) · [Русский](./README.ru.md)
 
-[![An agent in pi-gui fixing a bug, running the tests, then the change open in the review tab](./apps/website/public/media/hero.gif)](./apps/website/public/media/hero.mp4)
+[![Release](https://img.shields.io/github/v/release/DredusCLWN/pi-gui?style=flat-square&label=release)](https://github.com/DredusCLWN/pi-gui/releases)
+[![CI](https://github.com/DredusCLWN/pi-gui/actions/workflows/ci.yml/badge.svg)](https://github.com/DredusCLWN/pi-gui/actions/workflows/ci.yml)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#getting-started)
+[![MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 
-<sub>A real run: the agent fixes a bug, adds a test and runs it, then the change opens for review. ([Watch in full quality](./apps/website/public/media/hero.mp4))</sub>
+[Download](https://github.com/DredusCLWN/pi-gui/releases) · [Features](#features) · [Measurements](#benchmarks) · [Build from source](#from-source) · [Issues](https://github.com/DredusCLWN/pi-gui/issues)
 
-## Features
+</div>
 
-### Run agents side by side
+![An agent edits code, runs tests, and opens the diff for review](./apps/website/public/media/hero.gif)
 
-Every task gets its own thread. Start it in your checkout or in a fresh git worktree, then
-start the next one while it works. The sidebar shows what is running, what finished and what
-needs you; the Activity tray groups running and unread threads in one place. Pin threads,
-group them by time or workspace, and archive the ones you are done with.
+<sub>Desktop workflow demo inherited from upstream pi-gui. Appearance and available features vary by build. [Full-quality video](./apps/website/public/media/hero.mp4).</sub>
 
-<img src="./apps/website/public/media/threads.webp" alt="pi-gui running an agent thread while two other threads work in the sidebar" width="720">
+## Your coding workflow, in one window
 
-### Review every change before it lands
+pi-gui brings conversations, code, tests, diffs, files and terminals into one desktop workspace. Pi supplies the agent runtime and native session history; this fork adds workflows focused on local models, bounded tool output, verification and explicit permissions.
 
-The Review tab shows exactly what the agent touched. Compare uncommitted work, a branch
-against its base, or a single turn; stage, unstage or discard a file or a single hunk, and
-leave a comment on any line to send it to the agent.
+Use a local OpenAI-compatible backend or connect a supported cloud provider. Choose the model and thinking level per thread, work in your checkout or an optional Git worktree, and inspect what the agent actually did.
+
+<a id="features"></a>
+
+## What the agent can do
+
+| Work                                                                                                                               | Stay in control                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Read, search and edit code.** Project search, file tools and real shell commands.                                                | **Inspect the evidence.** Tool inputs and outputs, verification checklists and recovery hints for local-model workflows.  |
+| **Run tasks side by side.** Separate threads, optional worktrees and explicitly delegated child threads.                           | **Review the changes.** Compare working changes, branches or turns; stage hunks and send line comments back to the agent. |
+| **Work with images.** Attach screenshots to vision models; use an on-demand OCR/vision helper for text-only setups on Windows x64. | **Choose permissions.** Ask permission, workspace sandbox or explicit host access; stop a run from the UI.                |
+
+### Built for day-to-day work
+
+- **Native Pi history:** persistent sessions, fork, rewind and session-tree navigation.
+- **A complete workbench:** file tree and editor, terminal tabs, Review, localhost preview and extension views.
+- **A practical composer:** file mentions, image paste/drop, screenshot annotation, queued follow-ups and steering.
+- **Readable answers:** Markdown, syntax-highlighted code and mathematical formulas.
+- **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, skills and MCP tools.
+- **Background workflows:** scheduled tasks while the app is running, notifications and optional local activity history.
+- **Windows computer use:** approved window interaction, with visible controls and Stop/Escape revocation.
+
+<details>
+<summary><strong>See the Review and terminal workbench</strong></summary>
+
+### Review alongside the conversation
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/review-dark.webp">
-  <img src="./apps/website/public/media/review-light.webp" alt="The Review tab showing the diff an agent made to src/price.js" width="720">
+  <img src="./apps/website/public/media/review-light.webp" alt="Review panel with changed files and an inline diff" width="900">
 </picture>
 
-### Terminal and files in the same window
-
-The workbench beside the conversation holds a real terminal, a file explorer and editor,
-the review tab, a localhost preview with an element picker, your worktrees, and tabs from
-desktop extensions. Each task keeps its own layout.
+### Keep a real terminal next to the task
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/terminal-dark.webp">
-  <img src="./apps/website/public/media/terminal-light.webp" alt="The integrated terminal running the test suite next to the thread" width="720">
+  <img src="./apps/website/public/media/terminal-light.webp" alt="Integrated terminal alongside an agent thread" width="900">
 </picture>
 
-### Everything is a keystroke away
+These interface examples come from upstream pi-gui.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./apps/website/public/media/palette-dark.webp">
-  <img src="./apps/website/public/media/palette-light.webp" alt="The command palette listing recent chats and actions" width="720">
-</picture>
+</details>
 
-| Shortcut (use Ctrl on Linux and Windows)           | Does                                  |
-| -------------------------------------------------- | ------------------------------------- |
-| <kbd>⌘</kbd> <kbd>K</kbd>                          | Search chats, workspaces and actions  |
-| <kbd>⌘</kbd> <kbd>P</kbd>                          | Open any file in the current checkout |
-| <kbd>Ctrl</kbd> <kbd>Tab</kbd>                     | Switch between recent threads         |
-| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>9</kbd>          | Jump to a thread in the sidebar       |
-| <kbd>⌘</kbd> <kbd>J</kbd>                          | Toggle the terminal                   |
-| <kbd>⌘</kbd> <kbd>R</kbd>                          | Toggle the Review tab                 |
-| <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>B</kbd>             | Show or hide the workbench            |
-| <kbd>Enter</kbd> while a run is going              | Queue a follow-up                     |
-| <kbd>⌘</kbd> <kbd>Enter</kbd> while a run is going | Steer the current run                 |
+<a id="benchmarks"></a>
 
-### And the rest
+## Measurements, with the conditions attached
 
-- **Scheduled tasks.** Have pi rerun a prompt on a schedule, such as a weekly dependency
-  check, while the app is open.
-- **Skills and extensions.** Turn pi skills and extensions on and off, try them from the
-  composer, and give desktop extensions their own workbench tabs.
-- **Any provider.** Sign in with OAuth, paste an API key, or point at a custom endpoint.
-  Pick the model and thinking level per thread.
-- **Fork and rewind.** Fork a thread from any message into the same checkout or a new
-  worktree, and move around the session tree with `/tree`.
-- **Composer.** `@`-mention files, paste or drop images, or capture the screen, crop the
-  region, and draw over it with a colored pen; coordinate notes go to the agent.
-- **Workflow skills.** `/skill` turns the current thread into a reusable `SKILL.md` draft;
-  `/review` opens the Review tab.
-- **Pull requests.** Review → **PR…** fetches a GitHub PR diff with `GITHUB_TOKEN`/`GH_TOKEN`,
-  saves it under `.pi/pr-review`, and sends it for a local review; nothing is posted.
-- **Threads that run threads.** An agent can start, read and message other threads, which
-  show up in the sidebar like any other.
-- **Notifications.** Get told when a background thread finishes, fails or needs you.
-- **Localhost preview.** Open a local page in the workbench and pick an element to send its
-  selector and text to the agent.
-- **Activity history.** Opt-in local log of finished runs, kept for 14 days and clearable.
-- **Themes.** Light and dark, plus presets like Catppuccin, Tokyo Night, Nord, Dracula,
-  Gruvbox and GitHub.
+These are **self-reported local development measurements recorded on 2026-12-12**, not a benchmark of every model or a performance promise for released binaries. The tool tests and the client comparison are separate experiments.
 
-## Install
+### Tool performance
 
-pi-gui runs on Linux (x64) and Windows (x64).
+Lower is better. These rows compare measured revisions of pi-gui, not pi-gui against another client.
 
-Download the latest `.AppImage` or `.deb` (Linux), or `.exe` (Windows) from the
-[Releases page](https://github.com/minghinmatthewlam/pi-gui/releases).
+| Scenario                                  |      Before |       After | Reduction |
+| ----------------------------------------- | ----------: | ----------: | --------: |
+| Warm index refresh, 4,000 files — p50     |   805.30 ms |   322.52 ms |     60.0% |
+| Search with no matches, 4,000 files — p50 | 3,933.87 ms | 1,393.02 ms |     64.6% |
+| Cold index, Node — median                 | 2,751.65 ms | 1,257.26 ms |     54.3% |
+| Cold index, Electron — median             | 2,072.85 ms | 1,098.23 ms |     47.0% |
 
-- **Linux:** make the AppImage executable and run it, or install the `.deb`.
-- **Windows:** run the setup `.exe`, or use the portable `.exe`. Builds are not code-signed
-  yet, so SmartScreen may ask you to confirm.
+<details>
+<summary>Tool measurement method and limits</summary>
 
-Installed builds tell you when a new release is out and update from the Releases page.
+- Windows, Pi SDK 1.4.0; Node 24 CLI and Electron 37.10.3 / Node 22 host tests.
+- Warm rows: five warm-ups and 30 measured calls per variant, real registered tools and fixed path/line oracles.
+- Cold rows: five independent processes per variant. Node used 4,000 files; the Electron index microbenchmark used 3,999 files and no BrowserWindow. Separate real Electron UI checks covered search, responsiveness, Stop and the next call.
+- “Cold” means a new index. The operating-system cache was not cleared.
+- Cold-read comparisons start from an already optimized revision. The four percentages are not additive and do not share one baseline.
+- Large projects can return explicitly partial coverage. A five-second literal fallback does not guarantee a complete search of 20,000 files; narrowing the path or using grep may still be necessary.
 
-Building from source is for contributors; see [Development](#development).
+</details>
 
-## Quickstart
+### Same-model comparison: pi-gui and OpenCode
 
-1. Install pi-gui and open it.
-2. Open **Settings → Providers** and connect a model provider (OAuth or API key).
-3. Add a workspace: a local project folder.
-4. Click **New thread**, choose **Local** or **Worktree**, and send your first prompt.
+Historical **R9** development run: six coding tasks, two trials each, per client. Both used `qwen4-35b-a3b-ud-q6_k_xl` on the same Strata backend.
 
-pi-gui reads and writes pi's own session files and settings, so threads, credentials and
-skills are shared with the pi CLI.
+| Main-trial aggregate                                    |  pi-gui |  OpenCode |
+| ------------------------------------------------------- | ------: | --------: |
+| Registered tokens, including cached input and reasoning | 628,851 | 1,425,332 |
+| Total elapsed time, including failed trials             | 268.7 s | 1,007.6 s |
+| Runs accepted by the same strengthened checks           | 10 / 12 |    8 / 12 |
 
-### Project settings for local agent sessions
+In this particular run, pi-gui recorded **55.9% fewer tokens** and **73.3% less elapsed time**. Both clients had unsuccessful trials.
 
-Local agents are guided to share brief progress updates before tools and after meaningful findings
-or failures. Consecutive successful tool calls appear as expandable groups between messages; running
-tools, errors and tool images stay visible individually. Expand a group, then a tool to inspect its
-original input and output. Progress wording depends on the selected model.
+<details>
+<summary>Comparison method, tradeoffs and usage gaps</summary>
 
-Right-click a project header to pin, rename, open its folder, or delete the project and its chats.
-Deletion asks for confirmation and moves chat history to the system Recycle Bin; project files stay
-on disk. Running chats, queued messages and attached scheduled tasks must be cleared first.
+- Same model/backend and fixed task fixtures; temperature 0, top_p 1, reasoning effort high, max_tokens 8,192. Client context limit 131,072; server context 262,144, DFlash2/spec 6.
+- Tasks covered a discount bug, README/API consistency, a checkout race, path traversal, migration/backup and a false CSV bug. Clients retained their own prompts, tools and runtime policies.
+- Main aggregates above exclude the additional clarified and anonymous controls. Failed main trials are included; one OpenCode trial reached the 300-second external timeout.
+- Two OpenCode HTTP requests had no confirmed usage. Its token sum is the registered minimum; unknown usage was not replaced with zero. Cached input is counted once; output includes reasoning.
+- Relative to pi-gui's own R8, R9 used **23.7% more tokens** and **47.5% less time**. Lower token usage is not an automatic consequence of every improvement.
+- This small corpus is not an independent evaluation, a ranking of current client releases, a billing comparison or a guarantee for other tasks/quantizations. Code has changed since R9; a new full post-fix comparison has not been run.
+- Raw development artifacts remain local and are not bundled with these READMEs.
 
-- Put path-scoped Markdown rules in `.pi/rules/`. Give each rule YAML frontmatter such as `paths: ["src/**/*.rs"]`. Pi adds the matching rule when the agent works with that path through file tools, including calls made by Code Mode. Keep project-wide instructions in `AGENTS.md`.
-- Set `{"preloadPercent": 2}` in `.pi/tool-search.json` to expose deferred tools at the start of a local session when their estimated schemas fit within 2% of its context window. The default, `0`, keeps discovery on demand.
-- Set `{"mode": "auto"}` in `.pi/code-mode.json` to offer Code Mode for multi-file operations on local models. `"on"` offers it on every user turn and `"manual"` leaves activation to Pi's normal controls. Manual is the default.
+</details>
 
-## Architecture
+<a id="getting-started"></a>
 
-pi-gui is an Electron app with a tight main, preload and renderer boundary, on top of the pi
-runtime:
+## Get started
 
-- **Renderer** (`apps/desktop/src`): the React UI, including the timeline, composer,
-  workbench and settings. It talks to the main process only through a typed IPC surface.
-- **Preload** (`apps/desktop/electron/preload.ts`): the narrow bridge that exposes that IPC
-  surface. The renderer gets no broad Node access.
-- **Main** (`apps/desktop/electron`): windows, session supervision, worktrees, terminal PTYs,
-  scheduled tasks, notifications and persistence.
-- **`packages/pi-sdk-driver`**: a thin adapter over `@earendil-works/pi-coding-agent`. It stays
-  close to upstream pi and does not fork or reimplement runtime behavior.
-- **Session files are the source of truth.** pi stores each session as a JSONL transcript on
-  disk, and pi-gui reads those files rather than keeping its own copy.
+### Windows x64
 
-See [docs/architecture.md](docs/architecture.md) for ownership and boundaries.
+Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). Check the release notes for the features included in that build; this README also describes development-tree changes.
 
-## Development
+1. Start your chosen local model server, or prepare a supported provider connection.
+2. Open **Settings → Providers** and configure the endpoint or provider. For a local OpenAI-compatible server, use its actual base URL, such as `http://127.0.0.1:<port>/v1`.
+3. Add a project folder, create a thread and choose a model and permission mode.
+4. Describe the task, inspect its tool results and review the diff.
 
-Requires Node 22.19 or newer (CI runs Node 22) and [pnpm](https://pnpm.io) through `corepack`.
-`pnpm-lock.yaml` is the authoritative lockfile.
+Model downloads and server setup are separate from pi-gui. Model quality, image support and resource use depend on the selected backend. The optional image helper may download its pinned assets on first use and releases its own process after idle time.
 
-```bash
+Native sandbox, built-in computer use and the bundled OCR/vision helper described here target Windows. See the [desktop guide](./apps/desktop/README.md) for platform and packaging details.
+
+<a id="from-source"></a>
+
+### Build from source
+
+Requires **Node.js 22.19+** and the **pnpm version pinned in package.json**. With Corepack available, from PowerShell:
+
+```powershell
+git clone https://github.com/DredusCLWN/pi-gui.git
+cd pi-gui
 corepack enable
-pnpm install
+pnpm install --frozen-lockfile
+pnpm --filter @pi-gui/desktop run build
+.\start-pigui.bat
 ```
 
-Common commands, from the repo root:
+The Windows launcher defaults to local-only mode. To also expose nonlocal providers:
+
+```powershell
+.\start-pigui.bat --full
+```
+
+Provider availability and the thread's permission mode are separate settings. Rebuild after pulling source changes before using the launcher. For hot-reload development, use `pnpm dev`.
+
+## Permissions and data
+
+- **Ask permission:** confirm operations through the permission flow.
+- **Approve for me:** on Windows, run agent shell commands in the workspace sandbox; host escalation requires approval.
+- **Full access:** explicitly allow host execution with broader permissions.
+
+Session history uses Pi's native format. Project notes are references linked to evidence, not proof that their interpretation is correct. Removing a message from the active conversation is a logical history/context operation; it is not a promise of physical erasure from every saved file or branch.
+
+Local-only mode controls provider availability. Cloud requests go to the configured provider, and MCP/extension services follow their own configuration. Select access deliberately and review changes before applying them.
+
+## Shortcuts
+
+| Action                      | Windows / Linux                                                 |
+| --------------------------- | --------------------------------------------------------------- |
+| Command palette             | <kbd>Ctrl</kbd> + <kbd>K</kbd>                                  |
+| Open a file                 | <kbd>Ctrl</kbd> + <kbd>P</kbd>                                  |
+| Toggle terminal / Review    | <kbd>Ctrl</kbd> + <kbd>J</kbd> / <kbd>Ctrl</kbd> + <kbd>R</kbd> |
+| Switch recent threads       | <kbd>Ctrl</kbd> + <kbd>Tab</kbd>                                |
+| Queue / steer while running | <kbd>Enter</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd>           |
+
+On macOS, applicable application shortcuts use <kbd>⌘</kbd>. Platform-specific features vary.
+
+## For contributors
 
 ```bash
-pnpm dev            # run the desktop app with hot reload
-pnpm check          # CI baseline: format, lint, renderer boundaries, types, guard and driver tests
-pnpm build          # build the desktop app and the website
-pnpm typecheck      # type-check all workspaces
-pnpm lint           # correctness rules plus typed promise and unsafe-any checks
-pnpm format         # apply the shared formatter
-pnpm test           # each workspace's tests (desktop runs the core E2E lane)
-pnpm marketing:media  # re-record the README and website media from a real agent run
+pnpm dev                    # Desktop development
+pnpm lint                   # Repository lint
+pnpm typecheck              # Workspace type checks
+pnpm check                  # Shared baseline; does not launch Electron
+pnpm --filter @pi-gui/desktop run test:e2e:core
 ```
 
-`pnpm check` is the shared local and CI baseline. It does not launch Electron or replace the
-desktop, website-build and package CI jobs; see [docs/ci-baseline.md](docs/ci-baseline.md).
+Desktop changes also need the relevant real Electron checks. See [Contributing](./CONTRIBUTING.md), the [desktop guide](./apps/desktop/README.md) and [CI baseline](./docs/ci-baseline.md).
 
-Desktop end-to-end tests drive the real Electron app with Playwright, in lanes. `pnpm test`
-runs the `core` lane; to run everything:
+| Directory                     | Responsibility                                      |
+| ----------------------------- | --------------------------------------------------- |
+| `apps/desktop`                | Electron main, preload, React UI and desktop owners |
+| `packages/pi-sdk-driver`      | Pi integration and agent workflow extensions        |
+| `packages/session-driver`     | Portable runtime contracts                          |
+| `packages/catalogs`           | Workspace/session catalogs                          |
+| `packages/extension-ui`       | Desktop extension helpers                           |
+| `examples/desktop-extensions` | Example extensions                                  |
+| `docs`                        | Architecture, verification and design notes         |
 
-```bash
-pnpm --filter @pi-gui/desktop run test:e2e:all   # core + live + native
-```
+Read the [architecture guide](./docs/architecture.md) for ownership and runtime boundaries.
 
-See [`apps/desktop/README.md`](./apps/desktop/README.md) for the lanes, packaging on each
-platform, and how the product media is recorded.
+## Credits and license
 
-## Repository layout
+This fork is based on [Matthew Lam's pi-gui](https://github.com/minghinmatthewlam/pi-gui), built on the [Pi runtime](https://github.com/earendil-works/pi) and its SDK. The interface demo and screenshots above come from upstream.
 
-- `apps/desktop`: the Electron app (renderer, main and preload).
-- `apps/website`: [pi-gui.com](https://www.pi-gui.com).
-- `packages/pi-sdk-driver`: the adapter over `@earendil-works/pi-coding-agent`.
-- `packages/session-driver`: shared session driver types.
-- `packages/catalogs`: workspace and session catalog state.
-- `packages/extension-ui`: helpers for building desktop extension views.
-- `examples/desktop-extensions`: example extensions with their own workbench tabs.
-- `video`: the Remotion showcase video.
-- `docs`: architecture, CI and design notes.
-- `.agents/skills`: checked-in agent skills, including desktop verification.
-
-## Contributing
-
-Contributions are welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup, verification
-expectations and the desktop test lanes. Desktop changes should be verified on the real
-Electron app, not only by unit tests.
-
-## Computer use
-
-Native computer use is built into pi-gui on Windows, including the capture overlay,
-confirmation flow and text-model image analysis. Other platforms can use the standalone
-[`computer-use-mcp`](https://github.com/minghinmatthewlam/computer-use-mcp) server through
-MCP instead.
-
-## Acknowledgements
-
-Built on [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)
-and the [pi](https://github.com/earendil-works/pi) runtime and ecosystem.
-
-## License
-
-[MIT](./LICENSE) © Matthew Lam
+[MIT](./LICENSE) · Original copyright © 2026 Matthew Lam. The existing license and attribution are preserved.
