@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { mkdir, mkdtemp, writeFile, readFile, link, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { windowsSandboxOperations } from "../dist/windows-sandbox.js";
 
 const exec = promisify(execFile);
-const storage = resolve(".artifacts/tool-performance-2026-12-12/sandbox-fixtures");
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const storage = resolve(repoRoot, ".artifacts/tool-performance-2026-12-12/sandbox-fixtures");
 // Compile this checkout's helper into retained test storage; clean CI need not have desktop build output.
 let native = "";
 if (process.platform === "win32") {
@@ -23,7 +25,7 @@ if (process.platform === "win32") {
       "/platform:x64",
       "/r:System.Web.Extensions.dll",
       `/out:${native}`,
-      resolve("apps/desktop/sandbox/windows/PiSandbox.cs"),
+      resolve(repoRoot, "apps/desktop/sandbox/windows/PiSandbox.cs"),
     ],
     { windowsHide: true },
   );
@@ -233,7 +235,10 @@ await test(
   { skip: process.platform !== "win32" },
   async () => {
     const { parent, root } = await fixture("entry-limit-");
-    const original = await readFile(resolve("apps/desktop/sandbox/windows/PiSandbox.cs"), "utf8");
+    const original = await readFile(
+      resolve(repoRoot, "apps/desktop/sandbox/windows/PiSandbox.cs"),
+      "utf8",
+    );
     const marker = "if (++entries > 200000)";
     assert.equal(
       original.split(marker).length,
