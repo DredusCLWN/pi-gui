@@ -32,6 +32,7 @@ export interface ScriptedOpenAiServer {
 export async function startScriptedOpenAiServer(
   reply: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>,
   lmStudioModels?: readonly string[],
+  modelCatalog: readonly Readonly<Record<string, unknown>>[] = [],
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
@@ -43,7 +44,7 @@ export async function startScriptedOpenAiServer(
     }
     if (request.method === "GET" && request.url === "/v1/models") {
       response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify({ data: [] }));
+      response.end(JSON.stringify({ data: modelCatalog }));
       return;
     }
     if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
