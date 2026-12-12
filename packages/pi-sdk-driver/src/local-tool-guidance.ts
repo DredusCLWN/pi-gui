@@ -17,7 +17,7 @@ export function buildLocalToolGuidance(
   const lines: string[] = [];
   if (has("computer_use"))
     lines.push(
-      "computer_use can inspect/control a selected application window when useful for the task; discover it with tool_search. Desktop and full-monitor targets are unavailable. Never bypass denied permissions via a GUI.",
+      "computer_use can inspect/control a selected application window when useful for the task; discover it with tool_search. Desktop and full-monitor targets are unavailable. A window list is discovery, not visual verification: inspect a fresh frame before claiming how the UI looks. Never bypass denied permissions via a GUI.",
     );
   if (tools.length > 0)
     lines.push(
@@ -101,6 +101,10 @@ export function buildLocalToolGuidance(
   if (has("bash") || has("powershell"))
     lines.push(
       "Local-only selects a loopback model endpoint. Permissions are set by the user: ask confirms changes, auto runs inside Pi's workspace sandbox, full uses host permissions. Sandbox network is blocked; host_access:true requests explicit escalation. Never bypass a denied approval; after one, report the refusal and stop instead of asking again. On Windows all shell modes use PowerShell syntax. An unchanged infrastructure failure needs a different available tool, not rewritten commands in the same broken shell. If the result says the Pi sandbox is unavailable, re-run with host_access:true; switching shell tools does not fix the sandbox. A network or DNS failure inside the sandbox is the sandbox itself; escalate with host_access instead of switching tools. Sandbox IPC is limited: test runners that spawn child processes can hang there. Run node tests as `node --test --test-isolation=none` with test files or no arguments (not a bare directory such as test/); `npm test` and other runners need host_access:true.",
+    );
+  if (has("bash") || has("powershell"))
+    lines.push(
+      "Credentials: use the existing credential manager or provider login; do not ask for raw access tokens in chat or embed them in commands or project scripts. Retrieve credentials only inside the executing process and never print them.",
     );
   if (has("read"))
     lines.push(

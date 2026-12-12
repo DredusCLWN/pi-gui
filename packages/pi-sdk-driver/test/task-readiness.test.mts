@@ -9,6 +9,53 @@ const request = {
 };
 const criteria = [{ id: "build", check: "The project builds", status: "pending" }];
 
+await test("window discovery and release cannot verify a rendered runtime UI", () => {
+  for (const action of ["list", "release"]) {
+    const entries = [
+      request,
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "windows",
+              name: "computer_use",
+              arguments: { action, query: "OwnZapret" },
+            },
+          ],
+        },
+      },
+      {
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolName: "computer_use",
+          toolCallId: "windows",
+          isError: false,
+          content: [{ type: "text", text: '[{"title":"OwnZapret"}]' }],
+        },
+      },
+    ];
+    assert.throws(
+      () =>
+        updateTaskReadiness(entries, {
+          criteria: [
+            {
+              id: "ui",
+              check: "runtime OwnZapret UI layout works",
+              status: "verified",
+              reason: "The OwnZapret window was found",
+              evidence: "windows",
+            },
+          ],
+        }),
+      /window discovery|observation|runtime|verification/i,
+    );
+  }
+});
+
 await test("pending acceptance criteria can be refined but verified ones cannot", () => {
   const state = updateTaskReadiness([request], {
     criteria: [

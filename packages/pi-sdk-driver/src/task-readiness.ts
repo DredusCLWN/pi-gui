@@ -198,11 +198,13 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const evidenceTexts = new Map<string, string>();
   const projectFiles = new Map<string, string[]>();
   const latestGuiChecks = new Map<string, number>();
+  const guiDiscoveryCalls = new Set<string>();
   const results = new Map<
     string,
     {
       index: number;
       success: boolean;
+      discoveryOnly: boolean;
       verified: boolean;
       check?: string;
       toolName?: string;
@@ -216,6 +218,8 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const call = object(value);
         if (call?.type !== "toolCall" || typeof call.id !== "string") continue;
         const args = object(call.arguments);
+        if (call.name === "computer_use" && ["list", "release"].includes(String(args?.action)))
+          guiDiscoveryCalls.add(call.id);
         const command = args?.command;
         if (["bash", "powershell"].includes(String(call.name)) && typeof command === "string") {
           calls.set(call.id, command);
@@ -283,6 +287,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       results.set(message.toolCallId, {
         index,
         success: message.isError === false,
+        discoveryOnly: guiDiscoveryCalls.has(message.toolCallId),
         toolName: String(message.toolName ?? ""),
         text,
         ...(typeof object(object(message.details)?.verification)?.check === "string"
@@ -299,6 +304,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       .filter(
         ([id, result]) =>
           result.success &&
+          !result.discoveryOnly &&
           result.index > lastEdit &&
           (result.verified || isVerificationCommand(calls.get(id) ?? "")),
       )
@@ -321,6 +327,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       if (
         row.status === "verified" &&
         (!result?.success ||
+          result.discoveryOnly ||
           result.index <= lastEdit ||
           (result.check?.startsWith("GUI ") &&
             (latestGuiChecks.get(result.check) ?? 0) > result.index) ||
@@ -397,6 +404,10 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         if (!result.success)
           throw new Error(
             `Criterion "${row.id}": evidence call ${row.evidence} failed; verified requires a successful check. Fix the failure and rerun the check.${evidenceHint}`,
+          );
+        if (result.discoveryOnly)
+          throw new Error(
+            `Criterion "${row.id}": window discovery or releasing input is not runtime verification. Observe the actual window or run a matching GUI check and cite that call.`,
           );
         if (
           !result.verified &&
