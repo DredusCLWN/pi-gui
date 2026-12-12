@@ -60,6 +60,7 @@ Warm rows use five warm-ups and 30 measured calls per variant; cold rows use fiv
 - Updated agent/desktop verification guidance, live fixtures and storage helpers; isolated test processes and retained evidence remain separate from user history.
 - Fixed the remaining 11 lint errors without weakening lint rules, and aligned existing formatting with pinned Prettier.
 - Synchronized product versions to 1.1.0.
+- Updated installation-copy checks for this fork's bilingual Windows download instructions. Packaged dependency verification now honors explicit workspace security pins, with regression checks rejecting unrelated or unexpected version drift.
 
 ### Compatibility and limits
 
@@ -128,6 +129,7 @@ Warm rows use five warm-ups and 30 measured calls per variant; cold rows use fiv
 - Обновлены инструкции проверок агента/десктопа, live-фикстуры и storage helpers; изолированные тестовые процессы и доказательства отделены от пользовательской истории.
 - Исправлены оставшиеся 11 lint-ошибок без ослабления правил; существующие файлы приведены к закреплённому Prettier.
 - Версии продукта синхронизированы на 1.1.0.
+- Проверка инструкций установки обновлена для двух README и Windows-загрузок форка. Проверка зависимостей пакета теперь учитывает явные security pins workspace; регрессионные тесты сохраняют отказ для посторонних и неожиданных версий.
 
 ### Совместимость и ограничения
 

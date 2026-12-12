@@ -7,6 +7,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
+import { parse as parseYaml } from "yaml";
+import { packagedDependencyRange } from "./packaged-dependency-version.mjs";
 
 const requiredPackages = [
   // Keep packaging-sensitive runtime transitive deps explicit; electron-builder
@@ -87,6 +89,9 @@ const requiredPackages = [
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopDir = path.resolve(scriptDir, "..");
+const workspaceOverrides =
+  parseYaml(readFileSync(path.resolve(desktopDir, "../../pnpm-workspace.yaml"), "utf8"))
+    .overrides ?? {};
 const packagePlatform = (process.env.PI_APP_PACKAGE_PLATFORM ?? process.platform)
   .trim()
   .toLowerCase();
@@ -266,9 +271,14 @@ function verifyPiDependencyVersions(extractedDir) {
       const actualVersion = dependencyFile
         ? JSON.parse(readFileSync(dependencyFile, "utf8")).version
         : undefined;
-      if (!actualVersion || !semver.satisfies(actualVersion, requiredVersion)) {
+      const effectiveRange = packagedDependencyRange(
+        dependency,
+        requiredVersion,
+        workspaceOverrides,
+      );
+      if (!actualVersion || !semver.satisfies(actualVersion, effectiveRange)) {
         mismatches.push(
-          `${path.relative(extractedDir, packageFile)} (${manifest.version}) requires ${dependency}@${requiredVersion}; packaged resolution is ${actualVersion ?? "missing"}`,
+          `${path.relative(extractedDir, packageFile)} (${manifest.version}) requires ${dependency}@${effectiveRange}; packaged resolution is ${actualVersion ?? "missing"}`,
         );
       }
       if (dependencyFile) pending.push(dependencyFile);
