@@ -1,4 +1,5 @@
 import { RESPONSE_TIMING_ENTRY } from "./transcript-identity.js";
+import { deletedMessageIds } from "./message-deletion.js";
 import { accumulateResponseUsage, type AssistantResponseDetails } from "@pi-gui/session-driver";
 import { basename } from "node:path";
 import {
@@ -548,6 +549,7 @@ function displaySourcesFromSession(
   sessionManager: Pick<SessionManager, "buildContextEntries">,
 ): DisplaySource[] {
   const entries = sessionManager.buildContextEntries();
+  const deleted = deletedMessageIds(entries);
   const firstChunkByMessage = new Map<string, number>();
   for (const entry of entries) {
     if (entry.type !== "custom" || entry.customType !== RESPONSE_TIMING_ENTRY) continue;
@@ -563,6 +565,7 @@ function displaySourcesFromSession(
     }
   }
   return entries.flatMap((entry, index): DisplaySource[] => {
+    if (deleted.has(entry.id)) return [];
     if (isExtensionCardEntry(entry)) {
       return [{ kind: "card", item: transcriptItemFromCardEntry(entry) }];
     }

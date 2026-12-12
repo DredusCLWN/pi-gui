@@ -1,6 +1,20 @@
 /** Commands whose exit status is a verification result, not a source change. */
 export const CHECK_COMMAND =
-  /^(?:cargo\s+(?:check|test|build|clippy|fmt\s+--check)|(?:npm|pnpm|yarn|bun)(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|go\s+(?:test|build|vet)\b|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|(?:npx\s+)?tsc\s+(?:-p\s+\S+\s+)?--noEmit\b|(?:npx\s+)?eslint\b|(?:npx\s+)?prettier\s+--check\b|mypy\b|ruff\s+check\b|swift\s+test\b|flutter\s+test\b|deno\s+(?:test|check)\b|gradle\w*\s+(?:test|check)\b|mvn\w*\s+(?:test|verify)\b|git\s+diff\s+--check)\b/i;
+  /^(?:cargo\s+(?:check|test|build|clippy|fmt\s+--check)|node(?:\.exe)?\s+--test\b|(?:npm|pnpm|yarn|bun)(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|go\s+(?:test|build|vet)\b|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|(?:npx\s+)?tsc\s+(?:-p\s+\S+\s+)?--noEmit\b|(?:npx\s+)?eslint\b|(?:npx\s+)?prettier\s+--check\b|mypy\b|ruff\s+check\b|swift\s+test\b|flutter\s+test\b|deno\s+(?:test|check)\b|gradle\w*\s+(?:test|check)\b|mvn\w*\s+(?:test|verify)\b|git\s+diff\s+--check)\b/i;
+
+/**
+ * Tests stop earlier than other commands: a hung test must leave budget to fix what it
+ * found (R8 T12: one unbounded request in a red test used the whole default deadline).
+ */
+export const TEST_COMMAND_TIMEOUT_SECONDS = 120;
+
+const TEST_RUNNER_START =
+  /^(?:node(?:\.exe)?\s+--test\b|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?test[\w:-]*\b|(?:cargo|go|dotnet)\s+test\b|pytest\b)/i;
+
+/** True when any segment of a compound command starts a test runner. */
+export function runsTestCommand(command: string): boolean {
+  return command.split(/[;&|\r\n]+/).some((part) => TEST_RUNNER_START.test(part.trim()));
+}
 
 /**
  * A formatter or linter run that rewrites files is a source change, not evidence that the tree

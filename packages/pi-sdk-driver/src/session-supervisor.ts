@@ -20,6 +20,7 @@ import { unparsedToolCallExtension } from "./unparsed-tool-call.js";
 import { contextDiagnosticsExtension } from "./context-diagnostics.js";
 import { strataRecoveryExtension } from "./local-autonomy.js";
 import { visionHelperExtension } from "./vision-helper.js";
+import { deleteSavedMessage } from "./message-deletion.js";
 import { defaultVisionAnalyzer } from "./vision-helper-backend.js";
 import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
 import { projectPointersExtension } from "./project-pointers.js";
@@ -1974,6 +1975,18 @@ export class SessionSupervisor {
       });
     record.reloadInFlight = reload;
     return reload;
+  }
+
+  async deleteMessage(sessionRef: SessionRef, messageId: string): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    if (isRecordBusy(record) || record.reloadInFlight)
+      throw new Error("Wait for the current run to finish before deleting a message.");
+    const session = this.requireSession(record);
+    deleteSavedMessage(session.sessionManager, messageId);
+    session.refreshContext();
+    record.updatedAt = nowIso();
+    record.transcriptDiskMtimeMs = await this.statMtimeMs(record.sessionFile);
+    await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
   }
 
   async getSessionTree(sessionRef: SessionRef): Promise<SessionTreeSnapshot> {

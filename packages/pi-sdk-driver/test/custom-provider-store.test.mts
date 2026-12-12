@@ -9,11 +9,56 @@ import { PI_GUI_CUSTOM_PROVIDER_MARKER } from "../dist/custom-provider-types.js"
 import { type CatalogLookup, CustomProviderStore } from "../dist/custom-provider-store.js";
 import { createRuntimeDependencies } from "../dist/runtime-deps.js";
 
+type SavedModels = { providers: Record<string, { models: { id: string; input?: string[] }[] }> };
+
 const endpoint = {
   providerId: "local-endpoint",
   baseUrl: "http://localhost:8080/v1",
   models: [{ id: "test-model" }],
 };
+
+await test("OpenCode Flash endpoint aliases retain native image input through save and backfill", async () => {
+  for (const baseUrl of ["https://opencode.ai/inference/go/v1", "https://opencode.ai/zen/v1"]) {
+    const deps = createRuntimeDependencies({
+      agentDir: await mkdtemp(join(tmpdir(), "pi-opencode-vision-")),
+    });
+    await deps.customProviderStore.set({
+      providerId: "friends-opencode",
+      baseUrl,
+      models: [{ id: "deepseek-v4.1-flash" }],
+    });
+    const data = JSON.parse(await readFile(deps.modelsJsonPath, "utf8")) as SavedModels;
+    assert.deepEqual(data.providers["friends-opencode"].models[0].input, ["text", "image"]);
+    delete data.providers["friends-opencode"].models[0].input;
+    await writeFile(deps.modelsJsonPath, JSON.stringify(data));
+    await deps.customProviderStore.backfillCatalogModels();
+    const restored = JSON.parse(await readFile(deps.modelsJsonPath, "utf8")) as SavedModels;
+    assert.deepEqual(restored.providers["friends-opencode"].models[0].input, ["text", "image"]);
+  }
+});
+
+await test("catalog image input preserves an explicitly text-only endpoint override", async () => {
+  await withStore(
+    async (store, path) => {
+      await writeFile(
+        path,
+        JSON.stringify({
+          providers: {
+            "local-endpoint": {
+              baseUrl: endpoint.baseUrl,
+              [PI_GUI_CUSTOM_PROVIDER_MARKER]: true,
+              models: [{ id: "test-model", input: ["text"] }],
+            },
+          },
+        }),
+      );
+      await store.backfillCatalogModels();
+      const data = JSON.parse(await readFile(path, "utf8")) as SavedModels;
+      assert.deepEqual(data.providers["local-endpoint"].models[0].input, ["text"]);
+    },
+    () => ({ input: ["text", "image"] }),
+  );
+});
 
 await test("Strata vision discovery fills missing capabilities without overwriting explicit model settings", async () => {
   await withStore(async (store, path) => {

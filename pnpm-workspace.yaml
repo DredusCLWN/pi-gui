@@ -17,9 +17,12 @@ onlyBuiltDependencies:
 # 26.16.1 regresses hoisted runtime dependency packaging; keep 26.8.1 until
 # a newer release passes packaged-runtime-deps and the packaged Electron smoke.
 patchedDependencies:
+  "@earendil-works/pi-coding-agent@1.4.0": patches/@earendil-works__pi-coding-agent@1.4.0.patch
   app-builder-lib@26.8.1: patches/app-builder-lib@26.8.1.patch
 
 overrides:
+  # Math rendering uses the patched KaTeX across remark/rehype's older ranges.
+  katex: 0.19.1
   # Patch-level security backports only: same major version, no API change.
   # Major bumps (undici 8, glob 14, zod 4, ip-address 10, basic-ftp 6) stay out
   # until the packages that pin them are upgraded deliberately.

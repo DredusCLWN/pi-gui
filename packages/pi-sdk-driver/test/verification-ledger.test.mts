@@ -79,6 +79,19 @@ await test("a final report that admits the failure needs no nudge", async () => 
   assert.equal(h.settle(), undefined);
 });
 
+await test("a final report that names a pre-existing baseline needs no nudge", async () => {
+  const h = await setup(
+    assistantText("Тест cart — pre-existing baseline, не связан с задачей и не исправлялся."),
+  );
+  h.result({
+    toolName: "bash",
+    input: { command: "npm test" },
+    isError: true,
+    content: [],
+  });
+  assert.equal(h.settle(), undefined);
+});
+
 await test("a successful rerun clears the failure", async () => {
   const h = await setup(assistantText("Test run complete."));
   h.result(failedPlaywright);

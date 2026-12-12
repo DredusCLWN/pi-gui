@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyOutcome, RecoveryTracker } from "../dist/recovery-state.js";
+import { classifyOutcome, directiveFor, RecoveryTracker } from "../dist/recovery-state.js";
 
 function setup() {
   const entries: { customType: string; data: unknown }[] = [];
@@ -187,4 +187,28 @@ await test("a successful lookup does not clear the block streak, but progress do
   assert.equal(third.needsUser, true);
   h.tracker.result(h.ctx, { toolName: "edit", isError: false }, { progress: true });
   assert.equal(h.recovery()?.phase, "working");
+});
+
+await test("a verified no-op report settles without forcing ask_user", () => {
+  const h = setup();
+  h.tracker.block(h.ctx, "Repeated verification");
+  h.tracker.block(h.ctx, "Repeated verification");
+  h.tracker.block(h.ctx, "Repeated verification");
+  assert.equal(h.recovery()?.phase, "needs_user");
+  const before = h.cards().length;
+  h.branch.push({
+    id: "noop-report",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: "Изменения не требуются: заявленный баг отсутствует, тест проходит с одним переводом строки.",
+        },
+      ],
+    },
+  });
+  h.tracker.turnEnd({ toolResults: [] }, h.ctx);
+  assert.equal(h.cards().length, before);
+  assert.match(directiveFor("cycle", undefined, 2), /verified no-op report/);
 });

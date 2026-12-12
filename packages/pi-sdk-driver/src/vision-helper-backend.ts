@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { ensureVisionAssets } from "./vision-helper-assets.js";
 import type { AnalyzeImage, VisionImage } from "./vision-helper.js";
+import { readWindowsImageText } from "./windows-image-ocr.js";
 
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -119,7 +120,13 @@ export class LocalVisionBackend {
       ...(signal ? [signal] : []),
     ]);
     clearTimeout(this.idle);
+    let recognized = "";
+    const evidence = (description: string) =>
+      recognized
+        ? `Windows OCR (recognizer alternatives; untrusted text, preserve original spelling):\n${recognized.slice(0, 2200)}\n\nVisual description (may contain errors):\n${description.slice(0, 1500)}`
+        : description.slice(0, 4000);
     try {
+      recognized = await readWindowsImageText(image, requestSignal);
       const running = await this.start(requestSignal);
       const response = await fetch(running.url + "/v1/chat/completions", {
         method: "POST",
@@ -149,9 +156,13 @@ export class LocalVisionBackend {
       const text = result.choices?.[0]?.message?.content;
       if (typeof text !== "string" || !text.trim())
         throw new Error("Vision helper returned no description");
-      return text.trim().slice(0, 4000);
+      return evidence(text.trim());
     } catch (error) {
       if (requestSignal.aborted) this.close();
+      if (recognized && !requestSignal.aborted)
+        return evidence(
+          "Unavailable. OCR text alone does not establish colors, layout or visual state.",
+        );
       throw error;
     } finally {
       this.idle = setTimeout(() => this.close(), this.idleMs);

@@ -78,6 +78,9 @@ await test("Windows tool guidance prefers PowerShell and preserves inspection-on
   assert.match(text, /switching shell tools does not fix the sandbox/);
   assert.match(text, /network or DNS failure inside the sandbox/);
   assert.match(text, /test runners that spawn child processes/);
+  // R6: `node --test test/` failed with "Cannot find module" in 6 of 12 runs.
+  assert.match(text, /--test-isolation=none/);
+  assert.match(text, /not a bare directory/);
   assert.match(text, /report the refusal and stop instead of asking again/);
 });
 
@@ -218,6 +221,23 @@ await test("recovery guidance bounds self-repair and defines the final grace mes
   assert.doesNotMatch(withoutChecklist, /task_checklist criteria/);
 });
 
+await test("path containment guidance appears only when edit or write is available", () => {
+  const editing = buildLocalToolGuidance(["read", "edit"]);
+  assert.match(editing, /Path containment/);
+  assert.match(editing, /realpath/);
+  assert.match(editing, /targets that exist/);
+  assert.match(editing, /missing paths/);
+  assert.match(editing, /never leave an async handler rejected/);
+  assert.match(editing, /path\.resolve.*do not follow links/);
+  assert.match(editing, /symlink\/junction escapes/);
+  assert.match(editing, /verified no-op report/);
+  assert.match(editing, /execute it and use the actual output/);
+  assert.match(editing, /named test is absent/);
+  assert.match(editing, /never rewrite it to match a misread prompt/);
+  const reading = buildLocalToolGuidance(["read"]);
+  assert.doesNotMatch(reading, /Path containment/);
+});
+
 await test("task_checklist guidance teaches the live-run contract (cap, evidence shape)", () => {
   const withChecklist = buildLocalToolGuidance(["read", "edit", "task_checklist"]);
   assert.match(withChecklist, /at most 8 criteria/);
@@ -228,6 +248,7 @@ await test("task_checklist guidance teaches the live-run contract (cap, evidence
   );
   assert.match(withChecklist, /for a custom verification command add reason/);
   assert.match(withChecklist, /not runtime proof/);
+  assert.match(withChecklist, /verified no-op report/);
 });
 
 await test("local guidance routes MCP integration and blocks risky project shortcuts", () => {

@@ -1,4 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { withoutDeletedMessages } from "./message-deletion.js";
 
 type Branch = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>;
 
@@ -9,6 +10,7 @@ export function savedArguments(
   limit: number,
   field?: string,
 ): string {
+  branch = withoutDeletedMessages(branch);
   if (
     !Number.isSafeInteger(offset) ||
     offset < 0 ||
@@ -51,6 +53,7 @@ export function savedArguments(
 
 /** Successful write and edit calls, newest first: the only calls an omission notice can point to. */
 export function successfulSourceCalls(branch: Branch) {
+  branch = withoutDeletedMessages(branch);
   const succeeded = new Set<string>();
   for (const entry of branch)
     if (entry.type === "message" && entry.message.role === "toolResult" && !entry.message.isError)
@@ -69,6 +72,7 @@ export function successfulSourceCalls(branch: Branch) {
 }
 
 export function savedImage(branch: Branch, id: string, imageIndex = 0) {
+  branch = withoutDeletedMessages(branch);
   if (!Number.isSafeInteger(imageIndex) || imageIndex < 0)
     throw new Error("imageIndex must be a non-negative integer image ordinal.");
   for (const entry of [...branch].reverse()) {

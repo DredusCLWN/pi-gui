@@ -424,6 +424,7 @@ export interface SessionDriver {
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void>;
   reloadSession(sessionRef: SessionRef): Promise<void>;
   getSessionTree(sessionRef: SessionRef): Promise<SessionTreeSnapshot>;
+  deleteMessage(sessionRef: SessionRef, messageId: string): Promise<void>;
   navigateSessionTree(
     sessionRef: SessionRef,
     targetId: string,

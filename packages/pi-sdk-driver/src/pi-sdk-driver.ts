@@ -146,6 +146,10 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.getSessionTree(sessionRef);
   }
 
+  deleteMessage(sessionRef: SessionRef, messageId: string): Promise<void> {
+    return this.supervisor.deleteMessage(sessionRef, messageId);
+  }
+
   navigateSessionTree(
     sessionRef: SessionRef,
     targetId: string,

@@ -8,6 +8,22 @@ export function isLocalOnly(): boolean {
   return process.env.PI_GUI_LOCAL_ONLY === "1";
 }
 
+/** Benchmark-only hardening: non-test shell commands run in the workspace sandbox. */
+export function benchmarkIsolationEnabled(): boolean {
+  return process.env.PI_GUI_BENCH_ISOLATED === "1";
+}
+
+const TEST_RUNNER_COMMAND =
+  /\b(?:node\s+--test|(?:pnpm|npm|yarn|bun)\b[^\n;&|]*\btest\b|playwright\s+test\b|vitest\b|jest\b|cargo\s+test\b|dotnet\s+test\b|go\s+test\b|pytest\b)/i;
+
+const SAFE_TEST_EXIT =
+  /;\s*(?:exit\s+\$LASTEXITCODE|if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{\s*exit\s+1\s*\})\s*$/i;
+
+/** Detects a test runner even when it is combined with other statements or named in a comment. */
+export function hasTestRunnerCommand(command: string): boolean {
+  return TEST_RUNNER_COMMAND.test(command);
+}
+
 export function isLoopbackModel(model: { readonly baseUrl: string }): boolean {
   try {
     const url = new URL(model.baseUrl);
@@ -82,21 +98,105 @@ export function localResourceOptions(): Partial<ResourceOptions> {
   };
 }
 
-/** A pipe after a test runner hides its exit code: the pipeline itself succeeds. */
+/** Strip comments and quoted text so their contents cannot look like executable proof. */
+function stripPowerShellNoise(command: string): string {
+  return command
+    .replace(/'(?:''|[^'])*'/g, "''")
+    .replace(/"(?:`"|""|[^"])*"/g, '""')
+    .replace(/<#[\s\S]*?#>/g, " ")
+    .replace(/#[^\r\n]*/g, " ");
+}
+
+/**
+ * The one runner the workspace sandbox can host: a standalone `node --test`. Runner text
+ * inside a comment or a string is not a runner, and an explicit process isolation would
+ * bring back the child processes whose IPC hangs in AppContainer.
+ */
+export function isSandboxedNodeTest(command: string): boolean {
+  const code = stripPowerShellNoise(command).trim().replace(SAFE_TEST_EXIT, "").trimEnd();
+  if (/[;\r\n|]|&&|\|\||\.\./.test(code)) return false;
+  if (/\$env:|%USERPROFILE%|%TEMP%|%TMP%/i.test(code)) return false;
+  if (/--test-isolation(?:\s+|=)\s*process\b/i.test(code)) return false;
+  return /^node(?:\.exe)?\s+--test\b/i.test(code);
+}
+
+/** The sandbox runs node tests in one process; the flag is added only when absent. */
+export function inProcessNodeTest(command: string): string {
+  return /--test-isolation(?:\s+|=)\s*none\b/i.test(command)
+    ? command
+    : command.replace(/^(\s*node(?:\.exe)?\s+--test)\b/i, "$1 --test-isolation=none");
+}
+
+const PIPED_TEST_RUNNER =
+  "(?:node\\s+--test|(?:pnpm|npm|yarn|bun)\\s+(?:run\\s+)?test|playwright\\s+test|vitest|jest)";
+
+/** Only the canonical fail-accumulating loop is accepted; text `exit` is not proof. */
+function isSafePipedTestLoop(command: string): boolean {
+  const code = stripPowerShellNoise(command);
+  if ((code.match(/\bexit\b/gi)?.length ?? 0) !== 1) return false;
+  if ((code.match(/\$fail\s*\+\+/gi)?.length ?? 0) !== 1) return false;
+  // A reset of the exit status or the counter after the test is the same false green.
+  if ((code.match(/\$fail\s*=/gi)?.length ?? 0) !== 1) return false;
+  if (/\$LASTEXITCODE\s*=/i.test(code)) return false;
+  if (/\$[a-z]+:LASTEXITCODE\s*=/i.test(code)) return false;
+  if (/\$fail\s*(?:--|-=|-)/.test(code)) return false;
+  if (/\$[a-z]+:fail\s*=/i.test(code)) return false;
+  if (/\b(?:Set-Variable|Remove-Variable)\b[^\n;]*\b(?:fail|LASTEXITCODE)\b/i.test(code))
+    return false;
+  const loop = new RegExp(
+    `^\\s*\\$fail\\s*=\\s*0\\s*;([\\s\\S]*?)\\|\\s*(?:ForEach-Object|%)\\s*\\{([\\s\\S]*)\\}\\s*;\\s*(?:if\\s*\\(\\s*\\$fail\\s*\\)\\s*\\{\\s*exit\\s+1\\s*\\}|exit\\s+\\$fail)\\s*$`,
+    "i",
+  ).exec(code);
+  if (!loop) return false;
+  const prefix = loop[1] ?? "";
+  const body = loop[2] ?? "";
+  // A dead wrapper around the whole pipeline is not a safe aggregation.
+  if (/[{}]/.test(prefix) || /\bif\s*\(/i.test(prefix)) return false;
+  // The body is exactly one runner plus one reachable failure increment: no extra
+  // blocks or conditionals that could make the increment unreachable or inverted.
+  if ((body.match(/\{/g)?.length ?? 0) !== 1) return false;
+  if ((body.match(/\}/g)?.length ?? 0) !== 1) return false;
+  if ((body.match(/\bif\s*\(/gi)?.length ?? 0) !== 1) return false;
+  const increment = /if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{\s*\$fail\s*\+\+\s*\}/i.exec(body);
+  if (!increment) return false;
+  const runners = [...body.matchAll(new RegExp(PIPED_TEST_RUNNER, "gi"))];
+  if (runners.length !== 1) return false;
+  const runnerIndex = runners[0]?.index ?? -1;
+  if (runnerIndex < 0 || runnerIndex >= increment.index) return false;
+  // Nothing may run between the test and the increment: a native command, pipe or
+  // second statement could replace $LASTEXITCODE before the failure is counted.
+  const runnerEnd = runnerIndex + (runners[0]?.[0].length ?? 0);
+  const tail = body.slice(runnerEnd, increment.index);
+  if ((tail.match(/;/g)?.length ?? 0) > 1 || /\||&&|\|\|/.test(tail)) return false;
+  return true;
+}
+
+/** A test runner whose output is piped downstream loses its exit code. */
+const TEST_RUNNER_PATTERN =
+  /\b(?:playwright\s+test|vitest|jest|node\s+--test)\b|\b(?:pnpm|npm|yarn|bun)\b[^\n;&]*\btest\b/gi;
+
 function masksTestExit(command: string): boolean {
-  if (!/\|/.test(command)) return false;
-  return (
-    /\b(?:playwright\s+test|vitest|jest|node\s+--test)\b|\b(?:pnpm|npm|yarn|bun)\b[^\n;&]*\btest\b/i.test(
-      command,
-    )
-  );
+  for (const match of command.matchAll(TEST_RUNNER_PATTERN)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    // A pipe after the runner in the same statement makes the pipeline status win.
+    const tail = command.slice(end);
+    const boundary = tail.search(/[;\r\n]/);
+    const sameStatement = boundary < 0 ? tail : tail.slice(0, boundary);
+    if (sameStatement.includes("|")) return true;
+
+    // A runner inside a piped ForEach-Object loop is safe only for the canonical
+    // fail-accumulating shape; arbitrary `exit` text is not evidence it runs.
+    const prefix = command.slice(0, start);
+    const insidePipedLoop = /\|\s*(?:ForEach-Object|%)\s*\{[^}]*$/i.test(prefix);
+    if (insidePipedLoop && !isSafePipedTestLoop(command)) return true;
+  }
+  return false;
 }
 
 function isBuildCommand(command: string): boolean {
-  return (
-    /\b(?:pnpm|npm|yarn|bun)\b[^\n;&|]*\bbuild\b|\btsc\b|\bcargo\s+build\b|\bdotnet\s+build\b/i.test(
-      command,
-    )
+  return /\b(?:pnpm|npm|yarn|bun)\b[^\n;&|]*\bbuild\b|\btsc\b|\bcargo\s+build\b|\bdotnet\s+build\b/i.test(
+    command,
   );
 }
 
@@ -120,219 +220,227 @@ function shellIntents(command: string): string[] {
   return intents;
 }
 
+/** Failing checks allowed per turn before an edit; a passing check starts a fresh budget. */
+const VERIFICATION_LIMIT = 3;
+
 export function createLocalToolGuards(recovery: RecoveryTracker): ExtensionFactory {
   return (pi) => {
     recovery.attach(pi);
     const calls = new Map<string, number>();
     const intents = new Map<string, number>();
     let stalledResults = 0;
-  const seenResults = new Set<string>();
-  const failures = new Map<string, { count: number; infrastructure: boolean; tool: string }>();
-  // R10 live finding: 160 successful read-only calls in one turn (unique
-  // commands, windows of the same file) dither without tripping the stall or
-  // identical-call guards. Count consecutive successful read results whose
-  // content is contained in the already-seen output history — re-reading what
-  // this turn has already delivered — while genuinely new content resets it.
-  const READ_FAMILY = new Set([
-    "bash",
-    "powershell",
-    "read",
-    "grep",
-    "find",
-    "ls",
-    "project_pointers",
-  ]);
-  let repeatedReads = 0;
-  let readHistory = "";
-  pi.on("before_agent_start", () => {
-    calls.clear();
-    intents.clear();
-    stalledResults = 0;
-    repeatedReads = 0;
-    readHistory = "";
-    seenResults.clear();
-    failures.clear();
-  });
-  pi.on("tool_result", (event, ctx) => {
-    let syntax: string | undefined;
-    if (!event.isError) {
-      for (const [key, failure] of failures)
-        if (
-          failure.tool === event.toolName ||
-          (["write", "edit"].includes(event.toolName) && !failure.infrastructure)
-        )
-          failures.delete(key);
-    } else if (["bash", "powershell", "project_verify"].includes(event.toolName)) {
-      const text = event.content
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("\n")
-        .slice(0, 4000);
-      // A path/read success is not evidence that a failed shell backend recovered.
-      const clean = text.replace(/[\x00-\x1f]/g, "");
-      const infrastructure =
-        /wsl\.exe|no installed distributions|sandbox (?:is unavailable|could not start)|spawn .*ENOENT/i.test(
-          clean,
-        );
-      const kind = shellFailureClass(clean, infrastructure);
-      syntax = kind;
-      const key = `${event.toolName}:${
-        kind === "distinct" ? createHash("sha256").update(text).digest("hex") : kind
-      }`;
-      const prior = failures.get(key);
-      failures.set(key, { count: (prior?.count ?? 0) + 1, infrastructure, tool: event.toolName });
-      if (failures.size > 128) failures.delete(failures.keys().next().value!);
-    }
-    const input = event.input as { command?: unknown } | undefined;
-    const command = typeof input?.command === "string" ? String(input.command) : "";
-    const build =
-      !event.isError &&
-      ["bash", "powershell"].includes(event.toolName) &&
-      isBuildCommand(command);
-    const verificationRan =
-      !event.isError &&
-      ["bash", "powershell"].includes(event.toolName) &&
-      runsVerificationCommand(command);
-    // A successful build or check is progress; only repeated failing checks spend
-    // the verification retry budget.
-    if (build || verificationRan) intents.delete("verification run");
-    if (["edit", "write"].includes(event.toolName) && !event.isError) {
+    const seenResults = new Set<string>();
+    const failures = new Map<string, { count: number; infrastructure: boolean; tool: string }>();
+    // R10 live finding: 160 successful read-only calls in one turn (unique
+    // commands, windows of the same file) dither without tripping the stall or
+    // identical-call guards. Count consecutive successful read results whose
+    // content is contained in the already-seen output history — re-reading what
+    // this turn has already delivered — while genuinely new content resets it.
+    const READ_FAMILY = new Set([
+      "bash",
+      "powershell",
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "project_pointers",
+    ]);
+    let repeatedReads = 0;
+    let readHistory = "";
+    pi.on("before_agent_start", () => {
       calls.clear();
       intents.clear();
-    }
-    const details = event.details as
-      { piGuiWorkspace?: { changed?: boolean; fingerprint?: string } } | undefined;
-    const state = details?.piGuiWorkspace;
-    const confirmedChange = toolConfirmedSourceChange(event.details);
-    const progress =
-      !event.isError &&
-      (["edit", "write"].includes(event.toolName) || confirmedChange || build);
-    recovery.result(ctx as never, event, { progress, ...(syntax ? { syntax } : {}) });
-    // Mutations start a fresh content history; successful read-family results
-    // either repeat known content (dither) or extend the history (research).
-    if (confirmedChange || (["edit", "write"].includes(event.toolName) && !event.isError)) {
+      stalledResults = 0;
       repeatedReads = 0;
       readHistory = "";
-    } else if (!event.isError && READ_FAMILY.has(event.toolName)) {
-      const text = event.content
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("\n")
-        .replace(/\s+/g, " ")
-        .trim();
-      if (text.length >= 40) {
-        if (readHistory.includes(text)) repeatedReads += 1;
-        else {
-          repeatedReads = 0;
-          readHistory = `${readHistory}\n${text}`.slice(-16000);
+      seenResults.clear();
+      failures.clear();
+    });
+    pi.on("tool_result", (event, ctx) => {
+      let syntax: string | undefined;
+      if (!event.isError) {
+        for (const [key, failure] of failures)
+          if (
+            failure.tool === event.toolName ||
+            (["write", "edit"].includes(event.toolName) && !failure.infrastructure)
+          )
+            failures.delete(key);
+      } else if (["bash", "powershell", "project_verify"].includes(event.toolName)) {
+        const text = event.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n")
+          .slice(0, 4000);
+        // A path/read success is not evidence that a failed shell backend recovered.
+        const clean = text.replace(/[\x00-\x1f]/g, "");
+        const infrastructure =
+          /wsl\.exe|no installed distributions|sandbox (?:is unavailable|could not start)|spawn .*ENOENT/i.test(
+            clean,
+          );
+        const kind = shellFailureClass(clean, infrastructure);
+        syntax = kind;
+        const key = `${event.toolName}:${
+          kind === "distinct" ? createHash("sha256").update(text).digest("hex") : kind
+        }`;
+        const prior = failures.get(key);
+        failures.set(key, { count: (prior?.count ?? 0) + 1, infrastructure, tool: event.toolName });
+        if (failures.size > 128) failures.delete(failures.keys().next().value!);
+      }
+      const input = event.input as { command?: unknown } | undefined;
+      const command = typeof input?.command === "string" ? String(input.command) : "";
+      const build =
+        !event.isError &&
+        ["bash", "powershell"].includes(event.toolName) &&
+        isBuildCommand(command);
+      const verificationRan =
+        !event.isError &&
+        ["bash", "powershell"].includes(event.toolName) &&
+        runsVerificationCommand(command);
+      // A successful build or check is progress; only repeated failing checks spend
+      // the verification retry budget.
+      if (build || verificationRan) intents.delete("verification run");
+      if (["edit", "write"].includes(event.toolName) && !event.isError) {
+        calls.clear();
+        intents.clear();
+      }
+      const details = event.details as
+        { piGuiWorkspace?: { changed?: boolean; fingerprint?: string } } | undefined;
+      const state = details?.piGuiWorkspace;
+      const confirmedChange = toolConfirmedSourceChange(event.details);
+      const progress =
+        !event.isError && (["edit", "write"].includes(event.toolName) || confirmedChange || build);
+      recovery.result(ctx as never, event, { progress, ...(syntax ? { syntax } : {}) });
+      // Mutations start a fresh content history; successful read-family results
+      // either repeat known content (dither) or extend the history (research).
+      if (confirmedChange || (["edit", "write"].includes(event.toolName) && !event.isError)) {
+        repeatedReads = 0;
+        readHistory = "";
+      } else if (!event.isError && READ_FAMILY.has(event.toolName)) {
+        const text = event.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (text.length >= 40) {
+          if (readHistory.includes(text)) repeatedReads += 1;
+          else {
+            repeatedReads = 0;
+            readHistory = `${readHistory}\n${text}`.slice(-16000);
+          }
         }
       }
-    }
-    const signature =
-      confirmedChange && state?.fingerprint
-        ? `source:${state.fingerprint}`
-        : createHash("sha256")
-            .update(
-              `${event.toolName}:${event.isError}:${JSON.stringify(event.content ?? []).slice(0, 4000)}`,
-            )
-            .digest("hex");
-    if (event.isError || seenResults.has(signature)) stalledResults++;
-    else {
-      stalledResults = 0;
-      seenResults.add(signature);
-    }
-    if (seenResults.size > 128) seenResults.delete(seenResults.values().next().value!);
-  });
-  pi.on("tool_call", (event, ctx) => {
-    // Every guard returns through deny(): one counter, one threshold, one terminate.
-    // The turn continues after a block so the model can try a different action.
-    const deny = (reason: string) => {
-      const verdict = recovery.block(
-        ctx,
-        reason,
-        typeof event.toolCallId === "string" ? event.toolCallId : undefined,
-      );
-      const terminate = verdict.terminate;
-      const text =
-        verdict.needsUser && !terminate
-          ? `${reason} Recovery budget exhausted: call ask_user with the blocker and 2-3 concrete options; the same action stays blocked.`
-          : reason;
-      if (terminate && verdict.counted)
-        ctx.ui?.notify(
-          "Recovery budget exhausted. Report the blocker instead of retrying; the next message should be a decision.",
-          "warning",
-        );
-      return {
-        block: true,
-        ...(terminate ? { terminate: true } : {}),
-        reason: terminate
-          ? `${text} Recovery stopped after repeated blocked actions: state what you learned and wait for the user's decision.`
-          : text,
-      };
-    };
-    if (
-      [...failures.values()].some(
-        (failure) => failure.tool === event.toolName && failure.count >= 3,
-      )
-    )
-      return deny(
-        "The same tool failure occurred three times. This tool is blocked for this run; changing command text does not repair its backend. Use another available tool or report the blocker.",
-      );
-    if (stalledResults >= 20)
-      return deny(
-        "No observable progress across 20 results. Report current evidence and list the unfinished task criteria explicitly, then wait for the user to continue.",
-      );
-    if (repeatedReads >= 25)
-      return deny(
-        "Many consecutive reads re-delivered already seen content without progress. State what is done, list the unfinished task criteria explicitly, and wait for the user to continue.",
-      );
-    // Stash/test cycles: the model can alternate two successful commands (stash push/pop,
-    // rerun the same failing spec) while every individual call looks new. Cap the intent,
-    // not the exact text, and reset it only after a real edit.
-    if (event.toolName === "bash" || event.toolName === "powershell") {
-      const command =
-        typeof (event.input as { command?: unknown }).command === "string"
-          ? String((event.input as { command: string }).command)
-          : "";
-      if (masksTestExit(command))
-        return deny(
-          "A pipe after a test command hides its exit code: the pipeline reports success even when the spec fails. Rerun the same test without `|` (the shell tool already caps output; use transcript_output for the full log), then fix the failure or report it as pre-existing.",
-        );
-      for (const intent of shellIntents(command)) {
-        const count = (intents.get(intent) ?? 0) + 1;
-        intents.set(intent, count);
-        const limit = intent === "git stash push" ? 2 : 3;
-        if (count <= limit) continue;
-        return deny(
-          intent === "git stash push"
-            ? `Creating stashes has been used ${count} times this turn without a successful code change. Stop stashing: pop the existing stash if you need those files, read the test failure, then fix the code or report it as pre-existing. A successful edit resets this limit.`
-            : `This verification was run ${count} times this turn without a successful code change. Use the last failure output: fix the code or report the blocker instead of rerunning it unchanged. A successful edit resets this limit.`,
-        );
+      const signature =
+        confirmedChange && state?.fingerprint
+          ? `source:${state.fingerprint}`
+          : createHash("sha256")
+              .update(
+                `${event.toolName}:${event.isError}:${JSON.stringify(event.content ?? []).slice(0, 4000)}`,
+              )
+              .digest("hex");
+      if (event.isError || seenResults.has(signature)) stalledResults++;
+      else {
+        stalledResults = 0;
+        seenResults.add(signature);
       }
-    }
-    // Writes and patches may deliberately be retried after an intervening change.
-    if (
-      ![
-        "bash",
-        "powershell",
-        "read",
-        "grep",
-        "find",
-        "ls",
-        "project_pointers",
-        "project_verify",
-      ].includes(event.toolName)
-    )
-      return;
-    const key = JSON.stringify([event.toolName, event.input]);
-    const count = (calls.get(key) ?? 0) + 1;
-    calls.set(key, count);
-    if (calls.size > 128) calls.delete(calls.keys().next().value!);
-    if (count > 3)
-      return deny(
-        "Identical tool call already attempted three times this turn. Use its previous result or try a different approach.",
-      );
-  });
+      if (seenResults.size > 128) seenResults.delete(seenResults.values().next().value!);
+    });
+    pi.on("tool_call", (event, ctx) => {
+      // Every guard returns through deny(): one counter, one threshold, one terminate.
+      // The turn continues after a block so the model can try a different action.
+      const deny = (reason: string) => {
+        const verdict = recovery.block(
+          ctx,
+          reason,
+          typeof event.toolCallId === "string" ? event.toolCallId : undefined,
+        );
+        const terminate = verdict.terminate;
+        const text =
+          verdict.needsUser && !terminate
+            ? `${reason} Recovery budget exhausted: if evidence already proves the requested behavior is correct, deliver a verified no-op report with that evidence; otherwise call ask_user with the blocker and 2-3 concrete options; the same action stays blocked.`
+            : reason;
+        if (terminate && verdict.counted)
+          ctx.ui?.notify(
+            "Recovery budget exhausted. Report the blocker instead of retrying; the next message should be a decision.",
+            "warning",
+          );
+        return {
+          block: true,
+          ...(terminate ? { terminate: true } : {}),
+          reason: terminate
+            ? `${text} Recovery stopped after repeated blocked actions: state what you learned and wait for the user's decision.`
+            : text,
+        };
+      };
+      if (
+        [...failures.values()].some(
+          (failure) => failure.tool === event.toolName && failure.count >= 3,
+        )
+      )
+        return deny(
+          "The same tool failure occurred three times. This tool is blocked for this run; changing command text does not repair its backend. Use another available tool or report the blocker.",
+        );
+      if (stalledResults >= 20)
+        return deny(
+          "No observable progress across 20 results. Report current evidence and list the unfinished task criteria explicitly, then wait for the user to continue.",
+        );
+      if (repeatedReads >= 25)
+        return deny(
+          "Many consecutive reads re-delivered already seen content without progress. State what is done, list the unfinished task criteria explicitly, and wait for the user to continue.",
+        );
+      // Stash/test cycles: the model can alternate two successful commands (stash push/pop,
+      // rerun the same failing spec) while every individual call looks new. Cap the intent,
+      // not the exact text, and reset it only after a real edit.
+      if (event.toolName === "bash" || event.toolName === "powershell") {
+        const command =
+          typeof (event.input as { command?: unknown }).command === "string"
+            ? String((event.input as { command: string }).command)
+            : "";
+        if (masksTestExit(command)) {
+          // The advice must not point at a rerun the verification limit would then block.
+          const rerun =
+            (intents.get("verification run") ?? 0) < VERIFICATION_LIMIT
+              ? "Rerun the same test without `|` (the shell tool already caps output; use transcript_output for the full log), then fix the failure or report it as pre-existing."
+              : "Do not rerun: this turn's verification budget is spent. Use the last recorded test output (transcript_output has the full log), then fix the failure or report it as pre-existing.";
+          return deny(
+            `A pipe after a test command hides its exit code: the pipeline reports success even when the spec fails. ${rerun}`,
+          );
+        }
+        for (const intent of shellIntents(command)) {
+          const count = (intents.get(intent) ?? 0) + 1;
+          intents.set(intent, count);
+          const limit = intent === "git stash push" ? 2 : VERIFICATION_LIMIT;
+          if (count <= limit) continue;
+          return deny(
+            intent === "git stash push"
+              ? `Creating stashes has been used ${count} times this turn without a successful code change. Stop stashing: pop the existing stash if you need those files, read the test failure, then fix the code or report it as pre-existing. A successful edit resets this limit.`
+              : `This verification was run ${count} times this turn without a successful code change. Use the last failure output: fix the code or report the blocker instead of rerunning it unchanged. A successful edit resets this limit.`,
+          );
+        }
+      }
+      // Writes and patches may deliberately be retried after an intervening change.
+      if (
+        ![
+          "bash",
+          "powershell",
+          "read",
+          "grep",
+          "find",
+          "ls",
+          "project_pointers",
+          "project_verify",
+        ].includes(event.toolName)
+      )
+        return;
+      const key = JSON.stringify([event.toolName, event.input]);
+      const count = (calls.get(key) ?? 0) + 1;
+      calls.set(key, count);
+      if (calls.size > 128) calls.delete(calls.keys().next().value!);
+      if (count > 3)
+        return deny(
+          "Identical tool call already attempted three times this turn. Use its previous result or try a different approach.",
+        );
+    });
   };
 }
 

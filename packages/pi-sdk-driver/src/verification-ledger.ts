@@ -95,10 +95,19 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
     if (!event.context.canContinue) return;
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
     const text = lastAssistantText(ctx.sessionManager.getBranch());
-    const admittedFailure = /fail|failed|ошиб|провал|упал|не прошл/i.test(text);
-    const mentioned = [...failed.keys()].every((key) =>
-      reportTokens(key).some((token) => text.toLowerCase().includes(token.toLowerCase())),
-    );
+    const admittedFailure =
+      /fail|failed|ошиб|провал|упал|не прошл|pre-existing|preexisting|baseline|предсуществ|до (?:моих )?правок|before (?:my|the) change/i.test(
+        text,
+      );
+    const mentioned = [...failed.keys()].every((key) => {
+      const tokens = reportTokens(key);
+      // A generic check such as `npm test` has no distinctive token to look for;
+      // the admitted-failure sentence is then the only acknowledgement required.
+      return (
+        tokens.length === 0 ||
+        tokens.some((token) => text.toLowerCase().includes(token.toLowerCase()))
+      );
+    });
     if (admittedFailure && mentioned) return;
     nudges += 1;
     const labels = [...failed.values()].slice(0, 3);

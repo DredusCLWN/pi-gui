@@ -2,6 +2,7 @@ import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding
 import { readSavedShellOutput } from "./saved-shell-output.js";
 import { messageText } from "./session-supervisor-utils.js";
 import { savedArguments, savedImage } from "./transcript-assets.js";
+import { withoutDeletedMessages } from "./message-deletion.js";
 
 type Branch = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>;
 const MAX_CHARS = 1000;
@@ -156,6 +157,7 @@ export const transcriptOutputTool: ToolDefinition = {
     },
   },
   async execute(_callId, params, _signal, _onUpdate, ctx) {
+    const branch = withoutDeletedMessages(ctx.sessionManager.getBranch());
     const {
       id,
       query,
@@ -189,7 +191,7 @@ export const transcriptOutputTool: ToolDefinition = {
           throw new Error(
             "The current model does not support image input. Select a vision-capable model.",
           );
-        const image = savedImage(ctx.sessionManager.getBranch(), id, imageIndex);
+        const image = savedImage(branch, id, imageIndex);
         return {
           content: [
             {
@@ -207,7 +209,7 @@ export const transcriptOutputTool: ToolDefinition = {
           {
             type: "text",
             text: savedArguments(
-              ctx.sessionManager.getBranch(),
+              branch,
               id,
               offset ?? -1,
               limit ?? (format === "detailed" ? MAX_CHARS : DEFAULT_CHARS),
@@ -220,7 +222,6 @@ export const transcriptOutputTool: ToolDefinition = {
     }
     if (field !== undefined || imageIndex !== undefined)
       throw new Error("field and imageIndex require an asset source.");
-    const branch = ctx.sessionManager.getBranch();
     const selected =
       id === undefined
         ? undefined
@@ -245,7 +246,7 @@ export const transcriptOutputTool: ToolDefinition = {
           text:
             query !== undefined
               ? searchTranscript(
-                  ctx.sessionManager.getBranch(),
+                  branch,
                   query,
                   offset,
                   limit ?? (format === "detailed" ? 10 : 3),
@@ -253,7 +254,7 @@ export const transcriptOutputTool: ToolDefinition = {
                   fullText,
                 )
               : savedToolOutput(
-                  ctx.sessionManager.getBranch(),
+                  branch,
                   id ?? "",
                   offset ?? 0,
                   limit ?? (format === "detailed" ? MAX_CHARS : DEFAULT_CHARS),

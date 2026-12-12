@@ -1,9 +1,10 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { resolve } from "node:path";
 import { repairJsonStringFields } from "./argument-repair.js";
 import { isLoopbackModel } from "./local-only.js";
 import { installTurnReference } from "./turn-reference.js";
 import { toolMayChangeSource } from "./tool-result-freshness.js";
-import { checkCommand, isVerificationCommand } from "./verification-command.js";
+import { checkCommand, isVerificationCommand, runsTestCommand } from "./verification-command.js";
 
 type Status = "pending" | "verified" | "blocked" | "not_applicable";
 interface Criterion {
@@ -490,6 +491,154 @@ export function clampChecklistText(args: unknown): unknown {
   return clamped;
 }
 
+const DOCUMENTATION_FILE = /\.(?:md|mdx|markdown|rst|adoc)$/i;
+const CODE_SPAN = /```[\s\S]*?```|`[^`\n]+`/g;
+const EXAMPLE_CALL = /[A-Za-z_$][\w$.]*\s*\([^`\n]*\)/;
+const STATED_RESULT = /\breturns?\b|\bверн\w*|→|=>|\/\/\s*[\w"'[{]|[±]?\d\s*%/i;
+
+/** A documentation edit whose example states what the code returns. */
+export function documentsStatedResult(path: string, text: string): boolean {
+  if (!DOCUMENTATION_FILE.test(path)) return false;
+  return (
+    [...text.matchAll(CODE_SPAN)].some((span) => EXAMPLE_CALL.test(span[0])) &&
+    STATED_RESULT.test(text)
+  );
+}
+
+const REQUEST_INPUT =
+  /\bsearchParams\b|\.(?:query|params|pathname)\b|\breq(?:uest)?\.(?:url|path)\b/i;
+const PATH_DERIVATION = /\b(?:join|resolve|relative|normalize)\s*\(/;
+/**
+ * A request about which files may be read or where they live. Only such a request opens
+ * the path review; an unrelated edit in the same file keeps its scope. Deliberately
+ * generous: a miss would skip a review, a false match only keeps it.
+ */
+const PATH_REQUEST =
+  /\b(?:files?|paths?|folders?|director(?:y|ies)|resources?|traversal|symlinks?|junctions?|realpath|404|500|download|upload|outside|escape|containment|missing|not found|security|vulnerab\w*)\b|\.\.[\\/]|etc\/passwd|[a-z]:\\|[а-яё]*(?:файл|пут|папк|каталог|директор|ресурс|траверс|ссылк|симлинк|джанкшн|корн|вложен|отсутств|несуществ|не найден|за пределам|наруж|безопас|уязвим|защищ|защит)/i;
+const FILE_READ = /\b(?:readFile|readFileSync|createReadStream|sendFile)\s*\(/g;
+const TEST_FILE =
+  /(?:^|[\\/])(?:tests?|__tests__|spec)[\\/]|[\\/]test_[^\\/]*$|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
+export interface RequestPathGaps {
+  /** No realpath: a junction or symlink leaves the lexical containment. */
+  readonly links: boolean;
+  /** A read outside every `try` block and without `.catch`: a missing file rejects unhandled. */
+  readonly missing: boolean;
+}
+
+/** A read is guarded while the last `try {` before it is still open, or it chains `.catch(`. */
+function unguardedRead(text: string, at: number): boolean {
+  const before = text.slice(0, at);
+  const tries = [...before.matchAll(/\btry\s*\{/g)];
+  const catches = [...before.matchAll(/\bcatch\s*[\({]/g)];
+  const inTry = tries.length > 0 && (tries.at(-1)?.index ?? -1) > (catches.at(-1)?.index ?? -1);
+  const end = text.indexOf(";", at);
+  const statement = text.slice(at, end === -1 ? at + 160 : end);
+  return !inTry && !/\.catch\s*\(/.test(statement);
+}
+
+/** What an edit that reads a request-supplied path leaves open; undefined when unrelated. */
+export function requestPathGaps(text: string): RequestPathGaps | undefined {
+  if (!REQUEST_INPUT.test(text) || !PATH_DERIVATION.test(text)) return undefined;
+  const reads = [...text.matchAll(FILE_READ)];
+  if (!reads.length) return undefined;
+  return {
+    links: !/realpath/i.test(text),
+    missing: reads.some((read) => unguardedRead(text, read.index ?? 0)),
+  };
+}
+
+const LINK_GAP =
+  "`resolve`/`join`/`relative` do not follow links: `realpath` the root and every existing target before the containment check, or a junction or symlink escapes it.";
+const MISSING_GAP =
+  "A failed read (missing file) rejects an async handler and can crash the server: catch it and answer with an error status.";
+const PATH_CASES =
+  "Cover `..`, absolute and missing paths, and an external link/junction in regression tests. Use test-owned temporary fixtures within scope unless project fixtures were requested; set exact UTF-8 bytes and explicit newline in the test.";
+const requestPathAdvice = (gaps: RequestPathGaps, cases: boolean) =>
+  [gaps.links ? LINK_GAP : "", gaps.missing ? MISSING_GAP : "", cases ? PATH_CASES : ""]
+    .filter(Boolean)
+    .join(" ");
+
+const NETWORK_WAIT = /\bfetch\s*\(|\bhttps?\.(?:request|get)\s*\(/;
+const BOUNDED_WAIT = /AbortSignal|AbortController|\bsignal\s*:|\btimeout\s*:/i;
+
+/** A test that waits on the network with nothing to end the wait hangs the whole run. */
+export function hasUnboundedTestWait(text: string): boolean {
+  return NETWORK_WAIT.test(text) && !BOUNDED_WAIT.test(text);
+}
+
+const BACKUP = /\.bak\b|\bbackup\b/i;
+const LOADER =
+  /^export\s+(?:async\s+)?function\s+(?:load|read|open)\w*\s*\([^\n]*\)\s*\{([\s\S]*?)^\}/m;
+const BACKUP_RECOVERY =
+  /(?:readFile|readFileSync|existsSync|stat|statSync|access)\w*\s*\([^)\n]*(?:\.bak|backup)|\brestore\w*\(|\brecover\w*\(/i;
+
+/** A loader written beside a backup it never reads; false when unrelated or already recovering. */
+export function backupRecoveryGap(text: string): boolean {
+  if (!BACKUP.test(text)) return false;
+  const body = LOADER.exec(text)?.[1];
+  return body !== undefined && !BACKUP_RECOVERY.test(body);
+}
+
+/** How the documentation of this request relates to a failure seen after editing it. */
+type DocumentationReview = "none" | "edited" | "failed" | "revised" | "addressed";
+
+/** Literal claim tracking, not a proof that a revised statement matches execution. */
+function documentationClaims(text: string): Set<string> {
+  const claims = new Set<string>();
+  const patterns = [
+    ["percent", /(-?\d+(?:[.,]\d+)?)\s*(?:%|percent\b|процент(?:ов|а)?\b)/gi],
+    ["result", /(?:returns?|gives?|→|=>|\/\/)\s*[`*_]*(-?\d+(?:[.,]\d+)?)/gi],
+  ] as const;
+  for (const [kind, pattern] of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[1];
+      if (value === undefined) continue;
+      claims.add(`${kind}:${Number(value.replace(",", "."))}`);
+      if (claims.size >= 32) return claims;
+    }
+  }
+  return claims;
+}
+
+const DOCUMENTED_DEFECT =
+  /\b(?:known|existing)\s+(?:defect|bug)\b|\b(?:twice|doubled)\b|(?:известн|существующ)[а-яё]*\s+(?:дефект|баг|ошиб)[а-яё]*|дважды|удво/i;
+
+/** A later edit only answers the review when it changes the outstanding claims. */
+function nextDocumentationReview(
+  current: DocumentationReview,
+  states: boolean,
+  retainedClaims: boolean,
+): DocumentationReview {
+  if (retainedClaims && (current === "edited" || current === "failed")) return current;
+  if (current === "failed") return "addressed";
+  if (current === "edited") return "revised";
+  return states && current === "none" ? "edited" : current;
+}
+
+/** The text an edit or write just produced; other tools return nothing to review. */
+function editedText(event: {
+  toolName: string;
+  input?: unknown;
+}): { path: string; text: string; replacedText?: string } | undefined {
+  const input = event.input as { path?: unknown; content?: unknown; edits?: unknown } | undefined;
+  const path = typeof input?.path === "string" ? input.path : "";
+  if (event.toolName === "write" && typeof input?.content === "string")
+    return { path, text: input.content };
+  if (event.toolName !== "edit" || !Array.isArray(input?.edits)) return undefined;
+  return {
+    path,
+    text: input.edits
+      .map((edit) => (edit as { newText?: unknown } | null)?.newText)
+      .filter((part): part is string => typeof part === "string")
+      .join("\n"),
+    replacedText: input.edits
+      .map((edit) => (edit as { oldText?: unknown } | null)?.oldText)
+      .filter((part): part is string => typeof part === "string")
+      .join("\n"),
+  };
+}
+
 export const taskReadinessExtension: ExtensionFactory = (pi) => {
   const setReference = installTurnReference(pi);
   const show = (state: Readiness) => {
@@ -509,7 +658,46 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
       actions: [],
     });
   };
+  // On-demand review of what an edit just introduced. A hint costs tokens only when its
+  // pattern is written (R7: a README kept "10%" after a test showed 80; a file server read
+  // request paths without realpath and with an uncaught read. R8: a red test awaited an
+  // unbounded request; a loader never read its backup). A note the model never addresses
+  // is raised once more before the run settles.
+  let documentationReviewForLastUser: DocumentationReview = "none";
+  let documentationReviewPath: string | undefined;
+  let documentationClaimsForLastUser = new Set<string>();
+  let documentationHintForLastUser = false;
+  let networkWaitHintForLastUser = false;
+  // A handler reviewed this turn answers every request, so its tests cannot hang on one.
+  let requestPathCleanForLastUser = false;
+  let backupHintForLastUser = false;
+  let pathReviewForLastUser: { path: string; gaps: RequestPathGaps } | undefined;
+  let reviewNudgedForLastUser = false;
+  // Reviewed until a user request says otherwise: a run an extension starts has no prompt.
+  let pathRequestForLastUser = true;
+  const reviewNudge = () => {
+    const review = pathReviewForLastUser;
+    if (review)
+      return `${review.path} was not revised after its review note. ${requestPathAdvice(review.gaps, false)}`;
+    if (documentationReviewForLastUser === "failed")
+      return "Documentation edited this turn retains an unverified result or percent claim after a failed check: make each claim equal the value the code returns now, or name the defect. Another edit alone is not verification.";
+    return undefined;
+  };
   pi.on("before_agent_start", (event, ctx) => {
+    // A gate continues the same user request; it must not replenish its own budget.
+    if (event.messageType !== "custom") {
+      documentationReviewForLastUser = "none";
+      documentationReviewPath = undefined;
+      documentationClaimsForLastUser = new Set();
+      documentationHintForLastUser = false;
+      networkWaitHintForLastUser = false;
+      requestPathCleanForLastUser = false;
+      backupHintForLastUser = false;
+      pathReviewForLastUser = undefined;
+      reviewNudgedForLastUser = false;
+    }
+    // The request decides once; a later run it continues keeps that intent.
+    if (event.messageType === "user") pathRequestForLastUser = PATH_REQUEST.test(event.prompt);
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
     let checkpoint = "";
     try {
@@ -638,6 +826,30 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
           taskActiveForLastUser = true;
       }
     }
+    // Pi reports canContinue=false whenever the assistant owns the last message, which is
+    // every completed run; a settle message is a valid continuation regardless.
+    if (
+      event.outcome === "completed" &&
+      !reviewNudgedForLastUser &&
+      ctx.model &&
+      isLoopbackModel(ctx.model)
+    ) {
+      const review = reviewNudge();
+      if (review) {
+        reviewNudgedForLastUser = true;
+        return {
+          continue: true,
+          entries: [
+            {
+              type: "custom_message" as const,
+              customType: "pi-gui.review-gate",
+              display: true,
+              content: review,
+            },
+          ],
+        };
+      }
+    }
     if (taskActiveForLastUser) {
       show(updateTaskReadiness(branch, {}));
       return;
@@ -669,22 +881,126 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     }
   });
   pi.on("tool_result", (event, ctx) => {
-    if (!event.isError || !ctx.model || !isLoopbackModel(ctx.model)) return;
+    if (!ctx.model || !isLoopbackModel(ctx.model)) return;
     const text = event.content
       .filter((part) => part.type === "text")
       .map((part) => part.text)
       .join("\n");
-    const hint = /ENOENT|no such file|cannot find.*path/i.test(text)
-      ? `List existing workspace paths with ${process.platform === "win32" ? "powershell (Get-ChildItem -Force)" : "bash"} before retrying; do not guess the same missing path again.`
-      : event.toolName === "edit" && /not find|not match|multiple|exact/i.test(text)
-        ? "Read the affected file range again, then use a unique exact match for edit."
-        : undefined;
-    if (!hint || text.includes(hint)) return;
-    return {
-      content: [...event.content, { type: "text", text: `Hint: ${hint}` }],
+    const withHint = (hint: string) => ({
+      content: [...event.content, { type: "text" as const, text: `Hint: ${hint}` }],
       ...(event.structuredContent !== undefined
         ? { structuredContent: event.structuredContent }
         : {}),
-    };
+    });
+    if (!event.isError) {
+      const written = editedText(event);
+      if (!written) return;
+      // A later edit to the reviewed file is the model addressing the note.
+      if (pathReviewForLastUser?.path === written.path) pathReviewForLastUser = undefined;
+      const states = documentsStatedResult(written.path, written.text);
+      const resolvedDocumentationPath = resolve(ctx.cwd ?? ".", written.path);
+      const documentationPath =
+        process.platform === "win32"
+          ? resolvedDocumentationPath.toLowerCase()
+          : resolvedDocumentationPath;
+      if (documentationReviewForLastUser === "none" && states) {
+        documentationReviewPath = documentationPath;
+        documentationClaimsForLastUser = documentationClaims(written.text);
+      }
+      if (DOCUMENTATION_FILE.test(written.path) && documentationReviewPath === documentationPath) {
+        const previous = documentationClaimsForLastUser;
+        const claims = written.replacedText === undefined ? new Set<string>() : new Set(previous);
+        for (const claim of documentationClaims(written.replacedText ?? "")) claims.delete(claim);
+        for (const claim of documentationClaims(written.text)) claims.add(claim);
+        documentationReviewForLastUser = nextDocumentationReview(
+          documentationReviewForLastUser,
+          states,
+          [...previous].some((claim) => claims.has(claim)) && !DOCUMENTED_DEFECT.test(written.text),
+        );
+        documentationClaimsForLastUser = new Set([...claims].slice(0, 32));
+      }
+      let hint: string | undefined;
+      if (states && !documentationHintForLastUser) {
+        documentationHintForLastUser = true;
+        hint =
+          "Documentation edited. Run each example you state and make every stated result and each numeric or percent claim equal what the code returns now; if a mismatch comes from an existing defect you must not fix, state the actual result and name the defect.";
+      } else if (
+        TEST_FILE.test(written.path) &&
+        !networkWaitHintForLastUser &&
+        !requestPathCleanForLastUser &&
+        hasUnboundedTestWait(written.text)
+      ) {
+        networkWaitHintForLastUser = true;
+        hint =
+          "A test request without a timeout hangs the whole run when the server never answers: pass `signal: AbortSignal.timeout(2000)` or a request `timeout`, so a missing response fails fast.";
+      } else if (
+        !TEST_FILE.test(written.path) &&
+        !DOCUMENTATION_FILE.test(written.path) &&
+        !backupHintForLastUser &&
+        backupRecoveryGap(written.text)
+      ) {
+        backupHintForLastUser = true;
+        hint =
+          "This loader never reads the backup: when the request preserves recovery from it, a missing and corrupt primary should be recovered inside the loader, not only through a separate restore function; cover both in tests.";
+      } else if (
+        pathRequestForLastUser &&
+        !pathReviewForLastUser &&
+        !TEST_FILE.test(written.path) &&
+        !DOCUMENTATION_FILE.test(written.path)
+      ) {
+        const gaps = requestPathGaps(written.text);
+        if (gaps?.links || gaps?.missing) {
+          pathReviewForLastUser = { path: written.path, gaps };
+          hint = requestPathAdvice(gaps, true);
+        } else if (gaps) requestPathCleanForLastUser = true;
+      }
+      return hint ? withHint(hint) : undefined;
+    }
+    const command =
+      typeof (event.input as { command?: unknown } | undefined)?.command === "string"
+        ? String((event.input as { command: string }).command)
+        : "";
+    const testPathHint =
+      /cannot find module .*[\\/]tests?\b/i.test(text) &&
+      /\b(?:node\s+--test|npm|pnpm|yarn|bun)\b[^\n]*\btest\b/i.test(command)
+        ? "Run `node --test` with test files or no arguments (it discovers them), or read package.json and run the declared test script; do not pass a directory such as test/ to node --test."
+        : undefined;
+    const inlineJsHint =
+      /\binvalid string escape\b|\binvalid or unexpected token\b|\bsyntaxerror\b.*\beval\b/i.test(
+        text,
+      ) && /\bnode(?:\.exe)?\b[^\n]*\s-e\b/i.test(command)
+        ? "Inline JavaScript quoting failed. Use the write tool for a temporary probe file and run it, or use the declared package script; do not retry the same shell quoting."
+        : undefined;
+    const baselineHint =
+      /(?:✖|failing tests?|ℹ fail [1-9]|\btests? failed\b)/i.test(text) &&
+      /\b(?:npm|pnpm|yarn|bun|node\s+--test|playwright\s+test|vitest|jest)\b/i.test(command)
+        ? `If this failure is in a file you did not change and reproduces before your edits, name it as a pre-existing baseline in the final report; do not fix it or rerun the whole suite. Otherwise fix the cause.${
+            // R7 T04: the model named the baseline and left "10%" in the README although
+            // this failure had just shown that the code returns 80.
+            documentationReviewForLastUser === "edited"
+              ? " Documentation edited this turn must state the value the code returns now (this failure shows it), not the intended one: correct the example and prose, or name the defect."
+              : ""
+          }`
+        : undefined;
+    if (baselineHint && documentationReviewForLastUser === "edited")
+      documentationReviewForLastUser = "failed";
+    // R8 T12: the red test never finished. The deadline must point at the cause, not at a
+    // larger timeout.
+    const timeoutHint =
+      /\btimed out\b/i.test(text) && runsTestCommand(command)
+        ? "A test did not finish: usually a request, server or timer that never completes. Find the test without a result in the output, bound each wait (`AbortSignal.timeout`, close servers in t.after) and fix it before raising the timeout."
+        : undefined;
+    const hint =
+      testPathHint ??
+      inlineJsHint ??
+      baselineHint ??
+      timeoutHint ??
+      (/ENOENT|no such file|cannot find.*path/i.test(text)
+        ? `List existing workspace paths with ${process.platform === "win32" ? "powershell (Get-ChildItem -Force)" : "bash"} before retrying; do not guess the same missing path again.`
+        : event.toolName === "edit" && /not find|not match|multiple|exact/i.test(text)
+          ? "Read the affected file range again, then use a unique exact match for edit."
+          : undefined);
+    if (!hint || text.includes(hint)) return;
+    return withHint(hint);
   });
 };

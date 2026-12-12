@@ -95,9 +95,9 @@ export function projectPointersExtension(cwd: string): ExtensionFactory {
         ];
         const pointers = renderSearchHits(hits, params.format === "detailed", budget);
         const warning = result.stats.partial
-          ? `Partial index; ${fallback?.partial ? "literal scan partial; " : ""}use read/grep or narrow path.\n`
+          ? `Partial index; ${fallback?.timedOut ? "literal scan time budget reached; " : fallback?.partial ? "literal scan partial; " : ""}use read/grep or narrow path.\n`
           : fallback?.partial
-            ? "Partial literal scan; narrow path or use grep.\n"
+            ? `Partial literal scan${fallback.timedOut ? " (time budget reached)" : ""}; narrow path or use grep.\n`
             : "";
         while (
           pointers.length &&
@@ -122,6 +122,12 @@ export function projectPointersExtension(cwd: string): ExtensionFactory {
               matches: hits.length,
               fallback: Boolean(fallback),
               ...(fallback ? { fallbackPartial: fallback.partial } : {}),
+              ...(fallback
+                ? {
+                    fallbackTimedOut: fallback.timedOut,
+                    fallbackFilesScanned: fallback.scannedFiles,
+                  }
+                : {}),
               returned: pointers.length,
               ...(result.stats.partial ? { warning } : {}),
             },

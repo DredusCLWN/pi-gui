@@ -62,6 +62,18 @@ export function buildLocalToolGuidance(
     lines.push(
       "Before editing existing files, read current affected ranges; preserve existing user changes and unrelated code. Make the change with edit or write, not shell string replacement, heredocs or redirection; do not probe files with shell commands to re-derive text you already hold.",
     );
+  if (has("edit") || has("write"))
+    lines.push(
+      "Documentation: when a README or comment states a result or example, execute it and use the actual output; do not present intended semantics as observed behavior.",
+    );
+  if (has("edit") || has("write"))
+    lines.push(
+      "Reported bug: reproduce it first. If the named test is absent but the code path exists, create the minimal regression test and fix the cause; do not ask the user to choose. If the reported behavior is already correct and a check proves it, deliver a verified no-op report without editing. If the prompt contradicts an existing test or contract, preserve that test and report the conflict; never rewrite it to match a misread prompt.",
+    );
+  if (has("edit") || has("write"))
+    lines.push(
+      "Path containment (file servers, archives, uploads): a string prefix and `path.resolve`/`relative` do not follow links. Reject `..`, absolute paths and sibling prefixes first; then call `realpath`/`realpathSync` on the root and on targets that exist to stop symlink/junction escapes. Return a clean 404 for missing paths and never leave an async handler rejected; keep legitimate nested paths working.",
+    );
   if (has("read") && (has("edit") || has("write")))
     lines.push(
       "Ambiguity and conflicts: if the request has no concrete target, metric or scope (for example 'make it faster', 'improve it', or 'fix it' with no symptom), ask one short question with 2-3 options before editing. If it conflicts with AGENTS.md, a design/spec file, or a test, ask which source is authoritative; never rewrite the spec or test to match the request.",
@@ -88,7 +100,7 @@ export function buildLocalToolGuidance(
     );
   if (has("bash") || has("powershell"))
     lines.push(
-      "Local-only selects a loopback model endpoint. Permissions are set by the user: ask confirms changes, auto runs inside Pi's workspace sandbox, full uses host permissions. Sandbox network is blocked; host_access:true requests explicit escalation. Never bypass a denied approval; after one, report the refusal and stop instead of asking again. On Windows all shell modes use PowerShell syntax. An unchanged infrastructure failure needs a different available tool, not rewritten commands in the same broken shell. If the result says the Pi sandbox is unavailable, re-run with host_access:true; switching shell tools does not fix the sandbox. A network or DNS failure inside the sandbox is the sandbox itself; escalate with host_access instead of switching tools. Sandbox IPC is limited: test runners that spawn child processes (node --test, npm test) can hang there; run them with host_access:true.",
+      "Local-only selects a loopback model endpoint. Permissions are set by the user: ask confirms changes, auto runs inside Pi's workspace sandbox, full uses host permissions. Sandbox network is blocked; host_access:true requests explicit escalation. Never bypass a denied approval; after one, report the refusal and stop instead of asking again. On Windows all shell modes use PowerShell syntax. An unchanged infrastructure failure needs a different available tool, not rewritten commands in the same broken shell. If the result says the Pi sandbox is unavailable, re-run with host_access:true; switching shell tools does not fix the sandbox. A network or DNS failure inside the sandbox is the sandbox itself; escalate with host_access instead of switching tools. Sandbox IPC is limited: test runners that spawn child processes can hang there. Run node tests as `node --test --test-isolation=none` with test files or no arguments (not a bare directory such as test/); `npm test` and other runners need host_access:true.",
     );
   if (has("read"))
     lines.push(
@@ -114,7 +126,7 @@ export function buildLocalToolGuidance(
     );
   if (has("task_checklist"))
     lines.push(
-      "General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion's check as one concrete observable check, not prose. A criterion must be provable by a command or tool call; never add clarification, questions or user answers as criteria. An older criterion that no command can prove: mark not_applicable with a reason or remove it with remove:true, never verified. Correct an existing check text with revised:true, a reason and evidence from a successful check. Mark verified only with evidence set to the tool-call ID of a successful standalone check command (run compound commands separately); if evidence is rejected, cite one of the eligible call IDs listed in the error; for a custom verification command add reason explaining what it verifies. When a recovery message says the budget is exhausted, call ask_user with 2-3 concrete options instead of repeating the blocked action. A build, typecheck or clean editor console is not runtime proof: for a game, editor or UI criterion, run the real flow (play mode, console after play, browser) and cite that check before marking it verified.",
+      "General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion's check as one concrete observable check, not prose. A criterion must be provable by a command or tool call; never add clarification, questions or user answers as criteria. An older criterion that no command can prove: mark not_applicable with a reason or remove it with remove:true, never verified. Correct an existing check text with revised:true, a reason and evidence from a successful check. Mark verified only with evidence set to the tool-call ID of a successful standalone check command (run compound commands separately); if evidence is rejected, cite one of the eligible call IDs listed in the error; for a custom verification command add reason explaining what it verifies. When a recovery message says the budget is exhausted, follow its no-op or ask_user instruction instead of repeating the blocked action. A build, typecheck or clean editor console is not runtime proof: for a game, editor or UI criterion, run the real flow (play mode, console after play, browser) and cite that check before marking it verified.",
     );
   if (has("project_verify"))
     lines.push(

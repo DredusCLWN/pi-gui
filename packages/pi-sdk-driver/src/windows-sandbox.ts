@@ -47,6 +47,7 @@ export function windowsSandboxOperations(
           /* Spawn/close reports the actionable error. */
         });
         child.once("error", (error) => {
+          grantedRoots.delete(root);
           clearTimeout(timer);
           options.signal?.removeEventListener("abort", abort);
           reject(new Error(`Pi sandbox could not start; no host fallback: ${error.message}`));
@@ -54,12 +55,14 @@ export function windowsSandboxOperations(
         child.once("close", (exitCode) => {
           clearTimeout(timer);
           options.signal?.removeEventListener("abort", abort);
+          // A killed/timed-out helper may never have reached GrantWorkspace.
+          // Cache only a completed successful invocation, and invalidate after
+          // uncertain preparation instead of carrying an earlier grant forward.
+          if (!timedOut && !options.signal?.aborted && exitCode === 0) grantedRoots.add(root);
+          else grantedRoots.delete(root);
           if (options.signal?.aborted)
             reject(new Error("Command aborted; the Pi sandbox process tree was stopped."));
           else {
-            // Exit 125 means the sandbox itself failed before granting; the scan
-            // must run again on the next command.
-            if (exitCode !== 125) grantedRoots.add(root);
             resolve({ exitCode: timedOut ? 124 : exitCode });
           }
         });

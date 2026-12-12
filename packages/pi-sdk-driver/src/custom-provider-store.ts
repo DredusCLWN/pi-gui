@@ -32,6 +32,7 @@ interface ModelsJson extends Record<string, unknown> {
 
 /** What pi's built-in catalog declares about a model; absent fields stay undefined. */
 export interface CatalogModel {
+  readonly input?: readonly ("text" | "image")[];
   readonly contextWindow?: number;
   readonly cost?: Readonly<Record<string, unknown>>;
   readonly reasoning?: boolean;
@@ -356,6 +357,7 @@ function applyCatalogModel(
 ): boolean {
   if (!catalog) return false;
   const before = JSON.stringify(model);
+  if (model.input === undefined && catalog.input) model.input = [...catalog.input];
   if (
     positiveContextLength(model.contextWindow) === undefined &&
     catalog.contextWindow !== undefined

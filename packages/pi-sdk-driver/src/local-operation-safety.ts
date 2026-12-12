@@ -1,11 +1,37 @@
 import type { ExtensionFactory, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { realpath } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
-import { isLocalOnly, isLoopbackModel } from "./local-only.js";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { benchmarkIsolationEnabled, isLocalOnly, isLoopbackModel } from "./local-only.js";
 import { classifyCommandRisk, describeCommandRisk } from "./command-risk.js";
 import { workspaceSourceFingerprint } from "./workspace-source-fingerprint.js";
 import { workspaceChangeState } from "./tool-result-freshness.js";
 import type { AgentPermissionPolicy } from "./agent-permissions.js";
+import { runsTestCommand, TEST_COMMAND_TIMEOUT_SECONDS } from "./verification-command.js";
+
+function outsideWorkspace(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  return isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith("../");
+}
+
+/** A conservative command scan; the benchmark prompt does not need host paths. */
+export async function assertBenchmarkCommand(root: string, command: string): Promise<void> {
+  if (/(?:^|[\s"'`\\/])\.\.(?:[\\/]|$|[\s"'`])/m.test(command))
+    throw new Error("Benchmark isolation: parent-directory paths are blocked.");
+  if (
+    /\$env:|\$HOME\b|%USERPROFILE%|%APPDATA%|%TEMP%|%TMP%|(?:^|[\s"'`])~(?:[\\/]|\s|$)/i.test(
+      command,
+    )
+  )
+    throw new Error("Benchmark isolation: environment and home paths are blocked.");
+  const absolute = command.match(/(?:[A-Za-z]:[\\/][^"'`;\s|]*|\\\\[^"'`;\s|]+)/g) ?? [];
+  if (absolute.length === 0) return;
+  const base = await realpath(root).catch(() => resolve(root));
+  for (const token of absolute) {
+    const target = resolve(token.replace(/[\\/]+$/, ""));
+    if (outsideWorkspace(base, target))
+      throw new Error(`Benchmark isolation: path outside the workspace is blocked (${token}).`);
+  }
+}
 
 /** Approval is explicit authority to run host code, not an operating-system sandbox. */
 export async function approveLocalCommand(
@@ -72,7 +98,9 @@ export function createLocalOperationSafetyExtension(
       sourceBefore.clear();
     });
     pi.on("tool_call", (event, ctx) => {
-      if (!policy && !isLocalOnly() && (!ctx.model || !isLoopbackModel(ctx.model))) return;
+      const isolated = benchmarkIsolationEnabled();
+      if (!isolated && !policy && !isLocalOnly() && (!ctx.model || !isLoopbackModel(ctx.model)))
+        return;
       starts.set(event.toolCallId, {
         monotonic: performance.now(),
         timestamp: new Date().toISOString(),
@@ -85,7 +113,8 @@ export function createLocalOperationSafetyExtension(
           if (["read", "write", "edit", "grep", "find", "ls"].includes(event.toolName)) {
             const path = input.path ?? ".";
             if (typeof path !== "string") throw new Error("File tool path must be text.");
-            if (policy && event.toolName === "grep")
+            if (isolated) await assertWorkspacePath(ctx.cwd, path);
+            else if (policy && event.toolName === "grep")
               await policy.authorizeSearch(ctx, path, ctx.cwd);
             else if (policy)
               await policy.authorizeFile(
@@ -120,6 +149,8 @@ export function createLocalOperationSafetyExtension(
             ].includes(event.toolName)
           )
             await policy.authorizeExternalTool(ctx, event.toolName);
+          if (isolated && ["bash", "powershell"].includes(event.toolName))
+            await assertBenchmarkCommand(ctx.cwd, String(input.command ?? ""));
           if (!policy && ["bash", "powershell"].includes(event.toolName))
             await approveLocalCommand(ctx, String(input.command ?? ""));
           if (["bash", "powershell", "project_verify", "edit", "write"].includes(event.toolName))
@@ -130,7 +161,7 @@ export function createLocalOperationSafetyExtension(
         return undefined;
       };
       if (event.toolName !== "bash" && event.toolName !== "powershell")
-        return policy || isLocalOnly() ? enforce() : undefined;
+        return policy || isLocalOnly() || isolated ? enforce() : undefined;
       const timeout = event.input.timeout;
       if (
         timeout !== undefined &&
@@ -144,8 +175,12 @@ export function createLocalOperationSafetyExtension(
           reason: "timeout must be a positive finite number of seconds, at most 2147483.647.",
         };
       }
-      if (timeout === undefined) event.input.timeout = 300;
-      return policy || isLocalOnly() ? enforce() : undefined;
+      // A hung test must fail while the run still has budget to fix it (R8 T12).
+      if (timeout === undefined)
+        event.input.timeout = runsTestCommand(String(event.input.command ?? ""))
+          ? TEST_COMMAND_TIMEOUT_SECONDS
+          : 300;
+      return policy || isLocalOnly() || isolated ? enforce() : undefined;
     });
     pi.on("tool_result", async (event, ctx) => {
       const started = starts.get(event.toolCallId);

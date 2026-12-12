@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localOperationSafetyExtension } from "../dist/local-operation-safety.js";
+import { TEST_COMMAND_TIMEOUT_SECONDS } from "../dist/verification-command.js";
 
 await test("local-only operations deny outside paths and unapproved host commands", async () => {
   const prior = process.env.PI_GUI_LOCAL_ONLY;
@@ -66,7 +67,23 @@ await test("local shell commands get a default deadline while explicit deadlines
   const ctx = { model: { baseUrl: "http://127.0.0.1:8080/v1" } };
   const command = { toolName: "bash", toolCallId: "one", input: { command: "npm test" } };
   assert.equal(hooks.get("tool_call")!(command, ctx), undefined);
-  assert.equal((command.input as { timeout?: number }).timeout, 300);
+  // R8 T12: a red test with an unbounded request hung through the whole default deadline
+  // and left no budget to fix it. Tests stop earlier; other commands keep their deadline.
+  assert.equal((command.input as { timeout?: number }).timeout, TEST_COMMAND_TIMEOUT_SECONDS);
+  const chained = {
+    toolName: "powershell",
+    toolCallId: "chained",
+    input: { command: "cd test && node --test a.test.js" },
+  };
+  hooks.get("tool_call")!(chained, ctx);
+  assert.equal((chained.input as { timeout?: number }).timeout, TEST_COMMAND_TIMEOUT_SECONDS);
+  const server = {
+    toolName: "powershell",
+    toolCallId: "server",
+    input: { command: "node src/server.js" },
+  };
+  hooks.get("tool_call")!(server, ctx);
+  assert.equal((server.input as { timeout?: number }).timeout, 300);
   const explicit = {
     toolName: "powershell",
     toolCallId: "two",
@@ -134,6 +151,63 @@ await test("workspace metadata distinguishes unknown coverage from confirmed cha
   } finally {
     if (prior === undefined) delete process.env.PI_GUI_LOCAL_ONLY;
     else process.env.PI_GUI_LOCAL_ONLY = prior;
+  }
+});
+
+await test("benchmark isolation keeps file and shell tools inside the workspace", async () => {
+  const priorIsolation = process.env.PI_GUI_BENCH_ISOLATED;
+  const priorLocalOnly = process.env.PI_GUI_LOCAL_ONLY;
+  process.env.PI_GUI_BENCH_ISOLATED = "1";
+  delete process.env.PI_GUI_LOCAL_ONLY;
+  try {
+    const root = await mkdtemp(join(tmpdir(), "pi-benchmark-workspace-"));
+    const outside = await mkdtemp(join(tmpdir(), "pi-benchmark-outside-"));
+    const sibling = `${root}-sibling`;
+    await mkdir(join(root, "test"));
+    await mkdir(sibling);
+    const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    await localOperationSafetyExtension({
+      on(name: string, handler: never) {
+        hooks.set(name, handler);
+      },
+    } as never);
+    const ctx = {
+      cwd: root,
+      model: { baseUrl: "http://127.0.0.1:1/v1" },
+      hasUI: false,
+      ui: { confirm: async () => false },
+    };
+    const call = (toolName: string, input: Record<string, unknown>) =>
+      hooks.get("tool_call")!({ toolName, toolCallId: `${toolName}-${Math.random()}`, input }, ctx);
+    const blocked = async (toolName: string, input: Record<string, unknown>) =>
+      ((await call(toolName, input)) as { block?: boolean } | undefined)?.block === true;
+
+    assert.equal(await blocked("read", { path: join(outside, "secret.txt") }), true);
+    assert.equal(await blocked("read", { path: "..\\secret.txt" }), true);
+    assert.equal(await blocked("grep", { path: outside, pattern: "secret" }), true);
+    assert.equal(await blocked("read", { path: join(sibling, "secret.txt") }), true);
+    assert.equal(await blocked("read", { path: join(root, "test/checkout.test.js") }), false);
+    assert.equal(await blocked("bash", { command: "node --test test/checkout.test.js" }), false);
+    assert.equal(
+      await blocked("powershell", { command: `Get-Content '${join(outside, "secret.txt")}'` }),
+      true,
+    );
+    assert.equal(await blocked("powershell", { command: "Get-ChildItem .." }), true);
+    assert.equal(
+      await blocked("powershell", { command: "Get-Content $env:TEMP\\secret.txt" }),
+      true,
+    );
+    assert.equal(
+      await blocked("powershell", {
+        command: `Get-Content '${join(root, "test/checkout.test.js")}'`,
+      }),
+      false,
+    );
+  } finally {
+    if (priorIsolation === undefined) delete process.env.PI_GUI_BENCH_ISOLATED;
+    else process.env.PI_GUI_BENCH_ISOLATED = priorIsolation;
+    if (priorLocalOnly === undefined) delete process.env.PI_GUI_LOCAL_ONLY;
+    else process.env.PI_GUI_LOCAL_ONLY = priorLocalOnly;
   }
 });
 

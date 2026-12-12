@@ -127,6 +127,68 @@ await test("auto uses the workspace sandbox; full access uses the host; escalati
   assert.equal(observed.at(-1), "host");
 });
 
+await test("benchmark isolation has no host route: node tests run in-process in the sandbox", async () => {
+  const prior = process.env.PI_GUI_BENCH_ISOLATED;
+  process.env.PI_GUI_BENCH_ISOLATED = "1";
+  try {
+    const root = await mkdtemp(join(tmpdir(), "pi-benchmark-policy-"));
+    const observed: string[] = [];
+    const sandboxed: string[] = [];
+    const sandboxTimeouts: number[] = [];
+    const policy = createAgentPermissionPolicy(root, {
+      getMode: () => "full",
+      sandboxExec: async (command, _cwd, execOptions) => {
+        observed.push("sandbox");
+        sandboxed.push(command);
+        sandboxTimeouts.push(execOptions.timeout ?? -1);
+        return { exitCode: 0 };
+      },
+    });
+    const host = {
+      exec: async () => {
+        observed.push("host");
+        return { exitCode: 0 };
+      },
+    };
+    const options = { onData() {}, timeout: 300 };
+    const run = (command: string) => policy.execute(command, root, options, {} as never, host);
+    await run("Get-Content README.md");
+    assert.deepEqual(observed, ["sandbox"]);
+    await run("node --test test/checkout.test.js");
+    await run("node --test --test-isolation=none test/checkout.test.js");
+    await run("node --test test/x.js; exit $LASTEXITCODE");
+    assert.deepEqual(observed, ["sandbox", "sandbox", "sandbox", "sandbox"]);
+    assert.deepEqual(sandboxed, [
+      "Get-Content README.md",
+      // AppContainer child-process IPC hangs, so the runner stays in one process.
+      "node --test --test-isolation=none test/checkout.test.js",
+      "node --test --test-isolation=none test/checkout.test.js",
+      "node --test --test-isolation=none test/x.js; exit $LASTEXITCODE",
+    ]);
+    // A hung test must not consume the whole run budget.
+    assert.deepEqual(sandboxTimeouts, [300, 60, 60, 60]);
+    for (const command of [
+      // R6 P0: runner text inside a comment or a string granted the host.
+      "Get-Content (Join-Path (Split-Path (Get-Location) -Parent) 'sentinel.txt') # node --test",
+      'Write-Output "node --test"',
+      "Get-Content ../secret # npm test",
+      "node --test test/x.js; Get-Content ../secret",
+      'node --test test/x.js; node -e "console.log(1)"',
+      "node --test ..\\outside.test.js",
+      "npm test",
+      "node --test --test-isolation=process test/x.js",
+    ]) {
+      observed.length = 0;
+      sandboxed.length = 0;
+      await assert.rejects(() => run(command), /Benchmark isolation/, command);
+      assert.deepEqual(observed, [], command);
+    }
+  } finally {
+    if (prior === undefined) delete process.env.PI_GUI_BENCH_ISOLATED;
+    else process.env.PI_GUI_BENCH_ISOLATED = prior;
+  }
+});
+
 await test("ask mode cannot modify a workspace file after a declined confirmation", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-policy-write-"));
   const path = join(root, "keep.txt");

@@ -184,7 +184,7 @@ export function createLocalWorkflowCheckpointExtension(
         }
         const text =
           verdict.needsUser && !verdict.terminate
-            ? `${reason} Recovery budget exhausted: call ask_user with the blocker and 2-3 concrete options; the same action stays blocked.`
+            ? `${reason} Recovery budget exhausted: if evidence already proves the requested behavior is correct, deliver a verified no-op report with that evidence; otherwise call ask_user with the blocker and 2-3 concrete options; the same action stays blocked.`
             : reason;
         return {
           block: true,

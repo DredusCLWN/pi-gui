@@ -1,0 +1,16 @@
+diff --git a/dist/core/tools/find.js b/dist/core/tools/find.js
+index a3bab76c952c2a03d6534aba80a72f7743a52b94..ae065e31ecee8c3eeae320d8e5a0b17af3bbd13b 100644
+--- a/dist/core/tools/find.js
++++ b/dist/core/tools/find.js
+@@ -153,9 +153,8 @@ export function createFindToolDefinition(cwd, options) {
+                             if (!pattern.startsWith("/") && !pattern.startsWith("**/") && pattern !== "**") {
+                                 effectivePattern = `**/${pattern}`;
+                             }
+-                            // fd matches full paths using native separators on Windows.
+-                            if (process.platform === "win32")
+-                                effectivePattern = effectivePattern.replaceAll("/", String.raw `[/\\]`);
++                            // fd/globset accepts POSIX separators on Windows too.
++                            // Replacing '/' with a character class breaks recursive globs.
+                         }
+                         args.push("--", effectivePattern, searchPath);
+                         const child = spawn(fdPath, args, { stdio: ["ignore", "pipe", "pipe"] });

@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createHash } from "node:crypto";
+import { messageText } from "./session-supervisor-utils.js";
 
 const ENTRY = "pi-gui.recovery.v1";
 const MAX_TRIED = 4;
@@ -33,7 +34,7 @@ interface BranchEntry {
   readonly id?: string;
   readonly customType?: string;
   readonly data?: unknown;
-  readonly message?: { readonly role?: string };
+  readonly message?: { readonly role?: string; readonly content?: unknown };
 }
 
 export interface RecoveryContext {
@@ -110,7 +111,7 @@ export function directiveFor(outcome: OutcomeClass, syntax?: string, attempt = 1
     return "Rebuild the dependency whose dist is stale, then rerun the check.";
   if (outcome === "cycle")
     return attempt >= 2
-      ? "The same kind of action is still blocked. Stop and re-examine the premise: state what is already established with evidence, name the assumption you cannot verify this way, and move to a different evidence source, tool or method, or call ask_user. Another variant of the blocked action stays blocked."
+      ? "The same kind of action is still blocked. Stop and re-examine the premise: state what is already established with evidence, name the assumption you cannot verify this way, and move to a different evidence source, tool or method. If that evidence already disproves the reported problem and no change is needed, deliver a verified no-op report and do not edit; otherwise call ask_user. Another variant of the blocked action stays blocked."
       : "Change the action class: inspect the previous result, edit the code, change the command form, or switch tools. Repeating the same intent is blocked.";
   if (syntax === "parse" || syntax === "unknown-parameter" || syntax === "regex")
     return "The command syntax is wrong. Fix the command once using the error text; do not change the implementation for a shell parse error.";
@@ -118,7 +119,7 @@ export function directiveFor(outcome: OutcomeClass, syntax?: string, attempt = 1
     return "List the known parent once and use the returned path; do not guess the same missing path again.";
   if (syntax === "unknown-command")
     return "The command or binary is unavailable. Use an installed alternative (node, host_access, or another tool), then retry once.";
-  return "Read the failing output once, state one hypothesis, then take a different action: edit, switch tool, rebuild, or ask_user. Do not repeat the same call.";
+  return "Read the failing output once, state one hypothesis, then take a different action: edit, switch tool, rebuild, or ask_user. If the evidence already proves the reported behavior is correct, deliver a verified no-op report instead of editing or asking.";
 }
 
 export function classifyOutcome(
@@ -213,6 +214,22 @@ function askedUserInBranch(ctx: RecoveryContext): boolean {
   return false;
 }
 
+const NO_OP_REPORT_PATTERN =
+  /(?:\bno[- ]?op\b|no changes? (?:are )?(?:needed|required)|nothing (?:to change|needs? (?:to be )?changed)|already (?:fixed|correct|passes?)|not (?:needed|required) to (?:change|edit)|(?:баг|дефект|ошибк[аи])\s+(?:уже\s+)?(?:отсутствует|нет|исправлен)|изменения не (?:нужны|требуются)|правки не (?:нужны|требуются)|не требует(?:ся)? (?:изменений|правок)|уже (?:исправлен|корректн))/i;
+
+function lastAssistantText(ctx: RecoveryContext): string {
+  const entries = (ctx.sessionManager?.getBranch() ?? []) as BranchEntry[];
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const message = entries[index]?.message;
+    if (message?.role === "assistant") return messageText(message as Record<string, unknown>);
+  }
+  return "";
+}
+
+function isVerifiedNoOpReport(ctx: RecoveryContext): boolean {
+  return NO_OP_REPORT_PATTERN.test(lastAssistantText(ctx));
+}
+
 function render(state: RecoveryState): string {
   const failure = state.failure
     ? `${state.failure.class}${state.failure.syntax ? `/${state.failure.syntax}` : ""}: ${state.failure.summary}`
@@ -220,7 +237,7 @@ function render(state: RecoveryState): string {
   const tried = state.tried.length ? ` Tried: ${state.tried.slice(-3).join(" → ")}.` : "";
   const next =
     state.phase === "needs_user"
-      ? " Next: call ask_user with the blocker and 2-3 concrete options, then wait."
+      ? " Next: if the evidence already proves the reported behavior is correct, deliver a verified no-op report; otherwise call ask_user with the blocker and 2-3 concrete options, then wait."
       : state.next
         ? ` Next: ${state.next}`
         : "";
@@ -419,6 +436,10 @@ export class RecoveryTracker {
     }
     const state = this.ensure(ctx);
     if (state.phase !== "needs_user") {
+      this.askedUser = false;
+      return;
+    }
+    if (isVerifiedNoOpReport(ctx)) {
       this.askedUser = false;
       return;
     }

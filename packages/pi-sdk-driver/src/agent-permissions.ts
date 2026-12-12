@@ -10,12 +10,22 @@ import {
   type ExtensionContext,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
-import { assertWorkspacePath } from "./local-operation-safety.js";
+import { assertWorkspacePath, assertBenchmarkCommand } from "./local-operation-safety.js";
 import { classifyCommandRisk, describeCommandRisk } from "./command-risk.js";
-import { isLocalOnly } from "./local-only.js";
+import { TEST_COMMAND_TIMEOUT_SECONDS } from "./verification-command.js";
+import {
+  benchmarkIsolationEnabled,
+  hasTestRunnerCommand,
+  inProcessNodeTest,
+  isLocalOnly,
+  isSandboxedNodeTest,
+} from "./local-only.js";
 import { windowsSandboxOperations } from "./windows-sandbox.js";
 import { permissionPath } from "./permission-path.js";
 import { hashForAudit, type LifecycleAudit } from "./lifecycle-audit.js";
+
+/** A hung test must not consume the whole run budget of a benchmark task. */
+const BENCHMARK_TEST_TIMEOUT_SECONDS = 60;
 
 export interface AgentPermissionOptions {
   readonly getMode?: () => AgentPermissionMode;
@@ -214,7 +224,36 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
           },
         );
       };
-      if (mode === "full") return auditShell("host-full", host.exec(command, cwd, execOptions));
+      if (mode === "full") {
+        if (benchmarkIsolationEnabled()) {
+          // Benchmark isolation has no host route: every command runs in the workspace
+          // sandbox. Node tests stay in one process there (child-process IPC hangs) under a
+          // bounded deadline; any other runner is refused instead of left to time out.
+          if (isSandboxedNodeTest(command)) {
+            try {
+              await assertBenchmarkCommand(root, command);
+            } catch {
+              throw new Error(
+                "Benchmark isolation: test runner paths must stay inside the workspace.",
+              );
+            }
+            return auditShell(
+              "sandbox-test",
+              sandbox(inProcessNodeTest(command), root, {
+                ...execOptions,
+                timeout: Math.min(execOptions.timeout ?? 300, BENCHMARK_TEST_TIMEOUT_SECONDS),
+              }),
+            );
+          }
+          if (hasTestRunnerCommand(command))
+            throw new Error(
+              "Benchmark isolation: this command mentions a test runner without being a plain `node --test` invocation, so it cannot run. Run node tests alone as `node --test <files>` (the sandbox runs them in-process); other runners, combined commands and paths outside the workspace are unavailable.",
+            );
+          await assertWorkspacePath(root, cwd);
+          return auditShell("sandbox-isolated", sandbox(command, root, execOptions));
+        }
+        return auditShell("host-full", host.exec(command, cwd, execOptions));
+      }
       const commandRisk = classifyCommandRisk(command);
       const riskNote = describeCommandRisk(commandRisk);
       const riskAudit = { risk: commandRisk.level, riskReasons: commandRisk.reasons };
@@ -279,7 +318,12 @@ export function installPermissionShellTools(
         required: ["command"],
         properties: {
           command: { type: "string" },
-          timeout: { type: "number", minimum: 1, maximum: 1800 },
+          timeout: {
+            type: "number",
+            minimum: 1,
+            maximum: 1800,
+            description: `Seconds the command may run; test commands stop at ${TEST_COMMAND_TIMEOUT_SECONDS} s unless you raise this`,
+          },
           host_access: {
             type: "boolean",
             description: "Request explicit permission to run outside the sandbox; default false",

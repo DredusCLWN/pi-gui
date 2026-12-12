@@ -691,3 +691,48 @@ await test(
     );
   },
 );
+
+await test(
+  "a completed run settles with canContinue=false while a settle message still continues",
+  { timeout: 15000 },
+  async (t) => {
+    // The assistant owns the last message of every completed run, so Pi reports
+    // canContinue=false there. A settle gate that requires the flag never fires; a gate
+    // that returns a message continues once.
+    let canContinueAtSettle: boolean | undefined;
+    let requests = 0;
+    const contexts: string[] = [];
+    const h = await fixture(
+      t,
+      (model, context) => {
+        contexts.push(JSON.stringify(context.messages));
+        requests += 1;
+        return response(model, requests === 1 ? "First response" : "Reviewed response");
+      },
+      (pi) => {
+        let nudged = false;
+        pi.on("agent_before_settle", (event) => {
+          if (nudged) return;
+          nudged = true;
+          canContinueAtSettle = event.context.canContinue;
+          return {
+            entries: [
+              {
+                type: "custom_message",
+                customType: "lifecycle-test",
+                content: "Review note",
+                display: false,
+              },
+            ],
+            continue: true,
+          };
+        });
+      },
+    );
+    await h.driver.sendUserMessage(h.ref, { text: "Start" });
+    await h.until(() => h.completions().length > 0);
+    assert.equal(canContinueAtSettle, false);
+    assert.equal(requests, 2, "the settle message still earns one more request");
+    assert.match(contexts[1]!, /Review note/);
+  },
+);

@@ -64,6 +64,7 @@ function createPiCatalogLookup(): CatalogLookup {
           : undefined);
       if (!model) return undefined;
       return {
+        input: [...model.input],
         contextWindow: model.contextWindow,
         cost: model.cost,
         reasoning: model.reasoning,
