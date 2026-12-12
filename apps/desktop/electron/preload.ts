@@ -643,7 +643,10 @@ contextBridge.exposeInMainWorld("piApp", {
   getActivityHistory: () =>
     ipcRenderer.invoke(desktopIpc.getActivityHistory) as Promise<ActivityHistorySnapshot>,
   setActivityHistoryEnabled: (enabled: boolean) =>
-    ipcRenderer.invoke(desktopIpc.setActivityHistoryEnabled, enabled) as Promise<ActivityHistorySnapshot>,
+    ipcRenderer.invoke(
+      desktopIpc.setActivityHistoryEnabled,
+      enabled,
+    ) as Promise<ActivityHistorySnapshot>,
   clearActivityHistory: () =>
     ipcRenderer.invoke(desktopIpc.clearActivityHistory) as Promise<ActivityHistorySnapshot>,
   pickComposerAttachments: () =>
@@ -695,6 +698,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.submitComposer, text, options) as Promise<DesktopAppState>,
   getSessionTree: (target: WorkspaceSessionTarget) =>
     ipcRenderer.invoke(desktopIpc.getSessionTree, target) as Promise<SessionTreeSnapshot>,
+  deleteMessage: (target: WorkspaceSessionTarget, messageId: string) =>
+    ipcRenderer.invoke(desktopIpc.deleteMessage, target, messageId) as Promise<DesktopAppState>,
   navigateSessionTree: (
     target: WorkspaceSessionTarget,
     targetId: string,

@@ -33,7 +33,8 @@ export function useAppUpdate(api: PiDesktopApi | undefined) {
   }, [api]);
 
   const install = useCallback(() => {
-    void api?.installAppUpdate().catch(() => undefined);
+    if (!api) return;
+    api.installAppUpdate().catch(() => undefined);
   }, [api]);
 
   return { state, download, install };

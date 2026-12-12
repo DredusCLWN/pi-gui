@@ -53,10 +53,7 @@ export function QueuedComposerMessages({
           key={message.id}
         >
           <div className="queued-composer-message__header">
-            <StatusPill
-              tone="neutral"
-              testId="queued-composer-message-status"
-            >
+            <StatusPill tone="neutral" mark="queued" testId="queued-composer-message-status">
               {`Queued · ${message.mode === "steer" ? "steer" : "follow-up"}`}
             </StatusPill>
             {message.text ? (

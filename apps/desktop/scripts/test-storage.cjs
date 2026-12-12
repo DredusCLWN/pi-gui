@@ -43,6 +43,7 @@ process.once("exit", () => {
       /* Retain. */
     }
   }
+  if (process.env.PI_APP_TEST_KEEP_STORAGE === "1") return;
   try {
     const completed = [];
     for (const entry of readdirSync(testTempRoot, { withFileTypes: true })) {

@@ -1,6 +1,8 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 import { CodeBlock } from "../../ui/code-block";
 import { rehypeStreamingWords } from "./streaming-words";
 import {
@@ -9,7 +11,10 @@ import {
   type WorkspaceFileLine,
 } from "./workspace-file-line";
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfm, remarkMath];
+const MATH_PLUGINS: Parameters<typeof ReactMarkdown>[0]["rehypePlugins"] = [
+  [rehypeKatex, { trust: false, throwOnError: false, maxExpand: 1000, maxSize: 20 }],
+];
 
 function markdownComponents(
   onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void,
@@ -79,7 +84,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
     previousText.current = text;
   }, [text]);
   const rehypePlugins = useMemo(
-    () => (streaming ? [rehypeStreamingWords(text, previousLength)] : []),
+    () => [...MATH_PLUGINS, ...(streaming ? [rehypeStreamingWords(text, previousLength)] : [])],
     [streaming, text, previousLength],
   );
   const components = useMemo(
@@ -92,7 +97,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   const remarkPlugins = useMemo(
     () =>
       onOpenWorkspaceFileLine
-        ? [remarkGfm, remarkWorkspaceFileLines(workspacePath ?? null)]
+        ? [...REMARK_PLUGINS, remarkWorkspaceFileLines(workspacePath ?? null)]
         : REMARK_PLUGINS,
     [onOpenWorkspaceFileLine, workspacePath],
   );

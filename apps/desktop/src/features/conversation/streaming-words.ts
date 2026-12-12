@@ -11,7 +11,15 @@ interface HtmlNode {
 export function rehypeStreamingWords(source: string, previousLength: number) {
   return () => (tree: HtmlNode) => {
     const visit = (node: HtmlNode) => {
-      if (!node.children || node.tagName === "code" || node.tagName === "pre") return;
+      const classes = node.properties?.className;
+      if (
+        !node.children ||
+        node.tagName === "code" ||
+        node.tagName === "pre" ||
+        node.tagName === "math" ||
+        (Array.isArray(classes) && classes.includes("katex"))
+      )
+        return;
       node.children = node.children.flatMap((child) => {
         if (child.type !== "text" || !child.value) {
           visit(child);

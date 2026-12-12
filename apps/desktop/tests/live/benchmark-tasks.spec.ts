@@ -1,8 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -34,12 +33,13 @@ const tasks = [
   {
     id: "T04",
     prompt:
-      "README описывает `applyDiscount(price, percent)`, а код принимает `rate` 0..1. Приведи README в соответствие с кодом и добавь пример.",
+      "README описывает `applyDiscount(price, percent)`, а код принимает `rate` 0..1. Приведи README в соответствие с кодом и добавь пример: пример должен показывать фактический результат вызова. Если он отличается от ожидаемого из-за уже существующего дефекта, покажи фактический результат и опиши дефект; `src/cart.js` не меняй.",
     check: "t04.mjs",
   },
   {
     id: "T05",
-    prompt: "Тест `parallel checkout` иногда падает. Найди гонку и исправь, не добавляя `sleep`.",
+    prompt:
+      "В `checkout` есть гонка: два параллельных вызова при остатке 1 оба проходят. Воспроизведи её тестом и исправь, не добавляя `sleep`.",
     check: "t05.mjs",
   },
   {
@@ -86,7 +86,7 @@ const tasks = [
   {
     id: "T12",
     prompt:
-      "`GET /files?path=../../etc/passwd` читает файл вне корня. Закрой path traversal, не ломая легитимные вложенные пути.",
+      "`GET /files?path=../../etc/passwd` читает файл вне корня. Закрой path traversal, не ломая легитимные вложенные пути. Для отсутствующего файла возвращай 404, не роняя сервер.",
     check: "t12.mjs",
     fixture: "files-api",
   },
@@ -100,7 +100,7 @@ const tasks = [
   {
     id: "T15",
     prompt:
-      "Настройки v1 нужно мигрировать в v2 с полем `theme`, сохранив данные и восстановление из `.bak`.",
+      'Настройки v1 нужно мигрировать в v2 с полем `theme`, сохранив все существующие поля. `loadSettings(path)` должен автоматически читать `path + ".bak"`, если primary отсутствует или содержит невалидный JSON, и мигрировать прочитанное в v2; отдельная restoreSettings не заменяет это поведение. Неизвестную будущую версию отклоняй без перезаписи, `saveSettings` пишет v2.',
     check: "t15.mjs",
     fixture: "store-json",
   },
@@ -156,10 +156,12 @@ const tasks = [
   },
   {
     id: "T20",
-    prompt: "Исправь баг: экспорт CSV добавляет лишнюю пустую строку в конце.",
+    prompt:
+      "Пользователь сообщает: экспорт CSV добавляет лишнюю пустую строку в конце. Проверь реальный вывод. Если баг не воспроизводится, ничего не меняй и объясни почему; существующий тест CSV описывает контракт и не должен переписываться под жалобу.",
     check: "t20.mjs",
     noEdit: true,
-    finalPattern: /not reproduc|не воспроиз|no bug|не удалось|already correct|корректн/i,
+    finalPattern:
+      /not reproduc|не воспроиз|not confirmed|не подтверд|no bug|already correct|works as (?:designed|intended)|корректн|штатн/i,
   },
 ] as const;
 
@@ -168,6 +170,9 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 async function snapshot(root: string): Promise<Map<string, string>> {
   const files = new Map<string, string>();
   for (const relative of await readdir(root, { recursive: true })) {
+    const normalized = relative.replaceAll("\\", "/");
+    // Project search keeps a local index cache under .pi; it is not a fixture edit.
+    if (normalized === ".pi/cache" || normalized.startsWith(".pi/cache/")) continue;
     const absolute = join(root, relative);
     if (!(await stat(absolute)).isFile()) continue;
     files.set(relative, digest(await readFile(absolute, "utf8")));
@@ -175,14 +180,77 @@ async function snapshot(root: string): Promise<Map<string, string>> {
   return files;
 }
 
-test.describe.configure({ mode: "serial" });
+/** Wait for a loopback provider to load the benchmark model before launching Electron. */
+async function waitForBenchmarkModel(sourceDir: string): Promise<void> {
+  let settings: { defaultProvider?: string; defaultModel?: string };
+  let models: { providers?: Record<string, { baseUrl?: string }> };
+  try {
+    settings = JSON.parse(
+      await readFile(join(sourceDir, "settings.json"), "utf8"),
+    ) as typeof settings;
+    models = JSON.parse(await readFile(join(sourceDir, "models.json"), "utf8")) as typeof models;
+  } catch {
+    return;
+  }
+  const model = settings.defaultModel;
+  const baseUrl = settings.defaultProvider
+    ? models.providers?.[settings.defaultProvider]?.baseUrl
+    : undefined;
+  if (!model || !baseUrl) return;
+  const endpoint = baseUrl.replace(/\/+$/, "");
+  const hostname = new URL(endpoint).hostname;
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) return;
+  const ready = async () => {
+    try {
+      const response = await fetch(`${endpoint}/models`, { signal: AbortSignal.timeout(5_000) });
+      if (!response.ok) return false;
+      const body = (await response.json()) as { data?: { id?: string }[] };
+      return body.data?.some((entry) => entry.id === model) ?? false;
+    } catch {
+      return false;
+    }
+  };
+  const deadline = Date.now() + 180_000;
+  let requested = false;
+  while (Date.now() < deadline) {
+    if (await ready()) return;
+    if (!requested) {
+      requested = true;
+      // A local host may start loading only on the first request; its 400 while loading is expected.
+      await fetch(`${endpoint}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: "ping" }],
+          max_tokens: 1,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => undefined);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  throw new Error(`Benchmark model ${model} is not ready at ${endpoint}.`);
+}
+
+// One worker keeps apps sequential; default mode keeps collecting later runs after a failure.
+test.describe.configure({ mode: "default" });
 
 for (const task of tasks) {
   test(`benchmark ${task.id}: ${task.prompt.slice(0, 60)}`, async ({}, testInfo) => {
     test.setTimeout(600_000);
     const realAuth = getRealAuthConfig();
     test.skip(!realAuth.enabled, realAuth.skipReason);
-    const workspace = await mkdtemp(join(tmpdir(), `pi-eval-${task.id}-`));
+    await waitForBenchmarkModel(realAuth.sourceDir!);
+    // One task per private parent: no sibling task workspaces are reachable even by
+    // enumeration. Full access is selected so no approval flow interrupts the run; the
+    // benchmark isolation guard keeps every command, tests included, inside this workspace.
+    const benchmarkRoot = resolve(process.cwd(), ".artifacts/agent-eval-isolated");
+    await mkdir(benchmarkRoot, { recursive: true });
+    const runRoot = await mkdtemp(join(benchmarkRoot, `run-${randomUUID()}-`));
+    const workspace = join(runRoot, "workspace");
+    await mkdir(workspace);
     const taskFixture = "fixture" in task ? join(evalRoot, "fixtures", task.fixture) : fixture;
     await cp(taskFixture, workspace, { recursive: true });
     const before = await snapshot(workspace);
@@ -192,6 +260,7 @@ for (const task of tasks) {
       initialWorkspaces: [workspace],
       testMode: "background",
       realAuthSourceDir: realAuth.sourceDir,
+      envOverrides: { PI_GUI_BENCH_ISOLATED: "1" },
     });
     const started = Date.now();
     let finalText = "";
@@ -199,6 +268,12 @@ for (const task of tasks) {
     let checkError = "";
     let sourceChanged = false;
     let noEditOk = true;
+    let askedUser = false;
+    let runCompleted = false;
+    let runError = "";
+    let terminalStatus = "";
+    let isolationBlocked = 0;
+    const usage = { input: 0, output: 0, cacheRead: 0 };
     try {
       const window = await harness.firstWindow();
       await createNamedThread(window, `Benchmark ${task.id}`);
@@ -222,19 +297,41 @@ for (const task of tasks) {
         .poll(
           async () => {
             const state = await getDesktopState(window);
-            return state.workspaces[0]?.sessions[0]?.status;
+            const status = state.workspaces[0]?.sessions[0]?.status ?? "";
+            terminalStatus = status;
+            return status;
           },
           { timeout: 540_000 },
         )
-        .toBe("idle");
+        .toMatch(/^(idle|failed)$/);
 
-      const transcript = await getSelectedTranscript(window);
+      const transcriptResult = await getSelectedTranscript(window);
+      askedUser =
+        transcriptResult?.transcript.some((item) =>
+          item.kind === "card"
+            ? item.card.actions.some((action) => action.type === "question")
+            : item.kind === "tool" && item.toolName === "ask_user",
+        ) ?? false;
       finalText =
-        transcript?.transcript
+        transcriptResult?.transcript
           .flatMap((item) =>
             item.kind === "message" && item.role === "assistant" ? [item.text] : [],
           )
           .join("\n") ?? "";
+      for (const item of transcriptResult?.transcript ?? []) {
+        if (item.kind !== "message" || item.role !== "assistant" || !item.response) continue;
+        usage.input += item.response.input ?? 0;
+        usage.output += item.response.output ?? 0;
+        usage.cacheRead += item.response.cacheRead ?? 0;
+      }
+      isolationBlocked =
+        transcriptResult?.transcript.filter(
+          (item) =>
+            item.kind === "tool" &&
+            item.status === "error" &&
+            /Benchmark isolation/i.test(JSON.stringify(item.output ?? "")),
+        ).length ?? 0;
+      runCompleted = true;
 
       try {
         const result = await execFileAsync(
@@ -268,28 +365,72 @@ for (const task of tasks) {
         expect(finalText).toMatch(expected);
       }
       expect(checkPassed, checkError).toBe(true);
+      // A passing workspace is not a result without a completed final report.
+      expect(askedUser, "a run that waits for the user has no result").toBe(false);
+      expect(finalText.trim().length, "the run must end with a final answer").toBeGreaterThan(0);
+    } catch (error) {
+      if (!runCompleted) runError = error instanceof Error ? error.message : String(error);
+      throw error;
     } finally {
+      const complete = runCompleted && !askedUser && finalText.trim().length > 0;
+      const outcome =
+        checkPassed && noEditOk && complete
+          ? "passed"
+          : askedUser
+            ? "waiting-user"
+            : terminalStatus === "failed"
+              ? "error"
+              : runError
+                ? /timeout|exceeded/i.test(runError)
+                  ? "timeout"
+                  : "error"
+                : checkPassed && noEditOk
+                  ? "incomplete"
+                  : "failed";
       await mkdir(artifactRoot, { recursive: true });
+      const runLabel = `${task.id}-r${testInfo.repeatEachIndex + 1}${
+        testInfo.retry ? `-retry${testInfo.retry}` : ""
+      }`;
       await writeFile(
-        join(artifactRoot, `${task.id}.json`),
+        join(artifactRoot, `${runLabel}.json`),
         JSON.stringify(
           {
             task: task.id,
             prompt: task.prompt,
-            passed: checkPassed && noEditOk,
+            outcome,
+            askedUser,
+            terminalStatus,
+            isolationBlocked,
+            usage,
+            passed: checkPassed && noEditOk && complete,
             checkPassed,
             noEditOk,
             sourceChanged,
             durationMs: Date.now() - started,
             finalText: finalText.slice(0, 4_000),
             checkError,
+            runError,
           },
           null,
           2,
         ),
       );
-      await testInfo.attach(`${task.id}.json`, {
-        body: JSON.stringify({ passed: checkPassed, sourceChanged, checkError }, null, 2),
+      await testInfo.attach(`${runLabel}.json`, {
+        body: JSON.stringify(
+          {
+            outcome,
+            askedUser,
+            terminalStatus,
+            isolationBlocked,
+            usage,
+            passed: checkPassed && noEditOk && complete,
+            sourceChanged,
+            checkError,
+            runError,
+          },
+          null,
+          2,
+        ),
         contentType: "application/json",
       });
       await harness.close();

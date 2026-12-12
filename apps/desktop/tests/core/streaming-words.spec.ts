@@ -94,6 +94,12 @@ test("new prose fades during streaming without replaying old words or animating 
     await expect(content.locator("strong")).toHaveText("важно");
     await expect(content.locator("code")).toHaveText("const value = 1;");
     await expect(content.locator("code .message__stream-word")).toHaveCount(0);
+    await append("Formula: $x^");
+    await expect(content).toContainText("Formula:");
+    await append("2$.\n\n");
+    await expect(content.locator(".katex")).toHaveCount(1);
+    await expect(content.locator(".katex math")).toHaveCount(1);
+    await expect(content.locator(".katex .message__stream-word")).toHaveCount(0);
     await content
       .locator(".message__stream-word")
       .first()

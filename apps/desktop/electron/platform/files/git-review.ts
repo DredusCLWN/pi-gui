@@ -26,7 +26,11 @@ import type {
   ReviewScope,
   TurnChangedFile,
 } from "../../../contracts/review";
-import { isWorkingReviewScope, reviewHunkActions, reviewStageActions } from "../../../contracts/review";
+import {
+  isWorkingReviewScope,
+  reviewHunkActions,
+  reviewStageActions,
+} from "../../../contracts/review";
 import { isolatedGitEnvironment } from "./git-environment";
 
 const MAX_FILES = 2_000;
@@ -116,6 +120,27 @@ const GIT_ARGS_PREFIX = [
   "core.quotepath=false",
 ] as const;
 
+const GIT_UNAVAILABLE_MESSAGE =
+  "Git is not available. Install Git and make sure `git` is on PATH, then restart pi-gui.";
+
+function isMissingGit(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; syscall?: unknown; path?: unknown };
+  return (
+    candidate.code === "ENOENT" && (candidate.syscall === "spawn git" || candidate.path === "git")
+  );
+}
+
+function gitUnavailable(error: unknown): Error {
+  const wrapped = new Error(GIT_UNAVAILABLE_MESSAGE) as Error & {
+    code: string;
+    cause?: unknown;
+  };
+  wrapped.code = "git-unavailable";
+  wrapped.cause = error;
+  return wrapped;
+}
+
 // execFile's `input` option ends Windows git processes without an exit code (it sees a
 // signal instead), so stdin-fed commands such as `git apply -` go through spawn instead.
 function gitWithInput(
@@ -146,7 +171,7 @@ function gitWithInput(
       if (stderrLength > maxBuffer) truncated = true;
       else stderr.push(chunk);
     });
-    child.on("error", reject);
+    child.on("error", (error) => reject(isMissingGit(error) ? gitUnavailable(error) : error));
     child.stdin.on("error", () => undefined); // A killed git may close the pipe mid-write.
     child.stdin.end(input);
     child.on("close", (code, signal) => {
@@ -183,7 +208,7 @@ function git(
         if (error && error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
           done({ stdout, stderr, code: 1, truncated: true });
         } else if (error && typeof error.code !== "number") {
-          reject(error);
+          reject(isMissingGit(error) ? gitUnavailable(error) : error);
         } else {
           const code = typeof error?.code === "number" ? error.code : 0;
           if (code > 1) reject(new Error(stderr.toString("utf8").trim() || "Git command failed."));
@@ -1196,7 +1221,10 @@ async function displayedGitReviewPatch(
 ): Promise<Patch> {
   const { scope, checkoutPath } = snapshot;
   const readIndex = () =>
-    readBlob(checkoutPath, file.source.index.find((blob) => blob.stage === 0));
+    readBlob(
+      checkoutPath,
+      file.source.index.find((blob) => blob.stage === 0),
+    );
   const readWorking = async () =>
     file.source.working?.note ? file.source.working : readWorkingFile(checkoutPath, file.path);
   // A conflict has no single index side. Uncommitted and Unstaged show HEAD → working tree;
@@ -1339,8 +1367,7 @@ export async function changeGitReviewHunk(
   try {
     if (action === "stage") {
       // A brand-new file has no index entry; intent-to-add lets Git stage one hunk of it.
-      if (!hasIndexContent(file))
-        await gitText(cwd, ["add", "--intent-to-add", "--", file.path]);
+      if (!hasIndexContent(file)) await gitText(cwd, ["add", "--intent-to-add", "--", file.path]);
       await applyGitReviewPatch(cwd, hunk.patch, ["--cached"]);
     } else if (action === "unstage") {
       try {
@@ -1380,7 +1407,10 @@ export async function changeGitReviewHunk(
 }
 
 /** Discard one file's changes: the working-tree edits in Unstaged, everything else down to HEAD. */
-async function revertGitReviewFile(snapshot: GitReviewSnapshot, file: GitReviewFile): Promise<void> {
+async function revertGitReviewFile(
+  snapshot: GitReviewSnapshot,
+  file: GitReviewFile,
+): Promise<void> {
   const cwd = snapshot.checkoutPath;
   if (snapshot.scope.kind === "unstaged" && hasIndexContent(file)) {
     // Discard only the working-tree edits: restore the file from the index.
@@ -1388,7 +1418,8 @@ async function revertGitReviewFile(snapshot: GitReviewSnapshot, file: GitReviewF
     return;
   }
   const paths = [...new Set([file.path, ...(file.previousPath ? [file.previousPath] : [])])];
-  const committed = snapshot.headOid !== null && file.status !== "untracked" && file.status !== "added";
+  const committed =
+    snapshot.headOid !== null && file.status !== "untracked" && file.status !== "added";
   if (committed && file.previousPath && (file.status === "renamed" || file.status === "copied")) {
     // HEAD knows the old path only; restoring the pair in one call would fail on the new path.
     await gitText(cwd, [
@@ -1400,7 +1431,15 @@ async function revertGitReviewFile(snapshot: GitReviewSnapshot, file: GitReviewF
       "--",
       file.previousPath,
     ]);
-    await gitText(cwd, ["rm", "--cached", "--ignore-unmatch", "--force", "--quiet", "--", file.path]);
+    await gitText(cwd, [
+      "rm",
+      "--cached",
+      "--ignore-unmatch",
+      "--force",
+      "--quiet",
+      "--",
+      file.path,
+    ]);
     await rm(safePath(cwd, file.path), { force: true });
     return;
   }
@@ -1500,9 +1539,7 @@ export async function changeGitReviewWhole(
       try {
         await revertGitReviewFile(snapshot, file);
       } catch (error) {
-        failures.push(
-          `${file.path}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        failures.push(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     return failures.length
@@ -1521,7 +1558,12 @@ export async function changeGitReviewWhole(
         await gitText(cwd, ["add", "--force", "--", ...chunk]);
     } else {
       const paths = [
-        ...new Set(snapshot.files.flatMap((file) => [file.path, ...(file.previousPath ? [file.previousPath] : [])])),
+        ...new Set(
+          snapshot.files.flatMap((file) => [
+            file.path,
+            ...(file.previousPath ? [file.previousPath] : []),
+          ]),
+        ),
       ];
       for (const chunk of chunkPathspecs(paths)) {
         await gitText(

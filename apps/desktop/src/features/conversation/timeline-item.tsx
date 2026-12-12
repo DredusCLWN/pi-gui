@@ -52,6 +52,7 @@ import {
   SkillIcon,
   SparkIcon,
   TerminalIcon,
+  TrashIcon,
 } from "../../ui/icons";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 
@@ -72,6 +73,7 @@ export function TimelineItem({
   sourceMessageIndex,
   onForkFromMessage,
   onReplayMessage,
+  onDeleteMessage,
   replayUser,
   onOpenTurnChange,
   onLoadTurnFileDiff,
@@ -90,6 +92,7 @@ export function TimelineItem({
   readonly onViewFileInDiff?: (path: string) => void;
   readonly sourceMessageIndex?: number;
   readonly onReplayMessage?: ReplayMessageAction;
+  readonly onDeleteMessage?: (messageId: string) => Promise<void>;
   readonly replayUser?: ReplayMessage;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
@@ -125,6 +128,7 @@ export function TimelineItem({
           sourceMessageIndex={sourceMessageIndex}
           onForkFromMessage={onForkFromMessage}
           onReplayMessage={onReplayMessage}
+          onDeleteMessage={onDeleteMessage}
           replayUser={replayUser}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
           scheduledOrigin={scheduledOrigin}
@@ -186,6 +190,7 @@ function TimelineMessage({
   sourceMessageIndex,
   onForkFromMessage,
   onReplayMessage,
+  onDeleteMessage,
   replayUser,
   scheduledOrigin,
   workspacePath,
@@ -198,6 +203,7 @@ function TimelineMessage({
   readonly showResponseDetails: boolean;
   readonly sourceMessageIndex?: number;
   readonly onReplayMessage?: ReplayMessageAction;
+  readonly onDeleteMessage?: (messageId: string) => Promise<void>;
   readonly replayUser?: ReplayMessage;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
@@ -274,6 +280,7 @@ function TimelineMessage({
             text={body}
             replayUser={replayUser}
             onReplayMessage={onReplayMessage}
+            onDeleteMessage={onDeleteMessage}
           />
         </div>
         {markers}
@@ -288,7 +295,7 @@ function TimelineMessage({
           {item.role === "branchSummary" ? (
             "Branch summary"
           ) : (
-            <StatusPill tone="neutral" testId="compaction-status-pill">
+            <StatusPill tone="neutral" testId="compaction-status-pill" mark="compaction">
               Compacted context
             </StatusPill>
           )}
@@ -335,6 +342,7 @@ function TimelineMessage({
           text={item.text}
           replayUser={replayUser}
           onReplayMessage={onReplayMessage}
+          onDeleteMessage={onDeleteMessage}
         />
         {forkable ? (
           <div className="timeline-item__actions">
@@ -368,16 +376,19 @@ function MessageActions({
   text,
   replayUser,
   onReplayMessage,
+  onDeleteMessage,
 }: {
   item: SessionTranscriptMessage;
   showResponseDetails?: boolean;
   text: string;
   replayUser?: ReplayMessage;
   onReplayMessage?: ReplayMessageAction;
+  onDeleteMessage?: (messageId: string) => Promise<void>;
 }) {
   const [notice, setNotice] = useState("");
   const messageCopy = useCopyFeedback();
   const [pending, setPending] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const assistant = item.role === "assistant";
   const time = new Date(item.createdAt);
   const response = showResponseDetails ? item.response : undefined;
@@ -386,6 +397,45 @@ function MessageActions({
 
   return (
     <div className="timeline-message-actions">
+      {item.sourceMessageId && (
+        <>
+          <button
+            type="button"
+            className="timeline-item__action timeline-message-actions__hover"
+            aria-label={confirmDelete ? "Confirm delete" : "Delete message"}
+            title="Remove this message and its following response from this branch. Saved history and files are retained."
+            disabled={!onDeleteMessage || pending}
+            onClick={() => {
+              if (!confirmDelete) {
+                setConfirmDelete(true);
+                return;
+              }
+              if (!onDeleteMessage || !item.sourceMessageId) return;
+              setPending(true);
+              setNotice("");
+              void onDeleteMessage(item.sourceMessageId)
+                .catch((error: unknown) =>
+                  setNotice(error instanceof Error ? error.message : String(error)),
+                )
+                .finally(() => {
+                  setPending(false);
+                  setConfirmDelete(false);
+                });
+            }}
+          >
+            {confirmDelete ? "Confirm delete" : <TrashIcon />}
+          </button>
+          {confirmDelete && (
+            <button
+              type="button"
+              className="timeline-item__action"
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancel
+            </button>
+          )}
+        </>
+      )}
       {text && (
         <button
           type="button"
@@ -617,7 +667,13 @@ function TimelineToolCallItem({
                     ? "error"
                     : "running"
               }
-              pulse={item.status === "running"}
+              mark={
+                item.status === "success"
+                  ? "success"
+                  : item.status === "error"
+                    ? "error"
+                    : "running"
+              }
               testId="tool-status-pill"
             >
               {statusLabel(item.status)}
@@ -884,7 +940,7 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
         : "Working…";
   return (
     <div className="timeline-working" data-testid="timeline-working" role="status">
-      <StatusPill tone="running" pulse testId="timeline-working-pill">
+      <StatusPill tone="running" mark="working" testId="timeline-working-pill">
         {phaseLabel}
       </StatusPill>
       {elapsed ? <span className="timeline-working__elapsed">{elapsed}</span> : null}
@@ -895,7 +951,11 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
 function TimelineRunStatusItem({ item }: { readonly item: TimelineRunStatus }) {
   return (
     <div className="timeline-run-status" data-testid="timeline-run-status" role="status">
-      <StatusPill tone={item.tone} testId="run-status-pill">
+      <StatusPill
+        tone={item.tone}
+        mark={item.tone === "warning" ? "warning" : "error"}
+        testId="run-status-pill"
+      >
         {item.label}
       </StatusPill>
     </div>

@@ -84,12 +84,16 @@ internal static class PiSandbox {
         return result.Append('\\', slashes * 2).Append('"').ToString();
     }
     static void GrantWorkspace(string root, SecurityIdentifier sid, bool skipIntegrityScan) {
+        DirectorySecurity acl = Directory.GetAccessControl(root, AccessControlSections.Access);
+        bool granted=false;
+        foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, false, typeof(SecurityIdentifier)))
+            if (rule.IdentityReference.Equals(sid) && rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & FileSystemRights.Modify) == FileSystemRights.Modify) granted=true;
         // Inheritable ACLs on an existing hard link also grant its outside alias.
         // Reject such roots BEFORE changing any ACL, never follow junctions. The
-        // scan runs on the first command of an app session; later commands reuse
-        // the grant (inherited ACEs cover files created since), because a
-        // sandboxed process cannot open outside files to hard-link them in.
-        if (!skipIntegrityScan) {
+        // A cached hint cannot authorize a fresh ACL grant. The host can revoke
+        // the old grant or replace the directory between commands. In that case
+        // revalidate links BEFORE propagating permissions to existing files.
+        if (!skipIntegrityScan || !granted) {
         Stack<string> pending = new Stack<string>(); pending.Push(root); int entries=0;
         while (pending.Count > 0) foreach (string path in Directory.EnumerateFileSystemEntries(pending.Pop())) {
             if (++entries > 200000) throw new IOException("Workspace is too large to validate safely; select a narrower sandbox folder.");
@@ -104,10 +108,6 @@ internal static class PiSandbox {
             } finally { CloseHandle(file); }
         }
         }
-        DirectorySecurity acl = Directory.GetAccessControl(root, AccessControlSections.Access);
-        bool granted=false;
-        foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, false, typeof(SecurityIdentifier)))
-            if (rule.IdentityReference.Equals(sid) && rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & FileSystemRights.Modify) == FileSystemRights.Modify) granted=true;
         if (!granted) {
         acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.Modify | FileSystemRights.Synchronize,
             InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));

@@ -67,6 +67,12 @@ export function DiffPanel({
 }: DiffPanelProps) {
   const scopeKey = JSON.stringify(selection.scope);
   const requestedScope = useMemo(() => selection.scope, [scopeKey]);
+  // Session deltas replace state.workspaces, so the contexts array is new even
+  // when its checkouts are unchanged. Keep the last array for refresh and key
+  // the dependency by checkout id; a loading loop must not follow every delta.
+  const contextsRef = useRef(contexts);
+  contextsRef.current = contexts;
+  const contextIds = contexts.map((context) => context.workspace.id).join("\n");
   const queryKey = JSON.stringify([
     workspaceId,
     sessionId,
@@ -253,7 +259,7 @@ export function DiffPanel({
     }
     if (aggregated) {
       setAggregatedGroups(null);
-      if (!contexts.length) {
+      if (!contextsRef.current.length) {
         setLoaded({
           queryKey,
           result: {
@@ -266,7 +272,7 @@ export function DiffPanel({
         return;
       }
       void Promise.all(
-        contexts.map(async (context) => ({
+        contextsRef.current.map(async (context) => ({
           context,
           result: await api
             .getReview({
@@ -283,11 +289,23 @@ export function DiffPanel({
                 }) as ReviewIssue,
             ),
         })),
-      ).then((groups) => {
-        if (requestNonce.current !== nonce || activeQueryKey.current !== queryKey) return;
-        setAggregatedGroups({ queryKey, groups });
-        setLoading(false);
-      });
+      )
+        .then((groups) => {
+          if (requestNonce.current !== nonce || activeQueryKey.current !== queryKey) return;
+          setAggregatedGroups({ queryKey, groups });
+          setLoading(false);
+        })
+        .catch((error: unknown) => {
+          if (requestNonce.current !== nonce || activeQueryKey.current !== queryKey) return;
+          setAggregatedGroups({
+            queryKey,
+            groups: contextsRef.current.map((context) => ({
+              context,
+              result: { state: "failed", code: "review-read-failed", message: errorMessage(error) },
+            })),
+          });
+          setLoading(false);
+        });
       return;
     }
     void api
@@ -315,7 +333,7 @@ export function DiffPanel({
     aggregated,
     api,
     checkoutAvailable,
-    contexts,
+    contextIds,
     queryKey,
     requestedScope,
     selection.workspaceId,
@@ -1080,11 +1098,7 @@ export function DiffPanel({
         ) : null}
       </div>
       {prOpen && onAddToChat ? (
-        <PrReviewDialog
-          api={api}
-          onAddToChat={onAddToChat}
-          onClose={() => setPrOpen(false)}
-        />
+        <PrReviewDialog api={api} onAddToChat={onAddToChat} onClose={() => setPrOpen(false)} />
       ) : null}
     </section>
   );

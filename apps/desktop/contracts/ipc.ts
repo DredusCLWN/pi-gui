@@ -248,6 +248,7 @@ export const desktopIpc = {
   pendingComposerDraftFlushed: "pi-gui:pending-composer-draft-flushed",
   submitComposer: "pi-gui:submit-composer",
   getSessionTree: "pi-gui:get-session-tree",
+  deleteMessage: "pi-gui:delete-message",
   navigateSessionTree: "pi-gui:navigate-session-tree",
   toggleWindowMaximize: "pi-gui:toggle-window-maximize",
   minimizeWindow: "pi-gui:minimize-window",
@@ -988,6 +989,7 @@ export interface PiDesktopApi {
     options?: { readonly deliverAs?: "steer" | "followUp" },
   ): Promise<DesktopAppState>;
   getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot>;
+  deleteMessage(target: WorkspaceSessionTarget, messageId: string): Promise<DesktopAppState>;
   navigateSessionTree(
     target: WorkspaceSessionTarget,
     targetId: string,

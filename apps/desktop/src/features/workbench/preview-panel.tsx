@@ -191,7 +191,11 @@ export function PreviewPanel({
           data-testid="preview-pick"
           disabled={!loadedUrl || picking || !onPickElement}
           type="button"
-          onClick={() => void pick()}
+          onClick={() => {
+            pick().catch((cause: unknown) =>
+              setError(cause instanceof Error ? cause.message : String(cause)),
+            );
+          }}
         >
           <TargetIcon />
           {picking ? "Pick an element…" : "Pick element"}

@@ -77,7 +77,9 @@ export function PrReviewDialog({
         className="pr-review__form"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          submit().catch((cause: unknown) =>
+            setError(cause instanceof Error ? cause.message : String(cause)),
+          );
         }}
       >
         <input

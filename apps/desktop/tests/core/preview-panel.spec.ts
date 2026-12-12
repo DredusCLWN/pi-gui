@@ -24,7 +24,9 @@ function guestScript(
     const guest = webContents
       .getAllWebContents()
       .find((contents) => contents.getType() === "webview");
-    return guest ? await guest.executeJavaScript(source) : null;
+    if (!guest) return null;
+    const result: unknown = await guest.executeJavaScript(source);
+    return result;
   }, code);
 }
 

@@ -1,7 +1,8 @@
+import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { execFile, spawnSync } from "node:child_process";
+import { resolve, join } from "node:path";
 import test from "node:test";
 import { testStorageRoot } from "./test-storage.cjs";
 
@@ -33,4 +34,24 @@ await test("test scratch is bounded on runner exit and live apps prevent cleanup
       );
     }
   }
+});
+
+await test("explicit evidence retention preserves every completed fixture", async () => {
+  const parent = resolve(".artifacts/tool-performance-2026-12-12/retention-fixtures");
+  await mkdir(parent, { recursive: true });
+  const root = await mkdtemp(join(parent, "run-"));
+  const modulePath = resolve(import.meta.dirname, "test-storage.cjs");
+  await promisify(execFile)(
+    process.execPath,
+    [
+      "-e",
+      `const s=require(${JSON.stringify(modulePath)}); (async()=>{ for(let i=0;i<4;i++) await s.makeTestDirectory('retained-'); })().catch(e=>{console.error(e);process.exitCode=1;});`,
+    ],
+    {
+      windowsHide: true,
+      env: { ...process.env, PI_APP_TEST_STORAGE_DIR: root, PI_APP_TEST_KEEP_STORAGE: "1" },
+    },
+  );
+  const entries = await readdir(join(root, "tmp"));
+  assert.equal(entries.length, 4);
 });

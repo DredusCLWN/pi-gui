@@ -2,6 +2,32 @@ import { expect, test } from "@playwright/test";
 import { rehypeStreamingWords } from "../../src/features/conversation/streaming-words";
 import { remarkWorkspaceFileLines } from "../../src/features/conversation/workspace-file-line";
 
+test("stream word animation leaves generated KaTeX and MathML subtrees untouched", () => {
+  const tree = {
+    type: "root",
+    children: [
+      {
+        type: "element",
+        tagName: "span",
+        properties: { className: ["katex"] },
+        children: [
+          {
+            type: "element",
+            tagName: "math",
+            children: [
+              { type: "element", tagName: "mi", children: [{ type: "text", value: "x" }] },
+            ],
+          },
+          { type: "element", tagName: "span", children: [{ type: "text", value: "x" }] },
+        ],
+      },
+    ],
+  };
+  const before = structuredClone(tree);
+  rehypeStreamingWords("$x$", 0)()(tree);
+  expect(tree).toEqual(before);
+});
+
 test("stream boundaries use UTF-16 offsets and preserve every word and space", () => {
   const tree = {
     type: "root",

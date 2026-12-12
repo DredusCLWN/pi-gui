@@ -152,6 +152,7 @@ type ConversationOwner = Pick<
   | "runExtensionCommand"
   | "reportExtensionActionFailure"
   | "getSessionTree"
+  | "deleteMessage"
   | "navigateSessionTree"
   | "respondToHostUiRequest"
   | "setSessionModel"
@@ -1209,6 +1210,13 @@ export function registerDesktopIpc({
     },
   );
 
+  ipcMain.handle(desktopIpc.deleteMessage, (event, rawTarget: unknown, rawId: unknown) => {
+    const window = senderWindow(windows, event);
+    const target = expectSessionTarget(rawTarget);
+    const id = expectNonEmptyString(rawId, "messageId");
+    return windows.runStateAction(window, () => owners.conversation.deleteMessage(target, id));
+  });
+
   ipcMain.handle(desktopIpc.getSessionTree, (event, rawTarget: unknown) => {
     windows.windowForSender(event.sender);
     return owners.conversation.getSessionTree(expectSessionTarget(rawTarget));
@@ -1244,23 +1252,33 @@ export function registerDesktopIpc({
   ipcMain.on(desktopIpc.closeWindow, (event) => {
     senderWindow(windows, event).close();
   });
-  handleMainFrame(desktopIpc.getAppUpdateState, () => undefined, () =>
-    capabilities.appUpdate.state(),
+  handleMainFrame(
+    desktopIpc.getAppUpdateState,
+    () => undefined,
+    () => capabilities.appUpdate.state(),
   );
-  handleMainFrame(desktopIpc.checkAppUpdate, () => undefined, () =>
-    capabilities.appUpdate.check(),
+  handleMainFrame(
+    desktopIpc.checkAppUpdate,
+    () => undefined,
+    () => capabilities.appUpdate.check(),
   );
-  handleMainFrame(desktopIpc.downloadAppUpdate, () => undefined, () =>
-    capabilities.appUpdate.download(),
+  handleMainFrame(
+    desktopIpc.downloadAppUpdate,
+    () => undefined,
+    () => capabilities.appUpdate.download(),
   );
-  handleMainFrame(desktopIpc.installAppUpdate, () => undefined, async () => {
-    // Save every window's pending draft and the store before the installer quits the app.
-    await owners.composerDraftFlush.flush(windows.allWindows());
-    await owners.state.flushPersistence();
-    if (!capabilities.appUpdate.install()) {
-      throw new Error("No downloaded update is ready to install.");
-    }
-  });
+  handleMainFrame(
+    desktopIpc.installAppUpdate,
+    () => undefined,
+    async () => {
+      // Save every window's pending draft and the store before the installer quits the app.
+      await owners.composerDraftFlush.flush(windows.allWindows());
+      await owners.state.flushPersistence();
+      if (!capabilities.appUpdate.install()) {
+        throw new Error("No downloaded update is ready to install.");
+      }
+    },
+  );
 }
 
 function registerTerminalIpc(windows: WindowOwner, capabilities: DesktopIpcCapabilities): void {

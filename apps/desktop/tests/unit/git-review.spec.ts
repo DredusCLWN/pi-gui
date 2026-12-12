@@ -6,6 +6,7 @@ import {
   readFile,
   readdir,
   rename,
+  rm,
   stat,
   symlink,
   unlink,
@@ -713,4 +714,22 @@ line20
   expect(content).toContain("line2");
   expect(content).not.toContain("CHANGED2");
   expect(content).toContain("CHANGED19");
+});
+
+test("missing git reports an actionable issue instead of a raw spawn error", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-gui-git-review-missing-"));
+  const emptyPath = join(cwd, "empty-path");
+  await mkdir(emptyPath);
+  const originalPath = process.env.PATH;
+  process.env.PATH = emptyPath;
+  try {
+    const review = await createGitReview(cwd, { kind: "uncommitted" });
+    expect(review.state).toBe("unavailable");
+    if (review.state === "available") throw new Error("Expected an unavailable review");
+    expect(review.message).toContain("Git is not available");
+    expect(review.message).not.toContain("spawn git ENOENT");
+  } finally {
+    process.env.PATH = originalPath;
+    await rm(cwd, { recursive: true, force: true });
+  }
 });

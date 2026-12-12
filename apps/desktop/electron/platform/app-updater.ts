@@ -67,9 +67,15 @@ export class AppUpdater {
     if (!this.supported || this.stopped) return;
     this.initialTimer = setTimeout(() => {
       this.initialTimer = undefined;
-      void this.check();
+      this.checkInBackground();
     }, INITIAL_CHECK_DELAY_MS);
-    this.interval = setInterval(() => void this.check(), CHECK_INTERVAL_MS);
+    this.interval = setInterval(() => this.checkInBackground(), CHECK_INTERVAL_MS);
+  }
+
+  private checkInBackground(): void {
+    this.check().catch((error: unknown) =>
+      console.error("[updater] background check failed", error),
+    );
   }
 
   dispose(): void {
@@ -90,7 +96,7 @@ export class AppUpdater {
     if (!this.supported || this.stopped || this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      void this.check();
+      this.checkInBackground();
     }, ERROR_RETRY_DELAY_MS);
   }
 

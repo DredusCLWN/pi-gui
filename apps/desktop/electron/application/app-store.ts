@@ -1281,6 +1281,15 @@ export class DesktopAppStore {
     return this.driver.getSessionTree(sessionRef);
   }
 
+  async deleteMessage(target: WorkspaceSessionTarget, messageId: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const sessionRef = toSessionRef(target);
+    await this.ensureSessionReady(sessionRef);
+    await this.driver.deleteMessage(sessionRef, messageId);
+    await this.reloadTranscriptFromDriver(sessionRef);
+    return this.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+  }
+
   async navigateSessionTree(
     target: WorkspaceSessionTarget,
     targetId: string,

@@ -1238,24 +1238,30 @@ app
     stopActivityHistory = store.subscribeToSessionEvents((event) => {
       if (event.type === "runCompleted") {
         const totals = event.snapshot.usage?.totals;
-        void activityHistory.record({
-          workspaceId: event.snapshot.ref.workspaceId,
-          sessionId: event.snapshot.ref.sessionId,
-          title: event.snapshot.title,
-          outcome: "completed",
-          ...(totals ? { tokens: totals.input + totals.output } : {}),
-        });
+        void activityHistory
+          .record({
+            workspaceId: event.snapshot.ref.workspaceId,
+            sessionId: event.snapshot.ref.sessionId,
+            title: event.snapshot.title,
+            outcome: "completed",
+            ...(totals ? { tokens: totals.input + totals.output } : {}),
+          })
+          .catch((error: unknown) =>
+            console.error("[activity] recording completion failed", error),
+          );
       } else if (event.type === "runFailed") {
         const known = store
           .snapshot()
           .workspaces.flatMap((workspace) => workspace.sessions)
           .find((session) => session.id === event.sessionRef.sessionId);
-        void activityHistory.record({
-          workspaceId: event.sessionRef.workspaceId,
-          sessionId: event.sessionRef.sessionId,
-          title: known?.title ?? "Thread",
-          outcome: "failed",
-        });
+        void activityHistory
+          .record({
+            workspaceId: event.sessionRef.workspaceId,
+            sessionId: event.sessionRef.sessionId,
+            title: known?.title ?? "Thread",
+            outcome: "failed",
+          })
+          .catch((error: unknown) => console.error("[activity] recording failure failed", error));
       }
     });
     appUpdater.start();

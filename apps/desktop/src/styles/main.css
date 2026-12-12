@@ -4127,22 +4127,196 @@ mark.thread-find-active {
 .status-pill--error .status-pill__label {
   color: var(--status-error);
 }
-.status-pill--pulse .status-pill__dot {
-  animation: status-pill-pulse 1.4s ease-in-out infinite;
+
+/* Status marks: one mono glyph per state, crossfading on change. */
+.status-mark {
+  position: relative;
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
 }
-@keyframes status-pill-pulse {
-  0%,
-  100% {
+.status-mark__layer {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+}
+.status-mark__layer--out {
+  animation: status-mark-out 180ms ease forwards;
+}
+.status-mark__layer--in {
+  animation: status-mark-in 180ms ease;
+}
+.status-mark svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.status-mark__spin {
+  animation: status-mark-spin 1.2s linear infinite;
+}
+.status-pill--neutral .status-mark {
+  color: var(--status-neutral, var(--muted-soft));
+}
+.status-pill--running .status-mark {
+  color: var(--status-running);
+}
+.status-pill--success .status-mark {
+  color: var(--status-success);
+}
+.status-pill--warning .status-mark {
+  color: var(--status-warning);
+}
+.status-pill--error .status-mark {
+  color: var(--status-error);
+}
+@keyframes status-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
     opacity: 1;
     transform: scale(1);
   }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.8);
+}
+@keyframes status-mark-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+}
+@keyframes status-mark-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .status-pill--pulse .status-pill__dot {
+  .status-mark__layer--out {
+    display: none;
+  }
+  .status-mark__layer--in,
+  .status-mark__spin {
     animation: none;
+  }
+}
+
+/* Agent status mark: pi with 3, 1, 4 in orbit; they collapse into pi as it becomes 3.14. */
+.agent-status-icon {
+  position: relative;
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  color: var(--status-running);
+}
+.agent-status-icon__orbit {
+  position: absolute;
+  inset: 0;
+  transition:
+    opacity 200ms ease,
+    transform 260ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.agent-status-icon__orbit-digit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 8px;
+  height: 8px;
+  place-items: center;
+  margin: -4px 0 0 -4px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: currentColor;
+  opacity: 0.78;
+  offset-path: circle(9px at center);
+  offset-rotate: 0deg;
+  animation: agent-status-digit-orbit 3.6s linear infinite;
+}
+.agent-status-icon__orbit-digit:nth-child(1) {
+  animation-delay: 0s;
+}
+.agent-status-icon__orbit-digit:nth-child(2) {
+  animation-delay: -1.2s;
+}
+.agent-status-icon__orbit-digit:nth-child(3) {
+  animation-delay: -2.4s;
+}
+.agent-status-icon__glyph {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.agent-status-icon__pi,
+.agent-status-icon__digit {
+  grid-area: 1 / 1;
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+.agent-status-icon__pi {
+  animation: agent-status-breathe 3.6s ease-in-out infinite;
+}
+.agent-status-icon__digit {
+  font-size: 9px;
+  letter-spacing: -0.03em;
+  opacity: 0;
+  transform: scale(0.88);
+}
+.agent-status-icon--digits .agent-status-icon__digit {
+  opacity: 1;
+  transform: scale(1);
+}
+.agent-status-icon--digits .agent-status-icon__orbit {
+  opacity: 0;
+  transform: scale(0.05);
+}
+.agent-status-icon--digits .agent-status-icon__pi {
+  opacity: 0;
+  transform: scale(0.9);
+  animation: none;
+}
+@keyframes agent-status-digit-orbit {
+  to {
+    offset-distance: 100%;
+  }
+}
+@keyframes agent-status-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-status-icon__orbit-digit,
+  .agent-status-icon__pi {
+    animation: none;
+  }
+  .agent-status-icon__orbit-digit:nth-child(1) {
+    offset-distance: 0%;
+  }
+  .agent-status-icon__orbit-digit:nth-child(2) {
+    offset-distance: 33.333%;
+  }
+  .agent-status-icon__orbit-digit:nth-child(3) {
+    offset-distance: 66.666%;
   }
 }

@@ -54,6 +54,7 @@ interface ConversationTimelineProps {
   readonly onOpenTurnChange?: OpenTurnChange;
   readonly onLoadTurnFileDiff?: LoadTurnFileDiff;
   readonly onReplayMessage?: ReplayMessageAction;
+  readonly onDeleteMessage?: (messageId: string) => Promise<void>;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
@@ -77,6 +78,7 @@ export function ConversationTimeline({
   onOpenTurnChange,
   onLoadTurnFileDiff,
   onReplayMessage,
+  onDeleteMessage,
   onForkFromMessage,
   onOpenWorkspaceFileLine,
   onExtensionAction,
@@ -169,7 +171,7 @@ export function ConversationTimeline({
               role="status"
               data-testid="timeline-permission-banner"
             >
-              <StatusPill tone="warning" pulse testId="permission-status-pill">
+              <StatusPill tone="warning" mark="permission" testId="permission-status-pill">
                 Waiting for permission
               </StatusPill>
             </div>
@@ -232,6 +234,7 @@ export function ConversationTimeline({
                     streaming={item.id === streamingMessageId}
                     onForkFromMessage={onForkFromMessage}
                     onReplayMessage={onReplayMessage}
+                    onDeleteMessage={onDeleteMessage}
                     replayUser={replayUsers.get(item.id)}
                     onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
                     onExtensionAction={onExtensionAction}
@@ -348,6 +351,7 @@ interface MeasuredTimelineItemProps {
   readonly onLoadTurnFileDiff?: LoadTurnFileDiff;
   readonly sourceMessageIndex?: number;
   readonly onReplayMessage?: ReplayMessageAction;
+  readonly onDeleteMessage?: (messageId: string) => Promise<void>;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
@@ -374,6 +378,7 @@ function MeasuredTimelineItemBase({
   onLoadTurnFileDiff,
   sourceMessageIndex,
   onReplayMessage,
+  onDeleteMessage,
   onForkFromMessage,
   onOpenWorkspaceFileLine,
   onExtensionAction,
@@ -427,6 +432,7 @@ function MeasuredTimelineItemBase({
           sourceMessageIndex={sourceMessageIndex}
           onForkFromMessage={onForkFromMessage}
           onReplayMessage={onReplayMessage}
+          onDeleteMessage={onDeleteMessage}
           replayUser={replayUser}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
           onExtensionAction={onExtensionAction}
@@ -526,6 +532,7 @@ function areMeasuredTimelineItemPropsEqual(
     prev.showResponseDetails === next.showResponseDetails &&
     prev.streaming === next.streaming &&
     prev.onReplayMessage === next.onReplayMessage &&
+    prev.onDeleteMessage === next.onDeleteMessage &&
     prev.replayUser?.index === next.replayUser?.index &&
     prev.replayUser?.message.text === next.replayUser?.message.text &&
     prev.replayUser?.message.attachments === next.replayUser?.message.attachments &&

@@ -708,7 +708,7 @@
 
 /* The elapsed seconds tick next to the status pill; keep the width steady. */
 .timeline-working__elapsed {
-  margin-left: 2px;
+  margin-left: 8px;
   color: var(--muted-soft);
 }
 
@@ -965,6 +965,12 @@
 }
 
 /* ---- Message markdown --------------------------------------------------- */
+
+.message__content .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.25em;
+}
 
 .message__content {
   color: var(--text-strong);

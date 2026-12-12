@@ -24,10 +24,7 @@ import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes"
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel } from "../features/conversation/composer-panel";
 import { useAgentPermissionControl } from "../features/conversation/agent-permission-selector";
-import { DiffPanel } from "../features/workbench/diff-panel";
-import { PreviewPanel } from "../features/workbench/preview-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
-import { FileWorkbench } from "../features/workbench/file-workbench";
 import { useWorkbench } from "../features/workbench/use-workbench";
 import {
   ExtensionViewPanel,
@@ -39,7 +36,7 @@ import { useExtensionHostActions } from "../features/extensions/use-extension-ho
 import { useExtensionToolLabels } from "../features/extensions/extension-tool-labels";
 import { useSidePanelTabHintsVisible } from "../features/workbench/side-panel-tab-hints";
 import { Workbench } from "../features/workbench/workbench";
-import { renderBuiltinToolPanel } from "../features/workbench/builtin-tools";
+import { renderSessionWorkbenchTools } from "./session-workbench-tools";
 import { useWorkbenchWidth } from "../features/workbench/use-workbench-width";
 import type { WorkspaceFileLine } from "../features/conversation/workspace-file-line";
 import { buildModelOptions } from "../features/conversation/composer-commands";
@@ -71,7 +68,6 @@ import { AppUpdateButton } from "../features/update/app-update-button";
 import { useAppUpdate } from "../features/update/use-app-update";
 import { Topbar } from "./topbar";
 import { usePanePresence } from "../ui/use-pane-presence";
-import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
 import { ScheduledTasksView } from "../features/scheduled-tasks/scheduled-tasks-view";
 import {
@@ -498,6 +494,7 @@ export default function App() {
     openForkModal,
     handleForkSubmit,
     replayMessage,
+    deleteMessage,
     canUseWorktree,
   } = useTreeForkModals({
     api,
@@ -983,7 +980,8 @@ export default function App() {
   const shellClassName = `shell${snapshot.sidebarCollapsed ? " shell--sidebar-collapsed" : ""}`;
   const runningChats = snapshot.workspaces.reduce(
     (count, workspace) =>
-      count + workspace.sessions.reduce((sum, session) => sum + (session.status === "running" ? 1 : 0), 0),
+      count +
+      workspace.sessions.reduce((sum, session) => sum + (session.status === "running" ? 1 : 0), 0),
     0,
   );
 
@@ -1211,6 +1209,7 @@ export default function App() {
                       selectedSession.status === "running" ? undefined : openForkModal
                     }
                     onReplayMessage={replayMessage}
+                    onDeleteMessage={deleteMessage}
                     scheduledOrigins={scheduledOrigins}
                     annotations={transcriptAnnotations}
                     platform={api?.platform ?? "linux"}
@@ -1384,69 +1383,19 @@ export default function App() {
                 }
               />
             ) : activeTool && activeTool.kind !== "extension" ? (
-              renderBuiltinToolPanel(activeTool.kind, {
-                changes: () => (
-                  <DiffPanel
-                    key={selectedSessionKey}
-                    workspaceId={selectedWorkspace.id}
-                    sessionId={selectedSession.id}
-                    api={api}
-                    sessionStatus={selectedSession.status}
-                    selection={workbench.view.changes}
-                    onSelectionChange={workbench.setChanges}
-                    onOpenFile={workbench.openFile}
-                    onAddToChat={(text) => {
-                      setComposerDraft((current) =>
-                        current.trim() ? `${current.trimEnd()}\n\n${text}` : text,
-                      );
-                      focusComposer();
-                    }}
-                    fileRequest={
-                      diffFileRequest?.sessionKey === selectedSessionKey
-                        ? diffFileRequest.request
-                        : null
-                    }
-                    contexts={fileWorkbenchContexts}
-                  />
-                ),
-                files: () =>
-                  filesWorkspace ? (
-                    <FileWorkbench
-                      navigation={workbench.fileNavigation}
-                      key={selectedSessionKey}
-                      api={api}
-                      onTabsChange={workbench.setFiles}
-                      sessionStatus={selectedSession.status}
-                      tabs={workbench.view.files.tabs}
-                      worktree={filesWorktree}
-                      workspace={filesWorkspace}
-                    />
-                  ) : (
-                    <p className="workbench__unavailable" role="status">
-                      This file checkout is unavailable.
-                    </p>
-                  ),
-                terminal: () => (
-                  <TerminalPanel
-                    key={selectedSessionKey}
-                    workspace={selectedWorkspace}
-                    sessionId={selectedSession.id}
-                    onHide={() => workbench.closeTool("terminal")}
-                  />
-                ),
-                preview: () => (
-                  <PreviewPanel
-                    onPickElement={(element) => {
-                      const context = `Preview element: ${element.selector} (${element.tag})${
-                        element.text ? ` — "${element.text}"` : ""
-                      }\nURL: ${element.url}`;
-                      setComposerDraft((current) =>
-                        current.trim() ? `${current.trimEnd()}\n\n${context}` : context,
-                      );
-                      focusComposer();
-                    }}
-                  />
-                ),
+              renderSessionWorkbenchTools({
+                kind: activeTool.kind,
+                selectedSessionKey,
+                selectedWorkspace,
+                selectedSession,
+                api,
+                workbench,
+                diffFileRequest,
+                fileWorkbenchContexts,
+                filesWorkspace,
+                filesWorktree,
+                setComposerDraft,
+                focusComposer,
               })
             ) : null}
           </Workbench>

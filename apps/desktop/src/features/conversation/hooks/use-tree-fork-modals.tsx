@@ -330,6 +330,21 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
     [api, selectedWorkspace, selectedSession, setSnapshot, setComposerDraft, focusComposer],
   );
 
+  const deleteMessage = useCallback(
+    async (messageId: string) => {
+      if (!api || !selectedWorkspace || !selectedSession || selectedSession.status === "running")
+        return;
+      const state = await updateSnapshot(setSnapshot, () =>
+        api.deleteMessage(
+          { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id },
+          messageId,
+        ),
+      );
+      if (state.lastError) throw new Error(state.lastError);
+    },
+    [api, selectedWorkspace, selectedSession, setSnapshot],
+  );
+
   useEffect(() => {
     setTreeModalState((current) =>
       current.open
@@ -352,6 +367,7 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
     openForkModal,
     handleForkSubmit,
     replayMessage: selectedSession?.status === "running" ? undefined : replayMessage,
+    deleteMessage: selectedSession?.status === "running" ? undefined : deleteMessage,
     canUseWorktree: Boolean(rootWorkspace),
   };
 }
