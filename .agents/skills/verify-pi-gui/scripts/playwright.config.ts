@@ -9,6 +9,7 @@ export default defineConfig({
     "maintenance.spec.ts",
     "kill.spec.ts",
     "compaction-measure.spec.ts",
+    "review-flicker.spec.ts",
   ],
   retries: 0,
 });
