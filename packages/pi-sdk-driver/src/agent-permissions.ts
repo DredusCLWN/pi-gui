@@ -344,7 +344,7 @@ export function installPermissionShellTools(
           process.platform !== "win32"
             ? createBashToolDefinition(policy.root, { operations })
             : createPowerShellToolDefinition(policy.root, { operations });
-        return tool.execute(
+        const result = await tool.execute(
           id,
           {
             command: params.command,
@@ -354,6 +354,12 @@ export function installPermissionShellTools(
           onUpdate,
           ctx,
         );
+        // Pi's native ToolResultMessage keeps details, but not structuredContent.
+        const exitCode = (result.structuredContent as { exit_code?: unknown } | undefined)
+          ?.exit_code;
+        return typeof exitCode === "number" && Number.isFinite(exitCode)
+          ? { ...result, details: { ...result.details, piGuiShell: { exitCode } } }
+          : result;
       },
     });
   }

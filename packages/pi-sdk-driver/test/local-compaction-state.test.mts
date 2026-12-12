@@ -2,6 +2,51 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { protectCompactionSummary } from "../dist/local-compaction-state.js";
 
+await test("compaction distinguishes native exit status from diagnostic words", () => {
+  for (const [exitCode, isError, text] of [
+    [0, false, "warning: error handling is deprecated"],
+    [7, true, "native failure"],
+    [undefined, true, "ParserError: invalid syntax"],
+  ] as const) {
+    const branch = [
+      { type: "message", message: { role: "user", content: "Check the build." } },
+      {
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolName: "powershell",
+          isError,
+          content: [{ type: "text", text }],
+          details: exitCode === undefined ? undefined : { piGuiShell: { exitCode } },
+        },
+      },
+      { type: "compaction", summary: "Working" },
+    ];
+    const summary = protectCompactionSummary("Working", branch, 32768);
+    assert.match(summary, new RegExp(`native exit code: ${exitCode ?? "unknown"}`));
+    assert.match(summary, new RegExp(`tool status: ${isError ? "error" : "success"}`));
+  }
+});
+
+await test("a cancellation in the middle survives later follow-ups and repeated compaction", () => {
+  const branch: Record<string, unknown>[] = [
+    { type: "message", message: { role: "user", content: "Add animations and fix buttons." } },
+    {
+      id: "cancel-animations",
+      type: "message",
+      message: { role: "user", content: "Анимации больше не нужны, убери их из задачи." },
+    },
+  ];
+  for (let i = 0; i < 8; i++)
+    branch.push({ type: "message", message: { role: "user", content: `Check button ${i}` } });
+  branch.push({ type: "compaction", summary: "Animations still needed." });
+  const summary = protectCompactionSummary("Animations still needed.", branch, 8192);
+  assert.match(summary, /Анимации больше не нужны/);
+  assert.match(summary, /cancel-animations/);
+  assert.ok(summary.length < 2300);
+  assert.equal(protectCompactionSummary(summary, branch, 8192), summary);
+});
+
 await test("compaction retains shell error lessons and known failed paths", () => {
   const branch = [
     { type: "message", message: { role: "user", content: "Implement statistics." } },

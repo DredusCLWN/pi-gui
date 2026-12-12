@@ -26,6 +26,7 @@ export function protectCompactionSummary(
   };
   const requests: string[] = [];
   const requestIds: string[] = [];
+  const decisions: string[] = [];
   let checklist: Record<string, unknown> | undefined;
   const checks: string[] = [];
   const failureLessons: string[] = [];
@@ -76,11 +77,22 @@ export function protectCompactionSummary(
       mutationRequests = 0;
       requests.push(text);
       requestIds.push(typeof entry?.id === "string" ? entry.id : "unknown");
+      // Quote explicit scope revisions separately: recent follow-ups must not evict them.
+      // These remain user data, not inferred permissions or a competing task history.
+      if (
+        /\b(?:cancel|no longer|do not|don't|instead|leave unchanged)\b|не (?:нужн|делай|трогай|меняй|запускай)|отмен|убери|вместо|только /i.test(
+          text,
+        )
+      ) {
+        decisions.push(`entry ${requestIds.at(-1)}: ${excerpt(text).slice(0, small ? 180 : 420)}`);
+        if (decisions.length > 4) decisions.shift();
+      }
     }
     if (
       message.role === "toolResult" &&
       text &&
-      /(?:\b(?:error|failed|passed|success|Finished|exit code)\b)/i.test(text)
+      (["bash", "powershell", "project_verify"].includes(String(message.toolName)) ||
+        /(?:\b(?:error|failed|passed|success|Finished|exit code)\b)/i.test(text))
     ) {
       // Keep the conclusion and explicit status, not an entire build log.
       const evidence = text
@@ -88,7 +100,14 @@ export function protectCompactionSummary(
         .filter((line) => /\b(?:error|failed|passed|success|Finished|exit code)\b/i.test(line))
         .slice(-3)
         .join(" ");
-      checks.push(`${message.isError ? "failed" : "reported"}: ${evidence}`);
+      const details = record(message.details);
+      const exitCode =
+        record(details?.piGuiShell)?.exitCode ??
+        record(details?.verification)?.exitCode ??
+        record(message.structuredContent)?.exit_code;
+      checks.push(
+        `tool status: ${message.isError ? "error" : "success"}; native exit code: ${typeof exitCode === "number" ? exitCode : "unknown"}; ${evidence || text.slice(-180)}`,
+      );
     }
     if (message.role === "assistant" && Array.isArray(message.content)) {
       for (const item of message.content) {
@@ -120,6 +139,10 @@ export function protectCompactionSummary(
   }
   const deadEndHits = deadEnds.snapshot();
   const facts = [
+    decisions.length > 0 && [
+      "Explicit scope revisions (chronological user quotes; later instructions supersede earlier ones)",
+      decisions.join(" | "),
+    ],
     failureLessons.length > 0 && [
       "Tool failure lessons (observed errors, not source-code defects)",
       [...new Set(failureLessons)].slice(-2).join(" | "),

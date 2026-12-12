@@ -68,6 +68,11 @@ await test(
       );
     assert.match(JSON.stringify(result.content), /POWERSHELL_OK/);
     assert.doesNotMatch(JSON.stringify(result.content), /wsl\.exe/i);
+    assert.equal(
+      (result.details as { piGuiShell?: { exitCode?: number } }).piGuiShell?.exitCode,
+      0,
+      "native session history must retain the exit code in details",
+    );
   },
 );
 
