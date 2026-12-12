@@ -1,4 +1,5 @@
 import { configureLocalCompaction, withLocalContextBudget } from "./local-context-budget.js";
+import { withCredentialContext } from "./credential-context.js";
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 import type { LifecycleAudit } from "./lifecycle-audit.js";
@@ -176,17 +177,19 @@ async function createAgentSessionResultWithNpmFallback(
     ...(options?.tools ? { tools: options.tools } : {}),
     ...(options?.customTools ? { customTools: options.customTools } : {}),
   });
-  result.session.agent.streamFunction = withLocalContextBudget(
-    result.session.agent.streamFunction,
-    services.settingsManager,
-    () => result.session.isCompacting,
-    options?.contextAudit
-      ? (event) =>
-          options.contextAudit?.record({
-            ...event,
-            sessionId: result.session.sessionManager.getSessionId(),
-          })
-      : undefined,
+  result.session.agent.streamFunction = withCredentialContext(
+    withLocalContextBudget(
+      result.session.agent.streamFunction,
+      services.settingsManager,
+      () => result.session.isCompacting,
+      options?.contextAudit
+        ? (event) =>
+            options.contextAudit?.record({
+              ...event,
+              sessionId: result.session.sessionManager.getSessionId(),
+            })
+        : undefined,
+    ),
   );
   if (result.session.model) {
     configureLocalCompaction(services.settingsManager, result.session.model);

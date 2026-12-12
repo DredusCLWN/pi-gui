@@ -11,6 +11,7 @@ import {
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { messageText as sessionMessageText } from "./session-supervisor-utils.js";
 import { assertLocalModel, isLoopbackModel } from "./local-only.js";
+import { withCredentialContext } from "./credential-context.js";
 
 export interface GenerateThreadTitleOptions {
   readonly prompt: string;
@@ -70,10 +71,11 @@ export async function generateThreadTitle(
     if (!selectedModel) {
       return null;
     }
-    createOptions.model = { ...selectedModel, maxTokens: 48, reasoning: false };
+    createOptions.model = { ...selectedModel, maxTokens: 48 };
   }
 
   const { session } = await createAgentSession(createOptions);
+  session.agent.streamFunction = withCredentialContext(session.agent.streamFunction);
   const handleAbort = () => {
     void session.abort().catch(() => undefined);
   };
@@ -87,8 +89,7 @@ export async function generateThreadTitle(
       return null;
     }
     assertLocalModel(session.model);
-    if (session.model.maxTokens > 48 || session.model.reasoning)
-      await session.setModel({ ...session.model, maxTokens: 48, reasoning: false });
+    if (session.model.maxTokens > 48) await session.setModel({ ...session.model, maxTokens: 48 });
     const auth = await session.modelRuntime.getAuth(session.model.provider);
     if (!auth?.auth.apiKey) {
       if (!isLoopbackModel(session.model)) return null;

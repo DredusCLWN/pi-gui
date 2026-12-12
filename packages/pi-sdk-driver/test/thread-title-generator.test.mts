@@ -37,12 +37,22 @@ await test("local title generation is bounded, tool-free and does not inherit re
             api: "openai-completions",
             apiKey: "local",
             baseUrl: `http://127.0.0.1:${address.port}/v1`,
-            models: [{ id: "title", contextWindow: 8192, maxTokens: 4096, reasoning: true }],
+            models: [
+              {
+                id: "title",
+                contextWindow: 8192,
+                maxTokens: 4096,
+                reasoning: true,
+                thinkingLevelMap: { off: "off", high: "high" },
+                compat: { supportsReasoningEffort: true },
+              },
+            ],
           },
         },
       }),
     );
-    const prompt = "Исправь дублирование чатов. " + "detail ".repeat(1000);
+    const syntheticToken = "ghp_" + "b".repeat(36);
+    const prompt = "Исправь дублирование чатов. " + syntheticToken + " " + "detail ".repeat(1000);
     const title = await generateThreadTitle(
       { workspaceId: agentDir, path: agentDir },
       { prompt, model: { provider: "local", modelId: "title" }, thinkingLevel: "high" },
@@ -55,6 +65,8 @@ await test("local title generation is bounded, tool-free and does not inherit re
     assert.ok(!request.tools || (Array.isArray(request.tools) && request.tools.length === 0));
     assert.ok(JSON.stringify(request.messages).length < 1600);
     assert.ok(!JSON.stringify(request).includes('"reasoning_effort":"high"'));
+    assert.equal(request.reasoning_effort, "off");
+    assert.equal(JSON.stringify(request).includes(syntheticToken), false);
     await writeFile(
       join(agentDir, "models.json"),
       JSON.stringify({

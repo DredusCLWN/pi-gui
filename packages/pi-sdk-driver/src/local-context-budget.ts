@@ -5,6 +5,7 @@ import {
   stripsReasoningHistory,
 } from "./context-policy.js";
 import { protectCompactionSummary } from "./local-compaction-state.js";
+import { redactGitHubTokens } from "./credential-context.js";
 import { DeadEndTracker, searchIntents, searchLiterals } from "./local-dead-end.js";
 import { compactHistoricalAssets } from "./context-assets.js";
 import { lastUserIndex, stableProjectionEnabled } from "./projection-flags.js";
@@ -1012,7 +1013,7 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
       .slice(0, smallWindow ? 1500 : 5800);
     return {
       compaction: {
-        summary,
+        summary: redactGitHubTokens(summary),
         firstKeptEntryId: preparation.firstKeptEntryId,
         tokensBefore: preparation.tokensBefore,
         details: { readFiles, modifiedFiles },
