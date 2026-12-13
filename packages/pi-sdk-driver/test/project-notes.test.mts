@@ -124,3 +124,16 @@ await test("a note can be forgotten and an unknown id stays a harmless no-op", a
     ["audio"],
   );
 });
+
+await test("a Russian query with a different ending still finds its note", () => {
+  const notes = [
+    note("sidebar", "Порядок проектов в сайдбар хранится в projectOrder"),
+    note("audio", "Audio uses WAV"),
+  ];
+  // "сайдбаре" (prepositional) is not a substring of "сайдбар"; the shared stem must match.
+  const selected = selectProjectNotes(notes, "починить порядок в сайдбаре", 512);
+  assert.deepEqual(
+    selected.map((item) => item.id),
+    ["sidebar"],
+  );
+});

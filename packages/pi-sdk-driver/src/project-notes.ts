@@ -202,7 +202,11 @@ export function selectProjectNotes(
   const ranked = notes
     .map((note) => {
       const haystack = `${note.id} ${note.tags.join(" ")} ${note.text}`.toLowerCase();
-      return { note, score: terms.filter((term) => haystack.includes(term)).length };
+      // Russian inflections change the ending ("сайдбар" vs "сайдбаре"): a shared five-character
+      // stem keeps the query useful without matching unrelated notes.
+      const matches = (term: string) =>
+        haystack.includes(term) || (term.length >= 6 && haystack.includes(term.slice(0, 5)));
+      return { note, score: terms.filter(matches).length };
     })
     .filter((item) => !query.trim() || item.score > 0)
     .sort((a, b) => b.score - a.score || b.note.checkedAt.localeCompare(a.note.checkedAt));
