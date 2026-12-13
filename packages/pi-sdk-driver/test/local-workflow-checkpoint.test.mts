@@ -445,7 +445,7 @@ await test("a verification command bypasses the exploration gate without consumi
   assert.equal(h.call({ toolName: "read", input: { path: "after-check.ts" } }).block, true);
 });
 
-await test("an unregistered checklist disables the guard; a deferred one keeps it with a tool_search hint", async () => {
+await test("an unregistered checklist disables the guard; a deferred one names the tool without a dead-end search hint", async () => {
   const unregistered = await setup(undefined, ["read"], ["read"]);
   await explore(unregistered);
   assert.equal(unregistered.call({ toolName: "read", input: {} }), undefined);
@@ -453,7 +453,10 @@ await test("an unregistered checklist disables the guard; a deferred one keeps i
   await explore(deferred);
   const reminder = deferred.call({ toolName: "read", input: {} });
   assert.equal(reminder.block, true);
-  assert.match(reminder.reason, /tool_search/);
+  // Session 01a26f09: tool_search("task_checklist") returned other tools and
+  // tool_search("checklist") returned nothing, so the hint sent the model into a dead end.
+  assert.match(reminder.reason, /task_checklist/);
+  assert.doesNotMatch(reminder.reason, /tool_search/);
 });
 
 await test("parallel blocked calls receive one reminder per turn, not multiple ignored-reminder strikes", async () => {

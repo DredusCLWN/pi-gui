@@ -110,6 +110,77 @@ const RUNTIME_TOOL =
 const RUNTIME_EVIDENCE =
   /(?:read_console|console|playmode|play[ _-]?mode|\bplay\b|browser|computer_use|screenshot|isplaying)/i;
 
+/**
+ * Behavior a user can see. A file assertion proves the source contains text; it cannot prove
+ * that rows stay hidden, that hover reveals one control, or that a card renders compactly
+ * (session 01a26f09 closed three such criteria with project_verify {"check":"files"}).
+ */
+const VISIBLE_BEHAVIOR =
+  /(?:^|[^a-z])(?:visible|invisible|hidden|hides?|shows?|shown|displayed|renders?|rendered|hover\w*|clicks?|scroll\w*|animat\w*|layout|appears?|disappears?|focused?|focus-within|opacity)(?:[^a-z]|$)|(?:отображ\w*|показ\w*|скрыт\w*|видим\w*|навед\w*|наведени\w*|клик\w*|анимац\w*|прокрут\w*)/i;
+
+function criterionNeedsRuntimeEvidence(check: string): boolean {
+  return VISIBLE_BEHAVIOR.test(check);
+}
+
+/** Connectives and generic words that carry no acceptance meaning of their own. */
+const ACCEPTANCE_STOPWORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "that",
+  "this",
+  "these",
+  "those",
+  "into",
+  "than",
+  "then",
+  "when",
+  "where",
+  "which",
+  "while",
+  "are",
+  "was",
+  "were",
+  "has",
+  "have",
+  "does",
+  "its",
+  "their",
+  "them",
+  "they",
+  "also",
+  "only",
+  "more",
+  "less",
+  "user",
+  "expected",
+  "works",
+]);
+
+/**
+ * Acceptance terms are the words a revision must keep. Dropping one narrows what was agreed,
+ * which is how a hard criterion silently becomes an easy one (session 01a26f09: "matches
+ * reference design" became "component renders a pill" after the visual evidence failed).
+ */
+export function acceptanceTerms(check: string): string[] {
+  const words = check
+    .toLowerCase()
+    .match(/[a-z][a-z0-9_.-]{3,}|[\u0430-\u044f\u0451][\u0430-\u044f\u04510-9_.-]{3,}/g);
+  if (!words) return [];
+  return [...new Set(words.filter((word) => !ACCEPTANCE_STOPWORDS.has(word)))];
+}
+
+/** Terms present in the accepted text and missing from the proposed replacement. */
+export function droppedAcceptanceTerms(previous: string, next: string): string[] {
+  const normalized = next.toLowerCase().replace(/\s+/g, " ");
+  return acceptanceTerms(previous).filter(
+    (term) =>
+      !normalized.includes(term) && !(term.length >= 6 && normalized.includes(term.slice(0, 5))),
+  );
+}
+
 /** A check must be about the criterion, not merely a successful command with a nice reason. */
 function evidenceMatchesCriterion(
   row: Criterion,
@@ -330,6 +401,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         (!result?.success ||
           result.discoveryOnly ||
           result.index <= lastEdit ||
+          (result.check === "files" && criterionNeedsRuntimeEvidence(row.check)) ||
           (result.check?.startsWith("GUI ") &&
             (latestGuiChecks.get(result.check) ?? 0) > result.index) ||
           !evidenceMatchesCriterion(
@@ -374,6 +446,13 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       }
       const row = criterion(value, original?.check);
       if (original && original.check !== row.check) {
+        const dropped = droppedAcceptanceTerms(original.check, row.check);
+        if (dropped.length) {
+          const lost = dropped.slice(0, 4).join(", ");
+          throw new Error(
+            `Criterion "${row.id}" would weaken the accepted text (dropped: ${lost}). Keep the accepted wording; if the requirement itself changed, keep this criterion and add a new one for the changed check.`,
+          );
+        }
         if (original.status === "verified")
           throw new Error(
             `Criterion "${row.id}" is verified; its acceptance text is fixed. Start a new task or add a separate criterion for a different check.`,
@@ -456,6 +535,10 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
               `Criterion "${row.id}" is about runtime behavior; a build, typecheck or file check cannot verify it. Run the real flow (play mode, console after play, browser) and cite that call.`,
             );
         }
+        if (result.check === "files" && criterionNeedsRuntimeEvidence(row.check))
+          throw new Error(
+            `Criterion "${row.id}" is about behavior the user can see; a file assertion proves text is present, not that the flow works. Run the desktop E2E or computer_use check for that flow and cite its call ID.`,
+          );
         if (
           !evidenceMatchesCriterion(
             row,

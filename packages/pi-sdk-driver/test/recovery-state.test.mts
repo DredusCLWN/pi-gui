@@ -212,3 +212,18 @@ await test("a verified no-op report settles without forcing ask_user", () => {
   assert.equal(h.cards().length, before);
   assert.match(directiveFor("cycle", undefined, 2), /verified no-op report/);
 });
+
+await test("a new task does not inherit the previous task's tried steps", () => {
+  const h = setup();
+  h.tracker.block(h.ctx, "Piped test hides exit code");
+  assert.deepEqual(h.recovery()?.tried, ["Piped test hides exit code"]);
+
+  h.branch.push({ id: "request-2", message: { role: "user" } });
+  h.tracker.beforeAgentStart(h.ctx);
+  // A new task starts clean: the old task's dead end is not evidence about this one.
+  assert.equal((h.recovery() as { taskId?: string } | undefined)?.taskId, "request-2");
+  assert.deepEqual(h.recovery()?.tried, []);
+
+  h.tracker.block(h.ctx, "Different failure");
+  assert.deepEqual(h.recovery()?.tried, ["Different failure"]);
+});

@@ -468,11 +468,15 @@ export class RecoveryTracker {
     const taskId = latestUserId(ctx) ?? durable?.taskId ?? this.state?.taskId ?? "task";
     const base = durable ?? this.state;
     if (!base || base.taskId !== taskId) {
+      // A new task is not a recovery event. Inheriting `tried` from the previous task
+      // attributed its dead ends to this one (session 01a26f09: a checkpoint-guard message
+      // from 11:01 was replayed into every later task id). Persist the new task with an empty
+      // list so the durable state matches the in-memory one.
       this.state = {
         version: 1,
         taskId,
         phase: "working",
-        tried: base?.tried ?? [],
+        tried: [],
         updatedAt: new Date().toISOString(),
       };
       this.save();

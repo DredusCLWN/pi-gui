@@ -819,3 +819,138 @@ await test("a runtime criterion rejects a build but accepts an MCP console or pl
   });
   assert.equal(running.criteria[0]?.status, "verified");
 });
+
+// Session 01a26f09: a criterion about visible UI behavior was closed with project_verify
+// {"check":"files"} asserting the presence of a comment string in the source. A file
+// assertion proves the source contains text, not that the user sees the behavior.
+const filesCall = {
+  type: "message",
+  message: {
+    role: "assistant",
+    content: [
+      {
+        type: "toolCall",
+        id: "files",
+        name: "project_verify",
+        arguments: {
+          check: "files",
+          files: [{ path: "apps/desktop/src/x.tsx", contains: "hidden by default" }],
+        },
+      },
+    ],
+  },
+};
+const filesResult = {
+  type: "message",
+  message: {
+    role: "toolResult",
+    toolName: "project_verify",
+    toolCallId: "files",
+    isError: false,
+    content: [{ type: "text", text: "Verified 1 nonempty files: apps/desktop/src/x.tsx" }],
+    details: {
+      verification: {
+        success: true,
+        check: "files",
+        files: ["apps/desktop/src/x.tsx"],
+      },
+    },
+  },
+};
+
+await test("a file assertion cannot verify behavior the user can see", () => {
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, filesCall, filesResult], {
+        criteria: [
+          {
+            id: "stage-rows",
+            check: "`apps/desktop/src/x.tsx` keeps the Stage and Next rows hidden until hover",
+            status: "verified",
+            evidence: "files",
+            reason: "the file contains the hide rule",
+          },
+        ],
+      }),
+    /visible behavior|file assertion|runtime/i,
+  );
+
+  // The same assertion is still valid evidence for a structural criterion.
+  const structural = updateTaskReadiness([request, filesCall, filesResult], {
+    criteria: [
+      {
+        id: "component-exists",
+        check: "`apps/desktop/src/x.tsx` is a nonempty component file",
+        status: "verified",
+        evidence: "files",
+        reason: "the file exists and is not empty",
+      },
+    ],
+  });
+  assert.equal(structural.criteria[0]?.status, "verified");
+});
+
+await test("a criterion cannot be reworded into a weaker acceptance text", () => {
+  const revisionCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "revision", name: "bash", arguments: { command: "npm run build" } },
+      ],
+    },
+  };
+  const revisionResult = {
+    type: "message",
+    message: { role: "toolResult", toolName: "bash", isError: false, toolCallId: "revision" },
+  };
+  const saved = {
+    customType: "pi-gui.readiness.v1",
+    data: {
+      taskId: "request",
+      stage: "Discovery done",
+      criteria: [
+        {
+          id: "mcp-panel",
+          check: "Sidebar MCP panel shows enabled count and panel header next to Settings",
+          status: "pending",
+        },
+      ],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, revisionCall, revisionResult, saved], {
+        criteria: [
+          {
+            id: "mcp-panel",
+            check: "`mcp-status.tsx` renders a pill",
+            status: "pending",
+            revised: true,
+            reason: "the old wording is hard to prove",
+            evidence: "revision",
+          },
+        ],
+      }),
+    /weaker|dropped|keep the accepted/i,
+  );
+
+  // Adding detail keeps every accepted term and stays allowed.
+  const clarified = updateTaskReadiness([request, revisionCall, revisionResult, saved], {
+    criteria: [
+      {
+        id: "mcp-panel",
+        check:
+          "Sidebar MCP panel shows enabled count and panel header next to Settings, labelled as configured",
+        status: "pending",
+        revised: true,
+        reason: "the snapshot carries configuration, not live connection state",
+        evidence: "revision",
+      },
+    ],
+  });
+  assert.equal(
+    clarified.criteria[0]?.check,
+    "Sidebar MCP panel shows enabled count and panel header next to Settings, labelled as configured",
+  );
+});

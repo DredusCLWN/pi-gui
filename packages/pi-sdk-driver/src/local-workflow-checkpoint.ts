@@ -263,7 +263,7 @@ export function createLocalWorkflowCheckpointExtension(
         const advice =
           checklistRefills >= CHECKLIST_REFILL_LIMIT
             ? "checklist-only updates no longer refill this budget in this run: make a concrete source change, run the verification a criterion needs, deliver the report, or call ask_user with the blocker."
-            : "call task_checklist (load it with tool_search first if it is not active) to update stage and next with findings and the next missing fact; keep criteria pending, do not mark them verified now. Create 1-8 observable criteria if no checklist exists. Then retry the blocked calls still needed for the authorized task. An unchanged checklist does not advance it.";
+            : "call task_checklist to update stage and next with findings and the next missing fact; it stays callable even if tool discovery does not list it. Keep criteria pending, do not mark them verified now. Create 1-8 observable criteria if no checklist exists. Then retry the blocked calls still needed for the authorized task. An unchanged checklist does not advance it.";
         return deny(
           `${EXPLORATION_LIMIT} completed or in-flight read/search/shell requests without a changed task checkpoint. This is an INTERMEDIATE checkpoint, not final verification: ${advice} This blocked call did not execute: do not infer unread content from filenames or patterns. For an analysis task, deliver the report when sufficient. This does not authorize edits or require code changes.`,
         );
