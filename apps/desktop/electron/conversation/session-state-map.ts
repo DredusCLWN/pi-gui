@@ -3,6 +3,7 @@ import type {
   ExtensionFlagValues,
   SessionConfig,
   SessionRunOutcome,
+  SessionSnapshot,
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
 import {
@@ -67,6 +68,10 @@ export class SessionStateMap {
   readonly sessionUsageBySession = new Map<string, SessionUsageSnapshot>();
   /** The driver's lastRunOutcome from the newest snapshot seen for each session. */
   readonly lastRunOutcomeBySession = new Map<string, SessionRunOutcome>();
+  readonly activityPhaseBySession = new Map<
+    string,
+    NonNullable<SessionSnapshot["activityPhase"]>
+  >();
   readonly extensionUiBySession = new Map<string, MutableSessionExtensionUiState>();
   readonly pendingAutoTitleBySession = new Map<string, PendingAutoTitle>();
   readonly loadedTranscriptKeys = new Set<string>();
@@ -113,6 +118,7 @@ export class SessionStateMap {
       this.sessionCommandsBySession,
       this.sessionUsageBySession,
       this.lastRunOutcomeBySession,
+      this.activityPhaseBySession,
       this.extensionUiBySession,
       this.pendingAutoTitleBySession,
     ];
@@ -177,6 +183,7 @@ export class SessionStateMap {
     this.sessionCommandsBySession.delete(key);
     this.sessionUsageBySession.delete(key);
     this.lastRunOutcomeBySession.delete(key);
+    this.activityPhaseBySession.delete(key);
     this.extensionUiBySession.delete(key);
     this.pendingAutoTitleBySession.delete(key);
     pendingAutoTitle?.cancel();

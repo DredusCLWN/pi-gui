@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import {
   type ClipboardEvent,
   type Dispatch,
@@ -36,20 +37,14 @@ import type {
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
 import { UsageLimits } from "./usage-limits";
+import { McpStatus } from "./mcp-status";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
-import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { TranscriptMessage } from "../../../contracts/timeline-types";
-import { TaskDiagnostics } from "./task-diagnostics";
-
 interface ComposerPanelProps {
+  readonly workspaceId?: string;
   readonly permissionControl?: ReactNode;
-  readonly diagnostics?: {
-    readonly api: PiDesktopApi;
-    readonly transcript: readonly TranscriptMessage[];
-  };
   readonly preparingTaskDraft?: boolean;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
@@ -118,8 +113,8 @@ interface ComposerPanelProps {
 }
 
 export function ComposerPanel({
+  workspaceId,
   permissionControl,
-  diagnostics,
   preparingTaskDraft = false,
   selectedSession,
   lastError,
@@ -178,6 +173,7 @@ export function ComposerPanel({
   extensionNotices,
   annotations,
 }: ComposerPanelProps) {
+  const { t } = useTranslation();
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
@@ -186,15 +182,6 @@ export function ComposerPanel({
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
-        {diagnostics ? (
-          <TaskDiagnostics
-            transcript={diagnostics.transcript}
-            api={diagnostics.api}
-            sessionId={selectedSession.id}
-            title={selectedSession.title}
-            usage={usage}
-          />
-        ) : null}
         <ExtensionNotices notices={extensionNotices} />
         <ComposerSurface
           lastError={lastError}
@@ -237,9 +224,11 @@ export function ComposerPanel({
           selectedMentionIndex={selectedMentionIndex}
           onSelectMention={onSelectMention}
           onEnableMentionExtension={onEnableMentionExtension}
-          textareaLabel="Composer"
+          textareaLabel={t("shell.composer")}
           textareaTestId="composer"
-          textareaPlaceholder="Ask pi to inspect the repo, run a fix, or continue the current thread..."
+          textareaPlaceholder={t(
+            "shell.ask.pi.to.inspect.the.repo.run.a.fix.or.continue.the.current.thread",
+          )}
           pinnedCards={pinnedCards}
           extensionDock={extensionDock}
           extensionDockExpanded={extensionDockExpanded}
@@ -264,6 +253,7 @@ export function ComposerPanel({
                     onSetThinking={onSetThinking}
                   />
                   <ExtensionFlagsBadge values={extensionFlags} />
+                  <McpStatus workspaceId={workspaceId} />
                   {permissionControl}
                   <ContextMeter usage={usage} local={selectedModelLocal} />
                   <UsageLimits usage={usage} local={selectedModelLocal} />
@@ -271,10 +261,10 @@ export function ComposerPanel({
                 <div className="composer__actions">
                   {onCaptureScreen ? (
                     <button
-                      aria-label="Capture screen"
+                      aria-label={t("shell.capture.screen")}
                       className="icon-button composer__capture"
                       data-testid="capture-screen"
-                      title="Capture the screen, then crop a region"
+                      title={t("shell.capture.the.screen.then.crop.a.region")}
                       type="button"
                       onClick={onCaptureScreen}
                     >
@@ -282,7 +272,7 @@ export function ComposerPanel({
                     </button>
                   ) : null}
                   <button
-                    aria-label="Attach files"
+                    aria-label={t("shell.attach.files")}
                     className="icon-button composer__attach"
                     type="button"
                     onClick={onPickAttachments}
@@ -290,7 +280,7 @@ export function ComposerPanel({
                     <PlusIcon />
                   </button>
                   <button
-                    aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
+                    aria-label={t(primaryActionIsStop ? "shell.stop.run" : "shell.send.message")}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
                     data-action={primaryActionIsStop ? "stop" : "send"}
@@ -312,11 +302,11 @@ export function ComposerPanel({
       {preparingTaskDraft ? (
         <div className="composer__footer-row">
           <p className="composer__hint" role="status" data-testid="composer-prepare-task-status">
-            Preparing task… Your current draft is saved before opening it.
+            {t("shell.preparing.task.your.current.draft.is.saved.before.opening.it")}
           </p>
           {selectedSession.status === "running" ? (
             <button
-              aria-label="Stop run"
+              aria-label={t("shell.stop.run")}
               className="button button--primary button--cta-icon button--cta-stop"
               data-testid="stop-while-preparing-task"
               onClick={onStop}

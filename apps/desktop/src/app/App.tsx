@@ -296,6 +296,7 @@ export default function App() {
     () =>
       buildDisplayTimelineItems(pins.timeline, {
         lastTurnRunning: selectedSessionRunning,
+        activityPhase: selectedSession?.activityPhase,
         runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
         lastRunOutcome: selectedSessionRunning ? undefined : selectedSession?.lastRunOutcome,
         turnChanges: turnChanges.turns,
@@ -303,6 +304,7 @@ export default function App() {
     [
       pins.timeline,
       selectedSessionRunning,
+      selectedSession?.activityPhase,
       selectedSession?.runningSince,
       selectedSession?.lastRunOutcome,
       turnChanges.turns,
@@ -1060,7 +1062,7 @@ export default function App() {
 
         {snapshot.startupDiagnostics.length > 0 ? (
           <div className="startup-diagnostics" role="status" data-testid="startup-diagnostics">
-            <strong>Some saved workspaces could not be refreshed.</strong>
+            <strong>{t("shell.some.saved.workspaces.could.not.be.refreshed")}</strong>
             <span>
               {snapshot.startupDiagnostics
                 .map((diagnostic) => {
@@ -1156,9 +1158,9 @@ export default function App() {
             ) : (
               <section className="canvas canvas--empty">
                 <div className="empty-panel">
-                  <div className="session-header__eyebrow">Workspace</div>
-                  <h1>Open a folder to start</h1>
-                  <p>Add a project folder before creating a new thread.</p>
+                  <div className="session-header__eyebrow">{t("settings.workspace.label")}</div>
+                  <h1>{t("shell.open.a.folder.to.start")}</h1>
+                  <p>{t("shell.add.a.project.folder.before.creating.a.new.thread")}</p>
                 </div>
               </section>
             )
@@ -1173,16 +1175,17 @@ export default function App() {
                       data-testid="schema-skew-notice"
                     >
                       <span className="schema-skew-notice__text">
-                        This session was written by a newer version of pi — some content may not
-                        display. Update pi-gui (or open it with the pi CLI) to see everything.
+                        {t(
+                          "shell.this.session.was.written.by.a.newer.version.of.pi.some.content.may.not.display.update.pi.g",
+                        )}
                       </span>
                       <button
                         type="button"
                         className="schema-skew-notice__dismiss"
-                        aria-label="Dismiss notice"
+                        aria-label={t("shell.dismiss.notice")}
                         onClick={() => dismissSchemaSkewNotice(selectedSessionKey)}
                       >
-                        Dismiss
+                        {t("shell.dismiss")}
                       </button>
                     </div>
                   ) : null}
@@ -1223,8 +1226,8 @@ export default function App() {
                 />
               ) : null}
               <ComposerPanel
+                workspaceId={selectedWorkspace?.id}
                 permissionControl={permissionControl(selectedWorkspace.path)}
-                diagnostics={{ api, transcript: activeTranscript }}
                 key={selectedSessionKey}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
@@ -1339,11 +1342,12 @@ export default function App() {
           ) : (
             <section className="canvas canvas--empty">
               <div className="empty-panel">
-                <div className="session-header__eyebrow">Workspace</div>
-                <h1>Open a folder to start</h1>
+                <div className="session-header__eyebrow">{t("settings.workspace.label")}</div>
+                <h1>{t("shell.open.a.folder.to.start")}</h1>
                 <p>
-                  Add project folders, group sessions under them, and jump between threads from the
-                  sidebar.
+                  {t(
+                    "shell.add.project.folders.group.sessions.under.them.and.jump.between.threads.from.the.sidebar",
+                  )}
                 </p>
               </div>
             </section>

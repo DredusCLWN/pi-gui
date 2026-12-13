@@ -154,6 +154,7 @@ export function buildWorkspaceRecords(
   lastInteractedAtBySession: Map<string, string>,
   pinnedAtBySession: Map<string, string>,
   lastRunOutcomeBySession: Map<string, SessionRunOutcome>,
+  activityPhaseBySession?: ReadonlyMap<string, NonNullable<SessionRecord["activityPhase"]>>,
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
 
@@ -184,6 +185,7 @@ export function buildWorkspaceRecords(
             lastInteractedAtBySession,
             pinnedAtBySession,
             lastRunOutcomeBySession,
+            activityPhaseBySession,
           ),
         ),
     };
@@ -283,6 +285,7 @@ function buildSessionRecord(
   lastInteractedAtBySession: Map<string, string>,
   pinnedAtBySession: Map<string, string>,
   lastRunOutcomeBySession: Map<string, SessionRunOutcome>,
+  activityPhaseBySession?: ReadonlyMap<string, NonNullable<SessionRecord["activityPhase"]>>,
 ): SessionRecord {
   const key = sessionKey(session.sessionRef);
   const transcript = transcriptCache.get(key) ?? [];
@@ -300,6 +303,7 @@ function buildSessionRecord(
     archivedAt: session.archivedAt,
     preview,
     status: session.status,
+    activityPhase: activityPhaseBySession?.get(key),
     runningSince: runningSinceBySession.get(key),
     lastRunOutcome: lastRunOutcomeBySession.get(key),
     hasUnseenUpdate: hasUnseenSessionUpdate(
@@ -322,7 +326,17 @@ export function hasUnseenSessionUpdate(
     return false;
   }
 
-  const activityAt = latestSessionActivityAt(updatedAt, transcript);
+  // Catalog mtime and local "Resumed session" rows can advance without a new reply.
+  // When content is loaded, use its timestamps; unloaded threads still use the catalog.
+  const content = transcript.filter(
+    (item) => item.kind === "message" || item.kind === "tool" || item.kind === "custom",
+  );
+  const activityAt =
+    content.length > 0
+      ? content.reduce((latest, item) => (item.createdAt > latest ? item.createdAt : latest), "")
+      : transcript.length > 0
+        ? ""
+        : updatedAt;
   return activityAt > lastViewedAt;
 }
 

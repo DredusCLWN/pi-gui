@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import { useId, useState } from "react";
 import type { SessionPromptCache, SessionUsageSnapshot } from "@pi-gui/session-driver";
 import { formatDuration, formatPercent, useNow, windowLabel } from "./usage-format";
@@ -16,6 +17,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
  * opens a card with pi's context, prompt-cache, plan-limit and thread usage.
  */
 export function ContextMeter({ usage, local = false }: ContextMeterProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const cardId = useId();
   const now = useNow(open && hasCountdown(usage));
@@ -37,7 +39,9 @@ export function ContextMeter({ usage, local = false }: ContextMeterProps) {
       onMouseLeave={() => setOpen(false)}
     >
       {tone === "danger" && percent !== null ? (
-        <span className="context-meter__low-label">{formatPercent(percent)} used</span>
+        <span className="context-meter__low-label">
+          {formatPercent(percent)} {t("shell.used")}
+        </span>
       ) : null}
       <button
         type="button"
@@ -66,7 +70,7 @@ export function ContextMeter({ usage, local = false }: ContextMeterProps) {
       {open ? (
         <div className="context-meter__card" id={cardId} role="tooltip">
           <section className="context-meter__section">
-            <h3 className="context-meter__heading">Context window</h3>
+            <h3 className="context-meter__heading">{t("shell.context.window")}</h3>
             <p className="context-meter__headline">
               {context.tokens === null || percent === null
                 ? `Unknown until the next reply · ${formatTokens(context.contextWindow)} window`
@@ -79,7 +83,7 @@ export function ContextMeter({ usage, local = false }: ContextMeterProps) {
             </p>
           </section>
           <section className="context-meter__section">
-            <h3 className="context-meter__heading">Prompt cache</h3>
+            <h3 className="context-meter__heading">{t("shell.prompt.cache")}</h3>
             {usage.lastTurn ? (
               <Row
                 label="Last turn"
@@ -90,7 +94,7 @@ export function ContextMeter({ usage, local = false }: ContextMeterProps) {
           </section>
           {usage.planLimits && usage.planLimits.limits.length > 0 ? (
             <section className="context-meter__section">
-              <h3 className="context-meter__heading">Plan limits</h3>
+              <h3 className="context-meter__heading">{t("shell.plan.limits")}</h3>
               {usage.planLimits.limits.map((limit) => (
                 <Row
                   key={limit.windowMinutes}
@@ -105,7 +109,7 @@ export function ContextMeter({ usage, local = false }: ContextMeterProps) {
             </section>
           ) : null}
           <section className="context-meter__section">
-            <h3 className="context-meter__heading">This thread</h3>
+            <h3 className="context-meter__heading">{t("shell.this.thread")}</h3>
             <Row
               label="Input / Output"
               value={`${formatTokens(usage.totals.input)} / ${formatTokens(usage.totals.output)}`}

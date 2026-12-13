@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import {
   memo,
   useCallback,
@@ -88,6 +89,7 @@ export function ConversationTimeline({
   annotations,
   platform,
 }: ConversationTimelineProps) {
+  const { t } = useTranslation();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const annotationSelection = useAnnotationSelection({
     paneRef: surfaceRef,
@@ -172,7 +174,7 @@ export function ConversationTimeline({
               data-testid="timeline-permission-banner"
             >
               <StatusPill tone="warning" mark="permission" testId="permission-status-pill">
-                Waiting for permission
+                {t("shell.waiting.for.permission")}
               </StatusPill>
             </div>
           ) : null}
@@ -261,7 +263,7 @@ export function ConversationTimeline({
                 type="button"
                 onClick={viewport.jumpToLatest}
               >
-                New activity below
+                {t("shell.new.activity.below")}
               </button>
             ) : null}
           </div>
@@ -273,6 +275,7 @@ export function ConversationTimeline({
 }
 
 function TranscriptSkeleton() {
+  const { t } = useTranslation();
   return (
     <div className="transcript-skeleton" data-testid="transcript-skeleton" aria-hidden="true">
       <div className="transcript-skeleton__row transcript-skeleton__row--user">
@@ -290,7 +293,7 @@ function TranscriptSkeleton() {
         <span className="skeleton-line" style={{ width: "80%" }} />
         <span className="skeleton-line" style={{ width: "72%" }} />
       </div>
-      <span className="sr-only">Loading transcript…</span>
+      <span className="sr-only">{t("shell.loading.transcript")}</span>
     </div>
   );
 }
@@ -302,10 +305,11 @@ function TranscriptHydrateError({
   readonly retrying: boolean;
   readonly onRetry?: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="transcript-hydrate-error" data-testid="transcript-hydrate-error">
-      <h2>Couldn't load this thread</h2>
-      <p>The selected conversation couldn't be restored. Retry to try again.</p>
+      <h2>{t("shell.couldn.t.load.this.thread")}</h2>
+      <p>{t("shell.the.selected.conversation.couldn.t.be.restored.retry.to.try.again")}</p>
       <div className="transcript-hydrate-error__actions">
         <button
           className="button button--primary"
@@ -322,13 +326,16 @@ function TranscriptHydrateError({
 }
 
 function TranscriptEmptyState() {
+  const { t } = useTranslation();
   return (
     <div className="transcript-empty" data-testid="transcript-empty">
       <span className="transcript-empty__glyph" aria-hidden="true">
         <PiLogoMark />
       </span>
-      <p className="transcript-empty__title">Start the conversation</p>
-      <p className="transcript-empty__hint">Send a prompt below to begin this session.</p>
+      <p className="transcript-empty__title">{t("shell.start.the.conversation")}</p>
+      <p className="transcript-empty__hint">
+        {t("shell.send.a.prompt.below.to.begin.this.session")}
+      </p>
     </div>
   );
 }
@@ -496,8 +503,8 @@ function isSameDisplayItem(a: DisplayTimelineItem, b: DisplayTimelineItem): bool
     return a.durationMs === b.durationMs;
   }
   if (a.kind === "working" && b.kind === "working") {
-    // The line ticks its own elapsed time, so only a new run start redraws it.
-    return a.startedAt === b.startedAt;
+    // Elapsed time ticks locally; native phase changes must still redraw the label.
+    return a.startedAt === b.startedAt && a.phase === b.phase;
   }
   if (a.kind === "turn-changes" && b.kind === "turn-changes") {
     // A card's id is its checkpoint, and a captured turn's files never change.

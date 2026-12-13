@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import { useId, useState } from "react";
 import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
 import {
@@ -19,6 +20,7 @@ interface UsageLimitsProps {
  * card with the full picture on hover or focus. Hidden until a provider reports limits.
  */
 export function UsageLimits({ usage, local }: UsageLimitsProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const cards = usageLimitCards(local ? undefined : usage);
@@ -63,7 +65,7 @@ export function UsageLimits({ usage, local }: UsageLimitsProps) {
       })}
       {open ? (
         <div className="context-meter__card usage-limits__panel" id={panelId} role="tooltip">
-          <h3 className="usage-limits__title">Remaining usage</h3>
+          <h3 className="usage-limits__title">{t("shell.remaining.usage")}</h3>
           <div className="usage-limits__cards">
             {cards.map((card) => {
               const resetsIn = card.resetsAt ? Date.parse(card.resetsAt) - now : undefined;

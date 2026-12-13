@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { ExtensionAction, ExtensionCard, ExtensionCardTone } from "@pi-gui/session-driver";
 import { ExtensionIcon } from "../../ui/icons";
+import { useTranslation } from "../../i18n";
 
 type QuestionAction = Extract<ExtensionAction, { type: "question" }>;
 
@@ -53,12 +54,44 @@ export function ExtensionCardItem({
   readonly controls?: ReactNode;
   readonly collapsed?: boolean;
 }) {
-  const toneLabel = cardToneLabel(card.tone);
+  const { t } = useTranslation();
+  const goal = card.key === "pi-gui.goal";
+  const checkCount = card.key?.startsWith("readiness-")
+    ? /^(.*?)(\d+)\/(\d+) verified$/.exec(card.subtitle ?? "")
+    : null;
+  const title = goal
+    ? t("goal.title")
+    : card.key?.startsWith("readiness-")
+      ? t("checks.title")
+      : card.title;
+  const subtitle =
+    goal && card.subtitle
+      ? card.subtitle === "active"
+        ? t("goal.active")
+        : card.subtitle === "paused"
+          ? t("goal.paused")
+          : card.subtitle === "blocked"
+            ? t("goal.blocked")
+            : card.subtitle === "complete"
+              ? t("goal.complete")
+              : card.subtitle
+      : checkCount
+        ? `${checkCount[1] ?? ""}${t("checks.count", { verified: checkCount[2] ?? "0", total: checkCount[3] ?? "0" })}`
+        : card.subtitle;
+  const rawTone = cardToneLabel(card.tone);
+  const toneLabel =
+    rawTone === "Passed"
+      ? t("checks.passed")
+      : rawTone === "Warning"
+        ? t("checks.warning")
+        : rawTone === "Failed"
+          ? t("checks.failed")
+          : rawTone;
   const hasBody = !collapsed && (card.rows.length > 0 || card.actions.length > 0);
   return (
     <section
       className={`turn-changes extension-card extension-card--${card.tone}`}
-      aria-label={card.title}
+      aria-label={title}
       data-testid="extension-card"
       data-card-key={card.key}
     >
@@ -67,8 +100,8 @@ export function ExtensionCardItem({
           <ExtensionIcon />
         </span>
         <div className="turn-changes__summary">
-          <span className="turn-changes__title">{card.title}</span>
-          {card.subtitle ? <span className="extension-card__subtitle">{card.subtitle}</span> : null}
+          <span className="turn-changes__title">{title}</span>
+          {subtitle ? <span className="extension-card__subtitle">{subtitle}</span> : null}
         </div>
         {toneLabel ? <span className="extension-card__tone">{toneLabel}</span> : null}
         {controls}
@@ -82,14 +115,28 @@ export function ExtensionCardItem({
                 className={`extension-card__row${checklist.status ? ` extension-card__row--checklist extension-card__row--${checklist.status.replaceAll(" ", "-")}` : ""}`}
                 key={`row:${index}`}
               >
-                <span className="extension-card__label">{row.label}</span>
+                <span className="extension-card__label">
+                  {goal && row.label === "Objective"
+                    ? t("goal.objective")
+                    : goal && row.label === "Reason"
+                      ? t("goal.reason")
+                      : row.label}
+                </span>
                 <span className="extension-card__value">
                   {checklist.status ? (
                     <>
                       <span
                         className={`extension-card__status extension-card__status--${checklist.status.replaceAll(" ", "-")}`}
                       >
-                        {checklist.status}
+                        {t(
+                          checklist.status === "pending"
+                            ? "checks.pending"
+                            : checklist.status === "verified"
+                              ? "checks.verified"
+                              : checklist.status === "blocked"
+                                ? "checks.blocked"
+                                : "checks.na",
+                        )}
                       </span>
                       {checklist.rest ? (
                         <span className="extension-card__reason">{checklist.rest}</span>
@@ -154,6 +201,7 @@ function QuestionActionBlock({
   readonly action: QuestionAction;
   readonly onAction?: RunExtensionAction;
 }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState("");
   // Once an answer is sent the card is spent: disable the controls so a double-click or a
   // stray Enter cannot send the same answer twice.
@@ -175,7 +223,7 @@ function QuestionActionBlock({
             className="turn-changes__file extension-card__action extension-card__question-option"
             data-action-type="send"
             disabled={!onAction || answered}
-            title="Sends as your message"
+            title={t("question.sends")}
             onClick={() => answer(option)}
           >
             <span className="extension-card__label">{option}</span>
@@ -194,7 +242,7 @@ function QuestionActionBlock({
           className="extension-card__question-input"
           type="text"
           aria-label={action.label}
-          placeholder="Type your own answer…"
+          placeholder={t("question.placeholder")}
           maxLength={MAX_ANSWER_LENGTH}
           value={draft}
           disabled={!onAction || answered}
@@ -205,7 +253,7 @@ function QuestionActionBlock({
           className="button button--secondary"
           disabled={!onAction || answered || !draft.trim()}
         >
-          Send
+          {t("question.send")}
         </button>
       </form>
     </div>

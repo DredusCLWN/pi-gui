@@ -33,6 +33,7 @@ interface SettingsViewProps {
   /** Shown beside the page title, such as the workspace a page edits. */
   readonly headerAccessory?: ReactNode;
   readonly onSelectSection: (section: SettingsSection) => void;
+  readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly notificationPreferences: NotificationPreferences;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
@@ -80,6 +81,7 @@ export function SettingsView({
   platform,
   headerAccessory,
   onSelectSection,
+  onSelectSession,
   notificationPreferences,
   modelSettingsScopeMode,
   integratedTerminalShell,
@@ -221,6 +223,7 @@ export function SettingsView({
 
           {section === "notifications" ? (
             <SettingsNotificationsSection
+              onSelectSession={onSelectSession}
               notificationPreferences={notificationPreferences}
               onSetNotificationPreferences={onSetNotificationPreferences}
             />

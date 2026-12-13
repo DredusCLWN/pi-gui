@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import type { ProjectRecord } from "../../../contracts/projects";
 import { useCallback, useRef, useState } from "react";
 import type { PiDesktopApi } from "../../../contracts/ipc";
@@ -58,6 +59,7 @@ export function ProjectGroupsSection({
     pinned: boolean,
   ) => void;
 }) {
+  const { t } = useTranslation();
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const headerRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenuAnchor(null), []);
@@ -108,7 +110,7 @@ export function ProjectGroupsSection({
             </span>
           ) : null}
           {project.pinnedAt ? (
-            <span className="project-group__pin" aria-label="Pinned project">
+            <span className="project-group__pin" aria-label={t("shell.pinned.project")}>
               <PinIcon filled />
             </span>
           ) : null}
@@ -123,7 +125,7 @@ export function ProjectGroupsSection({
           type="button"
           className="project-group__new"
           aria-label={`New chat in ${project.name}`}
-          title="New chat"
+          title={t("shell.new.chat")}
           onClick={() => onNewChat?.(project)}
         >
           <PlusIcon />
@@ -142,14 +144,14 @@ export function ProjectGroupsSection({
           {threads.length === 0 ? (
             <li className="project-group__empty">
               <ChatIcon />
-              <span>No chats yet</span>
+              <span>{t("shell.no.chats.yet")}</span>
               {onNewChat ? (
                 <button
                   type="button"
                   className="button button--secondary"
                   onClick={() => onNewChat(project)}
                 >
-                  New chat
+                  {t("shell.new.chat")}
                 </button>
               ) : null}
             </li>
@@ -186,8 +188,10 @@ export function ProjectGroupsSection({
             <li>
               <button type="button" className="project-group__more" onClick={onToggleHistoryFull}>
                 {historyFullyExpanded
-                  ? "Show less"
-                  : `Show ${threads.length - PROJECT_HISTORY_PREVIEW_LIMIT} more`}
+                  ? t("shell.show.less")
+                  : t("shell.show.count.more", {
+                      count: threads.length - PROJECT_HISTORY_PREVIEW_LIMIT,
+                    })}
               </button>
             </li>
           ) : null}

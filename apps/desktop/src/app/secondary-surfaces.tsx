@@ -441,6 +441,13 @@ export function SecondarySurfaces({
         />
       ) : (
         <SettingsView
+          onSelectSession={(target) => {
+            void updateSnapshot(setSnapshot, () => api.selectSession(target))
+              .then(onBack)
+              .catch((error: unknown) => {
+                showActionFeedback(error instanceof Error ? error.message : String(error), "error");
+              });
+          }}
           workspace={settingsWorkspace}
           runtime={
             // Providers reads the default model to flag its provider, so it needs the same

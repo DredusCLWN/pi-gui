@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import { PiLogoMark } from "../../ui/icons";
 
 /**
@@ -11,18 +12,21 @@ export function WorkspaceWelcome({
   readonly workspaceName: string;
   readonly onNewThread: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <section className="canvas canvas--empty canvas--welcome">
       <div className="empty-panel empty-panel--welcome">
         <span className="welcome-mark" aria-hidden="true">
           <PiLogoMark />
         </span>
-        <div className="session-header__eyebrow">Workspace</div>
+        <div className="session-header__eyebrow">{t("settings.workspace.label")}</div>
         <h1>{workspaceName}</h1>
-        <p>Create a thread for this folder, then jump between sessions from the sidebar.</p>
+        <p>
+          {t("shell.create.a.thread.for.this.folder.then.jump.between.sessions.from.the.sidebar")}
+        </p>
         <div className="empty-panel__actions">
           <button className="button button--primary" type="button" onClick={onNewThread}>
-            New thread
+            {t("settings.shortcuts.newThread")}
           </button>
         </div>
       </div>

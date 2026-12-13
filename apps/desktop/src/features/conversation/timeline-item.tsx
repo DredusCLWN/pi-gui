@@ -22,7 +22,7 @@ import { readRangeLabel, toolFilePath } from "./tool-file-path";
 import { responseDetails } from "./response-details";
 import { toolFailure } from "./tool-error";
 import { toolGroupCounts, toolGroupExpansionId } from "./timeline-tool-groups";
-import { useTranslation } from "../../i18n";
+import { useTranslation, type Translate } from "../../i18n";
 import { useRunningLabel } from "./hooks/use-running-label";
 import {
   AnnotationMarkers,
@@ -212,6 +212,7 @@ function TimelineMessage({
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
 }) {
+  const { t, locale } = useTranslation();
   const articleRef = useRef<HTMLElement | null>(null);
   const crossProject = useMemo(
     () => (item.role === "user" ? parseCrossProjectMessage(item.text) : null),
@@ -238,12 +239,12 @@ function TimelineMessage({
         <div className="timeline-item__user-stack">
           {scheduledOrigin ? (
             <div className="timeline-item__scheduled-origin" data-testid="sent-by-scheduled-task">
-              Sent by scheduled task
+              {t("shell.sent.by.scheduled.task")}
             </div>
           ) : null}
           {crossProject ? (
             <div className="timeline-item__project-origin" data-testid="message-project-origin">
-              From project {crossProject.project}
+              {t("shell.from.project")} {crossProject.project}
             </div>
           ) : null}
           <div className="timeline-item__bubble">
@@ -293,22 +294,26 @@ function TimelineMessage({
       <article className="timeline-item timeline-item--summary-card">
         <div className="timeline-item__summary-eyebrow">
           {item.role === "branchSummary" ? (
-            "Branch summary"
+            t("shell.branch.summary")
           ) : (
             <StatusPill tone="neutral" testId="compaction-status-pill" mark="compaction">
-              Compacted context
+              {t("timeline.status.compacted")}
             </StatusPill>
           )}
         </div>
         {item.compaction && (
           <div className="timeline-item__compaction-stats">
-            <span>{item.compaction.tokensBefore.toLocaleString()} tokens before</span>
-            <span>~{item.compaction.summaryTokens.toLocaleString()} in summary</span>
+            <span>
+              {item.compaction.tokensBefore.toLocaleString(locale)} {t("shell.tokens.before")}
+            </span>
+            <span>
+              ~{item.compaction.summaryTokens.toLocaleString(locale)} {t("shell.in.summary")}
+            </span>
           </div>
         )}
         {item.role === "compactionSummary" ? (
           <details className="timeline-item__compaction-details">
-            <summary>View summary</summary>
+            <summary>{t("shell.view.summary")}</summary>
             <MessageMarkdown text={item.text} />
           </details>
         ) : (
@@ -316,7 +321,9 @@ function TimelineMessage({
         )}
         {item.role === "compactionSummary" && (
           <p className="timeline-item__compaction-note">
-            Recent messages are retained separately. Full tool outputs remain in the saved thread.
+            {t(
+              "shell.recent.messages.are.retained.separately.full.tool.outputs.remain.in.the.saved.thread",
+            )}
           </p>
         )}
       </article>
@@ -351,16 +358,16 @@ function TimelineMessage({
               className="timeline-item__action"
               title={
                 onForkFromMessage
-                  ? "Fork conversation from this point"
-                  : "Fork is available when the run finishes"
+                  ? t("shell.fork.conversation.from.this.point")
+                  : t("shell.fork.when.idle")
               }
-              aria-label="Fork conversation from this point"
+              aria-label={t("shell.fork.conversation.from.this.point")}
               data-testid="fork-from-message"
               disabled={!onForkFromMessage}
               onClick={() => onForkFromMessage?.(sourceMessageIndex, item.text)}
             >
               <ForkIcon />
-              <span className="timeline-item__action-label">Fork</span>
+              <span className="timeline-item__action-label">{t("shell.fork")}</span>
             </button>
           </div>
         ) : null}
@@ -385,6 +392,7 @@ function MessageActions({
   onReplayMessage?: ReplayMessageAction;
   onDeleteMessage?: (messageId: string) => Promise<void>;
 }) {
+  const { t, locale } = useTranslation();
   const [notice, setNotice] = useState("");
   const messageCopy = useCopyFeedback();
   const [pending, setPending] = useState(false);
@@ -392,7 +400,7 @@ function MessageActions({
   const assistant = item.role === "assistant";
   const time = new Date(item.createdAt);
   const response = showResponseDetails ? item.response : undefined;
-  const action = assistant ? "Regenerate response" : "Edit message";
+  const action = t(assistant ? "shell.regenerate" : "shell.edit.message");
   const details = responseDetails(response);
 
   return (
@@ -402,8 +410,10 @@ function MessageActions({
           <button
             type="button"
             className="timeline-item__action timeline-message-actions__hover"
-            aria-label={confirmDelete ? "Confirm delete" : "Delete message"}
-            title="Remove this message and its following response from this branch. Saved history and files are retained."
+            aria-label={t(confirmDelete ? "shell.confirm.delete" : "shell.delete.message")}
+            title={t(
+              "shell.remove.this.message.and.its.following.response.from.this.branch.saved.history.and.files.ar",
+            )}
             disabled={!onDeleteMessage || pending}
             onClick={() => {
               if (!confirmDelete) {
@@ -423,7 +433,7 @@ function MessageActions({
                 });
             }}
           >
-            {confirmDelete ? "Confirm delete" : <TrashIcon />}
+            {confirmDelete ? t("shell.confirm.delete") : <TrashIcon />}
           </button>
           {confirmDelete && (
             <button
@@ -431,7 +441,7 @@ function MessageActions({
               className="timeline-item__action"
               onClick={() => setConfirmDelete(false)}
             >
-              Cancel
+              {t("settings.common.cancel")}
             </button>
           )}
         </>
@@ -440,8 +450,8 @@ function MessageActions({
         <button
           type="button"
           className="timeline-item__action timeline-message-actions__hover"
-          title="Copy message"
-          aria-label="Copy message"
+          title={t("shell.copy.message")}
+          aria-label={t("shell.copy.message")}
           data-copy-state={messageCopy.state}
           onClick={() => {
             void messageCopy.copy(text);
@@ -475,8 +485,8 @@ function MessageActions({
           </button>
         )}
       {Number.isFinite(time.getTime()) && (
-        <time dateTime={time.toISOString()} title={time.toLocaleString()}>
-          {time.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+        <time dateTime={time.toISOString()} title={time.toLocaleString(locale)}>
+          {time.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
         </time>
       )}
       {response ? (
@@ -499,6 +509,15 @@ function MessageActions({
 }
 
 function TimelineActivityItem({ item }: { readonly item: TimelineActivity }) {
+  const { t } = useTranslation();
+  if (item.id === "assistant-thinking")
+    return (
+      <div className="timeline-working" role="status" data-testid="assistant-thinking">
+        <StatusPill tone="running" mark="working" testId="timeline-working-pill">
+          {t("timeline.status.thinking")}
+        </StatusPill>
+      </div>
+    );
   return (
     <div
       className={`timeline-activity timeline-activity--${item.tone ?? "neutral"}`}
@@ -588,6 +607,7 @@ function TimelineToolCallItem({
   readonly onToggle?: (callId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
 }) {
+  const { t } = useTranslation();
   const hasContent = item.input !== undefined || item.output !== undefined;
   // An extension's tool shows the label it registered instead of a guess from its name.
   const extensionLabel = useExtensionToolLabel(item.toolName);
@@ -597,7 +617,7 @@ function TimelineToolCallItem({
   const diffStats = useMemo(() => (diffText ? summarizeDiff(diffText) : undefined), [diffText]);
   const compactLabel =
     extensionLabel === undefined
-      ? buildCompactLabel(item)
+      ? buildCompactLabel(item, t)
       : extensionToolRowLabel(extensionLabel, item.input);
   const filePath = writeTool ? toolFilePath(item.input) || undefined : undefined;
   const diffLanguage = diffText && filePath ? extensionToLanguage(filePath) : undefined;
@@ -676,11 +696,20 @@ function TimelineToolCallItem({
               }
               testId="tool-status-pill"
             >
-              {statusLabel(item.status)}
+              {t(
+                item.status === "running"
+                  ? "shell.running"
+                  : item.status === "success"
+                    ? "shell.done"
+                    : "shell.failed",
+              )}
             </StatusPill>
             <span className="timeline-tool__tool-name">{item.toolName}</span>
             {item.durationMs !== undefined && (
-              <span data-testid="tool-duration"> · {(item.durationMs / 1000).toFixed(1)} s</span>
+              <span data-testid="tool-duration">
+                {" "}
+                · {(item.durationMs / 1000).toFixed(1)} {t("shell.s")}
+              </span>
             )}
           </span>
         </button>
@@ -740,7 +769,7 @@ function TimelineToolCallItem({
                     className="icon-button timeline-tool__copy"
                     type="button"
                     onClick={handleCopy}
-                    aria-label="Copy"
+                    aria-label={t("shell.copy")}
                     data-copy-state={toolCopy.state}
                   >
                     {toolCopy.state === "copied" ? <CheckIcon /> : <CopyIcon />}
@@ -760,7 +789,7 @@ function TimelineToolCallItem({
                     className="icon-button timeline-tool__copy"
                     type="button"
                     onClick={handleCopy}
-                    aria-label="Copy"
+                    aria-label={t("shell.copy")}
                     data-copy-state={toolCopy.state}
                   >
                     {toolCopy.state === "copied" ? <CheckIcon /> : <CopyIcon />}
@@ -803,7 +832,7 @@ function TimelineToolCallItem({
                       ) : null}
                       {inputText !== undefined ? (
                         <div className="timeline-tool__input">
-                          <span className="timeline-tool__input-label">Input</span>
+                          <span className="timeline-tool__input-label">{t("shell.input")}</span>
                           <code>{inputText}</code>
                         </div>
                       ) : null}
@@ -813,12 +842,12 @@ function TimelineToolCallItem({
                           type="button"
                           onClick={() => setOutputExpanded((current) => !current)}
                         >
-                          {outputExpanded ? "Hide full output" : "Show full output"}
+                          {t(outputExpanded ? "shell.output.hide" : "shell.output.show")}
                         </button>
                       ) : null}
                       {item.output !== undefined && typeof item.output === "object" ? (
                         <details className="timeline-tool__details">
-                          <summary>Technical details</summary>
+                          <summary>{t("shell.technical.details")}</summary>
                           <pre className="timeline-tool__pre">
                             {formatToolContent(item.input, item.output)}
                           </pre>
@@ -853,7 +882,7 @@ function toolGlyph(toolName: string) {
   return <SparkIcon />;
 }
 
-function buildCompactLabel(item: TimelineToolCall): string {
+function buildCompactLabel(item: TimelineToolCall, t: Translate): string {
   if (item.toolName === "read") {
     const range = readRangeLabel(item.input);
     if (range) return `${item.label} · ${range}`;
@@ -861,8 +890,13 @@ function buildCompactLabel(item: TimelineToolCall): string {
   if (isWriteTool(item.toolName)) {
     const filename = toolFilePath(item.input);
     if (filename) {
-      const action =
-        item.status === "running" ? "Editing" : item.status === "error" ? "Edit failed" : "Edited";
+      const action = t(
+        item.status === "running"
+          ? "shell.editing"
+          : item.status === "error"
+            ? "shell.edit.failed"
+            : "shell.edited",
+      );
       return `${action} ${shortenPath(filename)}`;
     }
   }
@@ -916,31 +950,45 @@ function formatToolContent(input: unknown, output: unknown): string {
   return parts.join("\n\n");
 }
 
-function statusLabel(status: "running" | "success" | "error") {
-  if (status === "running") return "Running";
-  if (status === "success") return "Done";
-  return "Failed";
-}
-
 function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker }) {
+  const { t } = useTranslation();
   return (
     <div className="timeline-turn-marker" data-testid="timeline-turn-marker">
-      <span className="timeline-turn-marker__label">{`Worked for ${formatWorkedDuration(item.durationMs)}`}</span>
+      <span className="timeline-turn-marker__label">
+        {t("shell.worked.for.duration", { duration: formatWorkedDuration(item.durationMs) })}
+      </span>
     </div>
   );
 }
 
 function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator }) {
+  const { t } = useTranslation();
   const elapsed = useRunningLabel(item.startedAt);
-  const phaseLabel =
+  const phaseLabel = t(
     item.phase === "responding"
-      ? "Thinking…"
-      : item.phase === "waiting"
-        ? "Waiting for the model…"
-        : "Working…";
+      ? "timeline.status.responding"
+      : item.phase === "compacting"
+        ? "timeline.status.compacting"
+        : item.phase === "retrying"
+          ? "timeline.status.retrying"
+          : item.phase === "tool"
+            ? "timeline.status.tool"
+            : item.phase === "waiting"
+              ? "timeline.status.waiting"
+              : "timeline.status.working",
+  );
   return (
-    <div className="timeline-working" data-testid="timeline-working" role="status">
-      <StatusPill tone="running" mark="working" testId="timeline-working-pill">
+    <div
+      className="timeline-working"
+      data-testid="timeline-working"
+      data-phase={item.phase}
+      role="status"
+    >
+      <StatusPill
+        tone="running"
+        mark={item.phase === "compacting" ? "compaction" : "working"}
+        testId="timeline-working-pill"
+      >
         {phaseLabel}
       </StatusPill>
       {elapsed ? <span className="timeline-working__elapsed">{elapsed}</span> : null}
@@ -949,6 +997,15 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
 }
 
 function TimelineRunStatusItem({ item }: { readonly item: TimelineRunStatus }) {
+  const { t } = useTranslation();
+  const label =
+    item.label === "Interrupted — stopped by user"
+      ? t("shell.interrupted.stopped.by.user")
+      : item.label === "Last run failed"
+        ? t("shell.last.run.failed")
+        : item.label === "Last run did not finish"
+          ? t("shell.last.run.did.not.finish")
+          : item.label;
   return (
     <div className="timeline-run-status" data-testid="timeline-run-status" role="status">
       <StatusPill
@@ -956,7 +1013,7 @@ function TimelineRunStatusItem({ item }: { readonly item: TimelineRunStatus }) {
         mark={item.tone === "warning" ? "warning" : "error"}
         testId="run-status-pill"
       >
-        {item.label}
+        {label}
       </StatusPill>
     </div>
   );

@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { SessionRecord, WorkspaceRecord } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
@@ -38,6 +39,7 @@ export function ActivityBell({
   readonly api?: PiDesktopApi;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -84,14 +86,14 @@ export function ActivityBell({
     <div className="activity-bell" ref={rootRef}>
       <button
         aria-expanded={open}
-        aria-label="Activity"
+        aria-label={t("shell.activity")}
         className={`sidebar__nav-item activity-bell__trigger${open ? " sidebar__nav-item--active" : ""}`}
         data-testid="activity-bell"
         type="button"
         onClick={() => setOpen((current) => !current)}
       >
         <BellIcon />
-        <span>Activity</span>
+        <span>{t("shell.activity")}</span>
         {count > 0 ? (
           <span className="activity-bell__badge" data-testid="activity-count">
             {count}
@@ -100,30 +102,30 @@ export function ActivityBell({
       </button>
       {open ? (
         <div
-          aria-label="Activity"
+          aria-label={t("shell.activity")}
           className="activity-bell__popover"
           data-testid="activity-popover"
           role="dialog"
         >
           {count === 0 ? (
-            <p className="activity-bell__empty">Nothing needs you.</p>
+            <p className="activity-bell__empty">{t("shell.nothing.needs.you")}</p>
           ) : (
             <>
               {running.length > 0 ? (
                 <section>
-                  <h3>Running</h3>
+                  <h3>{t("shell.running")}</h3>
                   {running.map(row)}
                 </section>
               ) : null}
               {unseen.length > 0 ? (
                 <section>
-                  <h3>Unseen</h3>
+                  <h3>{t("shell.unseen")}</h3>
                   {unseen.map(row)}
                 </section>
               ) : null}
             </>
           )}
-          <p className="activity-bell__hint">Open a thread to mark it read.</p>
+          <p className="activity-bell__hint">{t("shell.open.a.thread.to.mark.it.read")}</p>
           {api ? (
             <button
               className="activity-bell__history"
@@ -135,7 +137,7 @@ export function ActivityBell({
               }}
             >
               <ClockIcon />
-              History…
+              {t("shell.history")}
             </button>
           ) : null}
         </div>

@@ -128,6 +128,7 @@ export interface QueuedComposerMessage {
 }
 
 export interface SessionRecord {
+  readonly activityPhase?: "compacting" | "retrying";
   readonly id: string;
   readonly title: string;
   readonly updatedAt: string;

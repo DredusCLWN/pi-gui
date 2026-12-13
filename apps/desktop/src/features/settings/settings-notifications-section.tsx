@@ -5,17 +5,21 @@ import { useTranslation } from "../../i18n";
 import { SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 import { playNotificationAudio } from "../../ui/notification-audio";
+import { ActivityHistoryDialog } from "../threads/activity-history-dialog";
 
 interface SettingsNotificationsSectionProps {
   readonly notificationPreferences: NotificationPreferences;
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
+  readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
 }
 
 export function SettingsNotificationsSection({
   notificationPreferences,
   onSetNotificationPreferences,
+  onSelectSession,
 }: SettingsNotificationsSectionProps) {
   const { t } = useTranslation();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [sound, setSound] = useState<NotificationSoundClip>();
   const [volume, setVolume] = useState(notificationPreferences.soundVolume ?? 1);
   const [soundBusy, setSoundBusy] = useState(true);
@@ -175,7 +179,27 @@ export function SettingsNotificationsSection({
             onChange={(checked) => onSetNotificationPreferences({ attentionNeeded: checked })}
           />
         </SettingsRow>
+        <SettingsRow
+          title={t("shell.activity.history")}
+          description={t("shell.record.finished.runs.on.this.computer")}
+        >
+          <button
+            type="button"
+            className="button button--secondary"
+            data-testid="activity-history-open"
+            onClick={() => setHistoryOpen(true)}
+          >
+            {t("shell.history")}
+          </button>
+        </SettingsRow>
       </SettingsGroup>
+      {historyOpen && window.piApp ? (
+        <ActivityHistoryDialog
+          api={window.piApp}
+          onClose={() => setHistoryOpen(false)}
+          onSelectSession={onSelectSession}
+        />
+      ) : null}
     </>
   );
 }

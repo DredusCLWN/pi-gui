@@ -2,6 +2,7 @@ import type { SessionUsageSnapshot } from "./usage.js";
 import type {
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
+  SessionTranscriptMessage,
   SessionTranscriptPin,
 } from "./transcript.js";
 
@@ -46,6 +47,7 @@ export interface SessionSnapshot {
   readonly workspace: WorkspaceRef;
   readonly title: string;
   readonly status: SessionStatus;
+  readonly activityPhase?: "compacting" | "retrying";
   readonly updatedAt: Timestamp;
   readonly archivedAt?: Timestamp;
   readonly preview?: string;
@@ -232,7 +234,11 @@ export interface AssistantMessagePersistedEvent extends SessionEventBase {
  */
 export interface TranscriptItemAppendedEvent extends SessionEventBase {
   readonly type: "transcriptItemAppended";
-  readonly item: SessionTranscriptCustomMessage | SessionTranscriptCard | SessionTranscriptPin;
+  readonly item:
+    | SessionTranscriptCustomMessage
+    | SessionTranscriptCard
+    | SessionTranscriptPin
+    | SessionTranscriptMessage;
 }
 
 export interface QueuedMessageStartedEvent extends SessionEventBase {

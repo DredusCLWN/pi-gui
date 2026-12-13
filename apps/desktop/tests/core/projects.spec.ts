@@ -7,7 +7,99 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  chooseThreadGrouping,
 } from "../helpers/electron-app";
+
+test("collapsing one project has no FLIP transforms or ghost rows in the other", async () => {
+  const profile = await makeUserDataDir();
+  const a = await makeWorkspace("motion-alpha");
+  const b = await makeWorkspace("motion-beta");
+  const app = await launchDesktop(profile, { initialWorkspaces: [a, b], testMode: "foreground" });
+  try {
+    const page = await app.firstWindow();
+    // Empty native threads are layout fixtures; the collapse itself uses the actual UI.
+    for (const [folder, name] of [
+      [a, "Alpha"],
+      [b, "Beta"],
+    ]) {
+      await createSessionViaIpc(page, folder!, name!);
+      await createSessionViaIpc(page, folder!, `${name} second`);
+    }
+    await chooseThreadGrouping(page, "projects");
+    const state = await getDesktopState(page);
+    expect(state.projects).toHaveLength(2);
+    const order = await page
+      .locator(".project-group")
+      .evaluateAll((groups) => groups.map((group) => group.getAttribute("data-project-id")));
+    const [aId, bId] = order;
+    expect(aId).toBeTruthy();
+    expect(bId).toBeTruthy();
+    const aSelector = `.project-group[data-project-id="${aId}"]`;
+    const bSelector = `.project-group[data-project-id="${bId}"]`;
+    const alpha = page.locator(aSelector);
+    const beta = page.locator(bSelector);
+    for (const group of [alpha, beta]) {
+      const head = group.locator(".project-group__head-main");
+      if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+      await expect(group.locator(".session-row")).toHaveCount(2);
+    }
+    const before = await beta
+      .locator(".session-row")
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session-id")));
+    expect(before.every(Boolean)).toBe(true);
+    const observation = page.evaluate(
+      async ({ aSelector, bSelector }) => {
+        const a = document.querySelector<HTMLElement>(aSelector)!;
+        const b = document.querySelector<HTMLElement>(bSelector)!;
+        const samples: { y: number; ghosts: number; transformed: boolean }[] = [];
+        let quiet = 0;
+        await new Promise<void>((resolve) => {
+          const frame = () => {
+            const transformed = [...b.querySelectorAll<HTMLElement>(".session-row")].some((row) => {
+              const transform = getComputedStyle(row).transform;
+              if (transform === "none") return false;
+              const matrix = new DOMMatrix(transform);
+              return Math.abs(matrix.m41) + Math.abs(matrix.m42) > 0.5;
+            });
+            samples.push({
+              y: b.getBoundingClientRect().top,
+              ghosts: document.querySelectorAll(".motion-row-ghost").length,
+              transformed,
+            });
+            const collapsed =
+              a.querySelector(".project-group__head-main")?.getAttribute("aria-expanded") ===
+              "false";
+            quiet =
+              collapsed &&
+              !a
+                .getAnimations({ subtree: true })
+                .some((animation) => animation.playState === "running")
+                ? quiet + 1
+                : 0;
+            if (quiet >= 3) resolve();
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+        return samples;
+      },
+      { aSelector, bSelector },
+    );
+    await alpha.locator(".project-group__head-main").click();
+    const samples = await observation;
+    expect(samples.every((sample) => sample.ghosts === 0 && !sample.transformed)).toBe(true);
+    for (let i = 1; i < samples.length; i++)
+      expect(samples[i]!.y).toBeLessThanOrEqual(samples[i - 1]!.y + 1);
+    expect(
+      await beta
+        .locator(".session-row")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session-id"))),
+    ).toEqual(before);
+    await page.screenshot({ path: test.info().outputPath("project-collapse.png") });
+  } finally {
+    await app.close();
+  }
+});
 
 test("projects: migrated from workspace, created via IPC, chats nest under the project", async () => {
   test.setTimeout(90_000);

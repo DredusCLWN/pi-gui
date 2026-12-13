@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import {
   useEffect,
   useRef,
@@ -141,6 +142,7 @@ export function NewThreadView({
   onAnnotateAttachment,
   onSubmit,
 }: NewThreadViewProps) {
+  const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspace = workspaces.find((entry) => entry.id === selectedWorkspaceId);
   const [titleIndex, setTitleIndex] = useState(0);
@@ -190,11 +192,12 @@ export function NewThreadView({
     return (
       <section className="canvas canvas--empty">
         <div className="empty-panel">
-          <div className="session-header__eyebrow">New thread</div>
-          <h1>Open a folder to begin</h1>
+          <div className="session-header__eyebrow">{t("settings.shortcuts.newThread")}</div>
+          <h1>{t("shell.open.a.folder.to.begin")}</h1>
           <p>
-            Select a repository from the sidebar first, then start a local or worktree-backed
-            thread.
+            {t(
+              "shell.select.a.repository.from.the.sidebar.first.then.start.a.local.or.worktree.backed.thread",
+            )}
           </p>
         </div>
       </section>
@@ -208,14 +211,14 @@ export function NewThreadView({
           <div className="new-thread__logo" data-testid="new-thread-logo">
             <PiLogoMark />
           </div>
-          <div className="new-thread__eyebrow">New thread</div>
+          <div className="new-thread__eyebrow">{t("settings.shortcuts.newThread")}</div>
           <h1 className="new-thread__title" aria-label={TITLE_PHRASES[0]}>
             <span key={titleIndex} className="new-thread__title-phrase" aria-hidden="true">
               {TITLE_PHRASES[titleIndex]}
             </span>
           </h1>
           <label className="new-thread__workspace-picker">
-            <span className="sr-only">Workspace</span>
+            <span className="sr-only">{t("settings.workspace.label")}</span>
             <select
               className="new-thread__workspace"
               value={workspace.id}
@@ -275,7 +278,7 @@ export function NewThreadView({
               textareaLabel="New thread prompt"
               textareaTestId="new-thread-composer"
               textareaClassName="new-thread__textarea"
-              textareaPlaceholder="Ask pi anything, use / for commands and skills"
+              textareaPlaceholder={t("shell.ask.pi.anything")}
               footer={
                 <NewThreadComposerFooter
                   permissionControl={permissionControl}
@@ -341,6 +344,7 @@ function NewThreadComposerFooter({
   onAddAttachments,
   onSubmit,
 }: NewThreadComposerFooterProps) {
+  const { t } = useTranslation();
   return (
     <>
       <div className="composer__footer">
@@ -352,14 +356,14 @@ function NewThreadComposerFooter({
                 type="button"
                 onClick={() => onSelectEnvironment("local")}
               >
-                <span>Local</span>
+                <span>{t("shell.local")}</span>
               </button>
               <button
                 className={`new-thread__environment ${environment === "worktree" ? "new-thread__environment--active" : ""}`}
                 type="button"
                 onClick={() => onSelectEnvironment("worktree")}
               >
-                <span>Worktree</span>
+                <span>{t("shell.worktree")}</span>
               </button>
             </div>
             <span className="new-thread__hint-separator">·</span>
@@ -399,7 +403,7 @@ function NewThreadComposerFooter({
               }}
             />
             <button
-              aria-label="Attach files"
+              aria-label={t("shell.attach.files")}
               className="icon-button composer__attach"
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -407,7 +411,7 @@ function NewThreadComposerFooter({
               <PlusIcon />
             </button>
             <button
-              aria-label="Start thread"
+              aria-label={t("shell.start.thread")}
               className="button button--primary button--cta-icon"
               type="button"
               disabled={!hasContent || modelOnboarding.requiresModelSelection}

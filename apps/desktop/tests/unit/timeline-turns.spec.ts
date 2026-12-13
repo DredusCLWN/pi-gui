@@ -5,6 +5,22 @@ import {
   completedResponseMessageIds,
 } from "../../src/features/conversation/timeline-turns";
 
+test("compaction replaces stale thinking with an explicit live phase", () => {
+  const rows = buildDisplayTimelineItems(
+    [
+      {
+        kind: "activity",
+        id: "assistant-thinking",
+        label: "Thinking…",
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    { lastTurnRunning: true, activityPhase: "compacting" } as never,
+  );
+  expect(rows.at(-1)).toMatchObject({ kind: "working", phase: "compacting" });
+  expect(rows.filter((item) => item.id === "assistant-thinking")).toHaveLength(0);
+});
+
 test("an incomplete last run appends a warning status row", () => {
   const transcript = [message("u1", "user", 0)];
   const incomplete = buildDisplayTimelineItems(transcript, { lastRunOutcome: "incomplete" });

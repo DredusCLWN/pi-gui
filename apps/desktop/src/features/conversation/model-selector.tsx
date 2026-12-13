@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -38,6 +39,7 @@ export function ModelSelector({
   onSetModel,
   onSetThinking,
 }: ModelSelectorProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState<OpenDropdown>("none");
   const [modelFilter, setModelFilter] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -145,7 +147,7 @@ export function ModelSelector({
               <div className="model-selector__filter">
                 <input
                   className="model-selector__filter-input"
-                  placeholder="Filter models..."
+                  placeholder={t("shell.filter.models")}
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
                   autoFocus
@@ -170,7 +172,7 @@ export function ModelSelector({
                       >
                         <span className="model-selector__item-label">{option.label}</span>
                         {isActive ? (
-                          <span className="model-selector__item-meta">active</span>
+                          <span className="model-selector__item-meta">{t("shell.active")}</span>
                         ) : null}
                       </button>
                     );
@@ -183,7 +185,7 @@ export function ModelSelector({
                     {noMatchingModels ? "No matching models" : emptyModelTitle}
                   </div>
                   {noMatchingModels ? (
-                    <div className="model-selector__empty">Try a different filter.</div>
+                    <div className="model-selector__empty">{t("shell.try.a.different.filter")}</div>
                   ) : null}
                 </>
               ) : null}
@@ -210,7 +212,7 @@ export function ModelSelector({
               data-testid="effort-menu"
               onWheel={(event) => event.stopPropagation()}
             >
-              <div className="model-selector__group-title">Reasoning effort</div>
+              <div className="model-selector__group-title">{t("shell.reasoning.effort")}</div>
               {thinkingOptions.map((option) => {
                 const isActive = option.value === thinkingLevel;
                 return (

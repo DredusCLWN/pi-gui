@@ -491,7 +491,7 @@ export class DesktopAppStore {
         this.sessionState.loadedTranscriptKeys.add(key);
         this.updateSessionConfig(snapshot.ref, snapshot.config);
         this.updateSessionUsage(snapshot.ref, snapshot.usage);
-        this.updateLastRunOutcome(snapshot);
+        this.updateSessionRuntimeState(snapshot);
       },
       unpinSession: (sessionRef) => {
         const key = sessionKey(sessionRef);
@@ -562,7 +562,7 @@ export class DesktopAppStore {
         this.sessionState.loadedTranscriptKeys.add(key);
         this.updateSessionConfig(snapshot.ref, snapshot.config);
         this.updateSessionUsage(snapshot.ref, snapshot.usage);
-        this.updateLastRunOutcome(snapshot);
+        this.updateSessionRuntimeState(snapshot);
       },
       transcriptFor: (sessionRef) =>
         this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
@@ -2656,6 +2656,7 @@ export class DesktopAppStore {
         this.sessionState.lastInteractedAtBySession,
         this.sessionState.pinnedAtBySession,
         this.sessionState.lastRunOutcomeBySession,
+        this.sessionState.activityPhaseBySession,
       );
       const worktreesByWorkspace = buildWorktreeRecords(
         workspacesSnapshot.workspaces,
@@ -3085,7 +3086,7 @@ export class DesktopAppStore {
     if (!this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef))) {
       snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
-      this.updateLastRunOutcome(snapshot);
+      this.updateSessionRuntimeState(snapshot);
     }
     await this.ensureSessionSubscribed(sessionRef);
     await this.refreshSessionCommands(sessionRef);
@@ -3096,7 +3097,7 @@ export class DesktopAppStore {
     if (!this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef))) {
       const snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
-      this.updateLastRunOutcome(snapshot);
+      this.updateSessionRuntimeState(snapshot);
       this.updateQueuedComposerMessages(sessionRef, snapshot.queuedMessages);
     }
     await this.ensureSessionSubscribed(sessionRef);
@@ -3895,14 +3896,14 @@ export class DesktopAppStore {
         case "runCompleted":
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
-          this.updateLastRunOutcome(event.snapshot);
+          this.updateSessionRuntimeState(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
-          this.updateLastRunOutcome(event.snapshot);
+          this.updateSessionRuntimeState(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
           if (event.snapshot.status !== "running") {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
@@ -3919,6 +3920,7 @@ export class DesktopAppStore {
           this.reportExtensionCompatibilityIssue(event.sessionRef, event.issue, event.timestamp);
           break;
         case "sessionClosed":
+          this.sessionState.activityPhaseBySession.delete(key);
           this.clearExtensionDialogTimeoutsForSession(event.sessionRef);
           this.sessionState.extensionUiBySession.delete(key);
           this.sessionState.sessionCommandsBySession.delete(key);
@@ -4921,11 +4923,11 @@ export class DesktopAppStore {
     const key = sessionKey(sessionRef);
     const viewedAt = this.resolveViewedAt(sessionRef, fallbackViewedAt);
     const current = this.sessionState.lastViewedAtBySession.get(key);
-    if (current && current >= viewedAt) {
+    if (current && current >= viewedAt && !this.findSessionRecord(sessionRef)?.hasUnseenUpdate) {
       return false;
     }
-
-    this.sessionState.lastViewedAtBySession.set(key, viewedAt);
+    const readAt = current && current > viewedAt ? current : viewedAt;
+    this.sessionState.lastViewedAtBySession.set(key, readAt);
     this.state = {
       ...this.state,
       workspaces: this.state.workspaces.map((w) =>
@@ -4936,7 +4938,7 @@ export class DesktopAppStore {
                 s.id === sessionRef.sessionId
                   ? {
                       ...s,
-                      lastViewedAt: viewedAt,
+                      lastViewedAt: readAt,
                       hasUnseenUpdate: false,
                     }
                   : s,
@@ -5159,8 +5161,13 @@ export class DesktopAppStore {
     }
   }
 
-  private updateLastRunOutcome(snapshot: SessionSnapshot): void {
+  private updateSessionRuntimeState(snapshot: SessionSnapshot): void {
     const key = sessionKey(snapshot.ref);
+    if (snapshot.activityPhase) {
+      this.sessionState.activityPhaseBySession.set(key, snapshot.activityPhase);
+    } else {
+      this.sessionState.activityPhaseBySession.delete(key);
+    }
     if (snapshot.lastRunOutcome) {
       this.sessionState.lastRunOutcomeBySession.set(key, snapshot.lastRunOutcome);
     } else {

@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { ActivityHistorySnapshot } from "../../../contracts/activity-history";
@@ -15,6 +16,7 @@ export function ActivityHistoryDialog({
   readonly onClose: () => void;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
 }) {
+  const { t, locale } = useTranslation();
   const [snapshot, setSnapshot] = useState<ActivityHistorySnapshot | null>(null);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -79,7 +81,7 @@ export function ActivityHistoryDialog({
 
   return createPortal(
     <div
-      aria-label="Activity history"
+      aria-label={t("shell.activity.history")}
       aria-modal="true"
       className="activity-history"
       data-testid="activity-history"
@@ -92,7 +94,7 @@ export function ActivityHistoryDialog({
       tabIndex={-1}
     >
       <header className="activity-history__header">
-        <h2>Activity history</h2>
+        <h2>{t("shell.activity.history")}</h2>
         <label className="activity-history__toggle">
           <input
             checked={snapshot?.enabled ?? false}
@@ -101,10 +103,10 @@ export function ActivityHistoryDialog({
             type="checkbox"
             onChange={(event) => setEnabled(event.target.checked)}
           />
-          Record finished runs on this computer
+          {t("shell.record.finished.runs.on.this.computer")}
         </label>
         <button
-          aria-label="Close history"
+          aria-label={t("shell.close.history")}
           className="activity-history__close"
           type="button"
           onClick={onClose}
@@ -113,8 +115,9 @@ export function ActivityHistoryDialog({
         </button>
       </header>
       <p className="activity-history__note">
-        Local only: time, thread, outcome and token totals. No prompts, files, screenshots or
-        keystrokes. Disabling clears the stored history.
+        {t(
+          "shell.local.only.time.thread.outcome.and.token.totals.no.prompts.files.screenshots.or.keystrokes",
+        )}
       </p>
       {error ? (
         <p className="activity-history__error" role="alert">
@@ -122,10 +125,10 @@ export function ActivityHistoryDialog({
         </p>
       ) : null}
       {!snapshot ? (
-        <p className="activity-history__empty">Loading…</p>
+        <p className="activity-history__empty">{t("shell.loading")}</p>
       ) : snapshot.entries.length === 0 ? (
         <p className="activity-history__empty" data-testid="activity-history-empty">
-          {snapshot.enabled ? "No finished runs yet." : "History is off."}
+          {t(snapshot.enabled ? "activity.empty" : "activity.off")}
         </p>
       ) : (
         <ol className="activity-history__list">
@@ -145,7 +148,7 @@ export function ActivityHistoryDialog({
               >
                 <span className="activity-history__title">{entry.title}</span>
                 <span className="activity-history__meta">
-                  {new Date(entry.at).toLocaleString()} · {entry.outcome}
+                  {new Date(entry.at).toLocaleString(locale)} · {entry.outcome}
                   {entry.tokens ? ` · ${entry.tokens} tokens` : ""}
                 </span>
               </button>
@@ -154,7 +157,9 @@ export function ActivityHistoryDialog({
         </ol>
       )}
       <footer className="activity-history__footer">
-        <span>{snapshot?.entries.length ?? 0} entries · kept 14 days</span>
+        <span>
+          {snapshot?.entries.length ?? 0} {t("shell.entries.kept.14.days")}
+        </span>
         <button
           className="button"
           data-testid="activity-history-clear"
@@ -163,7 +168,7 @@ export function ActivityHistoryDialog({
           onClick={() => run(() => api.clearActivityHistory())}
         >
           <TrashIcon />
-          Clear history
+          {t("shell.clear.history")}
         </button>
       </footer>
     </div>,

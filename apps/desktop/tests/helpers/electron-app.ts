@@ -169,6 +169,8 @@ export async function launchDesktop(
       : {};
   const electronApp = await electron.launch({
     args: electronCliArgs(desktopDir),
+    // UI recipes use English selectors; system-language behavior has its own coverage.
+    locale: "en-US",
     cwd: desktopDir,
     env,
     ...recordVideo,
@@ -223,6 +225,7 @@ async function launchDesktopExecutable(
 ): Promise<DesktopHarness> {
   const electronApp = await electron.launch({
     executablePath,
+    locale: "en-US",
     args: electronCliArgs(),
     cwd: dirname(executablePath),
     env,
@@ -2043,9 +2046,9 @@ export async function createNamedThread(
 
 export async function chooseThreadGrouping(
   window: Page,
-  grouping: "time" | "workspace",
+  grouping: "projects" | "time" | "workspace",
 ): Promise<void> {
-  const label = grouping === "time" ? "Time" : "Workspace";
+  const label = grouping === "projects" ? "Projects" : grouping === "time" ? "Time" : "Workspace";
   await window.getByRole("button", { name: "Customize Sidebar" }).click();
   await window.getByRole("menuitem", { name: "Grouping" }).click();
   await window.getByRole("menuitemradio", { name: label, exact: true }).click();
@@ -2054,9 +2057,9 @@ export async function chooseThreadGrouping(
 
 export async function expectThreadGrouping(
   window: Page,
-  grouping: "time" | "workspace",
+  grouping: "projects" | "time" | "workspace",
 ): Promise<void> {
-  const label = grouping === "time" ? "Time" : "Workspace";
+  const label = grouping === "projects" ? "Projects" : grouping === "time" ? "Time" : "Workspace";
   await window.getByRole("button", { name: "Customize Sidebar" }).click();
   await window.getByRole("menuitem", { name: "Grouping" }).click();
   await expect(window.getByRole("menuitemradio", { name: label, exact: true })).toHaveAttribute(

@@ -369,6 +369,20 @@ export function applyTimelineEvent(
       transcript.push(makeActivityItem("Stopped", { metadata: relativeDetail(event.timestamp) }));
       break;
     case "transcriptItemAppended": {
+      if (event.item.kind === "message") {
+        if (!transcript.some((item) => item.id === event.item.id)) {
+          const item = event.item;
+          transcript.push({
+            kind: "message",
+            id: item.id,
+            role: item.role,
+            text: item.text,
+            createdAt: item.createdAt,
+            compaction: item.compaction,
+          });
+        }
+        break;
+      }
       // A pin shows above the composer, so it never ends or moves a streaming reply.
       if (event.item.kind === "pin") {
         upsertPin(transcript, event.item);

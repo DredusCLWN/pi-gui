@@ -54,7 +54,14 @@ export function updateSessionRecord(
     readonly snapshot?: Partial<
       Pick<
         SessionSnapshot,
-        "title" | "updatedAt" | "archivedAt" | "preview" | "status" | "config" | "lastRunOutcome"
+        | "title"
+        | "updatedAt"
+        | "archivedAt"
+        | "preview"
+        | "status"
+        | "config"
+        | "lastRunOutcome"
+        | "activityPhase"
       >
     >;
     readonly status?: SessionRecord["status"];
@@ -80,6 +87,7 @@ export function updateSessionRecord(
     archivedAt: options.snapshot?.archivedAt ?? session.archivedAt,
     preview: options.preview ?? options.snapshot?.preview ?? session.preview,
     status: nextStatus,
+    activityPhase: options.snapshot ? options.snapshot.activityPhase : session.activityPhase,
     runningSince: options.runningSince,
     lastRunOutcome: options.snapshot?.lastRunOutcome ?? session.lastRunOutcome,
     hasUnseenUpdate: hasUnseenSessionUpdate(

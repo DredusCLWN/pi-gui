@@ -37,6 +37,7 @@ export function buildDisplayTimelineItems(
   transcript: readonly TimelineTranscriptItem[],
   options: {
     readonly lastTurnRunning?: boolean;
+    readonly activityPhase?: "compacting" | "retrying";
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
@@ -153,18 +154,25 @@ export function buildDisplayTimelineItems(
     }
     const item = transcript[index];
     if (item) {
-      result.push(item);
+      if (!(options.activityPhase && item.id === "assistant-thinking")) result.push(item);
     }
     for (const turn of cardsAfter.get(index) ?? []) {
       result.push({ kind: "turn-changes", id: `turn-changes:${turn.checkpointId}`, turn });
     }
   }
-  if (options.lastTurnRunning && transcript.at(-1)?.id !== "assistant-thinking") {
+  if (
+    options.lastTurnRunning &&
+    (options.activityPhase || transcript.at(-1)?.id !== "assistant-thinking")
+  ) {
     result.push({
       kind: "working",
       id: "working-indicator",
       startedAt: options.runningSince,
-      phase: workingPhase(transcript),
+      phase:
+        options.activityPhase ??
+        (transcript.some((item) => item.kind === "tool" && item.status === "running")
+          ? "tool"
+          : workingPhase(transcript)),
     });
   }
   if (runStatus) {

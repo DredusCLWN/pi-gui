@@ -33,7 +33,9 @@ test("workspace records keep the last run outcome from the session state", () =>
     new Map(),
     new Map(),
     lastRunOutcomeBySession,
+    new Map([[sessionKey(session.sessionRef), "retrying" as const]]),
   );
 
   expect(records[0]?.sessions[0]?.lastRunOutcome).toBe("incomplete");
+  expect(records[0]?.sessions[0]?.activityPhase).toBe("retrying");
 });

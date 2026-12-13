@@ -4320,3 +4320,67 @@ mark.thread-find-active {
     offset-distance: 66.666%;
   }
 }
+
+/* Small MCP inventory beside the conversation controls. */
+.mcp-status {
+  position: relative;
+  font-size: 11px;
+}
+.mcp-status > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.mcp-status > summary::-webkit-details-marker {
+  display: none;
+}
+.mcp-status__count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mcp-status__panel {
+  position: absolute;
+  z-index: 40;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: min(320px, 70vw);
+  max-height: 300px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #0004;
+}
+.mcp-status__panel ul {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.mcp-status__panel li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 0;
+}
+.mcp-status__panel p {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 8px 0 0;
+}
+.mcp-status__name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.mcp-status__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: 0 0 auto;
+}
+.mcp-status__dot--enabled {
+  background: var(--status-running);
+}

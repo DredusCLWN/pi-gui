@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import {
   createContext,
   forwardRef,
@@ -11,7 +12,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { AnimatedDisclosure } from "../../ui/animated-disclosure";
-import { useListMotion } from "../../ui/use-list-motion";
 import {
   DndContext,
   DragOverlay,
@@ -72,7 +72,6 @@ import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
 import type { WorkspaceMenuState } from "./hooks/use-workspace-menu";
 import type { ThreadMenuState } from "./hooks/use-thread-actions";
 import { archiveThreadShortcut, ThreadActionsMenu } from "./thread-actions";
-import { ActivityBell } from "./activity-bell";
 import {
   recencyHistoryExpansionKey,
   flattenThreadTrees,
@@ -154,6 +153,7 @@ const ThreadListContext = createContext<
 >(undefined);
 
 export function Sidebar(props: SidebarProps) {
+  const { t } = useTranslation();
   const {
     activeView,
     selectedWorkspace,
@@ -203,18 +203,6 @@ export function Sidebar(props: SidebarProps) {
   const commandHeld = useThreadShortcutHintsVisible(api.platform);
   const collapsedFolderIds = new Set(collapsedWorkspaceIds);
   const listMotionRef = useRef<HTMLDivElement>(null);
-  useListMotion(
-    listMotionRef,
-    JSON.stringify([
-      threadGrouping,
-      archivedOpen,
-      [...expandedHistory],
-      collapsedWorkspaceIds,
-      visibleWorkspaces.map((workspace) =>
-        workspace.sessions.map((session) => [session.id, session.pinnedAt, session.archivedAt]),
-      ),
-    ]),
-  );
   const setFolderCollapsed = (workspaceId: string, collapsed: boolean) => {
     void updateSnapshot(setSnapshot, () => api.setWorkspaceCollapsed(workspaceId, collapsed)).catch(
       (error: unknown) => {
@@ -517,7 +505,7 @@ export function Sidebar(props: SidebarProps) {
     >
       <PaneResizeHandle
         className="sidebar__resize-handle"
-        label="Sidebar width"
+        label={t("shell.sidebar.width")}
         controls="primary-sidebar"
         edge="right"
         bounds={sidebarWidthBounds}
@@ -536,16 +524,8 @@ export function Sidebar(props: SidebarProps) {
           onClick={() => onNewThread()}
         >
           <PlusIcon />
-          <span>New thread</span>
+          <span>{t("settings.shortcuts.newThread")}</span>
         </button>
-
-        <ActivityBell
-          entries={threadSidebarModel.recencyOrder}
-          selectedSession={selectedSession}
-          workspaces={visibleWorkspaces}
-          api={api}
-          onSelectSession={onSelectSession}
-        />
 
         {!api.localOnly ? (
           <div className="sidebar__nav">
@@ -556,7 +536,7 @@ export function Sidebar(props: SidebarProps) {
               onClick={() => onSetActiveView("scheduled")}
             >
               <ClockIcon />
-              <span>Scheduled</span>
+              <span>{t("shell.scheduled")}</span>
             </button>
           </div>
         ) : null}
@@ -564,7 +544,7 @@ export function Sidebar(props: SidebarProps) {
 
       <div className="sidebar__section" ref={listMotionRef}>
         <div className="section__head">
-          <span>Threads</span>
+          <span>{t("settings.shortcuts.groupThreads")}</span>
           <div className="section__tools">
             <ThreadGroupingControl
               grouping={threadGrouping}
@@ -577,7 +557,7 @@ export function Sidebar(props: SidebarProps) {
               }}
             />
             <button
-              aria-label="New project"
+              aria-label={t("shell.new.project")}
               className="icon-button"
               type="button"
               onClick={() => onNewProject?.()}
@@ -590,8 +570,8 @@ export function Sidebar(props: SidebarProps) {
         {visibleWorkspaces.length === 0 ? (
           <div className="empty-state" data-testid="empty-state">
             <FolderIcon />
-            <h2>No folders yet</h2>
-            <p>Open a project folder to start building a workspace and session list.</p>
+            <h2>{t("shell.no.folders.yet")}</h2>
+            <p>{t("shell.open.a.project.folder.to.start.building.a.workspace.and.session.list")}</p>
             <button
               className="button button--primary"
               type="button"
@@ -603,7 +583,7 @@ export function Sidebar(props: SidebarProps) {
                 );
               }}
             >
-              Open first folder
+              {t("shell.open.first.folder")}
             </button>
           </div>
         ) : (
@@ -808,7 +788,7 @@ export function Sidebar(props: SidebarProps) {
           }
         >
           <SettingsIcon />
-          <span>Settings</span>
+          <span>{t("settings.title")}</span>
         </button>
       </div>
     </aside>
@@ -877,6 +857,7 @@ interface DragHandleProps {
 function WorkspaceFolderContent(
   props: WorkspaceFolderProps & { readonly dragHandleProps?: DragHandleProps },
 ) {
+  const { t } = useTranslation();
   const {
     workspace,
     threads,
@@ -942,7 +923,7 @@ function WorkspaceFolderContent(
             <button
               aria-label={`New thread in ${workspace.name}`}
               className="icon-button workspace-row__action-button"
-              title="New thread"
+              title={t("settings.shortcuts.newThread")}
               type="button"
               onClick={() => {
                 // The new thread lands in this folder, so open it to keep the row in view.
@@ -986,7 +967,7 @@ function WorkspaceFolderContent(
                     })
                   }
                 >
-                  Open folder
+                  {t("shell.open.folder")}
                 </button>
                 {linkedWorktree ? (
                   <button
@@ -1001,7 +982,7 @@ function WorkspaceFolderContent(
                       )
                     }
                   >
-                    Remove worktree
+                    {t("shell.remove.worktree")}
                   </button>
                 ) : (
                   <button
@@ -1013,7 +994,7 @@ function WorkspaceFolderContent(
                       )
                     }
                   >
-                    Create permanent worktree
+                    {t("shell.create.permanent.worktree")}
                   </button>
                 )}
                 <button
@@ -1023,7 +1004,7 @@ function WorkspaceFolderContent(
                     wsMenu.runWorkspaceMenuAction(event, () => wsMenu.startRename(workspace))
                   }
                 >
-                  Edit name
+                  {t("shell.edit.name")}
                 </button>
                 <button
                   className="workspace-menu__item workspace-menu__item--danger"
@@ -1032,7 +1013,7 @@ function WorkspaceFolderContent(
                     wsMenu.runWorkspaceMenuAction(event, () => wsMenu.removeWorkspace(workspace))
                   }
                 >
-                  Remove
+                  {t("settings.common.remove")}
                 </button>
               </div>
             ) : null}
@@ -1069,13 +1050,13 @@ function WorkspaceFolderContent(
               type="button"
               onClick={wsMenu.cancelRename}
             >
-              Cancel
+              {t("settings.common.cancel")}
             </button>
             <button
               className="workspace-rename__button workspace-rename__button--primary"
               type="submit"
             >
-              Save
+              {t("shell.save")}
             </button>
           </div>
         </form>
@@ -1133,14 +1114,24 @@ function RecencyThreadSectionView({
     pinned: boolean,
   ) => void;
 }) {
+  const { t } = useTranslation();
+  const label = t(
+    section.bucket === "today"
+      ? "shell.today"
+      : section.bucket === "last-7-days"
+        ? "shell.last.7.days"
+        : section.bucket === "last-30-days"
+          ? "shell.last.30.days"
+          : "shell.older",
+  );
   const history = threadHistoryPreview(section.threads, historyExpanded);
   return (
     <section
       className="recency-thread-group"
-      aria-label={section.label}
+      aria-label={label}
       data-recency-bucket={section.bucket}
     >
-      <div className="recency-thread-group__head">{section.label}</div>
+      <div className="recency-thread-group__head">{label}</div>
       <div className="session-list session-list--history">
         {history.visible.map((thread) => (
           <HistoryThreadRow
@@ -1157,11 +1148,7 @@ function RecencyThreadSectionView({
         ))}
       </div>
       {history.overflow ? (
-        <HistoryToggle
-          expanded={historyExpanded}
-          label={section.label}
-          onToggle={onToggleHistory}
-        />
+        <HistoryToggle expanded={historyExpanded} label={label} onToggle={onToggleHistory} />
       ) : null}
     </section>
   );
@@ -1228,7 +1215,8 @@ function HistoryToggle({
   readonly label: string;
   readonly onToggle: () => void;
 }) {
-  const text = expanded ? "Show less" : "Show more";
+  const { t } = useTranslation();
+  const text = t(expanded ? "shell.show.less" : "shell.show.more");
   return (
     <button
       aria-expanded={expanded}
@@ -1249,6 +1237,7 @@ function ThreadGroupingControl({
   readonly grouping: ThreadGrouping;
   readonly onChange: (grouping: ThreadGrouping) => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [submenuOpen, setSubmenuOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
@@ -1259,8 +1248,11 @@ function ThreadGroupingControl({
   const groupingRef = useRef<HTMLButtonElement | null>(null);
   const submenuRef = useRef<HTMLDivElement | null>(null);
   const submenuTimer = useRef<number | null>(null);
+  const submenuPinned = useRef(false);
 
   const closeSubmenuSoon = () => {
+    // An explicitly opened submenu stays available to mouse and keyboard users.
+    if (submenuPinned.current) return;
     if (submenuTimer.current !== null) {
       window.clearTimeout(submenuTimer.current);
     }
@@ -1279,6 +1271,7 @@ function ThreadGroupingControl({
   };
 
   const closeMenu = () => {
+    submenuPinned.current = false;
     if (submenuTimer.current !== null) {
       window.clearTimeout(submenuTimer.current);
       submenuTimer.current = null;
@@ -1293,7 +1286,11 @@ function ThreadGroupingControl({
     }
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (wrapRef.current?.contains(target) || menuRef.current?.contains(target)) {
+      if (
+        wrapRef.current?.contains(target) ||
+        menuRef.current?.contains(target) ||
+        submenuRef.current?.contains(target)
+      ) {
         return;
       }
       closeMenu();
@@ -1360,7 +1357,7 @@ function ThreadGroupingControl({
         ref={buttonRef}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label="Customize Sidebar"
+        aria-label={t("shell.customize.sidebar")}
         className="icon-button"
         type="button"
         onClick={() => {
@@ -1375,14 +1372,14 @@ function ThreadGroupingControl({
       </button>
       {open ? null : (
         <span className="shortcut-tooltip" role="tooltip">
-          Customize Sidebar
+          {t("shell.customize.sidebar")}
         </span>
       )}
       {open
         ? createPortal(
             <div ref={menuRef}>
               <div
-                aria-label="Customize Sidebar"
+                aria-label={t("shell.customize.sidebar")}
                 className="workspace-menu thread-grouping__menu"
                 role="menu"
                 style={menuStyle}
@@ -1395,19 +1392,20 @@ function ThreadGroupingControl({
                   role="menuitem"
                   type="button"
                   onClick={() => {
+                    submenuPinned.current = true;
                     keepSubmenu();
                   }}
                   onMouseEnter={keepSubmenu}
                   onMouseLeave={closeSubmenuSoon}
                 >
-                  <span>Grouping</span>
+                  <span>{t("shell.grouping")}</span>
                   <ChevronRightIcon />
                 </button>
               </div>
               {submenuOpen ? (
                 <div
                   ref={submenuRef}
-                  aria-label="Grouping"
+                  aria-label={t("shell.grouping")}
                   className="workspace-menu thread-grouping__submenu"
                   role="menu"
                   style={submenuStyle}
@@ -1416,9 +1414,9 @@ function ThreadGroupingControl({
                 >
                   {(
                     [
-                      ["projects", "Projects"],
-                      ["time", "Time"],
-                      ["workspace", "Workspace"],
+                      ["projects", "shell.projects"],
+                      ["time", "shell.time"],
+                      ["workspace", "settings.workspace.label"],
                     ] as const
                   ).map(([value, label]) => (
                     <button
@@ -1437,7 +1435,7 @@ function ThreadGroupingControl({
                       <span aria-hidden="true" className="thread-grouping__check">
                         {grouping === value ? <CheckIcon /> : null}
                       </span>
-                      {label}
+                      {t(label)}
                     </button>
                   ))}
                 </div>
@@ -1474,6 +1472,7 @@ function ArchivedThreadsSection({
     pinned: boolean,
   ) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="archived-thread-group">
       <button
@@ -1488,7 +1487,7 @@ function ArchivedThreadsSection({
         >
           <ChevronDownIcon />
         </span>
-        <span>Archived</span>
+        <span>{t("shell.archived")}</span>
         <span className="archived-thread-group__count">{archivedThreads.length}</span>
       </button>
       <AnimatedDisclosure open={open}>
@@ -1556,11 +1555,12 @@ function PinnedThreadsSection({
     pinned: boolean,
   ) => void;
 }) {
+  const { t } = useTranslation();
   return (
-    <section className="pinned-thread-group" aria-label="Pinned threads">
+    <section className="pinned-thread-group" aria-label={t("shell.pinned.threads")}>
       <div className="pinned-thread-group__head">
         <PinIcon filled />
-        <span>Pinned</span>
+        <span>{t("shell.pinned")}</span>
       </div>
       <SortableContext items={[...sortableIds]} strategy={verticalListSortingStrategy}>
         <div className="session-list session-list--pinned">
@@ -1694,6 +1694,7 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
     },
     ref,
   ) {
+    const { t } = useTranslation();
     const indicatorVariant = sessionIndicatorVariant(thread);
     const tree = useContext(ThreadListContext);
     const threadKey = sessionThreadKey(thread);
@@ -1788,7 +1789,11 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
           </button>
           <span className="session-row__trailing">
             {thread.environment.kind === "worktree" ? (
-              <span className="session-row__workspace-icon" aria-hidden="true" title="Worktree">
+              <span
+                className="session-row__workspace-icon"
+                aria-hidden="true"
+                title={t("shell.worktree")}
+              >
                 <WorktreeIcon />
               </span>
             ) : null}
@@ -1830,7 +1835,7 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
                 </button>
                 {threadMenu && !overlay && !menuOpen ? (
                   <span className="shortcut-tooltip session-row__tooltip" role="tooltip">
-                    <span>{archived ? "Restore thread" : "Archive thread"}</span>
+                    <span>{t(archived ? "shell.restore.thread" : "shell.archive.thread")}</span>
                     {archived ? null : <kbd>{archiveThreadShortcut(threadMenu.platform)}</kbd>}
                   </span>
                 ) : null}
@@ -1894,14 +1899,14 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
                 disabled={threadMenu.renameSaving}
                 onClick={threadMenu.cancelRename}
               >
-                Cancel
+                {t("settings.common.cancel")}
               </button>
               <button
                 className="workspace-rename__button workspace-rename__button--primary"
                 type="submit"
                 disabled={threadMenu.renameSaving}
               >
-                {threadMenu.renameSaving ? "Saving…" : "Save"}
+                {t(threadMenu.renameSaving ? "settings.models.ram.saving" : "shell.save")}
               </button>
             </div>
           </form>

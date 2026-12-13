@@ -273,6 +273,7 @@ export interface SyncWorkspaceResult {
 type SendInput = SessionMessageInput & { readonly revivesArchived?: boolean };
 
 interface ManagedSessionRecord {
+  activityPhase?: "compacting" | "retrying";
   ref: SessionRef;
   workspace: WorkspaceRef;
   title: string;
@@ -576,8 +577,8 @@ export class SessionSupervisor {
           },
           { name: "pi-gui-edit-recovery-hint", hidden: true, factory: editRecoveryHintExtension },
           { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
-          { name: "pi-gui-ask-user", hidden: true, factory: askUserExtension },
           { name: "pi-gui-goal", hidden: true, factory: goalExtension },
+          { name: "pi-gui-ask-user", hidden: true, factory: askUserExtension },
           {
             name: "pi-gui-model-behavior",
             hidden: true,
@@ -3472,9 +3473,38 @@ export class SessionSupervisor {
         // The reply is persisted by turn_end, so pi's context count includes it.
         this.refreshUsage(record);
         return [sessionUpdatedEvent(record)];
-      case "compaction_end":
-        this.refreshUsage(record);
+      case "compaction_start":
+        record.activityPhase = "compacting";
         return [sessionUpdatedEvent(record)];
+      case "auto_retry_start":
+        record.activityPhase = "retrying";
+        return [sessionUpdatedEvent(record)];
+      case "auto_retry_end":
+        delete record.activityPhase;
+        return [sessionUpdatedEvent(record)];
+      case "compaction_end": {
+        delete record.activityPhase;
+        this.refreshUsage(record);
+        const summary =
+          event.result && record.session
+            ? transcriptFromSession(record.session.sessionManager)
+                .reverse()
+                .find((item) => item.kind === "message" && item.role === "compactionSummary")
+            : undefined;
+        return [
+          ...(summary?.kind === "message"
+            ? [
+                {
+                  type: "transcriptItemAppended" as const,
+                  sessionRef: record.ref,
+                  timestamp,
+                  item: summary,
+                },
+              ]
+            : []),
+          sessionUpdatedEvent(record),
+        ];
+      }
       case "entry_appended":
         if (isExtensionCardEntry(event.entry) || isExtensionPinEntry(event.entry)) {
           return [
@@ -3517,6 +3547,7 @@ export class SessionSupervisor {
         return [sessionUpdatedEvent(record)];
       }
       case "agent_settled": {
+        delete record.activityPhase;
         const outcome = record.cancellationRequested
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
