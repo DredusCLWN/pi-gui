@@ -66,29 +66,85 @@ function notifyConfigProblem(
   }
 }
 
+/**
+ * One exact-name lookup, remembered between its `tool_search` call and its result so the result can
+ * be answered deterministically instead of by BM25 rank.
+ */
+interface ExactLookup {
+  readonly name: string;
+  readonly description: string;
+  readonly exposure: string;
+  readonly activeBefore: readonly string[];
+  readonly wasActive: boolean;
+}
+
 export function installToolSearchPreload(pi: ExtensionAPI): void {
+  const exactLookups = new Map<string, ExactLookup>();
   pi.on("tool_call", (event, ctx) => {
     if (event.toolName !== "tool_search" || !ctx.model || !isLocalCompletions(ctx.model)) return;
     const input = event.input as { query?: unknown; limit?: unknown };
     if (typeof input.query !== "string") return;
+    const query = input.query.trim();
+    // A query that is exactly one registered tool name is not a search: BM25 can rank another
+    // tool first, or return nothing at all because the named tool was just activated and is no
+    // longer a candidate. The model then reports the tool as missing (session 01a26f09 and the
+    // adaptation A/B runs). Resolve it here and answer from the tool registry.
+    if (query && !/\s/.test(query) && typeof event.toolCallId === "string") {
+      const match = pi
+        .getAllTools()
+        .find((tool) => tool.name.toLowerCase() === query.toLowerCase());
+      if (match) {
+        const active = [...pi.getActiveTools()];
+        exactLookups.set(event.toolCallId, {
+          name: match.name,
+          description: match.description ?? "",
+          exposure: match.exposure ?? "direct",
+          activeBefore: active,
+          wasActive: active.includes(match.name),
+        });
+        if (exactLookups.size > 32) exactLookups.delete(exactLookups.keys().next().value!);
+        if (input.limit === undefined) input.limit = 1;
+        return;
+      }
+    }
     const words = new Set(input.query.match(/[A-Za-z0-9_]+/g));
     const named = pi
       .getAllTools()
       .filter((tool) => words.has(tool.name) && tool.exposure === "deferred");
-    // BM25 can rank a shorter unrelated tool first, so an exact name would be missing from the
-    // result and a later call would fail with "tool not found". Activate it before the search
-    // runs; the explicit result limit still controls how much the search returns.
+    // A multi-word query stays a search, but a named tool must be loadable: activate it before
+    // the search runs, since the ranker may skip it.
     if (named.length && pi.getActiveTools && pi.setActiveTools) {
       const active = pi.getActiveTools();
       const missing = named.map((tool) => tool.name).filter((name) => !active.includes(name));
       if (missing.length) pi.setActiveTools([...active, ...missing]);
     }
     if (input.limit !== undefined) return;
-    // BM25 can rank a shorter unrelated tool first even when the query is exactly
-    // another tool's name (project_verify outranks task_checklist for
-    // "task_checklist"). Load two so the named tool is not silently skipped.
     if (named.length === 1) input.limit = Math.min(2, pi.getAllTools().length);
     else if (isSmallContextWindow(ctx.model.contextWindow)) input.limit = 1;
+  });
+  pi.on("tool_result", (event) => {
+    if (event.toolName !== "tool_search") return;
+    const lookup = exactLookups.get(event.toolCallId);
+    if (!lookup) return;
+    exactLookups.delete(event.toolCallId);
+    // Keep exactly the requested tool active: whatever BM25 activated alongside it would only add
+    // schema cost and noise to the next call.
+    const target = lookup.wasActive
+      ? [...lookup.activeBefore]
+      : [...new Set([...lookup.activeBefore, lookup.name])];
+    const current = pi.getActiveTools();
+    if (current.length !== target.length || current.some((name) => !target.includes(name)))
+      pi.setActiveTools?.(target);
+    const firstLine = lookup.description.trim().split(/\r?\n/)[0] ?? "";
+    const text = lookup.wasActive
+      ? `\`${lookup.name}\` is already available in this turn; call it directly.`
+      : lookup.exposure === "deferred" || lookup.exposure === "codemode"
+        ? `Loaded 1 tool. It is available from your next call:\n- ${lookup.name}: ${firstLine}`
+        : `\`${lookup.name}\` is already declared to you; call it instead of searching.`;
+    return {
+      content: [{ type: "text", text }],
+      details: { loaded: lookup.wasActive ? [] : [lookup.name] },
+    };
   });
   let checked = false;
   pi.on("session_start", () => {

@@ -31,50 +31,107 @@ await test("small local windows load one implicit generic search result; explici
   assert.equal(explicit.input.limit, 3);
 });
 
-await test("exact local tool discovery loads one requested tool without broad unrelated schemas", async () => {
+await test("an exact tool name is answered from the registry, not by BM25 rank", async () => {
   const { installToolSearchPreload } = await import("../dist/tool-search-preload.js");
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  let active: string[] = [];
+  const tools = [
+    { name: "project_verify", exposure: "deferred", description: "Run a declared project check" },
+    { name: "task_checklist", exposure: "deferred", description: "Track task criteria" },
+    { name: "read", exposure: "direct", description: "Read a file" },
+  ];
   installToolSearchPreload({
     on: (name: string, handler: never) => handlers.set(name, handler),
-    getAllTools: () => [{ name: "task_checklist", exposure: "deferred" }],
+    getAllTools: () => tools,
+    getActiveTools: () => active,
+    setActiveTools: (next: string[]) => {
+      active = [...next];
+    },
   } as never);
-  const handler = handlers.get("tool_call");
-  assert.ok(handler);
-  const ctx = { model: { api: "openai-completions", baseUrl: "http://127.0.0.1:1234/v1" } };
-  const event = { toolName: "tool_search", input: { query: "task_checklist" } };
-  await handler(event, ctx);
-  assert.equal((event.input as { limit?: number }).limit, 1);
-  const qualified = { toolName: "tool_search", input: { query: "task_checklist checks" } };
-  await handler(qualified, ctx);
-  assert.equal((qualified.input as { limit?: number }).limit, 1);
-  const explicit = { toolName: "tool_search", input: { query: "task_checklist", limit: 5 } };
-  await handler(explicit, ctx);
-  assert.equal(explicit.input.limit, 5);
-});
-
-await test("exact local tool discovery loads the requested tool even when BM25 ranks another first", async () => {
-  const { installToolSearchPreload } = await import("../dist/tool-search-preload.js");
-  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-  installToolSearchPreload({
-    on: (name: string, handler: never) => handlers.set(name, handler),
-    getAllTools: () => [
-      { name: "project_verify", exposure: "deferred" },
-      { name: "task_checklist", exposure: "deferred" },
-      { name: "read", exposure: "direct" },
-    ],
-  } as never);
-  const handler = handlers.get("tool_call")!;
-  const event = { toolName: "tool_search", input: { query: "task_checklist" } };
-  await handler(event, {
+  const ctx = {
     model: {
       api: "openai-completions",
       baseUrl: "http://127.0.0.1:1234/v1",
       contextWindow: 131072,
     },
-  });
-  // project_verify outranks task_checklist in BM25 for this exact query; two slots
-  // keep the named tool in the loaded set instead of silently returning only the other.
-  assert.equal((event.input as { limit?: number }).limit, 2);
+  };
+  const call = {
+    toolCallId: "call-1",
+    toolName: "tool_search",
+    input: { query: "task_checklist" },
+  };
+  await handlers.get("tool_call")!(call, ctx);
+  // The ranker would answer with project_verify here; a one-slot search keeps the schema cost low
+  // and the result is replaced below with the registered tool itself.
+  assert.equal((call.input as { limit?: number }).limit, 1);
+
+  // Simulate the SDK search having activated an unrelated tool as well.
+  active = ["project_verify", "task_checklist"];
+  const result = await handlers.get("tool_result")!(
+    {
+      toolCallId: "call-1",
+      toolName: "tool_search",
+      input: call.input,
+      content: [],
+      isError: false,
+    },
+    ctx,
+  );
+  const text = (result as { content: { text: string }[] }).content[0]!.text;
+  assert.match(text, /^Loaded 1 tool\. It is available from your next call:/);
+  assert.match(text, /- task_checklist: Track task criteria/);
+  assert.deepEqual((result as { details: { loaded: string[] } }).details.loaded, [
+    "task_checklist",
+  ]);
+  // Only the requested tool stays active: the ranker's extra pick is dropped again.
+  assert.deepEqual(active, ["task_checklist"]);
+});
+
+await test("an active or direct exact name is reported without a pointless search", async () => {
+  const { installToolSearchPreload } = await import("../dist/tool-search-preload.js");
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  let active: string[] = ["read"];
+  installToolSearchPreload({
+    on: (name: string, handler: never) => handlers.set(name, handler),
+    getAllTools: () => [
+      { name: "read", exposure: "direct", description: "Read a file" },
+      { name: "task_checklist", exposure: "deferred", description: "Track task criteria" },
+    ],
+    getActiveTools: () => active,
+    setActiveTools: (next: string[]) => {
+      active = [...next];
+    },
+  } as never);
+  const ctx = {
+    model: {
+      api: "openai-completions",
+      baseUrl: "http://127.0.0.1:4321/v1",
+      contextWindow: 131072,
+    },
+  };
+  const direct = { toolCallId: "call-a", toolName: "tool_search", input: { query: "read" } };
+  await handlers.get("tool_call")!(direct, ctx);
+  const directResult = await handlers.get("tool_result")!(
+    {
+      toolCallId: "call-a",
+      toolName: "tool_search",
+      input: direct.input,
+      content: [],
+      isError: false,
+    },
+    ctx,
+  );
+  assert.match(
+    (directResult as { content: { text: string }[] }).content[0]!.text,
+    /`read` is already available in this turn; call it directly\.|`read` is already declared to you/,
+  );
+  assert.deepEqual(active, ["read"]);
+
+  // A multi-word query still goes through the normal search path.
+  const fuzzy = { toolName: "tool_search", input: { query: "task_checklist checks" } };
+  await handlers.get("tool_call")!(fuzzy, ctx);
+  assert.equal((fuzzy.input as { limit?: number }).limit, 2);
+  assert.ok(active.includes("task_checklist"));
 });
 
 await test("preloads deferred tools partially up to the configured context budget", async () => {
