@@ -73,6 +73,7 @@ import type { DesktopAppState, DesktopAppViewState } from "../contracts/desktop-
 import type { AppUpdateState } from "../contracts/app-update";
 import {
   localOnlyArgument,
+  devDiagnosticsArgument,
   desktopCommands,
   desktopIpc,
   getDesktopCommandFromShortcut,
@@ -575,6 +576,7 @@ function createWindow(): BrowserWindow {
       additionalArguments: [
         ...windowChromeArguments(process.platform),
         ...(process.env.PI_GUI_LOCAL_ONLY === "1" ? [localOnlyArgument] : []),
+        ...(process.env.PI_GUI_DEV_DIAGNOSTICS === "1" ? [devDiagnosticsArgument] : []),
       ],
     },
   });

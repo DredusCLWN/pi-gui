@@ -15,6 +15,7 @@ import {
   createDesktopCommandSubscription,
   desktopIpc,
   drawWindowControlsArgument,
+  devDiagnosticsArgument,
   localOnlyArgument,
   type PiDesktopApi,
   type CustomProviderConfig,
@@ -134,6 +135,7 @@ contextBridge.exposeInMainWorld("piApp", {
   agentTest: (request) => ipcRenderer.invoke(desktopIpc.agentTest, request),
   platform: process.platform,
   localOnly: process.argv.includes(localOnlyArgument),
+  devDiagnostics: process.argv.includes(devDiagnosticsArgument),
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
   versions: process.versions,
   getModelRamLimits: () =>

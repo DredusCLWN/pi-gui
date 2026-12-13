@@ -1226,8 +1226,11 @@ export default function App() {
                 />
               ) : null}
               <ComposerPanel
-                workspaceId={selectedWorkspace?.id}
                 permissionControl={permissionControl(selectedWorkspace.path)}
+                // Dev-only: the strip stays out of the user's UI unless PI_GUI_DEV_DIAGNOSTICS=1.
+                diagnostics={
+                  api && api.devDiagnostics ? { api, transcript: activeTranscript } : undefined
+                }
                 key={selectedSessionKey}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}

@@ -146,7 +146,7 @@ test("local workflow loads scoped context, saves notes, journals duration and st
     agentDir,
     initialWorkspaces: [workspacePath],
     scrubProviderEnv: true,
-    envOverrides: { PI_GUI_LOCAL_ONLY: "1" },
+    envOverrides: { PI_GUI_LOCAL_ONLY: "1", PI_GUI_DEV_DIAGNOSTICS: "1" },
     testMode: "foreground" as const,
   };
   let harness = await launchDesktop(userDataDir, options);
@@ -180,6 +180,9 @@ test("local workflow loads scoped context, saves notes, journals duration and st
     ) as { notes: { source: { id: string } }[] };
     expect(notes.notes[0]?.source.id).toBe("scripted-call-6");
     const diagnostics = window.getByTestId("task-diagnostics");
+    // The strip is dev-only (PI_GUI_DEV_DIAGNOSTICS=1): users never see it, while this test
+    // still exercises the real component and its export path.
+    await expect(diagnostics).toBeVisible();
     await diagnostics.locator("summary").click();
     await expect(diagnostics).toContainText("1 errors");
     const requestCount = server.requests.length;

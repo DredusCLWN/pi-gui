@@ -37,14 +37,20 @@ import type {
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
 import { UsageLimits } from "./usage-limits";
-import { McpStatus } from "./mcp-status";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
+import type { PiDesktopApi } from "../../../contracts/ipc";
+import type { TranscriptMessage } from "../../../contracts/timeline-types";
+import { TaskDiagnostics } from "./task-diagnostics";
 
 interface ComposerPanelProps {
-  readonly workspaceId?: string;
   readonly permissionControl?: ReactNode;
+  /** Dev-only strip (PI_GUI_DEV_DIAGNOSTICS=1); absent in the user's UI. */
+  readonly diagnostics?: {
+    readonly api: PiDesktopApi;
+    readonly transcript: readonly TranscriptMessage[];
+  };
   readonly preparingTaskDraft?: boolean;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
@@ -113,8 +119,8 @@ interface ComposerPanelProps {
 }
 
 export function ComposerPanel({
-  workspaceId,
   permissionControl,
+  diagnostics,
   preparingTaskDraft = false,
   selectedSession,
   lastError,
@@ -182,6 +188,15 @@ export function ComposerPanel({
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
+        {diagnostics ? (
+          <TaskDiagnostics
+            transcript={diagnostics.transcript}
+            api={diagnostics.api}
+            sessionId={selectedSession.id}
+            title={selectedSession.title}
+            usage={usage}
+          />
+        ) : null}
         <ExtensionNotices notices={extensionNotices} />
         <ComposerSurface
           lastError={lastError}
@@ -253,7 +268,6 @@ export function ComposerPanel({
                     onSetThinking={onSetThinking}
                   />
                   <ExtensionFlagsBadge values={extensionFlags} />
-                  <McpStatus workspaceId={workspaceId} />
                   {permissionControl}
                   <ContextMeter usage={usage} local={selectedModelLocal} />
                   <UsageLimits usage={usage} local={selectedModelLocal} />

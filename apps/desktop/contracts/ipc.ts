@@ -772,9 +772,18 @@ export const drawWindowControlsArgument = "--pi-draw-window-controls";
 
 export const localOnlyArgument = "--pi-local-only";
 
+/**
+ * Dev/agent-only switch: renders the task diagnostics strip above the composer. It is off for
+ * users on purpose (session 01a26f09: the strip was removed while localizing the UI, leaving the
+ * component and its core test orphaned). Launch with PI_GUI_DEV_DIAGNOSTICS=1 to inspect it.
+ */
+export const devDiagnosticsArgument = "--pi-dev-diagnostics";
+
 export interface PiDesktopApi {
   agentTest(request: AgentTestRequest): Promise<AgentTestReply>;
   readonly localOnly: boolean;
+  /** Dev-only: render the task diagnostics strip (PI_GUI_DEV_DIAGNOSTICS=1). */
+  readonly devDiagnostics: boolean;
   platform: NodeJS.Platform;
   /** True when the window has no native title bar and the app draws its own. */
   drawsWindowControls: boolean;
