@@ -1024,17 +1024,20 @@
 
 /* Self-learning activity: purple, pulsing book. Hidden rows keep their space collapsed. */
 .micro-skill-status {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
+  width: min(920px, 100%);
   max-height: 0;
-  margin: 0;
-  padding: 0 2px;
+  margin: 0 auto;
+  padding: 0 13px;
   overflow: hidden;
   opacity: 0;
   transform: translateY(4px);
   color: #b794f6;
   font-size: 12px;
+  letter-spacing: 0.01em;
   transition:
     opacity 0.22s ease,
     transform 0.22s ease,
@@ -1074,11 +1077,19 @@
 }
 
 .micro-skill-status__note {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 60ch;
   overflow: hidden;
-  color: color-mix(in srgb, currentcolor 62%, transparent);
+  color: color-mix(in srgb, currentcolor 58%, transparent);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.micro-skill-status__note::before {
+  content: "·";
+  margin-right: 6px;
+  opacity: 0.7;
 }
 
 @keyframes micro-skill-pulse {
