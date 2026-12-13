@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatedDisclosure } from "../../ui/animated-disclosure";
 import {
+  closestCenter,
   DndContext,
   DragOverlay,
   PointerSensor,
@@ -60,6 +61,8 @@ import {
 import { formatRelativeTime } from "../../lib/string-utils";
 import type { ProjectRecord } from "../../../contracts/projects";
 import { ProjectGroupsSection } from "./project-groups-view";
+import { McpStatus } from "../conversation/mcp-status";
+import { type SettingsSection } from "../settings/settings-sections";
 import {
   PROJECT_HISTORY_PREVIEW_LIMIT,
   projectHistoryExpansionKey,
@@ -115,7 +118,7 @@ interface SidebarProps {
   ) => Promise<DesktopAppState>;
   readonly onNewThread: (workspaceId?: string) => void;
   readonly onSetActiveView: (view: AppView) => void;
-  readonly onOpenSettings: (workspaceId?: string) => void;
+  readonly onOpenSettings: (workspaceId?: string, section?: SettingsSection) => void;
   readonly onArchiveSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly onSetSessionPinned: (
@@ -319,6 +322,9 @@ export function Sidebar(props: SidebarProps) {
   const pinnedSortableId = (thread: ThreadListEntry) => `pinned:${sessionThreadKey(thread)}`;
   const pinnedSessionKeyFromSortableId = (id: string) =>
     id.startsWith("pinned:") ? id.slice("pinned:".length) : id;
+  const projectSortableId = (projectId: string) => `project:${projectId}`;
+  const projectIdFromSortableId = (id: string) =>
+    id.startsWith("project:") ? id.slice("project:".length) : id;
 
   // Collision detection based on workspace row headers only (~30px top of each group),
   // not the full group height including all sessions.
@@ -417,6 +423,9 @@ export function Sidebar(props: SidebarProps) {
   const pinnedThreads = threadSidebarModel.pinnedThreads;
   const pinnedSortableIds = pinnedThreads.map(pinnedSortableId);
   const rootGroupIds = rootGroups.map((group) => group.workspace.id);
+  const projectSortableIds = threadSidebarModel.projectGroups.map((group) =>
+    projectSortableId(group.project.id),
+  );
   const canDrag = rootGroups.length > 1;
 
   function handleDragStart(event: DragStartEvent) {
@@ -450,12 +459,22 @@ export function Sidebar(props: SidebarProps) {
     applyOptimisticReorder("workspaceOrder", newOrder, () => api.reorderWorkspaces(newOrder));
   }
 
+  /** Drag order of project groups; reordering a project carries all of its chats. */
+  function handleProjectDragEnd(activeId: string, overId: string) {
+    if (activeId === overId) return;
+    const oldIndex = projectSortableIds.indexOf(activeId);
+    const newIndex = projectSortableIds.indexOf(overId);
+    if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
+    const newOrder = arrayMove(projectSortableIds, oldIndex, newIndex).map(projectIdFromSortableId);
+    applyOptimisticReorder("projectOrder", newOrder, () => api.reorderProjects(newOrder));
+  }
+
   // Optimistically update local state to avoid snap-back animation, then reconcile with the
   // authoritative state the IPC call returns; on rejection, put back only the previous order.
   // Neither path may restore an older whole snapshot: pushes only carry the model catalog when
   // it changes, so an older snapshot would leave an old catalog in the window.
   function applyOptimisticReorder(
-    field: "workspaceOrder" | "pinnedSessionOrder",
+    field: "workspaceOrder" | "pinnedSessionOrder" | "projectOrder",
     order: readonly string[],
     commit: () => Promise<DesktopAppState>,
   ) {
@@ -671,36 +690,52 @@ export function Sidebar(props: SidebarProps) {
                     />
                   </section>
                 ))}
-                {threadGrouping === "projects"
-                  ? threadSidebarModel.projectGroups.map((group) => (
-                      <ProjectGroupsSection
-                        api={api}
-                        workspaces={visibleWorkspaces}
-                        key={group.project.id}
-                        project={group.project}
-                        threads={group.threads}
-                        historyExpanded={expandedHistory.has(
-                          projectHistoryExpansionKey(group.project.id),
-                        )}
-                        historyFullyExpanded={expandedHistory.has(
-                          projectHistoryFullKey(group.project.id),
-                        )}
-                        onToggleHistory={() =>
-                          toggleHistoryExpanded(projectHistoryExpansionKey(group.project.id))
-                        }
-                        onToggleHistoryFull={() =>
-                          toggleHistoryExpanded(projectHistoryFullKey(group.project.id))
-                        }
-                        onNewChat={onNewProjectChat}
-                        selectedWorkspace={selectedWorkspace}
-                        selectedSession={selectedSession}
-                        threadMenu={threadMenu}
-                        onArchiveSession={onArchiveSession}
-                        onSelectSession={onSelectSession}
-                        onSetSessionPinned={onSetSessionPinned}
-                      />
-                    ))
-                  : null}
+                {threadGrouping === "projects" ? (
+                  <DndContext
+                    sensors={sensors}
+                    collisionDetection={closestCenter}
+                    onDragEnd={(event) => {
+                      if (event.over)
+                        handleProjectDragEnd(String(event.active.id), String(event.over.id));
+                    }}
+                  >
+                    <SortableContext
+                      items={projectSortableIds}
+                      strategy={verticalListSortingStrategy}
+                    >
+                      {threadSidebarModel.projectGroups.map((group) => (
+                        <ProjectGroupsSection
+                          api={api}
+                          workspaces={visibleWorkspaces}
+                          key={group.project.id}
+                          project={group.project}
+                          threads={group.threads}
+                          draggable={threadSidebarModel.projectGroups.length > 1}
+                          sortableId={projectSortableId(group.project.id)}
+                          historyExpanded={expandedHistory.has(
+                            projectHistoryExpansionKey(group.project.id),
+                          )}
+                          historyFullyExpanded={expandedHistory.has(
+                            projectHistoryFullKey(group.project.id),
+                          )}
+                          onToggleHistory={() =>
+                            toggleHistoryExpanded(projectHistoryExpansionKey(group.project.id))
+                          }
+                          onToggleHistoryFull={() =>
+                            toggleHistoryExpanded(projectHistoryFullKey(group.project.id))
+                          }
+                          onNewChat={onNewProjectChat}
+                          selectedWorkspace={selectedWorkspace}
+                          selectedSession={selectedSession}
+                          threadMenu={threadMenu}
+                          onArchiveSession={onArchiveSession}
+                          onSelectSession={onSelectSession}
+                          onSetSessionPinned={onSetSessionPinned}
+                        />
+                      ))}
+                    </SortableContext>
+                  </DndContext>
+                ) : null}
                 {pinnedThreads.length > 0 ? (
                   <PinnedThreadsSection
                     pinnedThreads={pinnedThreads}
@@ -780,6 +815,7 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
       <div className="sidebar__footer">
+        <McpStatus workspaceId={selectedWorkspace?.id} onOpenSettings={onOpenSettings} />
         <button
           className="sidebar__nav-item sidebar__settings"
           type="button"

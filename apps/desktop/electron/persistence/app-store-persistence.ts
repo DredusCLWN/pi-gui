@@ -55,6 +55,7 @@ export interface PersistedUiState {
   readonly pinnedAtBySession?: Record<string, string>;
   readonly pinnedSessionOrder?: readonly string[];
   readonly workspaceOrder?: readonly string[];
+  readonly projectOrder?: readonly string[];
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
   readonly agentPermissionMode?: AgentPermissionMode;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
@@ -134,6 +135,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     pinnedAtBySession: toStringRecord(candidate.pinnedAtBySession),
     pinnedSessionOrder: toStringArray(candidate.pinnedSessionOrder),
     workspaceOrder: toStringArray(candidate.workspaceOrder),
+    projectOrder: toStringArray(candidate.projectOrder),
     modelSettingsScopeMode:
       candidate.modelSettingsScopeMode === "per-repo" ||
       candidate.modelSettingsScopeMode === "app-global"
@@ -254,6 +256,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "pinnedAtBySession",
       "pinnedSessionOrder",
       "workspaceOrder",
+      "projectOrder",
       "modelSettingsScopeMode",
       "agentPermissionMode",
       "appGlobalModelSettings",
@@ -313,6 +316,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   for (const key of [
     "pinnedSessionOrder",
     "workspaceOrder",
+    "projectOrder",
     "disabledBuiltinExtensions",
     "collapsedWorkspaceIds",
   ])

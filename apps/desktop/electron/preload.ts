@@ -317,6 +317,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.removeWorkspace, workspaceId) as Promise<DesktopAppState>,
   reorderWorkspaces: (workspaceOrder: readonly string[]) =>
     ipcRenderer.invoke(desktopIpc.reorderWorkspaces, workspaceOrder) as Promise<DesktopAppState>,
+  reorderProjects: (projectOrder: readonly string[]) =>
+    ipcRenderer.invoke(desktopIpc.reorderProjects, projectOrder) as Promise<DesktopAppState>,
   reorderPinnedSessions: (pinnedSessionOrder: readonly string[]) =>
     ipcRenderer.invoke(
       desktopIpc.reorderPinnedSessions,

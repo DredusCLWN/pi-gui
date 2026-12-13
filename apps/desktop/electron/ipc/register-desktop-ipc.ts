@@ -119,6 +119,7 @@ type WorkspaceOwner = Pick<
   | "renameWorkspace"
   | "removeWorkspace"
   | "reorderWorkspaces"
+  | "reorderProjects"
   | "createWorktree"
   | "removeWorktree"
   | "syncCurrentWorkspace"
@@ -561,6 +562,9 @@ export function registerDesktopIpc({
   );
   ipcMain.handle(desktopIpc.reorderWorkspaces, (event, rawOrder: unknown) =>
     run(event, () => owners.workspace.reorderWorkspaces(expectStringArray(rawOrder, "order"))),
+  );
+  ipcMain.handle(desktopIpc.reorderProjects, (event, rawOrder: unknown) =>
+    run(event, () => owners.workspace.reorderProjects(expectStringArray(rawOrder, "order"))),
   );
   ipcMain.handle(desktopIpc.reorderPinnedSessions, (event, rawOrder: unknown) =>
     run(event, () =>

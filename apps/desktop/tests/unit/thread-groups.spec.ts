@@ -563,3 +563,49 @@ test("showing every chat in a project is a second, separate expansion step", () 
   expect(projectHistoryFullKey("project-1")).toBe("project-full:project-1");
   expect(projectHistoryFullKey("project-1")).not.toBe(projectHistoryExpansionKey("project-1"));
 });
+
+test("project groups follow the manual drag order, a pinned project first and new ones last", () => {
+  const folders = ["alpha", "beta", "gamma", "delta"].map((name) =>
+    workspace(name, name[0]!.toUpperCase() + name.slice(1), [
+      session(`${name}-chat`, `${name} chat`, { updatedAt: isoDaysAgo(1) }),
+    ]),
+  );
+  const projects = [
+    {
+      id: "p-alpha",
+      name: "Alpha",
+      folderPaths: ["/tmp/alpha"],
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+    {
+      id: "p-beta",
+      name: "Beta",
+      folderPaths: ["/tmp/beta"],
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+    {
+      id: "p-gamma",
+      name: "Gamma",
+      folderPaths: ["/tmp/gamma"],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      pinnedAt: "2026-01-02T00:00:00.000Z",
+    },
+    {
+      id: "p-delta",
+      name: "Delta",
+      folderPaths: ["/tmp/delta"],
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  ];
+  const model = buildThreadSidebarModel(
+    state(folders, { projects, projectOrder: ["p-beta", "p-alpha"] }),
+    nowMs,
+  );
+  // A pinned project still wins, then the drag order, then projects never dragged (by name).
+  expect(model.projectGroups.map((group) => group.project.id)).toEqual([
+    "p-gamma",
+    "p-beta",
+    "p-alpha",
+    "p-delta",
+  ]);
+});

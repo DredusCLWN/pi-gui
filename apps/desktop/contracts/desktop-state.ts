@@ -538,6 +538,8 @@ export interface DesktopAppState {
   readonly pinnedAtBySession: Readonly<Record<string, string>>;
   readonly pinnedSessionOrder: readonly string[];
   readonly workspaceOrder: readonly string[];
+  /** Manual order of project groups in the sidebar "Projects" grouping. */
+  readonly projectOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly agentPermissionMode: AgentPermissionMode;
   /** False when this host has no OS sandbox backend, so `auto` cannot isolate commands. */
@@ -609,6 +611,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     pinnedAtBySession: {},
     pinnedSessionOrder: [],
     workspaceOrder: [],
+    projectOrder: [],
     modelSettingsScopeMode: "app-global",
     agentPermissionMode: "ask",
     sandboxAvailable: true,

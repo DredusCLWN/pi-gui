@@ -647,10 +647,25 @@
   font-weight: 500;
 }
 
+/* Workspace row actions stay hidden until the row is hovered or focused, mirroring
+   the session rows; an open workspace menu keeps them visible while the pointer
+   moves toward the menu. */
 .workspace-row__actions {
   display: flex;
   align-items: center;
   gap: 2px;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-base) var(--ease-out),
+    visibility var(--motion-base) var(--ease-out);
+}
+
+.workspace-row:hover .workspace-row__actions,
+.workspace-row:focus-within .workspace-row__actions,
+.workspace-row__actions:has(.workspace-menu) {
+  opacity: 1;
+  visibility: visible;
 }
 
 .workspace-row__menu-wrap {
@@ -1324,12 +1339,25 @@
 .project-group {
   margin: 2px 0 10px;
 }
+/* Drag order of project groups: the header is the handle, so a project and its chats move
+   together. Distance-5 activation keeps a plain click on the header expanding it. */
 .project-group__head {
   display: flex;
   align-items: center;
   gap: 4px;
   width: 100%;
   padding: 2px 8px 2px 0;
+  cursor: grab;
+}
+.project-group--dragging {
+  position: relative;
+  z-index: 2;
+  opacity: 0.65;
+  cursor: grabbing;
+}
+.project-group--dragging .project-group__head,
+.project-group__head:active {
+  cursor: grabbing;
 }
 .project-group__head-main {
   display: flex;
@@ -1392,6 +1420,8 @@
   flex: none;
   color: var(--muted-soft);
 }
+/* Keep the group head quiet: the new-chat button appears only on hover/focus,
+   mirroring the session-row and workspace-row action gating. */
 .project-group__new {
   display: flex;
   align-items: center;
@@ -1405,10 +1435,20 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-base) var(--ease-out),
+    visibility var(--motion-base) var(--ease-out);
 }
 .project-group__new:hover {
   background: var(--overlay-hover);
   color: var(--text);
+}
+.project-group__head:hover .project-group__new,
+.project-group__head:focus-within .project-group__new {
+  opacity: 1;
+  visibility: visible;
 }
 .project-group__threads {
   margin: 2px 0 0;

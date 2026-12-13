@@ -1005,6 +1005,24 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  /**
+   * Manual order of project groups in the sidebar; a project keeps its chats. Pinning still
+   * wins over this order, so a pinned project never disappears into the middle of the list.
+   */
+  async reorderProjects(order: readonly string[]): Promise<DesktopAppState> {
+    await this.initialize();
+    const live = new Set(this.state.projects.map((project) => project.id));
+    const projectOrder = [...new Set(order)].filter((id) => live.has(id));
+    this.state = {
+      ...this.state,
+      projectOrder,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.persistUiState();
+    return this.emit();
+  }
+
   async reorderPinnedSessions(order: readonly string[]): Promise<DesktopAppState> {
     await this.initialize();
     const pinnedSessionOrder = reconcilePinnedSessionOrder(
@@ -2469,6 +2487,7 @@ export class DesktopAppStore {
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
       pinnedSessionOrder: persisted.pinnedSessionOrder ?? [],
       workspaceOrder: persisted.workspaceOrder ?? [],
+      projectOrder: persisted.projectOrder ?? [],
       themeMode: persisted.themeMode ?? this.state.themeMode,
       themePresetId: persisted.themePresetId ?? this.state.themePresetId,
       sidebarCollapsed: persisted.sidebarCollapsed ?? this.state.sidebarCollapsed,
@@ -2788,6 +2807,7 @@ export class DesktopAppStore {
         pinnedAtBySession: mapToRecord(this.sessionState.pinnedAtBySession),
         pinnedSessionOrder,
         workspaceOrder: this.state.workspaceOrder,
+        projectOrder: this.state.projectOrder,
         collapsedWorkspaceIds: this.state.collapsedWorkspaceIds.filter((id) =>
           liveWorkspaceIds.has(id),
         ),
@@ -4530,6 +4550,7 @@ export class DesktopAppStore {
           ? this.sessionState.pinnedSessionOrder
           : undefined,
       workspaceOrder: this.state.workspaceOrder.length > 0 ? this.state.workspaceOrder : undefined,
+      projectOrder: this.state.projectOrder.length > 0 ? this.state.projectOrder : undefined,
       modelSettingsScopeMode: this.state.modelSettingsScopeMode,
       agentPermissionMode: this.state.agentPermissionMode,
       appGlobalModelSettings: hasStoredModelSettings(this.state.globalModelSettings)

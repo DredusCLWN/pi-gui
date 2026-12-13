@@ -1,6 +1,8 @@
 import { useTranslation } from "../../i18n";
 import type { ProjectRecord } from "../../../contracts/projects";
 import { useCallback, useRef, useState } from "react";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { ProjectActions } from "../projects/project-actions";
 import { AnimatedDisclosure } from "../../ui/animated-disclosure";
@@ -39,6 +41,8 @@ export function ProjectGroupsSection({
   onArchiveSession,
   onSelectSession,
   onSetSessionPinned,
+  sortableId,
+  draggable,
 }: {
   readonly api: PiDesktopApi;
   readonly workspaces: readonly WorkspaceRecord[];
@@ -58,8 +62,16 @@ export function ProjectGroupsSection({
     target: { workspaceId: string; sessionId: string },
     pinned: boolean,
   ) => void;
+  /** Sortable id used by the Projects drag context (`project:<id>`). */
+  readonly sortableId?: string;
+  readonly draggable?: boolean;
 }) {
   const { t } = useTranslation();
+  const sortable = useSortable({ id: sortableId ?? project.id, disabled: !draggable });
+  const style = {
+    transform: CSS.Transform.toString(sortable.transform),
+    transition: sortable.transition,
+  };
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const headerRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenuAnchor(null), []);
@@ -74,9 +86,16 @@ export function ProjectGroupsSection({
   const newest = threads[0]?.session;
   const runningCount = countRunningThreads(threads);
   return (
-    <section className="project-group" data-project-id={project.id}>
+    <section
+      className={`project-group${sortable.isDragging ? " project-group--dragging" : ""}`}
+      data-project-id={project.id}
+      ref={sortable.setNodeRef}
+      style={style}
+    >
       <div
         className="project-group__head"
+        {...(draggable ? sortable.attributes : {})}
+        {...(draggable ? sortable.listeners : {})}
         onContextMenu={(event) => {
           event.preventDefault();
           event.stopPropagation();

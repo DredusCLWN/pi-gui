@@ -195,8 +195,17 @@ function buildProjectGroups(
       (left, right) =>
         Number(Boolean(right.project.pinnedAt)) - Number(Boolean(left.project.pinnedAt)) ||
         (right.project.pinnedAt ?? "").localeCompare(left.project.pinnedAt ?? "") ||
+        // The user's drag order wins over the name; projects added later and never dragged
+        // keep alphabetical order after the ordered ones.
+        projectOrderRank(left.project.id, state.projectOrder) -
+          projectOrderRank(right.project.id, state.projectOrder) ||
         left.project.name.localeCompare(right.project.name),
     );
+}
+
+function projectOrderRank(id: string, order: readonly string[]): number {
+  const index = order.indexOf(id);
+  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
 }
 
 function nestThreads(
