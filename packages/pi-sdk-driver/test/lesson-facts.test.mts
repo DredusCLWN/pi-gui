@@ -130,7 +130,8 @@ await test("the extension saves a lesson as a project note and drops it when sou
   assert.equal(saved[0]!.source.kind, "tool");
   assert.equal(saved[0]!.source.id, "b");
   assert.equal(saved[0]!.source.toolName, "bash");
-  assert.ok(saved[0]!.source.workspaceFingerprint);
+  assert.equal(saved[0]!.source.fingerprintKind, "none");
+  assert.equal(saved[0]!.source.workspaceFingerprint, undefined);
 
   // A remote endpoint is not the machine this lesson describes.
   const remoteRoot = await mkdtemp(join(tmpdir(), "pi-lessons-remote-"));
@@ -146,9 +147,10 @@ await test("the extension saves a lesson as a project note and drops it when sou
   );
   assert.deepEqual(await new ProjectNoteStore(remoteRoot).read(), []);
 
-  // Source changes invalidate the automatic loading, exactly like a hand-saved tool note.
+  // A command lesson without file references does not depend on unrelated source edits;
+  // a lesson that names a file is scoped to that file (see the next test).
   await writeFile(join(root, "source.ts"), "export const value = 2;");
-  assert.deepEqual(await new ProjectNoteStore(root).readCurrent(), []);
+  assert.equal((await new ProjectNoteStore(root).readCurrent()).length, 1);
   assert.equal((await new ProjectNoteStore(root).read()).length, 1);
 });
 
@@ -216,4 +218,94 @@ await test("the settings switch disables learning without a restart", async () =
   enabled = true;
   await handlers.get("agent_end")!({ messages: [] }, ctx);
   assert.equal((await new ProjectNoteStore(root).read()).length, 1);
+});
+
+await test("a lesson about a file is scoped to that file, not the whole project", async () => {
+  const { lessonFactsExtension } = await import("../dist/lesson-facts.js");
+  const { ProjectNoteStore } = await import("../dist/project-notes.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-lessons-scope-"));
+  await writeFile(join(root, "verify.mjs"), "export const ok = false;\n");
+  await writeFile(join(root, "unrelated.mjs"), "export const x = 1;\n");
+  const branch = [
+    call("a", "node verify.mjs"),
+    result("a", "guard failed", true),
+    call("b", "ALLOW=1 node verify.mjs"),
+    result("b", "checks passed", false),
+  ];
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  await lessonFactsExtension(root)({
+    on(name: string, handler: (event: unknown, ctx: unknown) => unknown) {
+      handlers.set(name, handler);
+    },
+  } as never);
+  await handlers.get("agent_end")!(
+    { messages: [] },
+    {
+      model: { baseUrl: "http://127.0.0.1:47831/v1" },
+      sessionManager: { getBranch: () => branch },
+      ui: { notify() {} },
+    },
+  );
+  const saved = await new ProjectNoteStore(root).read();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]!.source.fingerprintKind, "paths");
+  assert.deepEqual(saved[0]!.source.paths, ["verify.mjs"]);
+
+  await writeFile(join(root, "unrelated.mjs"), "export const x = 2;\n");
+  assert.equal((await new ProjectNoteStore(root).readCurrent()).length, 1);
+
+  await writeFile(join(root, "verify.mjs"), "export const ok = true;\n");
+  assert.equal((await new ProjectNoteStore(root).readCurrent()).length, 0);
+});
+
+await test("a run that reused a lesson's working command is counted as helped", async () => {
+  const { lessonFactsExtension } = await import("../dist/lesson-facts.js");
+  const { ProjectNoteStore } = await import("../dist/project-notes.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-lessons-helped-"));
+  const store = new ProjectNoteStore(root);
+  await store.put({
+    id: "lesson-help",
+    text: '"node verify.mjs" failed; "ALLOW=1 node verify.mjs" worked',
+    tags: ["lesson", "bash"],
+    checkedAt: "2026-12-13T10:00:00.000Z",
+    source: {
+      kind: "tool",
+      id: "call-a",
+      toolName: "bash",
+      excerpt: "failed then worked",
+      fingerprintKind: "none",
+      workingCommand: "ALLOW=1 node verify.mjs",
+    },
+  });
+  await store.recordUsage(["lesson-help"], [], "2026-12-13T10:01:00.000Z");
+
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  await lessonFactsExtension(root)({
+    on(name: string, handler: (event: unknown, ctx: unknown) => unknown) {
+      handlers.set(name, handler);
+    },
+  } as never);
+  const branch = [
+    {
+      type: "message",
+      timestamp: "2026-12-13T10:02:00.000Z",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "Запусти node verify.mjs и добейся успеха" }],
+      },
+    },
+    call("b", "ALLOW=1 node verify.mjs"),
+    result("b", "checks passed", false),
+  ];
+  await handlers.get("agent_end")!(
+    { messages: [] },
+    {
+      model: { baseUrl: "http://127.0.0.1:47831/v1" },
+      sessionManager: { getBranch: () => branch },
+      ui: { notify() {} },
+    },
+  );
+  const saved = (await store.read()).find((item) => item.id === "lesson-help")!;
+  assert.equal(saved.usage?.applied, 2, "the help also counts as an application");
+  assert.equal(saved.usage?.helped, 1);
 });

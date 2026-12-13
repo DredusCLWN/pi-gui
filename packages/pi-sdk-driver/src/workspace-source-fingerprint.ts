@@ -42,3 +42,24 @@ export async function workspaceSourceFingerprint(root: string): Promise<string |
     return undefined;
   }
 }
+
+/**
+ * Fingerprint only the files a note actually depends on. Command lessons usually name one
+ * script; hashing the whole project invalidates them after any unrelated build or test run.
+ */
+export async function workspacePathsFingerprint(
+  root: string,
+  paths: readonly string[],
+): Promise<string | undefined> {
+  if (paths.length === 0) return undefined;
+  const hash = createHash("sha256");
+  for (const path of [...new Set(paths)].sort()) {
+    try {
+      const info = await stat(join(root, path), { bigint: true });
+      hash.update(`${path}\0${info.size}\0${info.mtimeNs}\0${info.ctimeNs}\n`);
+    } catch {
+      hash.update(`${path}\0missing\n`);
+    }
+  }
+  return hash.digest("hex");
+}

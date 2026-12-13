@@ -41,6 +41,13 @@ export function projectNotesExtension(
       if (reference) {
         setReference(reference);
         onApplied?.(ctx.sessionManager.getSessionId(), selected.length, selected[0]?.text ?? "");
+        void store
+          .recordUsage(
+            selected.map((note) => note.id),
+            [],
+            new Date().toISOString(),
+          )
+          .catch(() => undefined);
       }
     });
     pi.registerTool({

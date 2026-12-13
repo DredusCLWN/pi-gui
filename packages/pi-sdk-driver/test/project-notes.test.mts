@@ -137,3 +137,87 @@ await test("a Russian query with a different ending still finds its note", () =>
     ["sidebar"],
   );
 });
+
+await test("freshness kinds: none survives edits, paths follows only its files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-notes-scope-"));
+  await writeFile(join(root, "verify.mjs"), "one\n");
+  await writeFile(join(root, "other.mjs"), "one\n");
+  const store = new ProjectNoteStore(root);
+  await store.put({
+    ...note("command", "node verify.mjs works"),
+    source: { ...note("command", "").source, fingerprintKind: "none" },
+  });
+  await store.put({
+    ...note("scoped", "ALLOW=1 node verify.mjs works"),
+    source: { ...note("scoped", "").source, fingerprintKind: "paths", paths: ["verify.mjs"] },
+  });
+
+  await writeFile(join(root, "other.mjs"), "two two\n");
+  assert.deepEqual((await store.readCurrent()).map((item) => item.id).sort(), [
+    "command",
+    "scoped",
+  ]);
+
+  await writeFile(join(root, "verify.mjs"), "two two\n");
+  assert.deepEqual(
+    (await store.readCurrent()).map((item) => item.id),
+    ["command"],
+  );
+});
+
+await test("usage counts injections and runs that reused the working command", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-notes-usage-"));
+  const store = new ProjectNoteStore(root);
+  await store.put({
+    ...note("lesson", "node verify.mjs works"),
+    source: {
+      ...note("lesson", "").source,
+      fingerprintKind: "none",
+      workingCommand: "node verify.mjs",
+    },
+  });
+  await store.recordUsage(["lesson"], [], "2026-12-13T10:00:00.000Z");
+  await store.recordUsage(["lesson"], ["lesson"], "2026-12-13T11:00:00.000Z");
+  const saved = (await store.read()).find((item) => item.id === "lesson")!;
+  assert.deepEqual(saved.usage, {
+    applied: 2,
+    helped: 1,
+    lastAppliedAt: "2026-12-13T11:00:00.000Z",
+  });
+});
+
+await test("paraphrase coverage is measured, not assumed", () => {
+  const lesson = {
+    ...note(
+      "lesson-paraphrase",
+      '"node verify.mjs" failed (guard: set ALLOW=1); "ALLOW=1 node verify.mjs" worked',
+    ),
+    source: {
+      ...note("lesson-paraphrase", "").source,
+      fingerprintKind: "none" as const,
+      workingCommand: "ALLOW=1 node verify.mjs",
+    },
+  };
+  const prompts = [
+    "почему падает проверка?",
+    "как запустить verify",
+    "команда проверки не проходит",
+    "что делать с verify.mjs",
+    "скрипт проверки выдаёт ошибку",
+    "как прогнать проверки проекта",
+    "verify не работает",
+    "нужен ли ALLOW",
+    "как обойти guard",
+    "запусти проверку и почини",
+    "что мы знаем про verify.mjs",
+    "ошибка checks failed",
+    "проверь проект и почини",
+    "как проходят тесты",
+    "сломался ci",
+  ];
+  const hits = prompts.filter((prompt) => selectProjectNotes([lesson], prompt, 512).length > 0);
+  // Known gap: Russian synonyms for verify/test/ci do not share a stem with the command.
+  assert.ok(hits.length >= 7, `only ${hits.length}/15 phrasings reached the lesson`);
+  for (const prompt of ["как запустить verify", "нужен ли ALLOW", "ошибка checks failed"])
+    assert.equal(selectProjectNotes([lesson], prompt, 512).length, 1, prompt);
+});

@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { workspaceSourceFingerprint } from "./workspace-source-fingerprint.js";
+import {
+  workspacePathsFingerprint,
+  workspaceSourceFingerprint,
+} from "./workspace-source-fingerprint.js";
 import { assertWorkspacePath } from "./local-operation-safety.js";
 import { writeJsonFileAtomic } from "@pi-gui/catalogs/node/atomic-write";
 import {
@@ -22,7 +25,19 @@ export interface ProjectNote {
     readonly id: string;
     readonly toolName?: string;
     readonly excerpt: string;
+    /** What the fingerprint covers: the whole project, listed files, or nothing. */
+    readonly fingerprintKind?: "workspace" | "paths" | "none";
+    /** Workspace-relative files this note depends on (for fingerprintKind "paths"). */
+    readonly paths?: readonly string[];
     readonly workspaceFingerprint?: string;
+    /** For lessons: the command that worked, so a run can be checked for reuse. */
+    readonly workingCommand?: string;
+  };
+  /** How often the note was injected and matched a command in the run. */
+  readonly usage?: {
+    readonly applied: number;
+    readonly helped: number;
+    readonly lastAppliedAt?: string;
   };
 }
 
@@ -47,7 +62,31 @@ function validateNote(value: unknown): ProjectNote {
     note.source.excerpt.length > 300 ||
     (note.source.workspaceFingerprint !== undefined &&
       !/^[a-f0-9]{64}$/.test(note.source.workspaceFingerprint)) ||
-    (note.source.toolName !== undefined && typeof note.source.toolName !== "string")
+    (note.source.fingerprintKind !== undefined &&
+      !["workspace", "paths", "none"].includes(note.source.fingerprintKind)) ||
+    (note.source.paths !== undefined &&
+      (!Array.isArray(note.source.paths) ||
+        note.source.paths.length > 8 ||
+        !note.source.paths.every(
+          (path) =>
+            typeof path === "string" &&
+            path.length > 0 &&
+            path.length <= 200 &&
+            !path.startsWith("/") &&
+            !path.split(/[\\/]/).includes(".."),
+        ))) ||
+    (note.source.toolName !== undefined && typeof note.source.toolName !== "string") ||
+    (note.source.workingCommand !== undefined &&
+      (typeof note.source.workingCommand !== "string" ||
+        note.source.workingCommand.length > 300)) ||
+    (note.usage !== undefined &&
+      (!Number.isSafeInteger(note.usage.applied) ||
+        note.usage.applied < 0 ||
+        !Number.isSafeInteger(note.usage.helped) ||
+        note.usage.helped < 0 ||
+        note.usage.helped > note.usage.applied ||
+        (note.usage.lastAppliedAt !== undefined &&
+          !Number.isFinite(Date.parse(note.usage.lastAppliedAt)))))
   )
     throw new Error("Invalid project notes record.");
   return note as ProjectNote;
@@ -67,12 +106,36 @@ export class ProjectNoteStore {
   async readCurrent(): Promise<ProjectNote[]> {
     const notes = await this.read();
     if (!notes.some((note) => note.source.kind === "tool")) return notes;
-    const fingerprint = await this.fingerprint();
-    return notes.filter(
+    const workspaceFingerprint = notes.some(
       (note) =>
-        note.source.kind === "user" ||
-        (fingerprint !== undefined && note.source.workspaceFingerprint === fingerprint),
-    );
+        note.source.kind === "tool" && (note.source.fingerprintKind ?? "workspace") === "workspace",
+    )
+      ? await this.fingerprint()
+      : undefined;
+    const current: ProjectNote[] = [];
+    for (const note of notes) {
+      if (note.source.kind === "user") {
+        current.push(note);
+        continue;
+      }
+      const kind = note.source.fingerprintKind ?? "workspace";
+      if (kind === "none") {
+        current.push(note);
+        continue;
+      }
+      if (kind === "paths") {
+        if (note.source.workspaceFingerprint === undefined) continue;
+        const fingerprint = await workspacePathsFingerprint(this.root, note.source.paths ?? []);
+        if (fingerprint === note.source.workspaceFingerprint) current.push(note);
+        continue;
+      }
+      if (
+        workspaceFingerprint !== undefined &&
+        note.source.workspaceFingerprint === workspaceFingerprint
+      )
+        current.push(note);
+    }
+    return current;
   }
   async read(): Promise<ProjectNote[]> {
     await assertWorkspacePath(this.root, this.path);
@@ -109,10 +172,20 @@ export class ProjectNoteStore {
     await assertWorkspacePath(this.root, this.path);
     let note = validateNote(value);
     if (note.source.kind === "tool") {
-      const workspaceFingerprint = await this.fingerprint();
+      const kind = note.source.fingerprintKind ?? "workspace";
+      const fingerprint =
+        kind === "none"
+          ? undefined
+          : kind === "paths"
+            ? await workspacePathsFingerprint(this.root, note.source.paths ?? [])
+            : await this.fingerprint();
       note = {
         ...note,
-        source: { ...note.source, ...(workspaceFingerprint ? { workspaceFingerprint } : {}) },
+        source: {
+          ...note.source,
+          fingerprintKind: kind,
+          ...(fingerprint ? { workspaceFingerprint: fingerprint } : {}),
+        },
       };
     }
     await this.mutate(signal, (notes) => {
@@ -122,6 +195,39 @@ export class ProjectNoteStore {
         if (notes.length >= 64)
           throw new Error("Project notes limit is 64. Update an existing note by ID.");
         notes.push(note);
+      }
+    });
+  }
+
+  /** Counts an actual injection and, later, a run that used the note's command. */
+  async recordUsage(
+    appliedIds: readonly string[],
+    helpedIds: readonly string[],
+    at: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const applied = new Set(appliedIds);
+    const helped = new Set(helpedIds);
+    if (applied.size === 0 && helped.size === 0) return;
+    await this.mutate(signal, (notes) => {
+      for (let index = 0; index < notes.length; index += 1) {
+        const note = notes[index]!;
+        const isApplied = applied.has(note.id);
+        const isHelped = helped.has(note.id);
+        if (!isApplied && !isHelped) continue;
+        const usage = note.usage ?? { applied: 0, helped: 0 };
+        notes[index] = {
+          ...note,
+          usage: {
+            applied: usage.applied + (isApplied || isHelped ? 1 : 0),
+            helped: usage.helped + (isHelped ? 1 : 0),
+            ...(isApplied
+              ? { lastAppliedAt: at }
+              : usage.lastAppliedAt
+                ? { lastAppliedAt: usage.lastAppliedAt }
+                : {}),
+          },
+        };
       }
     });
   }
@@ -221,4 +327,35 @@ export function selectProjectNotes(
     if (selected.length === 4) break;
   }
   return selected;
+}
+
+/**
+ * Workspace-relative files a command mentions and that actually exist. Used to scope a
+ * lesson's freshness to the script it talks about instead of the whole project.
+ */
+export async function referencedProjectPaths(
+  root: string,
+  commands: readonly string[],
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const command of commands) {
+    for (const raw of command.match(/[^\s"'`]+/g) ?? []) {
+      const token = raw.replace(/^["'`]|["'`]$/g, "");
+      if (token.startsWith("-") || token.includes("://")) continue;
+      if (!/[\\/]/.test(token) && !/\.[A-Za-z0-9]{1,8}$/.test(token)) continue;
+      const resolved = resolve(root, token);
+      const relativePath = relative(root, resolved);
+      if (relativePath.startsWith("..") || isAbsolute(relativePath)) continue;
+      try {
+        const info = await stat(resolved);
+        if (!info.isFile()) continue;
+        const normalized = relativePath.replaceAll("\\", "/");
+        if (!found.includes(normalized)) found.push(normalized);
+        if (found.length >= 5) return found;
+      } catch {
+        // A path that does not exist cannot go stale; ignore it.
+      }
+    }
+  }
+  return found;
 }

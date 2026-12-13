@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { isLoopbackModel } from "./local-only.js";
-import { ProjectNoteStore, type ProjectNote } from "./project-notes.js";
+import {
+  ProjectNoteStore,
+  referencedProjectPaths,
+  selectProjectNotes,
+  type ProjectNote,
+} from "./project-notes.js";
 import { messageText } from "./session-supervisor-utils.js";
 
 /**
@@ -31,6 +36,8 @@ export interface LessonFact {
   readonly toolName: string;
   readonly checkedAt: string;
   readonly excerpt: string;
+  /** The failed and working commands; scopes the note's freshness. */
+  readonly commands: readonly string[];
 }
 
 interface ShellCall {
@@ -163,6 +170,7 @@ export function extractLessonFacts(branch: readonly unknown[]): LessonFact[] {
             0,
             MAX_TEXT,
           ),
+        commands: [failure.command, current.command],
       });
       break;
     }
@@ -185,12 +193,12 @@ export function lessonFactsExtension(
       try {
         const branch = ctx.sessionManager.getBranch();
         const facts = extractLessonFacts(branch).slice(0, MAX_LESSONS_PER_RUN);
-        if (!facts.length) return;
-        const existing = await store.read();
+        const existing = facts.length > 0 ? await store.read() : [];
         let savedAny = false;
         for (const fact of facts) {
           const saved = existing.find((note) => note.id === fact.id);
           if (saved?.text === fact.text) continue;
+          const paths = await referencedProjectPaths(root, fact.commands);
           const note: ProjectNote = {
             id: fact.id,
             text: fact.text,
@@ -201,12 +209,57 @@ export function lessonFactsExtension(
               id: fact.evidenceCallId,
               toolName: fact.toolName,
               excerpt: fact.excerpt,
+              ...(fact.commands[1] ? { workingCommand: fact.commands[1] } : {}),
+              fingerprintKind: paths.length > 0 ? "paths" : "none",
+              ...(paths.length > 0 ? { paths } : {}),
             },
           };
           await store.put(note);
           savedAny = true;
         }
         if (savedAny) onSaved?.(ctx.sessionManager.getSessionId(), facts[0]?.text ?? "lesson");
+        const prompt = [...branch]
+          .reverse()
+          .find(
+            (entry) =>
+              entry.type === "message" && (entry.message as { role?: string }).role === "user",
+          );
+        const promptText =
+          prompt && prompt.type === "message"
+            ? messageText(prompt.message as Record<string, unknown>)
+            : "";
+        if (promptText) {
+          const current = await store.readCurrent();
+          const selected = selectProjectNotes(current, promptText, 512);
+          const commands = new Set(
+            branch
+              .filter((entry) => entry.type === "message")
+              .flatMap((entry) => {
+                const message = (entry as { message?: { content?: unknown } }).message;
+                return Array.isArray(message?.content)
+                  ? message.content
+                      .filter((part) => part && typeof part === "object")
+                      .map((part) => part as { type?: string; arguments?: { command?: unknown } })
+                      .filter((part) => part.type === "toolCall")
+                      .map((part) =>
+                        typeof part.arguments?.command === "string"
+                          ? part.arguments.command.replace(/\s+/g, " ").trim()
+                          : "",
+                      )
+                  : [];
+              })
+              .filter(Boolean),
+          );
+          const helped = selected
+            .filter(
+              (note) =>
+                note.source.kind === "tool" &&
+                note.source.workingCommand !== undefined &&
+                commands.has(note.source.workingCommand.replace(/\s+/g, " ").trim()),
+            )
+            .map((note) => note.id);
+          if (helped.length > 0) await store.recordUsage([], helped, new Date().toISOString());
+        }
       } catch {
         // Learning must never break a run; a skipped lesson is re-derived from the next branch.
       }

@@ -157,7 +157,8 @@ await test("the extension saves one recipe and keeps at most eight", async () =>
   const saved = await new ProjectNoteStore(root).read();
   assert.equal(saved.length, 1);
   assert.match(saved[0]!.text, /project_verify build/);
-  assert.ok(saved[0]!.source.workspaceFingerprint);
+  assert.equal(saved[0]!.source.fingerprintKind, "none");
+  assert.equal(saved[0]!.source.workspaceFingerprint, undefined);
   const raw = JSON.parse(await readFile(join(root, ".pi", "project-notes.json"), "utf8")) as {
     notes: { id: string }[];
   };

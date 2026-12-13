@@ -159,6 +159,8 @@ export function recipeFactsExtension(
             id: fact.evidenceCallId,
             toolName: "project_verify",
             excerpt: fact.excerpt,
+            // Recipes are command sequences; they do not name one file to fingerprint.
+            fingerprintKind: "none",
           },
         };
         // Keep a bounded set: the oldest recipe leaves before the new one arrives.
