@@ -142,6 +142,8 @@ export function createLocalOperationSafetyExtension(
               "project_pointers",
               "project_notes",
               "task_checklist",
+              "goal_status",
+              "ask_user",
               "tool_search",
               "transcript_output",
               "analyze_image",

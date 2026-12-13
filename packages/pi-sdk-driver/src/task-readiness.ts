@@ -652,6 +652,7 @@ function editedText(event: {
 }
 
 export const taskReadinessExtension: ExtensionFactory = (pi) => {
+  let awaitingUser = false;
   const setReference = installTurnReference(pi);
   const show = (state: Readiness) => {
     const verified = state.criteria.filter((row) => row.status === "verified").length;
@@ -698,6 +699,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
   pi.on("before_agent_start", (event, ctx) => {
     // A gate continues the same user request; it must not replenish its own budget.
     if (event.messageType !== "custom") {
+      awaitingUser = false;
       documentationReviewForLastUser = "none";
       documentationReviewPath = undefined;
       documentationClaimsForLastUser = new Set();
@@ -813,6 +815,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
   let completionNudgedForLastUser = false;
   let mutationClaim = false;
   pi.on("agent_before_settle", (event, ctx) => {
+    if (awaitingUser) return;
     const branch = ctx.sessionManager.getBranch();
     const fresh = seenEntries <= branch.length ? branch.slice(seenEntries) : branch;
     seenEntries = branch.length;
@@ -930,6 +933,12 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
   });
   pi.on("tool_result", (event, ctx) => {
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+    if (
+      !event.isError &&
+      (event.toolName === "ask_user" ||
+        (event.toolName === "goal_status" && event.input?.action === "blocked"))
+    )
+      awaitingUser = true;
     const text = event.content
       .filter((part) => part.type === "text")
       .map((part) => part.text)

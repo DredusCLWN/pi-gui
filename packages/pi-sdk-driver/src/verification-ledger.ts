@@ -79,12 +79,21 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
   // A second one is cheap and bounded; a third would only add latency.
   const MAX_NUDGES = 2;
   let nudges = 0;
-  pi.on("before_agent_start", () => {
+  let awaitingUser = false;
+  pi.on("before_agent_start", (event) => {
+    if (event.messageType === "custom") return;
     failed.clear();
     nudges = 0;
+    awaitingUser = false;
   });
   pi.on("tool_result", (event, ctx) => {
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+    if (
+      !event.isError &&
+      (event.toolName === "ask_user" ||
+        (event.toolName === "goal_status" && event.input?.action === "blocked"))
+    )
+      awaitingUser = true;
     const entry = verificationKey(event.toolName, event.input ?? {});
     if (!entry) return;
     if (event.isError) failed.set(entry.key, entry.label);
@@ -112,7 +121,7 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
     nudges += 1;
     const labels = [...failed.values()].slice(0, 3);
     return {
-      continue: true,
+      continue: !awaitingUser,
       entries: [
         {
           type: "custom_message" as const,
@@ -120,7 +129,9 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
           display: true,
           content:
             `Unresolved failed check: ${labels.map((label) => `\`${label}\``).join(", ")}. ` +
-            "Rerun it successfully or name it as a blocker in the final report; do not claim the task is done while it fails.",
+            (awaitingUser
+              ? "Waiting for the user's decision; no automatic retry was started."
+              : "Rerun it successfully or name it as a blocker in the final report; do not claim the task is done while it fails."),
         },
       ],
     };

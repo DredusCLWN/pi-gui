@@ -85,6 +85,22 @@ await test("an ordinary completed edit does not force an extra checklist request
   assert.equal(result, undefined);
 });
 
+await test("completion gates do not continue past a pending user decision", async () => {
+  const { hooks } = await hooksFor();
+  const context = ctx();
+  hooks.get("tool_result")!(
+    { toolName: "ask_user", input: {}, isError: false, content: [] },
+    context,
+  );
+  assert.equal(
+    hooks.get("agent_before_settle")!(
+      { outcome: "completed", context: { canContinue: true } },
+      context,
+    ),
+    undefined,
+  );
+});
+
 await test("a source change without a checklist gets one bounded completion nudge", async () => {
   const { hooks, entries } = await hooksFor();
   const settle = hooks.get("agent_before_settle")!;

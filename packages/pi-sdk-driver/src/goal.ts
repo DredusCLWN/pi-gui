@@ -1,0 +1,279 @@
+import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { updateTaskReadiness } from "./task-readiness.js";
+import { randomUUID } from "node:crypto";
+import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
+
+const ENTRY = "pi-gui.goal.v1";
+interface Goal {
+  id: string;
+  version: 1;
+  objective: string;
+  status: "active" | "paused" | "blocked" | "complete";
+  reason?: string;
+  waitingForAnswer?: boolean;
+}
+function currentGoal(ctx: ExtensionContext): Goal | undefined {
+  for (const entry of [...ctx.sessionManager.getBranch()].reverse()) {
+    if (entry.type !== "custom" || entry.customType !== ENTRY) continue;
+    const data = entry.data as Partial<Goal> | undefined;
+    if (
+      data?.version === 1 &&
+      typeof data.id === "string" &&
+      typeof data.objective === "string" &&
+      (data.status === "active" ||
+        data.status === "paused" ||
+        data.status === "blocked" ||
+        data.status === "complete")
+    )
+      return {
+        version: 1,
+        id: data.id,
+        objective: data.objective.slice(0, 8000),
+        status: data.status,
+        ...(typeof data.reason === "string" ? { reason: data.reason.slice(0, 600) } : {}),
+        ...(data.waitingForAnswer === true ? { waitingForAnswer: true } : {}),
+      };
+  }
+  return undefined;
+}
+
+/** Goal state lives in native Pi entries; only an explicit goal enables continuations. */
+export const goalExtension: ExtensionFactory = (pi) => {
+  let noProgress = 0;
+  let addedChecklist = false;
+  const configureTools = (active: boolean) => {
+    const tools = pi.getActiveTools();
+    const apply = (next: string[]) => {
+      if (next.length !== tools.length || next.some((name, index) => name !== tools[index]))
+        pi.setActiveTools(next);
+    };
+    if (active) {
+      addedChecklist ||= !tools.includes("task_checklist");
+      apply([...new Set([...tools, "goal_status", "task_checklist"])]);
+    } else {
+      apply(
+        tools.filter(
+          (name) => name !== "goal_status" && !(addedChecklist && name === "task_checklist"),
+        ),
+      );
+      addedChecklist = false;
+    }
+  };
+  const save = (goal: Goal) => {
+    configureTools(goal.status === "active");
+    pi.appendEntry(ENTRY, goal);
+    pi.appendEntry("pi-gui.card", {
+      key: "pi-gui.goal",
+      title: "Goal",
+      subtitle: goal.status,
+      tone:
+        goal.status === "complete" ? "success" : goal.status === "blocked" ? "warning" : "neutral",
+      rows: [
+        { label: "Objective", value: goal.objective },
+        ...(goal.reason ? [{ label: "Reason", value: goal.reason }] : []),
+      ],
+    });
+  };
+  pi.registerCommand("goal", {
+    description: "Work toward a verified goal. /goal <task>, resume, pause, or status",
+    async handler(args, ctx) {
+      const input = args.trim();
+      if (input.length > 8000) {
+        ctx.ui.notify(
+          "Goal is too long (maximum 8000 characters). Shorten it without losing requirements.",
+          "error",
+        );
+        return;
+      }
+      const prior = currentGoal(ctx);
+      if (!input || input === "status") {
+        if (prior) save(prior);
+        else ctx.ui.notify("Use /goal <task> to start a goal.", "info");
+        return;
+      }
+      if (input === "pause" || input === "stop") {
+        if (prior) save({ ...prior, status: "paused", reason: "Paused by user" });
+        ctx.abort();
+        return;
+      }
+      if (input === "resume" && (!prior || prior.status === "complete")) {
+        ctx.ui.notify("There is no unfinished goal to resume.", "info");
+        return;
+      }
+      const objective = input === "resume" ? prior!.objective : input;
+      noProgress = 0;
+      save({
+        version: 1,
+        id: input === "resume" ? prior!.id : randomUUID(),
+        objective,
+        status: "active",
+      });
+      pi.sendUserMessage(
+        `Goal: ${objective}\nContinue until the requested result is verified. Record all acceptance criteria with task_checklist; use goal_status to complete or report a concrete external blocker. Preserve the user's restrictions.`,
+        { deliverAs: "followUp" },
+      );
+    },
+  });
+  pi.registerTool({
+    name: "goal_status",
+    label: "Goal status",
+    description:
+      "Update an explicitly started /goal. Complete only after task_checklist covers the whole goal with fresh evidence; blocked requires a concrete external dependency or decision. Progress does not itself prove completion.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["progress", "complete", "blocked"] },
+        reason: { type: "string", maxLength: 600 },
+      },
+      required: ["action"],
+    },
+    async execute(_id, args, _signal, _update, ctx) {
+      const goal = currentGoal(ctx);
+      const params: Record<string, unknown> = args;
+      const failure = (text: string) => ({
+        details: {},
+        isError: true,
+        content: [{ type: "text" as const, text }],
+      });
+      const action = params.action;
+      const reason = typeof params.reason === "string" ? params.reason : undefined;
+      if (typeof action !== "string" || !["progress", "complete", "blocked"].includes(action))
+        return failure("Invalid goal action.");
+      if (!goal || goal.status !== "active")
+        return failure("No active goal. Only the user can start or resume it with /goal.");
+      if (action === "complete") {
+        try {
+          const branch = ctx.sessionManager.getBranch();
+          const start = branch.findIndex(
+            (entry) =>
+              entry.type === "custom" &&
+              entry.customType === ENTRY &&
+              (entry.data as Partial<Goal> | undefined)?.id === goal.id,
+          );
+          const readiness = updateTaskReadiness(branch, { resume: true });
+          if (start < 0 || branch.findIndex((entry) => entry.id === readiness.taskId) <= start)
+            return failure(
+              "These criteria belong to an earlier task. Record acceptance criteria for this goal first.",
+            );
+          if (
+            !readiness.criteria.length ||
+            readiness.criteria.some(
+              (row) => row.status !== "verified" && row.status !== "not_applicable",
+            )
+          )
+            return failure(
+              "Goal is not verified: record every acceptance criterion and fresh check evidence with task_checklist first.",
+            );
+          const changed = branch
+            .slice(start + 1)
+            .some(
+              (entry) =>
+                entry.type === "message" &&
+                entry.message.role === "toolResult" &&
+                !entry.message.isError &&
+                (["edit", "write", "apply_patch"].includes(entry.message.toolName) ||
+                  toolConfirmedSourceChange(entry.message.details)),
+            );
+          if (changed && !readiness.criteria.some((row) => row.status === "verified"))
+            return failure(
+              "Files changed during this goal. At least one successful applicable verification is required; all criteria cannot be not_applicable.",
+            );
+        } catch {
+          return failure("Goal is not verified: record task_checklist and check evidence first.");
+        }
+        save({ ...goal, status: "complete", ...(reason ? { reason: reason } : {}) });
+      } else if (action === "blocked") {
+        if (!reason?.trim())
+          return failure("Name the concrete blocker and required user decision.");
+        save({ ...goal, status: "blocked", reason: reason.trim() });
+      } else {
+        save({ ...goal, ...(reason ? { reason: reason } : {}) });
+      }
+      return {
+        details: {},
+        content: [
+          {
+            type: "text" as const,
+            text:
+              action === "progress"
+                ? "Progress recorded. Continue the goal."
+                : `Goal ${action}. Give the user a factual final report.`,
+          },
+        ],
+      };
+    },
+  });
+  pi.on("session_start", (_event, ctx) => {
+    const goal = currentGoal(ctx);
+    if (goal && (goal.status === "active" || goal.status === "blocked"))
+      save({
+        ...goal,
+        status: "paused",
+        reason: `Session reopened; use /goal resume. ${goal.reason ?? ""}`.slice(0, 600),
+      });
+  });
+  pi.on("before_agent_start", (event, ctx) => {
+    if (event.messageType !== "custom") noProgress = 0;
+    let goal = currentGoal(ctx);
+    if (event.messageType !== "custom" && goal?.status === "blocked" && goal.waitingForAnswer) {
+      goal = { ...goal, status: "active", waitingForAnswer: false };
+      delete goal.reason;
+      save(goal);
+    }
+    configureTools(goal?.status === "active");
+    if (goal?.status === "active")
+      event.systemPromptOptions.appendSystemPrompt += `\nActive user goal: ${goal.objective}\nContinue the authorized work until verified. Keep task_checklist aligned with all user requirements. Use goal_status complete only with evidence, or blocked for a concrete user decision. Never bypass Stop, approvals, or denied tools.`;
+  });
+  pi.on("tool_result", (event, ctx) => {
+    if (event.toolName === "ask_user" && !event.isError) {
+      const goal = currentGoal(ctx);
+      if (goal?.status === "active")
+        save({
+          ...goal,
+          status: "blocked",
+          waitingForAnswer: true,
+          reason: "Waiting for the user's answer. The next user turn can continue this goal.",
+        });
+      return;
+    }
+    if (
+      !event.isError &&
+      !["goal_status", "task_checklist", "tool_search"].includes(event.toolName)
+    )
+      noProgress = 0;
+  });
+  pi.on("agent_before_settle", (event, ctx) => {
+    const goal = currentGoal(ctx);
+    if (goal?.status !== "active") return;
+    if (event.outcome !== "completed") {
+      save({ ...goal, status: "paused", reason: "Run stopped or failed; use /goal resume" });
+      return;
+    }
+    noProgress++;
+    if (noProgress >= 3) {
+      save({
+        ...goal,
+        status: "blocked",
+        reason:
+          "No verifiable tool progress after three continuations. Review the blocker before resuming.",
+      });
+      return;
+    }
+    return {
+      continue: true,
+      entries: [
+        {
+          type: "custom_message" as const,
+          customType: "pi-gui.goal-continuation",
+          display: true,
+          content: `Goal remains active: ${goal.objective}. Continue the next unfinished requirement, verify the result, then call goal_status complete. If an external dependency prevents progress, call goal_status blocked with the specific decision needed. Do not merely repeat a completion claim or redo successful work.`,
+        },
+      ],
+    };
+  });
+  pi.on("agent_settled", (event, ctx) => {
+    const goal = currentGoal(ctx);
+    if (event.aborted && goal?.status === "active")
+      save({ ...goal, status: "paused", reason: "Run interrupted; use /goal resume" });
+  });
+};

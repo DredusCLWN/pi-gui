@@ -1,3 +1,4 @@
+import { goalExtension } from "./goal.js";
 import { transitionRunState, type RunState } from "./run-state.js";
 import { withLocalRamGuard, type LocalRamGuardOptions } from "./local-ram-guard.js";
 import {
@@ -576,6 +577,7 @@ export class SessionSupervisor {
           { name: "pi-gui-edit-recovery-hint", hidden: true, factory: editRecoveryHintExtension },
           { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
           { name: "pi-gui-ask-user", hidden: true, factory: askUserExtension },
+          { name: "pi-gui-goal", hidden: true, factory: goalExtension },
           {
             name: "pi-gui-model-behavior",
             hidden: true,

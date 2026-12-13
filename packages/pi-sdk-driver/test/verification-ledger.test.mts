@@ -29,7 +29,7 @@ async function setup(branch: unknown[] = []) {
         { outcome, context: { canContinue }, entries: [] },
         ctx,
       ) as SettleResult,
-    reset: () => hooks.get("before_agent_start")!({}, ctx),
+    reset: (messageType?: string) => hooks.get("before_agent_start")!({ messageType }, ctx),
   };
 }
 
@@ -47,6 +47,21 @@ await test("a normal final assistant response still receives a failed-check corr
   const h = await setup(assistantText("Готово, все проверки прошли."));
   h.result(failedPlaywright);
   assert.equal(h.settle("completed", false)?.continue, true);
+});
+
+await test("a pending user decision shows the failed check without another model request", async () => {
+  for (const [toolName, input] of [
+    ["ask_user", {}],
+    ["goal_status", { action: "blocked" }],
+  ] as const) {
+    const h = await setup(assistantText("Waiting for your decision."));
+    h.result(failedPlaywright);
+    h.result({ toolName, input, isError: false, content: [] });
+    h.reset("custom");
+    const result = h.settle("completed", false);
+    assert.notEqual(result?.continue, true);
+    assert.match(result?.entries?.[0]?.content ?? "", /Unresolved failed check/);
+  }
 });
 
 await test("verification commands are recognised without catching exploratory misses", () => {

@@ -4,6 +4,52 @@ import { mkdtemp, mkdir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localOperationSafetyExtension } from "../dist/local-operation-safety.js";
+import { createLocalOperationSafetyExtension } from "../dist/local-operation-safety.js";
+import { createAgentPermissionPolicy } from "../dist/agent-permissions.js";
+
+await test("goal metadata needs no external-tool approval while external tools still do", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-goal-policy-"));
+  const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  await createLocalOperationSafetyExtension(
+    createAgentPermissionPolicy(root, { getMode: () => "ask" }),
+    new Set(),
+  )({
+    on(name: string, handler: unknown) {
+      hooks.set(name, handler as (event: unknown, ctx: unknown) => unknown);
+    },
+  } as never);
+  let confirmations = 0;
+  const ctx = {
+    cwd: root,
+    hasUI: true,
+    ui: {
+      confirm: async () => {
+        confirmations++;
+        return false;
+      },
+    },
+  };
+  assert.equal(
+    (
+      (await hooks.get("tool_call")!(
+        { toolName: "foreign_action", toolCallId: "external", input: {} },
+        ctx,
+      )) as { block?: boolean }
+    ).block,
+    true,
+  );
+  assert.equal(confirmations, 1);
+  for (const toolName of ["goal_status", "ask_user"]) {
+    assert.equal(
+      await hooks.get("tool_call")!(
+        { toolName, toolCallId: "goal", input: { action: "complete" } },
+        ctx,
+      ),
+      undefined,
+    );
+  }
+  assert.equal(confirmations, 1);
+});
 import { TEST_COMMAND_TIMEOUT_SECONDS } from "../dist/verification-command.js";
 
 await test("local-only operations deny outside paths and unapproved host commands", async () => {
@@ -41,6 +87,14 @@ await test("local-only operations deny outside paths and unapproved host command
       undefined,
     );
     const command = { toolName: "bash", toolCallId: "shell", input: { command: "node task.js" } };
+    assert.equal(
+      await hooks.get("tool_call")!(
+        { toolName: "goal_status", toolCallId: "goal", input: { action: "complete" } },
+        ctx,
+      ),
+      undefined,
+      "native goal metadata does not execute external code or require host approval",
+    );
     assert.equal(((await hooks.get("tool_call")!(command, ctx)) as { block: boolean }).block, true);
     assert.equal(
       await hooks.get("tool_call")!(command, { ...ctx, ui: { confirm: async () => true } }),
