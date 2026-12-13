@@ -216,8 +216,19 @@ await test("paraphrase coverage is measured, not assumed", () => {
     "сломался ci",
   ];
   const hits = prompts.filter((prompt) => selectProjectNotes([lesson], prompt, 512).length > 0);
-  // Known gap: Russian synonyms for verify/test/ci do not share a stem with the command.
-  assert.ok(hits.length >= 7, `only ${hits.length}/15 phrasings reached the lesson`);
-  for (const prompt of ["как запустить verify", "нужен ли ALLOW", "ошибка checks failed"])
+  // Bilingual clusters bridge "проверка"/"тесты"/"ci" to the English command name.
+  assert.equal(hits.length, prompts.length, `only ${hits.length}/15 phrasings reached the lesson`);
+  for (const prompt of prompts)
     assert.equal(selectProjectNotes([lesson], prompt, 512).length, 1, prompt);
+
+  // Unrelated prompts must not pull the lesson in.
+  for (const prompt of ["настрой шрифт", "как дела", "покажи погоду", "смени тему"])
+    assert.equal(selectProjectNotes([lesson], prompt, 512).length, 0, prompt);
+
+  // A note about another topic is not selected just because the query mentions checks.
+  const audio = {
+    ...note("audio", "Audio uses WAV and 48 kHz"),
+    source: { ...note("audio", "").source, fingerprintKind: "none" as const },
+  };
+  assert.equal(selectProjectNotes([audio], "проверь проект и почини", 512).length, 0);
 });

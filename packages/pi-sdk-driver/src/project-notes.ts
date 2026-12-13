@@ -281,6 +281,64 @@ export function renderProjectNote(note: ProjectNote): string {
   return `${note.id} [recorded ${note.checkedAt.slice(0, 10)}, ${note.source.toolName ?? "user decision"}; reference, recheck before use]: ${note.text}`;
 }
 
+/**
+ * Bilingual development-term clusters. Russian prompts rarely repeat the English command name
+ * ("проверка" vs "verify"), so each query term is expanded to its cluster before matching.
+ * Bounded and deterministic: 20 clusters, no model calls, no per-project state.
+ */
+const SYNONYM_CLUSTERS: readonly (readonly string[])[] = [
+  [
+    "verify",
+    "check",
+    "test",
+    "ci",
+    "lint",
+    "проверк",
+    "проверь",
+    "провер",
+    "чек",
+    "тест",
+    "тестир",
+    "линт",
+    "интеграц",
+    "пайплайн",
+  ],
+  ["build", "сборк", "собер", "билд"],
+  ["run", "запуск", "запуст", "прогон", "выполн"],
+  ["error", "ошибк", "падает", "сбой", "провал", "failed", "fail"],
+  ["guard", "гейт", "защит", "гард", "allow", "разреш", "аллоу"],
+  ["cache", "кэш", "кеш"],
+  ["prompt", "промпт"],
+  ["token", "токен"],
+  ["context", "контекст"],
+  ["session", "сесси", "сеанс"],
+  ["memory", "памят"],
+  ["notes", "заметк"],
+  ["skill", "навык", "скилл"],
+  ["install", "установ", "инсталл"],
+  ["config", "конфиг", "настройк"],
+  ["search", "поиск", "искать"],
+  ["file", "файл"],
+  ["path", "путь"],
+  ["update", "обновл", "апдейт"],
+  ["delete", "удал"],
+];
+
+function termAliases(term: string): readonly string[] {
+  const aliases = new Set<string>([term]);
+  for (const cluster of SYNONYM_CLUSTERS) {
+    const related = cluster.some(
+      (member) =>
+        member === term ||
+        (term.length >= 5 &&
+          member.length >= 4 &&
+          (term.startsWith(member.slice(0, 4)) || member.startsWith(term.slice(0, 4)))),
+    );
+    if (related) for (const member of cluster) aliases.add(member);
+  }
+  return [...aliases];
+}
+
 /** The budget uses UTF-8 / 3 as an estimate; actual tokenization depends on the model. */
 export function selectProjectNotes(
   notes: readonly ProjectNote[],
@@ -310,8 +368,15 @@ export function selectProjectNotes(
       const haystack = `${note.id} ${note.tags.join(" ")} ${note.text}`.toLowerCase();
       // Russian inflections change the ending ("сайдбар" vs "сайдбаре"): a shared five-character
       // stem keeps the query useful without matching unrelated notes.
-      const matches = (term: string) =>
-        haystack.includes(term) || (term.length >= 6 && haystack.includes(term.slice(0, 5)));
+      const matches = (term: string) => {
+        if (haystack.includes(term)) return true;
+        for (const alias of termAliases(term)) {
+          if (alias.length < 3) continue;
+          if (haystack.includes(alias)) return true;
+          if (alias.length >= 6 && haystack.includes(alias.slice(0, 5))) return true;
+        }
+        return false;
+      };
       return { note, score: terms.filter(matches).length };
     })
     .filter((item) => !query.trim() || item.score > 0)
