@@ -189,7 +189,7 @@ export function lessonFactsExtension(
       // Read per run so the Settings toggle applies without restarting the session.
       if (!isEnabled()) return;
       if (process.env.PI_GUI_LESSON_FACTS === "0") return;
-      if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+      if (!ctx.model) return;
       try {
         const branch = ctx.sessionManager.getBranch();
         const facts = extractLessonFacts(branch).slice(0, MAX_LESSONS_PER_RUN);

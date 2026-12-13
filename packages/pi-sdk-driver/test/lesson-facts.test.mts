@@ -133,7 +133,8 @@ await test("the extension saves a lesson as a project note and drops it when sou
   assert.equal(saved[0]!.source.fingerprintKind, "none");
   assert.equal(saved[0]!.source.workspaceFingerprint, undefined);
 
-  // A remote endpoint is not the machine this lesson describes.
+  // Learning is a local file write, so cloud models learn too. Only automatic injection is
+  // policy-gated (no-egress), not recording.
   const remoteRoot = await mkdtemp(join(tmpdir(), "pi-lessons-remote-"));
   const remoteHandlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   await lessonFactsExtension(remoteRoot)({
@@ -145,7 +146,7 @@ await test("the extension saves a lesson as a project note and drops it when sou
     { messages: [] },
     { ...ctx, model: { baseUrl: "https://api.example.test/v1" } },
   );
-  assert.deepEqual(await new ProjectNoteStore(remoteRoot).read(), []);
+  assert.equal((await new ProjectNoteStore(remoteRoot).read()).length, 1);
 
   // A command lesson without file references does not depend on unrelated source edits;
   // a lesson that names a file is scoped to that file (see the next test).

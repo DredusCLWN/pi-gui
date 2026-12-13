@@ -1,5 +1,4 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { isLoopbackModel } from "./local-only.js";
 
 /** Ephemeral reference data: stable within a turn, never persisted into the transcript. */
 export function installTurnReference(pi: Parameters<ExtensionFactory>[0]) {
@@ -10,7 +9,7 @@ export function installTurnReference(pi: Parameters<ExtensionFactory>[0]) {
   pi.on("session_start", reset);
   pi.on("before_agent_start", reset);
   pi.on("context", (event, ctx) => {
-    if (!reference || !ctx.model || !isLoopbackModel(ctx.model)) return;
+    if (!reference || !ctx.model) return;
     let index = event.messages.length - 1;
     while (index >= 0 && event.messages[index]?.role !== "user") index--;
     const message = event.messages[index];

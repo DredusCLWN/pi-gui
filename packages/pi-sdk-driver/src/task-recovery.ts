@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { isLoopbackModel } from "./local-only.js";
+import { isLoopbackModel, isNoEgress } from "./local-only.js";
 import { installTurnReference } from "./turn-reference.js";
 import { ProjectNoteStore, renderProjectNote, selectProjectNotes } from "./project-notes.js";
 
@@ -107,7 +107,8 @@ export function taskRecoveryExtension(root: string): ExtensionFactory {
       first = true;
     });
     pi.on("before_agent_start", async (event, ctx) => {
-      if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+      if (!ctx.model) return;
+      if (isNoEgress() && !isLoopbackModel(ctx.model)) return;
       const branch = ctx.sessionManager.getBranch();
       const hasWork = branch.some(
         (entry) => entry.type === "message" && entry.message.role === "toolResult",

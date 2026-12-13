@@ -796,7 +796,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     }
     // The request decides once; a later run it continues keeps that intent.
     if (event.messageType === "user") pathRequestForLastUser = PATH_REQUEST.test(event.prompt);
-    if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+    if (!ctx.model) return;
     let checkpoint = "";
     try {
       const last = updateTaskReadiness(ctx.sessionManager.getBranch(), { resume: true });

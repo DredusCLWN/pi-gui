@@ -8,7 +8,8 @@ These rules apply for the full session.
 - Reuse upstream Pi behavior first. Keep `pi-sdk-driver` thin over `pi-mono`; add only confirmed missing logic and avoid duplicating runtime mechanisms.
 - Native Pi session history is the source of truth. Transcript/timeline is its projection; reuse native anchors and preserve existing UI identities and their mapping instead of creating a competing history store.
 - Keep model context and tool results bounded, and load tools on demand. Additional model calls or always-loaded models require a concrete measured benefit; measure full costs before claiming savings.
-- Preserve the default local-only launcher, the VS Code appearance, and Strata's monitor-only memory handling. RAM-triggered reload belongs to the LM Studio guard.
+- **Every capability works for every model provider.** Do not gate a feature on localhost versus cloud: adapt to detected model capabilities (context window, API shape, cache and tool support) under global defaults. `PI_GUI_NO_EGRESS=1` is the single policy exception: cloud models stay available, but automatic injection of project notes, lessons and recipes is disabled for non-loopback models. New features ship with an all-model path, a capability fallback, and tests for both a loopback and a non-loopback model.
+- Preserve the default local launcher, the VS Code appearance, and Strata's monitor-only memory handling. RAM-triggered reload belongs to the LM Studio guard.
 - Preserve renderer/preload/main boundaries and bounded state ownership. Do not expose broad Node or runtime internals to the renderer.
 - Treat transcript/timeline behavior, session correctness, and Codex-style UX as product features. Preserve user history, durable-data compatibility, and existing behavior outside the agreed scope.
 - Verify desktop changes on the real Electron surface, not only with unit tests. On this Windows host, use the second display (`PI_APP_TEST_DISPLAY=secondary`).

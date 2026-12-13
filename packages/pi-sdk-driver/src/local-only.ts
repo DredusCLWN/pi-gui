@@ -8,6 +8,14 @@ export function isLocalOnly(): boolean {
   return process.env.PI_GUI_LOCAL_ONLY === "1";
 }
 
+/**
+ * Privacy mode: every provider stays available, but automatic project-memory injection is
+ * disabled for non-loopback models. It does not filter providers, tools or permissions.
+ */
+export function isNoEgress(): boolean {
+  return process.env.PI_GUI_NO_EGRESS === "1";
+}
+
 /** Benchmark-only hardening: non-test shell commands run in the workspace sandbox. */
 export function benchmarkIsolationEnabled(): boolean {
   return process.env.PI_GUI_BENCH_ISOLATED === "1";

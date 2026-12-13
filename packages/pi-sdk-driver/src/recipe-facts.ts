@@ -142,7 +142,7 @@ export function recipeFactsExtension(
     pi.on("agent_end", async (_event, ctx) => {
       if (!isEnabled()) return;
       if (process.env.PI_GUI_RECIPE_FACTS === "0") return;
-      if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+      if (!ctx.model) return;
       try {
         const fact = extractRecipeFacts(ctx.sessionManager.getBranch())[0];
         if (!fact) return;

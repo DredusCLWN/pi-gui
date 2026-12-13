@@ -183,7 +183,7 @@ export const localToolGuidanceExtension: ExtensionFactory = (pi) => {
   let lastKey: string | undefined;
   let lastGuidance = "";
   pi.on("before_agent_start", (event, ctx) => {
-    if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+    if (!ctx.model) return;
     const allTools = pi.getAllTools();
     const tools = allTools.map((tool) => tool.name);
     const grepDeferred = allTools.find((tool) => tool.name === "grep")?.exposure === "deferred";

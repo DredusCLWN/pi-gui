@@ -1,6 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { repairJsonStringFields } from "./argument-repair.js";
-import { isLoopbackModel } from "./local-only.js";
+import { isLoopbackModel, isNoEgress } from "./local-only.js";
 import { installTurnReference } from "./turn-reference.js";
 import {
   ProjectNoteStore,
@@ -19,7 +19,8 @@ export function projectNotesExtension(
     const setReference = installTurnReference(pi);
     const store = new ProjectNoteStore(root);
     pi.on("before_agent_start", async (event, ctx) => {
-      if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+      if (!ctx.model) return;
+      if (isNoEgress() && !isLoopbackModel(ctx.model)) return;
       let notes: ProjectNote[];
       try {
         notes = await store.readCurrent();

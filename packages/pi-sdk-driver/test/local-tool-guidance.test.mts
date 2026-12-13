@@ -139,7 +139,9 @@ await test("tool routing uses registered capabilities and preserves structured p
   assert.equal(event.systemPromptOptions.forceSystemPrompt, undefined);
   const remote = { systemPromptOptions: { appendSystemPrompt: "Remote policy" } };
   before(remote, { model: { baseUrl: "https://provider.example/v1" } });
-  assert.equal(remote.systemPromptOptions.appendSystemPrompt, "Remote policy");
+  // Guidance is model-agnostic; only explicit no-egress policy may suppress project data.
+  assert.match(remote.systemPromptOptions.appendSystemPrompt, /Remote policy/);
+  assert.match(remote.systemPromptOptions.appendSystemPrompt, /project_pointers/);
 });
 
 await test("finding code names the search tools instead of shell pipelines or scans outside the workspace", () => {

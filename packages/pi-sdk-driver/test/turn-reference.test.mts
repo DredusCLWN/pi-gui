@@ -34,9 +34,12 @@ await test("turn references preserve the system prefix and transcript without ac
   assert.match(JSON.stringify(result.messages.at(-1)), /Checked reference/);
   assert.equal(result.messages.at(-1)?.timestamp, 2);
   assert.deepEqual(hooks.get("context")!({ messages }, local), result);
-  assert.equal(
-    hooks.get("context")!({ messages }, { model: { baseUrl: "https://example.com" } }),
-    undefined,
+  // Turn references are policy-free: callers decide whether project data may be injected.
+  assert.match(
+    JSON.stringify(
+      hooks.get("context")!({ messages }, { model: { baseUrl: "https://example.com" } }),
+    ),
+    /Checked reference/,
   );
   hooks.get("before_agent_start")!({}, local);
   assert.equal(hooks.get("context")!({ messages }, local), undefined);
