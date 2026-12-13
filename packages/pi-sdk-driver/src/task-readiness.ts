@@ -746,10 +746,11 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
       tone: verified === state.criteria.length ? "success" : "neutral",
       rows: [
         ...state.criteria.map((row) => ({
+          kind: "criterion" as const,
           label: row.check,
           value: `${row.status.replaceAll("_", " ")}${row.revised ? " · revised" : ""}${row.reason ? ` · ${row.reason}` : ""}`,
         })),
-        ...(state.next ? [{ label: "Next", value: state.next }] : []),
+        ...(state.next ? [{ kind: "next" as const, label: "Next", value: state.next }] : []),
       ],
       actions: [],
     });

@@ -258,16 +258,36 @@ function triggerGpuSample(now: number): void {
  * Newest cached sample; starts background samplers on first use. Never blocks:
  * the first call may legitimately return nulls while sensors warm up.
  */
-export function readSystemTemperature(): SystemTemperatureSample {
+export interface SystemTemperatureOptions {
+  /**
+   * CPU/RAM/SSD need a long-lived PowerShell sampler. The status bar shows only the GPU chip, so
+   * the answer given to the renderer must not start that process unless a caller really needs it.
+   */
+  readonly includeWmi?: boolean;
+}
+
+/**
+ * Newest cached sample; starts background samplers on first use. Never blocks:
+ * the first call may legitimately return nulls while sensors warm up.
+ */
+export function readSystemTemperature(
+  options: SystemTemperatureOptions = {},
+): SystemTemperatureSample {
   const now = Date.now();
   triggerGpuSample(now);
-  triggerWmiSample(now);
+  const includeWmi = options.includeWmi === true;
+  if (includeWmi) triggerWmiSample(now);
   return {
-    gpuCelsius: gpuSample ?? wmiSample?.gpuCelsius ?? null,
-    cpuCelsius: wmiSample?.cpuCelsius ?? null,
-    ramCelsius: wmiSample?.ramCelsius ?? null,
-    ssdCelsius: wmiSample?.ssdCelsius ?? null,
+    gpuCelsius: gpuSample ?? (includeWmi ? (wmiSample?.gpuCelsius ?? null) : null),
+    cpuCelsius: includeWmi ? (wmiSample?.cpuCelsius ?? null) : null,
+    ramCelsius: includeWmi ? (wmiSample?.ramCelsius ?? null) : null,
+    ssdCelsius: includeWmi ? (wmiSample?.ssdCelsius ?? null) : null,
   };
+}
+
+/** Test/diagnostic hook: whether the PowerShell sampler was asked to sample since the last reset. */
+export function systemTemperatureSamplingRequested(): { readonly wmi: boolean } {
+  return { wmi: lastWmiTriggerAt > 0 };
 }
 
 export function resetSystemTemperatureSampling(): void {

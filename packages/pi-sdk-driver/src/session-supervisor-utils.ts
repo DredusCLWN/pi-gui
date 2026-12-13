@@ -690,7 +690,15 @@ function parseExtensionCard(data: unknown): ExtensionCard | string {
   const rows = Array.isArray(data.rows)
     ? data.rows.flatMap((row): ExtensionCardRow[] =>
         isRecord(row) && nonEmptyString(row.label) && isCardValue(row.value)
-          ? [{ label: row.label, value: String(row.value) }]
+          ? [
+              {
+                label: row.label,
+                value: String(row.value),
+                ...(row.kind === "criterion" || row.kind === "stage" || row.kind === "next"
+                  ? { kind: row.kind }
+                  : {}),
+              },
+            ]
           : [],
       )
     : [];

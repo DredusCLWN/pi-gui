@@ -80,6 +80,11 @@ export type ExtensionCardTone = "neutral" | "success" | "warning" | "error";
 export interface ExtensionCardRow {
   readonly label: string;
   readonly value: string;
+  /**
+   * Structural role of the row, so the UI does not have to match label text. "next" and "stage"
+   * rows are progress metadata that stays hidden by default on a checklist card.
+   */
+  readonly kind?: "criterion" | "stage" | "next";
 }
 
 /**

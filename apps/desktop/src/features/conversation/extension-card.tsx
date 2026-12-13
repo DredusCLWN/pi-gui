@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from "react";
-import type { ExtensionAction, ExtensionCard, ExtensionCardTone } from "@pi-gui/session-driver";
-import { ExtensionIcon } from "../../ui/icons";
+import type {
+  ExtensionAction,
+  ExtensionCard,
+  ExtensionCardRow,
+  ExtensionCardTone,
+} from "@pi-gui/session-driver";
+import { ChevronDownIcon, ExtensionIcon } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
 
 type QuestionAction = Extract<ExtensionAction, { type: "question" }>;
@@ -10,9 +15,17 @@ const ANSWER_ACTION_LABEL = "Your answer";
 /** Matches the longest text a `send` action accepts. */
 const MAX_ANSWER_LENGTH = 10_000;
 
-/** Statuses a task-checklist criterion can carry; rendered as pills instead of plain text. */
+/** Statuses a task-checklist criterion can carry; rendered as thin status dots instead of plain text. */
 const CHECKLIST_STATUSES = ["pending", "verified", "blocked", "not applicable"] as const;
 type ChecklistStatus = (typeof CHECKLIST_STATUSES)[number];
+
+/** i18n key per criterion status; used for the dot's accessible label. */
+const CHECKLIST_STATUS_KEYS = {
+  pending: "checks.pending",
+  verified: "checks.verified",
+  blocked: "checks.blocked",
+  "not applicable": "checks.na",
+} as const;
 
 function checklistStatus(value: string): ChecklistStatus | undefined {
   const normalized = value.trim().toLowerCase().replaceAll("_", " ");
@@ -56,6 +69,26 @@ export function ExtensionCardItem({
 }) {
   const { t } = useTranslation();
   const goal = card.key === "pi-gui.goal";
+  const isChecklistCard = card.key?.startsWith("readiness-") === true;
+  const isProblemRow = (row: ExtensionCardRow) => {
+    const parsed = splitChecklistValue(row.value);
+    return parsed.status === "blocked" || parsed.status === "not applicable";
+  };
+  const isMetaRow = (row: ExtensionCardRow) => row.kind === "stage" || row.kind === "next";
+  const hasProblem = card.rows.some(isProblemRow);
+  // Stage/next stay hidden unless a problem exists; the header toggle collapses
+  // the whole card body so it always has a visible effect.
+  const [bodyCollapsed, setBodyCollapsed] = useState(false);
+  // Rows carry a structural kind, so hiding them does not depend on their English label text.
+  const visibleRows = hasProblem
+    ? card.rows
+    : card.rows.filter(
+        (row) =>
+          !isMetaRow(row) &&
+          // Older transcripts have no kind; keep their Stage/Next rows hidden as before.
+          row.label !== "Stage" &&
+          row.label !== "Next",
+      );
   const checkCount = card.key?.startsWith("readiness-")
     ? /^(.*?)(\d+)\/(\d+) verified$/.exec(card.subtitle ?? "")
     : null;
@@ -87,7 +120,7 @@ export function ExtensionCardItem({
         : rawTone === "Failed"
           ? t("checks.failed")
           : rawTone;
-  const hasBody = !collapsed && (card.rows.length > 0 || card.actions.length > 0);
+  const hasBody = !collapsed && !bodyCollapsed && (card.rows.length > 0 || card.actions.length > 0);
   return (
     <section
       className={`turn-changes extension-card extension-card--${card.tone}`}
@@ -104,11 +137,22 @@ export function ExtensionCardItem({
           {subtitle ? <span className="extension-card__subtitle">{subtitle}</span> : null}
         </div>
         {toneLabel ? <span className="extension-card__tone">{toneLabel}</span> : null}
+        {isChecklistCard ? (
+          <button
+            type="button"
+            className="extension-card__details-toggle"
+            aria-expanded={!bodyCollapsed}
+            aria-label={t(bodyCollapsed ? "checks.expand" : "checks.collapse")}
+            onClick={() => setBodyCollapsed((current) => !current)}
+          >
+            <ChevronDownIcon />
+          </button>
+        ) : null}
         {controls}
       </header>
       {hasBody ? (
         <ul className="turn-changes__files">
-          {card.rows.map((row, index) => {
+          {visibleRows.map((row, index) => {
             const checklist = splitChecklistValue(row.value);
             return (
               <li
@@ -120,27 +164,24 @@ export function ExtensionCardItem({
                     ? t("goal.objective")
                     : goal && row.label === "Reason"
                       ? t("goal.reason")
-                      : row.label}
+                      : row.kind === "next"
+                        ? t("checks.next")
+                        : row.kind === "stage"
+                          ? t("checks.stage")
+                          : row.label}
                 </span>
                 <span className="extension-card__value">
                   {checklist.status ? (
                     <>
-                      <span
-                        className={`extension-card__status extension-card__status--${checklist.status.replaceAll(" ", "-")}`}
-                      >
-                        {t(
-                          checklist.status === "pending"
-                            ? "checks.pending"
-                            : checklist.status === "verified"
-                              ? "checks.verified"
-                              : checklist.status === "blocked"
-                                ? "checks.blocked"
-                                : "checks.na",
-                        )}
-                      </span>
                       {checklist.rest ? (
                         <span className="extension-card__reason">{checklist.rest}</span>
                       ) : null}
+                      <span
+                        className={`extension-card__dot extension-card__dot--${checklist.status.replaceAll(" ", "-")}`}
+                        title={t(CHECKLIST_STATUS_KEYS[checklist.status])}
+                        aria-label={t(CHECKLIST_STATUS_KEYS[checklist.status])}
+                        role="img"
+                      />
                     </>
                   ) : (
                     row.value

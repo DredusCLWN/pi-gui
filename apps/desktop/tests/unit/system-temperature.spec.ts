@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import {
   parseNvidiaSmiTemperatures,
   parseWmiTemperatureReport,
+  readSystemTemperature,
+  resetSystemTemperatureSampling,
+  systemTemperatureSamplingRequested,
 } from "../../electron/platform/system-temperature";
 
 test("nvidia-smi output parses to the hottest plausible GPU temperature", () => {
@@ -80,4 +83,23 @@ test("WMI report drops implausible or missing sensors", () => {
     ramCelsius: null,
     ssdCelsius: null,
   });
+});
+
+test("the status bar sample does not start the PowerShell sensor process", () => {
+  // The topbar shows only the GPU chip; CPU/RAM/SSD sampling must stay opt-in.
+  resetSystemTemperatureSampling();
+  const sample = readSystemTemperature();
+  expect(sample.cpuCelsius).toBeNull();
+  expect(sample.ramCelsius).toBeNull();
+  expect(sample.ssdCelsius).toBeNull();
+  expect(systemTemperatureSamplingRequested().wmi).toBe(false);
+  resetSystemTemperatureSampling();
+});
+
+test("CPU/RAM/SSD sampling is requested only when a caller opts in", () => {
+  test.skip(process.platform !== "win32", "the PowerShell sampler is Windows-only");
+  resetSystemTemperatureSampling();
+  readSystemTemperature({ includeWmi: true });
+  expect(systemTemperatureSamplingRequested().wmi).toBe(true);
+  resetSystemTemperatureSampling();
 });
