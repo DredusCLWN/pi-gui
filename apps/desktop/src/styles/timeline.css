@@ -223,6 +223,20 @@
   opacity: 0.45;
 }
 
+/* A disabled action is the state a message is in while a run is in progress (Edit, Delete
+   and Regenerate are disabled). Its 0.45 opacity painted those icons at rest, on top of the
+   hover gate, so every running chat showed a second set of actions (session 01a26f09 follow-up:
+   "during the answer the icons stay visible, after the answer they disappear"). The gate stays
+   authoritative: hidden until the row is hovered or focused, then dimmed to show it is busy. */
+.timeline-message-actions__hover:disabled {
+  opacity: 0;
+}
+
+.timeline-item:hover .timeline-message-actions__hover:disabled,
+.timeline-item:focus-within .timeline-message-actions__hover:disabled {
+  opacity: 0.45;
+}
+
 .timeline-item__action:hover:not(:disabled) {
   background: var(--surface-muted);
   border-color: var(--line);
@@ -1161,24 +1175,25 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
 }
 
+/* Compact glyph: the card header stays quiet instead of dominating the row. */
 .turn-changes__glyph {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-lg);
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
   background: var(--surface-muted);
   color: var(--muted-strong);
 }
 
 .turn-changes__glyph svg {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
 }
 
 .turn-changes__summary {
@@ -1292,18 +1307,21 @@
   color: var(--error-ink);
 }
 
+/* Compact info rows (Recovery / Long run / file lists): tighter padding and a
+   wider label column so values align in one clean column. */
 .extension-card__row {
   display: flex;
   align-items: baseline;
   gap: 16px;
-  padding: 7px 14px;
+  padding: 5px 14px;
   font-size: 13px;
+  line-height: 1.5;
   color: var(--text);
 }
 
 .extension-card__label {
   flex-shrink: 0;
-  min-width: 72px;
+  min-width: 92px;
   color: var(--muted-soft);
 }
 
@@ -1312,9 +1330,10 @@
   overflow-wrap: anywhere;
 }
 
-/* Task-checklist criteria rows: status as a pill, reason as muted text. */
+/* Task-checklist criteria: compact rows with a thin status dot on the right. */
 .extension-card__row--checklist {
   align-items: center;
+  padding: 5px 14px;
   transition: background var(--motion-fast) var(--ease-out);
 }
 
@@ -1322,8 +1341,8 @@
   background: var(--overlay-subtle);
 }
 
-/* Align the status pills in a right-hand column: the criterion text takes the
-   remaining width so every pill sits at the same right edge. */
+/* Align the status dots in a right-hand column: the criterion text takes the
+   remaining width so every dot sits at the same right edge. */
 .extension-card__row--checklist .extension-card__label {
   flex: 1 1 auto;
 }
@@ -1335,67 +1354,59 @@
   gap: 8px;
 }
 
-/* Completed criteria get a green wash across the whole row. */
-.extension-card__row--verified {
-  background: color-mix(in srgb, var(--success) 7%, transparent);
-}
-
-.extension-card__row--verified:hover {
-  background: color-mix(in srgb, var(--success) 11%, transparent);
-}
-
-.extension-card__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: var(--font-medium);
-  line-height: 1.5;
-  text-transform: lowercase;
-}
-
-/* Status dot — color = state, matching the pill's ink. */
-.extension-card__status::before {
-  content: "";
-  width: 5px;
-  height: 5px;
+.extension-card__dot {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: currentColor;
   flex-shrink: 0;
+  background: var(--muted-soft);
 }
 
-.extension-card__status--verified {
-  color: var(--success-ink);
-  background: color-mix(in srgb, var(--success) 24%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 50%, transparent);
+.extension-card__dot--verified {
+  background: var(--success);
 }
 
-/* Verified shows a checkmark instead of the status dot. */
-.extension-card__status--verified::before {
-  content: "\2713";
-  width: auto;
-  height: auto;
-  border-radius: 0;
-  background: none;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
+.extension-card__dot--pending {
+  background: color-mix(in srgb, var(--warning) 55%, var(--muted-soft));
 }
 
-.extension-card__status--pending {
+.extension-card__dot--blocked {
+  background: var(--error);
+}
+
+.extension-card__dot--not-applicable {
+  background: var(--muted-soft);
+  opacity: 0.55;
+}
+
+/* Details toggle in the checklist card header: reveals stage/next rows. */
+.extension-card__details-toggle {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--muted-soft);
-  background: var(--surface-muted);
-  box-shadow: inset 0 0 0 1px var(--border-default);
+  cursor: pointer;
 }
 
-.extension-card__status--blocked,
-.extension-card__status--not-applicable {
-  color: var(--warning-ink);
-  background: color-mix(in srgb, var(--warning) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 26%, transparent);
+.extension-card__details-toggle:hover {
+  color: var(--text);
+  background: var(--overlay-subtle);
+}
+
+.extension-card__details-toggle svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.extension-card__details-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 
 .extension-card__reason {
