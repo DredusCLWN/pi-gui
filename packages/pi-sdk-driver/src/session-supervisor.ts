@@ -42,6 +42,7 @@ import {
   type AgentPermissionOptions,
 } from "./agent-permissions.js";
 import { projectNotesExtension } from "./project-notes-extension.js";
+import { lessonFactsExtension } from "./lesson-facts.js";
 import { projectDocsExtension } from "./project-docs.js";
 import { researchDelegateExtension, researcherToolLimiter } from "./research-delegate.js";
 import { createPathRulesExtension } from "./path-rules.js";
@@ -615,6 +616,12 @@ export class SessionSupervisor {
             name: "pi-gui-project-notes",
             hidden: true,
             factory: projectNotesExtension(workspace.path),
+          },
+          {
+            // Deterministic micro-skill facts: "this command failed, that variant worked".
+            name: "pi-gui-lesson-facts",
+            hidden: true,
+            factory: lessonFactsExtension(workspace.path),
           },
           {
             name: "pi-gui-project-docs",
