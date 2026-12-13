@@ -18,6 +18,7 @@ import type {
   SessionRecord,
 } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
+import { MicroSkillStatusRow } from "./micro-skill-status";
 import { ArrowUpIcon, PlusIcon, ScreenCaptureIcon, StopSquareIcon } from "../../ui/icons";
 import type {
   ComposerSlashCommand,
@@ -187,6 +188,7 @@ export function ComposerPanel({
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
+      <MicroSkillStatusRow activity={selectedSession.microSkill} />
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         {diagnostics ? (
           <TaskDiagnostics

@@ -48,6 +48,8 @@ export interface SessionSnapshot {
   readonly title: string;
   readonly status: SessionStatus;
   readonly activityPhase?: "compacting" | "retrying";
+  /** Transient self-learning status shown above the composer; cleared by the driver. */
+  readonly microSkill?: MicroSkillStatus;
   readonly updatedAt: Timestamp;
   readonly archivedAt?: Timestamp;
   readonly preview?: string;
@@ -57,6 +59,16 @@ export interface SessionSnapshot {
   readonly usage?: SessionUsageSnapshot;
   /** Absent until the session has an assistant reply. */
   readonly lastRunOutcome?: SessionRunOutcome;
+}
+
+export type MicroSkillPhase = "applying" | "recording";
+
+export interface MicroSkillStatus {
+  readonly phase: MicroSkillPhase;
+  /** Short human-readable label, already formatted for display. */
+  readonly note: string;
+  /** Epoch ms; a newer status replaces an older one. */
+  readonly at: number;
 }
 
 export interface SessionImageAttachment {

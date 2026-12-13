@@ -135,6 +135,7 @@ export function extractRecipeFacts(branch: readonly unknown[]): RecipeFact[] {
 export function recipeFactsExtension(
   root: string,
   isEnabled: () => boolean = () => true,
+  onSaved?: (sessionId: string, note: string) => void,
 ): ExtensionFactory {
   return (pi) => {
     const store = new ProjectNoteStore(root);
@@ -167,6 +168,7 @@ export function recipeFactsExtension(
         for (const old of recipes.slice(0, Math.max(0, recipes.length - (MAX_RECIPES - 1))))
           await store.remove(old.id);
         await store.put(note);
+        onSaved?.(ctx.sessionManager.getSessionId(), note.text);
       } catch {
         // Learning must never break a run.
       }

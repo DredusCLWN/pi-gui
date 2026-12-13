@@ -16,6 +16,8 @@ export type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
   HostUiRequest,
+  MicroSkillPhase,
+  MicroSkillStatus,
   HostUiRequestEvent,
   RunCompletedEvent,
   RunFailedEvent,

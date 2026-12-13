@@ -211,6 +211,8 @@ export const en = {
   "timeline.status.compacting": "Compacting context…",
   "timeline.status.retrying": "Retrying…",
   "timeline.status.compacted": "Context compacted",
+  "microSkill.applying": "Applying a micro-skill…",
+  "microSkill.recording": "Recording a micro-skill…",
   "settings.models.ram.recovery": "RAM recovery",
   "settings.models.ram.off": "Off",
   "settings.models.ram.enabled": "Enabled",

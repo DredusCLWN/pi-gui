@@ -209,6 +209,8 @@ export const ru = {
   "timeline.status.compacting": "Сжимает контекст…",
   "timeline.status.retrying": "Повторная попытка…",
   "timeline.status.compacted": "Контекст сжат",
+  "microSkill.applying": "Применяет микроскилл…",
+  "microSkill.recording": "Записывает микроскилл…",
   "settings.models.ram.recovery": "Восстановление при нехватке ОЗУ",
   "settings.models.ram.off": "Выключено",
   "settings.models.ram.enabled": "Включено",

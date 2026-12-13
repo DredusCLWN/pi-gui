@@ -97,6 +97,9 @@ import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptItem,
   SessionTranscriptMessage,
+  SessionId,
+  MicroSkillPhase,
+  MicroSkillStatus,
   Unsubscribe,
   WorkspaceId,
   WorkspaceRef,
@@ -283,6 +286,8 @@ type SendInput = SessionMessageInput & { readonly revivesArchived?: boolean };
 
 interface ManagedSessionRecord {
   activityPhase?: "compacting" | "retrying";
+  microSkill?: MicroSkillStatus;
+  microSkillTimer?: ReturnType<typeof setTimeout>;
   ref: SessionRef;
   workspace: WorkspaceRef;
   title: string;
@@ -625,19 +630,29 @@ export class SessionSupervisor {
           {
             name: "pi-gui-project-notes",
             hidden: true,
-            factory: projectNotesExtension(workspace.path),
+            factory: projectNotesExtension(workspace.path, (sessionId, count, note) =>
+              this.reportMicroSkill(workspace, sessionId, "applying", count > 0 ? note : ""),
+            ),
           },
           {
             // Deterministic micro-skill facts: "this command failed, that variant worked".
             name: "pi-gui-lesson-facts",
             hidden: true,
-            factory: lessonFactsExtension(workspace.path, () => this.isLessonFactsEnabled()),
+            factory: lessonFactsExtension(
+              workspace.path,
+              () => this.isLessonFactsEnabled(),
+              (sessionId, note) => this.reportMicroSkill(workspace, sessionId, "recording", note),
+            ),
           },
           {
             // Deterministic recipes: "for a request like this, these checks worked".
             name: "pi-gui-recipe-facts",
             hidden: true,
-            factory: recipeFactsExtension(workspace.path, () => this.isLessonFactsEnabled()),
+            factory: recipeFactsExtension(
+              workspace.path,
+              () => this.isLessonFactsEnabled(),
+              (sessionId, note) => this.reportMicroSkill(workspace, sessionId, "recording", note),
+            ),
           },
           {
             name: "pi-gui-project-docs",
@@ -2401,6 +2416,10 @@ export class SessionSupervisor {
   }
 
   private async disposeRecordRuntime(record: ManagedSessionRecord): Promise<void> {
+    if (record.microSkillTimer) {
+      clearTimeout(record.microSkillTimer);
+      delete record.microSkillTimer;
+    }
     const runtime = record.runtime;
     const session = record.session;
     record.runtime = undefined;
@@ -3718,6 +3737,37 @@ export class SessionSupervisor {
     if (preview) {
       record.preview = preview;
     }
+  }
+
+  /**
+   * Transient self-learning status for the composer. The driver owns the lifetime: a new
+   * phase replaces the old one, and a timer clears it so a stale badge never survives a run.
+   */
+  private reportMicroSkill(
+    workspace: WorkspaceRef,
+    sessionId: string,
+    phase: MicroSkillPhase,
+    note: string,
+  ): void {
+    const record = this.records.get(
+      sessionKey({
+        workspaceId: workspace.workspaceId as WorkspaceId,
+        sessionId: sessionId as SessionId,
+      }),
+    );
+    if (!record || record.closed) return;
+    record.microSkill = { phase, note: note.slice(0, 120), at: Date.now() };
+    if (record.microSkillTimer) clearTimeout(record.microSkillTimer);
+    record.microSkillTimer = setTimeout(
+      () => {
+        delete record.microSkillTimer;
+        if (!record.microSkill) return;
+        delete record.microSkill;
+        void this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
+      },
+      phase === "applying" ? 4_000 : 3_500,
+    );
+    void this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
   }
 
   private async emit(record: ManagedSessionRecord, event: SessionDriverEvent): Promise<void> {

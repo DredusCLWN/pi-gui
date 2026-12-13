@@ -62,6 +62,7 @@ export function updateSessionRecord(
         | "config"
         | "lastRunOutcome"
         | "activityPhase"
+        | "microSkill"
       >
     >;
     readonly status?: SessionRecord["status"];
@@ -88,6 +89,7 @@ export function updateSessionRecord(
     preview: options.preview ?? options.snapshot?.preview ?? session.preview,
     status: nextStatus,
     activityPhase: options.snapshot ? options.snapshot.activityPhase : session.activityPhase,
+    microSkill: options.snapshot ? options.snapshot.microSkill : session.microSkill,
     runningSince: options.runningSince,
     lastRunOutcome: options.snapshot?.lastRunOutcome ?? session.lastRunOutcome,
     hasUnseenUpdate: hasUnseenSessionUpdate(

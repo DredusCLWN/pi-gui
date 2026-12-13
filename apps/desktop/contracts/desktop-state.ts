@@ -2,6 +2,7 @@ import type {
   AgentPermissionMode,
   ExtensionFlagValues,
   HostUiRequest,
+  MicroSkillStatus,
   SessionConfig,
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
@@ -129,6 +130,8 @@ export interface QueuedComposerMessage {
 
 export interface SessionRecord {
   readonly activityPhase?: "compacting" | "retrying";
+  /** Transient self-learning status above the composer. */
+  readonly microSkill?: MicroSkillStatus;
   readonly id: string;
   readonly title: string;
   readonly updatedAt: string;

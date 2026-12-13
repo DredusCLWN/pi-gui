@@ -1022,6 +1022,99 @@
   background: var(--main);
 }
 
+/* Self-learning activity: purple, pulsing book. Hidden rows keep their space collapsed. */
+.micro-skill-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-height: 0;
+  margin: 0;
+  padding: 0 2px;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(4px);
+  color: #b794f6;
+  font-size: 12px;
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s ease,
+    max-height 0.22s ease,
+    margin 0.22s ease,
+    color 0.26s ease;
+}
+
+.micro-skill-status[data-visible="true"] {
+  max-height: 30px;
+  margin-bottom: 8px;
+  opacity: 1;
+  transform: none;
+}
+
+.micro-skill-status[data-phase="recording"] {
+  color: #c084fc;
+}
+
+.micro-skill-status__icon {
+  display: inline-flex;
+  flex: none;
+  animation: micro-skill-pulse 1.6s ease-in-out infinite;
+  filter: drop-shadow(0 0 4px rgb(167 139 250 / 55%));
+}
+
+.micro-skill-status__text {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.micro-skill-status__label {
+  font-weight: 500;
+  animation: micro-skill-swap 0.2s ease;
+}
+
+.micro-skill-status__note {
+  max-width: 60ch;
+  overflow: hidden;
+  color: color-mix(in srgb, currentcolor 62%, transparent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes micro-skill-pulse {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes micro-skill-swap {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .micro-skill-status,
+  .micro-skill-status__icon,
+  .micro-skill-status__label {
+    animation: none;
+    transition: none;
+  }
+}
+
 .composer__surface {
   position: relative;
   border-radius: var(--radius-composer);
@@ -4206,7 +4299,8 @@ mark.thread-find-active {
   }
 }
 
-/* Agent status mark: pi with 3, 1, 4 in orbit; they collapse into pi as it becomes 3.14. */
+/* Agent status mark: pi with 3, 1, 4 in orbit; they collapse into pi as it becomes 3.14.
+   overflow: clip keeps subpixel orbit overflow from extending the timeline scroll area. */
 .agent-status-icon {
   position: relative;
   display: inline-grid;
@@ -4214,6 +4308,7 @@ mark.thread-find-active {
   height: 22px;
   flex: none;
   place-items: center;
+  overflow: clip;
   color: var(--status-running);
 }
 .agent-status-icon__orbit {
@@ -4239,7 +4334,9 @@ mark.thread-find-active {
   font-variant-numeric: tabular-nums;
   color: currentColor;
   opacity: 0.78;
-  offset-path: circle(9px at center);
+  /* Radius 7px + 4px digit half-height keeps the orbit flush inside the 22px box:
+     a larger radius overflows the timeline scroll area and makes the chat breathe. */
+  offset-path: circle(7px at center);
   offset-rotate: 0deg;
   animation: agent-status-digit-orbit 3.6s linear infinite;
 }
@@ -4321,20 +4418,38 @@ mark.thread-find-active {
   }
 }
 
-/* Small MCP inventory beside the conversation controls. */
+/* MCP inventory pill in the primary sidebar footer. */
 .mcp-status {
   position: relative;
-  font-size: 11px;
+  font-size: 12px;
+  margin-bottom: 10px;
 }
-.mcp-status > summary {
+.mcp-status__pill {
   cursor: pointer;
   list-style: none;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted-strong);
 }
-.mcp-status > summary::-webkit-details-marker {
+.mcp-status__pill::-webkit-details-marker {
   display: none;
+}
+.mcp-status__pill:hover {
+  border-color: var(--muted);
+}
+.mcp-status__pill svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+.mcp-status__label {
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .mcp-status__count {
   color: var(--muted);
@@ -4343,9 +4458,9 @@ mark.thread-find-active {
 .mcp-status__panel {
   position: absolute;
   z-index: 40;
-  bottom: calc(100% + 10px);
+  bottom: calc(100% + 8px);
   left: 0;
-  width: min(320px, 70vw);
+  width: min(320px, calc(var(--sidebar-width, 320px) - 24px));
   max-height: 300px;
   overflow: auto;
   padding: 12px;
@@ -4353,6 +4468,17 @@ mark.thread-find-active {
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 8px 24px #0004;
+}
+.mcp-status__panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mcp-status__active {
+  color: var(--status-running);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .mcp-status__panel ul {
   list-style: none;
@@ -4374,6 +4500,12 @@ mark.thread-find-active {
   flex: 1;
   overflow-wrap: anywhere;
 }
+.mcp-status__transport,
+.mcp-status__state {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
 .mcp-status__dot {
   width: 6px;
   height: 6px;
@@ -4383,4 +4515,18 @@ mark.thread-find-active {
 }
 .mcp-status__dot--enabled {
   background: var(--status-running);
+}
+.mcp-status__open-settings {
+  width: 100%;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted-strong);
+  font-size: 12px;
+  cursor: pointer;
+}
+.mcp-status__open-settings:hover {
+  border-color: var(--muted);
 }

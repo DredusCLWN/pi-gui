@@ -173,6 +173,7 @@ export function extractLessonFacts(branch: readonly unknown[]): LessonFact[] {
 export function lessonFactsExtension(
   root: string,
   isEnabled: () => boolean = () => true,
+  onSaved?: (sessionId: string, note: string) => void,
 ): ExtensionFactory {
   return (pi) => {
     const store = new ProjectNoteStore(root);
@@ -186,6 +187,7 @@ export function lessonFactsExtension(
         const facts = extractLessonFacts(branch).slice(0, MAX_LESSONS_PER_RUN);
         if (!facts.length) return;
         const existing = await store.read();
+        let savedAny = false;
         for (const fact of facts) {
           const saved = existing.find((note) => note.id === fact.id);
           if (saved?.text === fact.text) continue;
@@ -202,7 +204,9 @@ export function lessonFactsExtension(
             },
           };
           await store.put(note);
+          savedAny = true;
         }
+        if (savedAny) onSaved?.(ctx.sessionManager.getSessionId(), facts[0]?.text ?? "lesson");
       } catch {
         // Learning must never break a run; a skipped lesson is re-derived from the next branch.
       }

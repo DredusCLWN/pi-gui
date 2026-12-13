@@ -11,7 +11,10 @@ import {
 import { messageText } from "./session-supervisor-utils.js";
 import { toolMayChangeSource } from "./tool-result-freshness.js";
 
-export function projectNotesExtension(root: string): ExtensionFactory {
+export function projectNotesExtension(
+  root: string,
+  onApplied?: (sessionId: string, count: number, note: string) => void,
+): ExtensionFactory {
   return (pi) => {
     const setReference = installTurnReference(pi);
     const store = new ProjectNoteStore(root);
@@ -35,7 +38,10 @@ export function projectNotesExtension(root: string): ExtensionFactory {
       const reference = selected.length
         ? `\nProject references matching current source metadata (not proof of truth; recheck before use):\n${selected.map(renderProjectNote).join("\n")}`
         : "";
-      if (reference) setReference(reference);
+      if (reference) {
+        setReference(reference);
+        onApplied?.(ctx.sessionManager.getSessionId(), selected.length, selected[0]?.text ?? "");
+      }
     });
     pi.registerTool({
       name: "project_notes",
