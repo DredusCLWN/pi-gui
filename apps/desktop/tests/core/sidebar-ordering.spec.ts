@@ -260,3 +260,28 @@ async function dragPinnedThreadAfter(
   await expect(window.locator(".session-row--overlay")).toBeVisible();
   await window.mouse.up();
 }
+
+test("project-grouped chat rows do not repeat the project name", async () => {
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("project-row-context");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await chooseThreadGrouping(window, "projects");
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Row without context", {
+      workspaceName: basename(workspacePath),
+    });
+    const row = window.locator(".session-row").first();
+    await expect(row).toBeVisible();
+    await expect(row.locator(".session-row__context")).toHaveCount(0);
+    const box = await row.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeLessThanOrEqual(34);
+  } finally {
+    await harness.close();
+  }
+});

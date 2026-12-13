@@ -182,7 +182,6 @@ export function ProjectGroupsSection({
                   thread.workspaceId === selectedWorkspace?.id &&
                   thread.session.id === selectedSession?.id
                 }
-                showContext
                 thread={thread}
                 threadMenu={threadMenu}
                 onAction={() =>

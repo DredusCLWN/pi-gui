@@ -863,9 +863,9 @@
 }
 
 .session-row {
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-md);
-  min-height: 32px;
+  min-height: 30px;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px;
   position: relative;
