@@ -511,7 +511,19 @@ await test("local overflow creates a bounded summary without asking the model", 
   assert.match(compactSmall, /result-7/);
   assert.match(compactSmall, /Read files: src\/main\.rs/);
   assert.equal(handler({ ...event, reason: "manual" }, { model }), undefined);
-  assert.equal(handler(event, { model: { ...model, baseUrl: "https://example.com" } }), undefined);
+  // Capability, not hostname: a small cloud window still gets the bounded summary, a large one
+  // keeps Pi's own compaction.
+  assert.equal(
+    handler(event, {
+      model: { ...model, baseUrl: "https://example.com", contextWindow: 200_000 },
+    }),
+    undefined,
+  );
+  assert.ok(
+    handler(event, {
+      model: { ...model, baseUrl: "https://example.com", contextWindow: 12_288 },
+    })?.compaction.summary,
+  );
 });
 
 await test("Cargo projection retains diagnostics and paths from the middle of long output", () => {
@@ -1044,4 +1056,11 @@ await test("local write description is compact and preserves its schema", async 
   assert.ok(write.function.description.length < description.length - 30);
   assert.match(write.function.description, /overwrite.*parent/i);
   assert.equal(write.function.parameters, parameters);
+});
+
+await test("transcript budget follows the model window, not its hostname", async () => {
+  const { usesTranscriptBudget } = await import("../dist/local-context-budget.js");
+  assert.equal(usesTranscriptBudget({ api: "openai-completions", contextWindow: 32_768 }), true);
+  assert.equal(usesTranscriptBudget({ api: "openai-completions", contextWindow: 200_000 }), false);
+  assert.equal(usesTranscriptBudget({ api: "anthropic-messages", contextWindow: 32_768 }), false);
 });

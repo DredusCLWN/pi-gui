@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isSmallContextWindow } from "./context-policy.js";
-import { isLocalCompletions } from "./local-context-budget.js";
 import { transcriptOutputTool } from "./transcript-output.js";
 
 type SearchTool = Pick<
@@ -81,7 +80,7 @@ interface ExactLookup {
 export function installToolSearchPreload(pi: ExtensionAPI): void {
   const exactLookups = new Map<string, ExactLookup>();
   pi.on("tool_call", (event, ctx) => {
-    if (event.toolName !== "tool_search" || !ctx.model || !isLocalCompletions(ctx.model)) return;
+    if (event.toolName !== "tool_search" || !ctx.model) return;
     const input = event.input as { query?: unknown; limit?: unknown };
     if (typeof input.query !== "string") return;
     const query = input.query.trim();
@@ -151,7 +150,7 @@ export function installToolSearchPreload(pi: ExtensionAPI): void {
     checked = false;
   });
   pi.on("before_agent_start", async (_event, ctx) => {
-    if (checked || !ctx.model || !isLocalCompletions(ctx.model)) return;
+    if (checked || !ctx.model) return;
     const active = pi.getActiveTools();
     if (!active.includes("tool_search")) return;
     checked = true;

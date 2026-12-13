@@ -19,7 +19,7 @@ await test("auto Code Mode recognizes multi-file operations and leaves single-fi
   assert.equal(needsCodeMode("Раздели обработку ошибок во всех файлах и прогони тесты"), true);
 });
 
-await test("auto Code Mode only changes the loadout for the applicable local turn", async () => {
+await test("auto Code Mode changes the loadout for any model on an applicable turn", async () => {
   const { installCodeModeRouting } = await import("../dist/code-mode-routing.js");
   const cwd = await mkdtemp(join(tmpdir(), "pi-code-mode-routing-"));
   const directory = join(cwd, ".pi");
@@ -48,6 +48,8 @@ await test("auto Code Mode only changes the loadout for the applicable local tur
     ...context,
     model: { ...context.model, baseUrl: "https://example.com/v1" },
   });
+  assert.deepEqual(active, ["read", "edit", "tool_search", "codemode"]);
+  await end({}, context);
   assert.deepEqual(active, ["read", "edit", "tool_search"]);
   await start(event, context);
   assert.deepEqual(active, ["read", "edit", "tool_search", "codemode"]);

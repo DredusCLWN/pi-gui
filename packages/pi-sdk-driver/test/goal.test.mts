@@ -15,7 +15,12 @@ interface Result {
   continue?: boolean;
   isError?: boolean;
 }
-type Context = { sessionManager: { getBranch(): Entry[] }; abort(): void; ui: { notify(): void } };
+type Context = {
+  sessionManager: { getBranch(): Entry[] };
+  abort(): void;
+  ui: { notify(): void };
+  model?: unknown;
+};
 type Handler = (event: unknown, ctx: Context) => Result | void | Promise<Result | void>;
 type Command = { handler(args: string, ctx: Context): Promise<void> };
 type Tool = {
@@ -27,11 +32,13 @@ type Tool = {
     ctx: Context,
   ): Promise<Result>;
 };
-async function setup(branch: Entry[] = []) {
+const localModel = { baseUrl: "http://127.0.0.1:1234/v1" };
+async function setup(branch: Entry[] = [], model: unknown = localModel) {
   const hooks = new Map<string, Handler>();
   const commands = new Map<string, Command>();
   const tools = new Map<string, Tool>();
   const prompts: string[] = [];
+  const notices: string[] = [];
   let activeTools: string[] = ["read", "tool_search"];
   await goalExtension({
     on: (name: string, handler: Handler) => hooks.set(name, handler),
@@ -45,19 +52,32 @@ async function setup(branch: Entry[] = []) {
       branch.push({ type: "custom", customType, data }),
     sendUserMessage: (text: string) => prompts.push(text),
   } as unknown as Parameters<ExtensionFactory>[0]);
-  const ctx = { sessionManager: { getBranch: () => branch }, abort() {}, ui: { notify() {} } };
+  const ctx = {
+    sessionManager: { getBranch: () => branch },
+    abort() {},
+    ui: {
+      notify(message: string) {
+        notices.push(message);
+      },
+    },
+    model,
+  };
   return {
     hooks,
     commands,
     tools,
     prompts,
+    notices,
     ctx,
     branch,
     state: () =>
       branch.filter((entry) => entry.customType === "pi-gui.goal.v1").at(-1)?.data as
-        { status?: string } | undefined,
+        { status?: string; reason?: string } | undefined,
   };
 }
+/** One finished turn; returns whether the goal continued it. */
+const settle = (h: Awaited<ReturnType<typeof setup>>) =>
+  h.hooks.get("agent_before_settle")!({ outcome: "completed" }, h.ctx) as Promise<Result | void>;
 
 await test("goal is a native command and a model control tool", async () => {
   const h = await setup();
@@ -132,6 +152,86 @@ await test("three continuations without tool progress become a visible blocker",
     await h.hooks.get("agent_before_settle")!({ outcome: "completed" }, h.ctx);
   }
   assert.equal(h.state()?.status, "blocked");
+});
+
+await test("only a change or a check counts as progress, not a read or a listing", async () => {
+  // A turn that re-reads a file and repeats its final report is the loop the budget exists for.
+  const read = { toolName: "read", isError: false, input: { path: "src/app.ts" } };
+  const list = { toolName: "bash", isError: false, input: { command: "Get-ChildItem src" } };
+  for (const idle of [read, list]) {
+    const h = await setup();
+    await h.commands.get("goal")!.handler("Fix it", h.ctx);
+    for (let i = 0; i < 3; i++) {
+      await h.hooks.get("tool_result")!(idle, h.ctx);
+      await settle(h);
+    }
+    assert.equal(h.state()?.status, "blocked", idle.toolName);
+  }
+  const edit = { toolName: "edit", isError: false, input: { path: "src/app.ts" } };
+  const check = { toolName: "bash", isError: false, input: { command: "npm test" } };
+  const shellChange = {
+    toolName: "bash",
+    isError: false,
+    input: { command: "node scripts/format.mjs" },
+    details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+  };
+  for (const progress of [edit, check, shellChange]) {
+    const h = await setup();
+    await h.commands.get("goal")!.handler("Fix it", h.ctx);
+    for (let i = 0; i < 5; i++) {
+      await h.hooks.get("tool_result")!(read, h.ctx);
+      await h.hooks.get("tool_result")!(progress, h.ctx);
+      assert.equal((await settle(h))?.continue, true, JSON.stringify(progress));
+    }
+    assert.equal(h.state()?.status, "active", JSON.stringify(progress));
+  }
+  // A failed check proves nothing.
+  const h = await setup();
+  await h.commands.get("goal")!.handler("Fix it", h.ctx);
+  for (let i = 0; i < 3; i++) {
+    await h.hooks.get("tool_result")!({ ...check, isError: true }, h.ctx);
+    await settle(h);
+  }
+  assert.equal(h.state()?.status, "blocked");
+});
+
+await test("ten continuations are the ceiling of one goal until the user resumes it", async () => {
+  const h = await setup();
+  await h.commands.get("goal")!.handler("Fix it", h.ctx);
+  const edit = { toolName: "edit", isError: false, input: { path: "src/app.ts" } };
+  for (let i = 0; i < 10; i++) {
+    await h.hooks.get("tool_result")!(edit, h.ctx);
+    assert.equal((await settle(h))?.continue, true, `continuation ${i + 1}`);
+  }
+  await h.hooks.get("tool_result")!(edit, h.ctx);
+  assert.equal(await settle(h), undefined, "the eleventh is refused");
+  assert.equal(h.state()?.status, "blocked");
+  assert.match(h.state()?.reason ?? "", /limit/i);
+  // Resume is the user's fresh authorization.
+  await h.commands.get("goal")!.handler("resume", h.ctx);
+  assert.equal(h.state()?.status, "active");
+  assert.equal((await settle(h))?.continue, true);
+  // So is a new request in the same session.
+  await h.hooks.get("before_agent_start")!(
+    { messageType: "user", prompt: "continue", systemPromptOptions: { appendSystemPrompt: "" } },
+    h.ctx,
+  );
+  for (let i = 10; i < 20; i++) {
+    await h.hooks.get("tool_result")!(edit, h.ctx);
+    await settle(h);
+  }
+  assert.equal(h.state()?.status, "active", "the user's message starts the count again");
+  await h.hooks.get("tool_result")!(edit, h.ctx);
+  assert.equal(await settle(h), undefined, "and the fresh count has the same ceiling");
+});
+
+await test("a cloud model gets an automatic continuation with the same budget", async () => {
+  const h = await setup([], { baseUrl: "https://api.example.com/v1" });
+  await h.commands.get("goal")!.handler("Fix it", h.ctx);
+  assert.equal(h.state()?.status, "active", "the goal itself is kept");
+  assert.equal(h.prompts.length, 1, "the first run is the user's own request");
+  assert.deepEqual(h.notices, []);
+  assert.equal((await settle(h))?.continue, true);
 });
 
 await test("read-only goal completion requires criteria from this goal, not an earlier task", async () => {

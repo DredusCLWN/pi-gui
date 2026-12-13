@@ -34,7 +34,7 @@
 
 ## Режим no-egress
 
-`PI_GUI_NO_EGRESS=1`:
+`PI_GUI_NO_EGRESS=1` или тумблер Settings → Adaptation «Без egress»:
 
 - провайдеры и модели не фильтруются, облако доступно;
 - `assertLocalModel` не блокирует облако;

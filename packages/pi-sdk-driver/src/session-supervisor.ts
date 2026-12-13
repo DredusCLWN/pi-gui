@@ -266,6 +266,8 @@ export interface PiSdkDriverOptions {
    * so the Settings toggle applies without restarting sessions. Defaults to enabled.
    */
   readonly isLessonFactsEnabled?: () => boolean;
+  /** App-level no-egress setting, combined with PI_GUI_NO_EGRESS. */
+  readonly isNoEgressEnabled?: () => boolean;
   readonly onTurnCaptureBoundary?: import("@pi-gui/session-driver").TurnCaptureObserver;
   readonly turnCaptureTimeoutMs?: number;
   /** Idle sessions kept resident; older ones are reopened from disk. Default 12. */
@@ -436,6 +438,7 @@ export class SessionSupervisor {
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly modelBehaviorInstructions: PiSdkDriverOptions["getModelBehaviorInstructions"];
   private readonly isLessonFactsEnabled: () => boolean;
+  private readonly isNoEgressEnabled: () => boolean;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
   private readonly turnCaptureTimeoutMs: number | undefined;
@@ -456,6 +459,7 @@ export class SessionSupervisor {
 
   constructor(options: PiSdkDriverOptions = {}) {
     this.isLessonFactsEnabled = options.isLessonFactsEnabled ?? (() => true);
+    this.isNoEgressEnabled = options.isNoEgressEnabled ?? (() => false);
     this.lifecycleAudit = options.lifecycleAuditPath
       ? createLifecycleAudit(options.lifecycleAuditPath)
       : undefined;
@@ -615,7 +619,7 @@ export class SessionSupervisor {
           {
             name: "pi-gui-task-recovery",
             hidden: true,
-            factory: taskRecoveryExtension(workspace.path),
+            factory: taskRecoveryExtension(workspace.path, () => this.isNoEgressEnabled()),
           },
           {
             name: "pi-gui-project-verification",
@@ -630,8 +634,11 @@ export class SessionSupervisor {
           {
             name: "pi-gui-project-notes",
             hidden: true,
-            factory: projectNotesExtension(workspace.path, (sessionId, count, note) =>
-              this.reportMicroSkill(workspace, sessionId, "applying", count > 0 ? note : ""),
+            factory: projectNotesExtension(
+              workspace.path,
+              (sessionId, count, note) =>
+                this.reportMicroSkill(workspace, sessionId, "applying", count > 0 ? note : ""),
+              () => this.isNoEgressEnabled(),
             ),
           },
           {

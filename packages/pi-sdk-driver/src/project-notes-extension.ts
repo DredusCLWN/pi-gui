@@ -14,13 +14,14 @@ import { toolMayChangeSource } from "./tool-result-freshness.js";
 export function projectNotesExtension(
   root: string,
   onApplied?: (sessionId: string, count: number, note: string) => void,
+  isEgressBlocked?: () => boolean,
 ): ExtensionFactory {
   return (pi) => {
     const setReference = installTurnReference(pi);
     const store = new ProjectNoteStore(root);
     pi.on("before_agent_start", async (event, ctx) => {
       if (!ctx.model) return;
-      if (isNoEgress() && !isLoopbackModel(ctx.model)) return;
+      if ((isNoEgress() || isEgressBlocked?.()) && !isLoopbackModel(ctx.model)) return;
       let notes: ProjectNote[];
       try {
         notes = await store.readCurrent();

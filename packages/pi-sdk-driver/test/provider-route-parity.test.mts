@@ -145,5 +145,9 @@ await test("local and cloud-compatible routes preserve streaming, saved argument
     controller.abort();
     assert.equal((await cancelled.result()).stopReason, "aborted");
   }
-  assert.ok(sizes[0]! < sizes[1]!, "only the local route applies historical asset projection");
+  // The projection follows the window, not the hostname: equal windows get the same body.
+  assert.ok(
+    Math.abs(sizes[0]! - sizes[1]!) <= sizes[0]! * 0.01,
+    "equal context windows get the same historical asset projection",
+  );
 });

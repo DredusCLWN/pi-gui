@@ -9,6 +9,7 @@ import { redactGitHubTokens } from "./credential-context.js";
 import { DeadEndTracker, searchIntents, searchLiterals } from "./local-dead-end.js";
 import { compactHistoricalAssets } from "./context-assets.js";
 import { lastUserIndex, stableProjectionEnabled } from "./projection-flags.js";
+import { isLoopbackModel } from "./local-only.js";
 import type {
   AgentSessionRuntime,
   ExtensionFactory,
@@ -695,6 +696,22 @@ export function isLocalCompletions(model: { api: unknown; baseUrl: string }): bo
   }
 }
 
+/** Transcript/tool-schema projection is a capability decision, not a host decision. */
+const TRANSCRIPT_BUDGET_MAX_WINDOW = 65_536;
+
+export function usesTranscriptBudget(model: {
+  api: unknown;
+  baseUrl?: string;
+  contextWindow?: number;
+}): boolean {
+  if (model.api !== "openai-completions") return false;
+  // Local models keep their measured projection at every window; cloud models get it only when
+  // their window is small enough that the bounded projection is still a net win.
+  if (model.baseUrl && isLoopbackModel({ baseUrl: model.baseUrl })) return true;
+  const window = typeof model.contextWindow === "number" ? model.contextWindow : 0;
+  return window <= 0 || window <= TRANSCRIPT_BUDGET_MAX_WINDOW;
+}
+
 /**
  * Local mini models lose speed and quality well before the server's maximum window: measured
  * turns take ~7 s below 20k tokens and 2-3 min past 110k. The threshold stays pi's own
@@ -709,7 +726,7 @@ export function configureLocalCompaction(
   >,
 ): void {
   const window = model.contextWindow;
-  if (!isLocalCompletions(model) || window <= 0) return;
+  if (!usesTranscriptBudget(model) || window <= 0) return;
   const key = `${model.provider}/${model.id}`;
   const global = settings.getGlobalSettings().compaction;
   const project = settings.getProjectSettings().compaction;
@@ -757,7 +774,7 @@ export function withLocalContextBudget(
   diagnostic?: (event: Record<string, unknown>) => void,
 ): StreamFunction {
   return (model, context, options) => {
-    if (!isLocalCompletions(model)) return stream(model, context, options);
+    if (!usesTranscriptBudget(model)) return stream(model, context, options);
     if (settings) configureLocalCompaction(settings, model);
     const compat = model.compat;
     const summary = isSummarizing();
@@ -867,7 +884,7 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
   let checkpointId: string | undefined;
   let protectedSummary: string | undefined;
   pi.on("context", (event, ctx) => {
-    if (!ctx.model || !isLocalCompletions(ctx.model)) return;
+    if (!ctx.model || !usesTranscriptBudget(ctx.model)) return;
     const summary = event.messages.find((message) => message.role === "compactionSummary");
     if (!summary || summary.role !== "compactionSummary") return;
     const branch = ctx.sessionManager.getBranch();
@@ -887,7 +904,7 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
     };
   });
   pi.on("session_compact_failed", (event, ctx) => {
-    if (!ctx.model || !isLocalCompletions(ctx.model)) return;
+    if (!ctx.model || !usesTranscriptBudget(ctx.model)) return;
     if (
       event.reason === "threshold" &&
       !event.aborted &&
@@ -898,7 +915,7 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
     }
   });
   pi.on("session_before_compact", (event, ctx) => {
-    if (!ctx.model || !isLocalCompletions(ctx.model)) return;
+    if (!ctx.model || !usesTranscriptBudget(ctx.model)) return;
     const modelKey = `${ctx.model.provider}/${ctx.model.id}`;
     const retryThreshold = event.reason === "threshold" && failedThresholdModel === modelKey;
     const smallThreshold =

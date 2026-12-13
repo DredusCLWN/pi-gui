@@ -7,14 +7,22 @@ import { projectNotesExtension } from "../dist/project-notes-extension.js";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
-async function referenceFor(root: string, baseUrl: string): Promise<string | undefined> {
+async function referenceFor(
+  root: string,
+  baseUrl: string,
+  isEgressBlocked?: () => boolean,
+): Promise<string | undefined> {
   const handlers = new Map<string, Handler[]>();
   const on = (name: string, handler: Handler) => {
     const list = handlers.get(name) ?? [];
     list.push(handler);
     handlers.set(name, list);
   };
-  await projectNotesExtension(root)({
+  await projectNotesExtension(
+    root,
+    undefined,
+    isEgressBlocked,
+  )({
     on,
     registerTool() {},
     getFlag: () => undefined,
@@ -76,6 +84,19 @@ await test("no-egress blocks project notes for cloud but not for loopback", asyn
     assert.match((await referenceFor(root, "http://127.0.0.1:47831/v1")) ?? "", /needle probe/);
   } finally {
     delete process.env.PI_GUI_NO_EGRESS;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test("an app-level no-egress switch blocks cloud injection", async () => {
+  const root = workspaceWithNote();
+  try {
+    assert.equal(await referenceFor(root, "https://provider.example/v1", () => true), undefined);
+    assert.match(
+      (await referenceFor(root, "http://127.0.0.1:47831/v1", () => true)) ?? "",
+      /needle probe/,
+    );
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

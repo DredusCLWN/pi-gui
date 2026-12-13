@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { isLocalCompletions } from "./local-context-budget.js";
 
 const sourcePath =
   /[\p{L}\p{N}_./\\-]+\.(?:[cm]?jsx?|tsx?|rs|py|cs|java|kt|go|cpp|hpp|c|h|rb|php|swift|sql|css|scss|html|vue|svelte)(?![\p{L}\p{N}_])/giu;
@@ -40,7 +39,7 @@ async function readRoutingMode(root: string): Promise<"auto" | "on" | "manual"> 
 export function installCodeModeRouting(pi: ExtensionAPI): void {
   let activatedForTurn = false;
   pi.on("before_agent_start", async (event, ctx) => {
-    if (event.messageType !== "user" || !ctx.model || !isLocalCompletions(ctx.model)) return;
+    if (event.messageType !== "user" || !ctx.model) return;
     const mode = await readRoutingMode(ctx.cwd);
     if (mode === "manual" || (mode === "auto" && !needsCodeMode(event.prompt))) return;
     const active = pi.getActiveTools();

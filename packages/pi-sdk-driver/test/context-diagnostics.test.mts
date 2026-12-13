@@ -61,7 +61,15 @@ await test("local projection reports content-free byte counts and diagnostic fai
     () => false,
     (event) => events.push(event),
   )(cloud, context, {});
-  assert.equal(events.length, 1);
+  // The cloud fixture has an 8k window, so the capability projection still applies.
+  assert.equal(events.length, 2);
+  await withLocalContextBudget(
+    fakeStream,
+    undefined,
+    () => false,
+    (event) => events.push(event),
+  )({ ...cloud, contextWindow: 200_000 }, context, {});
+  assert.equal(events.length, 2);
 });
 
 await test("compaction audit correlates local retry outcomes and clears state across sessions", async () => {

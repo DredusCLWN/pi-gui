@@ -38,14 +38,18 @@ const model = {
   contextWindow: 32768,
   maxTokens: 4096,
 };
-async function project(messages: unknown[], local = true): Promise<unknown[]> {
+async function project(
+  messages: unknown[],
+  local = true,
+  contextWindow = model.contextWindow,
+): Promise<unknown[]> {
   let received: unknown[] = [];
   const stream = ((_model: unknown, context: { messages: unknown[] }) => {
     received = context.messages;
     return {};
   }) as never;
   await withLocalContextBudget(stream)(
-    { ...model, baseUrl: local ? model.baseUrl : "https://example.com" } as never,
+    { ...model, contextWindow, baseUrl: local ? model.baseUrl : "https://example.com" } as never,
     { messages } as never,
     {},
   );
@@ -77,7 +81,11 @@ await test("only old successful write/edit strings shrink; pending, failed, late
   assert.match(JSON.stringify(projected[3]), /old-write/);
   for (const index of [5, 7, 9, 11, 13]) assert.deepEqual(projected[index], messages[index]);
   assert.deepEqual(messages, original);
-  assert.deepEqual(await project(messages, false), messages);
+  // A small cloud window now gets the same bounded projection; a large one keeps the history.
+  assert.ok(
+    JSON.stringify(await project(messages, false)).length < JSON.stringify(messages).length,
+  );
+  assert.deepEqual(await project(messages, false, 200_000), messages);
   assert.deepEqual(await project(messages.slice(1)), messages.slice(1));
   assert.deepEqual(await project(projected), projected);
 });

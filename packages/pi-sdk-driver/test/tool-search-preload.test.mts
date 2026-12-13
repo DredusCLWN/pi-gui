@@ -12,7 +12,7 @@ await test("small local windows load one implicit generic search result; explici
   for (const [contextWindow, baseUrl, expected] of [
     [12288, "http://127.0.0.1:1235/v1", 1],
     [32768, "http://127.0.0.1:1235/v1", undefined],
-    [12288, "https://cloud.example.invalid/v1", undefined],
+    [12288, "https://cloud.example.invalid/v1", 1],
   ] as const) {
     const event = {
       toolName: "tool_search",

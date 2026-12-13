@@ -99,7 +99,10 @@ export async function buildTaskRecovery(root: string, branch: readonly unknown[]
   return basic.length + startup.length <= 1200 ? basic + startup : basic.slice(0, 1200);
 }
 
-export function taskRecoveryExtension(root: string): ExtensionFactory {
+export function taskRecoveryExtension(
+  root: string,
+  isEgressBlocked?: () => boolean,
+): ExtensionFactory {
   return (pi) => {
     const setReference = installTurnReference(pi);
     let first = true;
@@ -108,7 +111,7 @@ export function taskRecoveryExtension(root: string): ExtensionFactory {
     });
     pi.on("before_agent_start", async (event, ctx) => {
       if (!ctx.model) return;
-      if (isNoEgress() && !isLoopbackModel(ctx.model)) return;
+      if ((isNoEgress() || isEgressBlocked?.()) && !isLoopbackModel(ctx.model)) return;
       const branch = ctx.sessionManager.getBranch();
       const hasWork = branch.some(
         (entry) => entry.type === "message" && entry.message.role === "toolResult",

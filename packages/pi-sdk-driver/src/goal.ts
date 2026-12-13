@@ -2,8 +2,14 @@ import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-codi
 import { updateTaskReadiness } from "./task-readiness.js";
 import { randomUUID } from "node:crypto";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
+import { isVerificationCommand } from "./verification-ledger.js";
 
 const ENTRY = "pi-gui.goal.v1";
+/** Consecutive finished turns without a change or a check: a re-read file and the same
+ * report again are not progress. */
+const NO_PROGRESS_LIMIT = 3;
+/** Finished turns one goal may be continued on its own; /goal resume starts a fresh count. */
+const MAX_CONTINUATIONS = 10;
 interface Goal {
   id: string;
   version: 1;
@@ -37,9 +43,27 @@ function currentGoal(ctx: ExtensionContext): Goal | undefined {
   return undefined;
 }
 
+/** Work that can move a goal forward: a change to the workspace, or a check of it. */
+function isProgress(event: {
+  toolName: string;
+  isError: boolean;
+  input?: unknown;
+  details?: unknown;
+}): boolean {
+  if (event.isError) return false;
+  if (["edit", "write", "apply_patch", "project_verify"].includes(event.toolName)) return true;
+  if (event.toolName === "bash" || event.toolName === "powershell") {
+    const command = (event.input as { command?: unknown } | undefined)?.command;
+    const checked = typeof command === "string" && isVerificationCommand(command);
+    return checked || toolConfirmedSourceChange(event.details);
+  }
+  return toolConfirmedSourceChange(event.details);
+}
+
 /** Goal state lives in native Pi entries; only an explicit goal enables continuations. */
 export const goalExtension: ExtensionFactory = (pi) => {
   let noProgress = 0;
+  let continuations = 0;
   let addedChecklist = false;
   const configureTools = (active: boolean) => {
     const tools = pi.getActiveTools();
@@ -102,6 +126,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
       }
       const objective = input === "resume" ? prior!.objective : input;
       noProgress = 0;
+      continuations = 0;
       save({
         version: 1,
         id: input === "resume" ? prior!.id : randomUUID(),
@@ -213,7 +238,10 @@ export const goalExtension: ExtensionFactory = (pi) => {
       });
   });
   pi.on("before_agent_start", (event, ctx) => {
-    if (event.messageType !== "custom") noProgress = 0;
+    if (event.messageType !== "custom") {
+      noProgress = 0;
+      continuations = 0;
+    }
     let goal = currentGoal(ctx);
     if (event.messageType !== "custom" && goal?.status === "blocked" && goal.waitingForAnswer) {
       goal = { ...goal, status: "active", waitingForAnswer: false };
@@ -236,11 +264,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
         });
       return;
     }
-    if (
-      !event.isError &&
-      !["goal_status", "task_checklist", "tool_search"].includes(event.toolName)
-    )
-      noProgress = 0;
+    if (isProgress(event)) noProgress = 0;
   });
   pi.on("agent_before_settle", (event, ctx) => {
     const goal = currentGoal(ctx);
@@ -249,16 +273,25 @@ export const goalExtension: ExtensionFactory = (pi) => {
       save({ ...goal, status: "paused", reason: "Run stopped or failed; use /goal resume" });
       return;
     }
+    if (!ctx.model) return;
     noProgress++;
-    if (noProgress >= 3) {
+    if (noProgress >= NO_PROGRESS_LIMIT) {
       save({
         ...goal,
         status: "blocked",
-        reason:
-          "No verifiable tool progress after three continuations. Review the blocker before resuming.",
+        reason: "No change or check after three continuations. Review the blocker before resuming.",
       });
       return;
     }
+    if (continuations >= MAX_CONTINUATIONS) {
+      save({
+        ...goal,
+        status: "blocked",
+        reason: `Continuation limit (${MAX_CONTINUATIONS}) reached with the goal unfinished. Review the result; /goal resume continues with a fresh limit.`,
+      });
+      return;
+    }
+    continuations++;
     return {
       continue: true,
       entries: [

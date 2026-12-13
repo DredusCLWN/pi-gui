@@ -8,7 +8,6 @@ import {
 import { transcriptOutputTool } from "./transcript-output.js";
 import { agentSelfCheckTool } from "./agent-self-check.js";
 import { buildStateTool } from "./build-state.js";
-import { isLocalCompletions } from "./local-context-budget.js";
 import { installToolSearchPreload } from "./tool-search-preload.js";
 import { installCodeModeRouting } from "./code-mode-routing.js";
 
@@ -91,20 +90,19 @@ const PI_ADDONS = [
               defaultActive: true,
               execute(callId, params, signal, onUpdate, ctx) {
                 const active = pi.getActiveTools();
-                const localParams =
-                  ctx.model && isLocalCompletions(ctx.model)
-                    ? prioritizeTranscriptOutputSearch(
-                        params,
-                        pi
-                          .getAllTools()
-                          .filter(
-                            (tool) =>
-                              (tool.exposure === "deferred" || tool.exposure === "codemode") &&
-                              !active.includes(tool.name),
-                          )
-                          .map((tool) => tool.name),
-                      )
-                    : params;
+                const localParams = ctx.model
+                  ? prioritizeTranscriptOutputSearch(
+                      params,
+                      pi
+                        .getAllTools()
+                        .filter(
+                          (tool) =>
+                            (tool.exposure === "deferred" || tool.exposure === "codemode") &&
+                            !active.includes(tool.name),
+                        )
+                        .map((tool) => tool.name),
+                    )
+                  : params;
                 return definition.execute(callId, localParams, signal, onUpdate, ctx);
               },
             }),

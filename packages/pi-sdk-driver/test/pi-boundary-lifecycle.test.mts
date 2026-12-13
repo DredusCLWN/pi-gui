@@ -63,6 +63,7 @@ async function fixture(
   streamFunction: StreamFunction,
   extension?: ExtensionFactory,
   wrapCatalog?: (catalog: JsonCatalogStore) => SessionFileCatalogStorage,
+  providerBaseUrl = "http://127.0.0.1:9/never-contact",
 ) {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-boundary-lifecycle-"));
   const agentDir = join(root, "agent");
@@ -96,7 +97,7 @@ async function fixture(
     JSON.stringify({
       providers: {
         "boundary-test": {
-          baseUrl: "http://127.0.0.1:9/never-contact",
+          baseUrl: providerBaseUrl,
           apiKey: "LOCAL_TEST_CANARY",
           api: "openai-completions",
           models: [{ id: "scripted", input: ["text"], contextWindow: 128000, maxTokens: 4096 }],
@@ -734,5 +735,60 @@ await test(
     assert.equal(canContinueAtSettle, false);
     assert.equal(requests, 2, "the settle message still earns one more request");
     assert.match(contexts[1]!, /Review note/);
+  },
+);
+
+/** The status of the newest goal entry on the session branch. */
+function goalStatus(h: Awaited<ReturnType<typeof fixture>>) {
+  const goals = h.runtime.session.sessionManager
+    .getBranch()
+    .filter((entry) => entry.type === "custom" && entry.customType === "pi-gui.goal.v1");
+  return String((goals.at(-1)?.data as { status?: string } | undefined)?.status);
+}
+
+/** A /goal whose model only ever answers "Done.": nothing in the run counts as progress. */
+async function finishedGoal(t: TestContext, providerBaseUrl?: string) {
+  let requests = 0;
+  const contexts: string[] = [];
+  const h = await fixture(
+    t,
+    (model, context) => {
+      requests += 1;
+      contexts.push(JSON.stringify(context.messages));
+      return response(model, "Done.");
+    },
+    undefined,
+    undefined,
+    providerBaseUrl,
+  );
+  await h.driver.sendUserMessage(h.ref, { text: "/goal Verify the marker." });
+  await h.until(() => h.completions().length > 0);
+  return {
+    requests,
+    continued: contexts.some((context) => context.includes("Goal remains active:")),
+    status: goalStatus(h),
+  };
+}
+
+await test(
+  "a goal continues a finished run on a local model until the progress budget blocks it",
+  { timeout: 20000 },
+  async (t) => {
+    // Three finished turns without a change or a check: two continuations, then the blocker.
+    const goal = await finishedGoal(t);
+    assert.equal(goal.requests, 3);
+    assert.equal(goal.continued, true);
+    assert.equal(goal.status, "blocked");
+  },
+);
+
+await test(
+  "a goal continues a finished run on a cloud model with the same budget",
+  { timeout: 20000 },
+  async (t) => {
+    const goal = await finishedGoal(t, "https://models.example.invalid/v1");
+    assert.equal(goal.requests, 3);
+    assert.equal(goal.continued, true);
+    assert.equal(goal.status, "blocked");
   },
 );
