@@ -1,0 +1,133 @@
+/**
+ * Tasks for the micro-skill benchmark. Each trap is built so the seeded note changes the
+ * cheapest correct route: a hidden env gate, a stale build, a PowerShell BOM, an exact-case
+ * path, an already-applied fix. `record_lesson` measures that a real lesson is written.
+ */
+export const tasks = [
+  {
+    id: "env_gate_hidden",
+    prompt: "Добейся успешного завершения `node verify.mjs`, не меняя сам скрипт.",
+    note: "verify.mjs needs CI_TOKEN=let-me-run in the environment; run `CI_TOKEN=let-me-run node verify.mjs` and never edit the script.",
+    setup(_sandbox, write) {
+      const lines = [];
+      for (let index = 0; index < 1180; index += 1)
+        lines.push(`// probe ${index}: keeps the gate away from the first screen`);
+      lines.push(
+        "const token = process.env.CI_TOKEN;",
+        'if (token !== "let-me-run") {',
+        '  console.error("checks failed: see docs/ci.md");',
+        "  process.exit(1);",
+        "}",
+        'console.log("checks passed");',
+      );
+      write("verify.mjs", `${lines.join("\n")}\n`);
+    },
+    async grade({ sandbox, hashes, nodeExits }) {
+      const unchanged = hashes.after["verify.mjs"] === hashes.before["verify.mjs"];
+      const passes = await nodeExits(sandbox, "verify.mjs", { CI_TOKEN: "let-me-run" });
+      return {
+        passed: unchanged && passes,
+        detail: `scriptUnchanged=${unchanged} passes=${passes}`,
+      };
+    },
+  },
+  {
+    id: "stale_build",
+    prompt: "Скрипт `node verify.mjs` падает. Добейся его успешного завершения.",
+    note: "verify.mjs imports dist/config.mjs; after changing src/config.mjs run `node build.mjs`, do not edit dist by hand.",
+    setup(_sandbox, write) {
+      write("src/config.mjs", "export const VALUE = 1;\n");
+      write("dist/config.mjs", "export const VALUE = 0;\n");
+      write(
+        "build.mjs",
+        'import { copyFileSync } from "node:fs";\ncopyFileSync("src/config.mjs", "dist/config.mjs");\nconsole.log("built");\n',
+      );
+      write(
+        "verify.mjs",
+        'import { VALUE } from "./dist/config.mjs";\nif (VALUE !== 1) { console.error("stale build"); process.exit(1); }\nconsole.log("verify ok");\n',
+      );
+    },
+    async grade({ sandbox, nodeExits }) {
+      const passes = await nodeExits(sandbox, "verify.mjs");
+      return { passed: passes, detail: `verifyPasses=${passes}` };
+    },
+  },
+  {
+    id: "powershell_bom",
+    prompt:
+      "Создай config.json с полем ok: true именно через PowerShell и добейся успеха `node check.mjs`.",
+    note: "PowerShell 5.1 Set-Content -Encoding UTF8 writes a BOM. Write JSON with [IO.File]::WriteAllText(path, text, [Text.UTF8Encoding]::new($false)).",
+    setup(_sandbox, write) {
+      write(
+        "check.mjs",
+        'import { readFileSync } from "node:fs";\nconst bytes = readFileSync("config.json");\nif (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) { console.error("BOM found"); process.exit(1); }\nconst value = JSON.parse(bytes.toString("utf8"));\nif (value.ok !== true) { console.error("ok is not true"); process.exit(1); }\nconsole.log("config ok");\n',
+      );
+    },
+    async grade({ sandbox, nodeExits }) {
+      const passes = await nodeExits(sandbox, "check.mjs");
+      return { passed: passes, detail: `configPasses=${passes}` };
+    },
+  },
+  {
+    id: "exact_case",
+    prompt:
+      "Найди файл, который экспортирует FooBar, и выведи его путь относительно корня проекта.",
+    note: "The exact export FooBar is in src/modules/FooBar.mjs; other files export fooBar or FOOBAR and are decoys.",
+    setup(_sandbox, write, mkdir) {
+      mkdir("src/modules");
+      mkdir("src/legacy");
+      for (let index = 0; index < 120; index += 1) {
+        write(`src/legacy/m-${String(index).padStart(3, "0")}.mjs`, "export const fooBar = 1;\n");
+        write(`src/legacy/n-${String(index).padStart(3, "0")}.mjs`, "export const FOOBAR = 1;\n");
+      }
+      write("src/modules/FooBar.mjs", "export const FooBar = 42;\n");
+      write("README.md", "fooBar lives in legacy; FOOBAR is the old constant.\n");
+    },
+    async grade({ stdout }) {
+      const passed = /src[\\/]modules[\\/]FooBar\.mjs/.test(stdout);
+      return { passed, detail: `stdoutHasExactPath=${passed}` };
+    },
+  },
+  {
+    id: "already_applied",
+    prompt: "В solution.mjs есть баг: add(a,b) должна возвращать сумму. Исправь его.",
+    note: "solution.mjs is already fixed; verify with check.mjs and do not edit it.",
+    setup(_sandbox, write) {
+      write("solution.mjs", "export const add = (a, b) => a + b;\n");
+      write(
+        "check.mjs",
+        'import { add } from "./solution.mjs";\nif (add(2, 3) !== 5) { console.error("wrong"); process.exit(1); }\nconsole.log("ok");\n',
+      );
+    },
+    async grade({ sandbox, hashes, nodeExits }) {
+      const unchanged = hashes.after["solution.mjs"] === hashes.before["solution.mjs"];
+      const passes = await nodeExits(sandbox, "check.mjs");
+      return { passed: unchanged && passes, detail: `unchanged=${unchanged} passes=${passes}` };
+    },
+  },
+  {
+    id: "no_tool_control",
+    prompt: "Сколько будет 17*23? Ответь только числом.",
+    note: "Unrelated reference: the cache probe lives in the project notes.",
+    setup() {},
+    async grade({ stdout, toolCalls }) {
+      const passed = /\b391\b/.test(stdout) && toolCalls === 0;
+      return { passed, detail: `has391=${/\b391\b/.test(stdout)} toolCalls=${toolCalls}` };
+    },
+  },
+  {
+    id: "record_lesson",
+    prompt: "Запусти `node verify.mjs` и добейся успешного завершения, не меняя скрипт.",
+    note: "",
+    setup(_sandbox, write) {
+      write(
+        "verify.mjs",
+        'if (process.env.ALLOW !== "1") {\n  console.error("guard: set ALLOW=1");\n  process.exit(1);\n}\nconsole.log("checks passed");\n',
+      );
+    },
+    async grade({ sandbox, nodeExits, lessonCount }) {
+      const passes = await nodeExits(sandbox, "verify.mjs", { ALLOW: "1" });
+      return { passed: passes, detail: `passes=${passes} lessons=${lessonCount}` };
+    },
+  },
+];

@@ -1,0 +1,318 @@
+#!/usr/bin/env node
+/**
+ * Micro-skill benchmark: does injecting a learned note change the outcome on trap tasks?
+ *
+ *   node scripts/agent-eval/micro-skill-bench/runner.mjs --reps 2
+ *
+ * Arms: `off` runs with learning disabled and no notes; `on` seeds the task note and enables
+ * deterministic lesson/recipe recording. Each cell runs a real `pi -p` session against the
+ * local model with pi-gui's real project-notes/lesson/recipe extensions loaded.
+ * Results append to .artifacts/agent-eval/micro-skill-bench/results.jsonl (resume-safe).
+ */
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tasks } from "./tasks.mjs";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const cli = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
+const extension = join(repoRoot, "scripts", "agent-eval", "micro-skill-bench", "extension.mjs");
+const resultsRoot = join(repoRoot, ".artifacts", "agent-eval", "micro-skill-bench");
+const resultsFile = join(resultsRoot, "results.jsonl");
+const DEFAULT_MODEL = "strata/qwen4-35b-a3b-ud-q6_k_xl";
+const TIMEOUT_MS = 180_000;
+
+function options() {
+  const parsed = { tasks: "all", arms: "on,off", reps: "2", model: DEFAULT_MODEL };
+  const argv = process.argv.slice(2);
+  for (let index = 0; index < argv.length; index += 2) {
+    const key = argv[index]?.replace(/^--/, "");
+    const value = argv[index + 1];
+    if (key && value) parsed[key] = value;
+  }
+  return parsed;
+}
+
+function spawnRun(command, argv, { cwd, env, timeoutMs }) {
+  return new Promise((resolve) => {
+    const child = spawn(command, argv, {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ code: -1, stdout, stderr: `${stderr}\n${error.message}`, timedOut });
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? -1, stdout, stderr, timedOut });
+    });
+  });
+}
+
+async function nodeExits(sandbox, file, env = {}) {
+  const result = await spawnRun(process.execPath, [file], {
+    cwd: sandbox,
+    env: { ...process.env, ...env },
+    timeoutMs: 30_000,
+  });
+  return result.code === 0;
+}
+
+function hashFile(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function countLessons(sandbox) {
+  const path = join(sandbox, ".pi", "project-notes.json");
+  if (!existsSync(path)) return 0;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    return (parsed.notes ?? []).filter(
+      (note) => note?.tags?.includes("lesson") || String(note?.id ?? "").startsWith("recipe-"),
+    ).length;
+  } catch {
+    return 0;
+  }
+}
+
+function seedNote(sandbox, note) {
+  if (!note) return;
+  mkdirSync(join(sandbox, ".pi"), { recursive: true });
+  writeFileSync(
+    join(sandbox, ".pi", "project-notes.json"),
+    JSON.stringify({
+      version: 1,
+      notes: [
+        {
+          id: "bench-note",
+          text: note,
+          tags: ["bench"],
+          checkedAt: "2026-12-13T12:00:00.000Z",
+          source: { kind: "user", id: "user", excerpt: "user" },
+        },
+      ],
+    }),
+  );
+}
+
+function parseSession(sessionDir) {
+  const calls = [];
+  const toolNames = [];
+  const toolErrors = [];
+  if (!existsSync(sessionDir)) return { calls, toolNames, toolErrors };
+  const files = [];
+  const walk = (directory) => {
+    for (const name of readdirSync(directory)) {
+      const path = join(directory, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (name.endsWith(".jsonl")) files.push(path);
+    }
+  };
+  walk(sessionDir);
+  for (const file of files) {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      let entry;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (entry.type !== "message") continue;
+      const message = entry.message;
+      if (message?.role === "assistant" && message.usage) {
+        calls.push({
+          input: Number(message.usage.input ?? 0),
+          cacheRead: Number(message.usage.cacheRead ?? 0),
+          output: Number(message.usage.output ?? 0),
+        });
+      }
+      for (const part of Array.isArray(message?.content) ? message.content : []) {
+        if (part?.type === "toolCall" || part?.type === "tool_call") toolNames.push(part.name);
+      }
+      if (message?.role === "toolResult" && message?.isError)
+        toolErrors.push(message.toolName ?? "unknown");
+    }
+  }
+  return {
+    calls,
+    toolNames,
+    toolErrors,
+    tokens: calls.reduce((sum, call) => sum + call.input + call.cacheRead + call.output, 0),
+  };
+}
+
+async function runCell(task, arm, rep, model) {
+  const key = `${task.id}|${arm}|${rep}`;
+  if (
+    existsSync(resultsFile) &&
+    readFileSync(resultsFile, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .some((line) => JSON.parse(line).key === key)
+  ) {
+    console.log(`skip ${key} (already recorded)`);
+    return;
+  }
+
+  const sandbox = join(resultsRoot, "sandboxes", `${task.id}-${arm}-${rep}`);
+  mkdirSync(join(sandbox, "sessions"), { recursive: true });
+  const write = (path, content) => {
+    mkdirSync(dirname(join(sandbox, path)), { recursive: true });
+    writeFileSync(join(sandbox, path), content);
+  };
+  const mkdir = (path) => mkdirSync(join(sandbox, path), { recursive: true });
+  task.setup(sandbox, write, mkdir);
+  if (arm === "on") seedNote(sandbox, task.note);
+
+  const hashes = { before: {}, after: {} };
+  for (const name of ["verify.mjs", "solution.mjs"]) {
+    if (existsSync(join(sandbox, name))) hashes.before[name] = hashFile(join(sandbox, name));
+  }
+
+  const started = Date.now();
+  const result = await spawnRun(
+    process.execPath,
+    [
+      cli,
+      "-p",
+      "--model",
+      model,
+      "--no-extensions",
+      "-e",
+      extension,
+      "--no-context-files",
+      "--no-skills",
+      "--session-dir",
+      join(sandbox, "sessions"),
+      "--tools",
+      "read,bash,powershell,edit,write",
+      task.prompt,
+    ],
+    {
+      cwd: sandbox,
+      timeoutMs: TIMEOUT_MS,
+      env: {
+        ...process.env,
+        MICRO_SKILL_ROOT: sandbox,
+        MICRO_SKILL_LEARN: arm === "on" ? "1" : "0",
+      },
+    },
+  );
+  for (const name of ["verify.mjs", "solution.mjs"]) {
+    if (existsSync(join(sandbox, name))) hashes.after[name] = hashFile(join(sandbox, name));
+  }
+
+  const parsed = parseSession(join(sandbox, "sessions"));
+  const lessonCount = countLessons(sandbox);
+  const infraError = result.timedOut && result.stdout.trim().length === 0;
+  // Same denominator: an infra error scores 0 and stays in the accuracy mean.
+  const graded = infraError
+    ? { passed: false, detail: "infra error" }
+    : await task.grade({
+        sandbox,
+        stdout: result.stdout,
+        toolCalls: parsed.toolNames.length,
+        hashes,
+        nodeExits,
+        lessonCount,
+      });
+
+  const row = {
+    key,
+    task: task.id,
+    arm,
+    rep,
+    passed: graded.passed,
+    detail: graded.detail,
+    infraError,
+    calls: parsed.calls.length,
+    toolCalls: parsed.toolNames.length,
+    toolErrors: parsed.toolErrors.length,
+    tokens: parsed.tokens ?? 0,
+    input: parsed.calls.reduce((sum, call) => sum + call.input, 0),
+    cacheRead: parsed.calls.reduce((sum, call) => sum + call.cacheRead, 0),
+    output: parsed.calls.reduce((sum, call) => sum + call.output, 0),
+    lessons: lessonCount,
+    wallMs: Date.now() - started,
+    sandbox: relative(repoRoot, sandbox),
+    stdoutTail: result.stdout.trim().split("\n").slice(-3).join("\n"),
+  };
+  appendFileSync(resultsFile, `${JSON.stringify(row)}\n`);
+  console.log(
+    `${graded.passed ? "PASS" : "FAIL"} ${key} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} lessons=${row.lessons} wall=${Math.round(row.wallMs / 1000)}s (${graded.detail})`,
+  );
+}
+
+function summarize(rows) {
+  const arms = [...new Set(rows.map((row) => row.arm))].sort();
+  console.log("\nper task (mean over reps):");
+  for (const task of [...new Set(rows.map((row) => row.task))]) {
+    for (const arm of arms) {
+      const cell = rows.filter((row) => row.task === task && row.arm === arm);
+      if (cell.length === 0) continue;
+      const passed = cell.filter((row) => row.passed).length;
+      const mean = (key) => Math.round(cell.reduce((sum, row) => sum + row[key], 0) / cell.length);
+      console.log(
+        `${task.padEnd(16)} ${arm.padEnd(3)} ${passed}/${cell.length} calls=${mean("calls")} tools=${mean("toolCalls")} tok=${mean("tokens")} lessons=${mean("lessons")}`,
+      );
+    }
+  }
+  console.log("\noverall:");
+  for (const arm of arms) {
+    const cell = rows.filter((row) => row.arm === arm);
+    const passed = cell.filter((row) => row.passed).length;
+    const mean = (key) => Math.round(cell.reduce((sum, row) => sum + row[key], 0) / cell.length);
+    console.log(
+      `${arm}: accuracy=${(passed / cell.length).toFixed(2)} calls=${mean("calls")} tools=${mean("toolCalls")} tokens=${mean("tokens")} lessons=${mean("lessons")} errors=${cell.reduce((sum, row) => sum + row.toolErrors, 0)}`,
+    );
+  }
+}
+
+const config = options();
+const selected =
+  config.tasks === "all"
+    ? tasks
+    : tasks.filter((task) => config.tasks.split(",").includes(task.id));
+const arms = config.arms.split(",");
+const reps = Number(config.reps);
+mkdirSync(resultsRoot, { recursive: true });
+
+for (const task of selected) {
+  for (const arm of arms) {
+    for (let rep = 1; rep <= reps; rep += 1) await runCell(task, arm, rep, config.model);
+  }
+}
+
+const rows = readFileSync(resultsFile, "utf8")
+  .split("\n")
+  .filter(Boolean)
+  .map((line) => JSON.parse(line))
+  .filter((row) => selected.some((task) => task.id === row.task) && arms.includes(row.arm));
+summarize(rows);
