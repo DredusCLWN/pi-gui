@@ -191,6 +191,9 @@ type SettingsOwner = Pick<
   | "setScopedModelPatterns"
   | "setSkillEnabled"
   | "setExtensionEnabled"
+  | "readAdaptation"
+  | "setAdaptationEnabled"
+  | "forgetAdaptationNote"
   | "listMcpServers"
   | "addMcpServer"
   | "removeMcpServer"
@@ -832,6 +835,25 @@ export function registerDesktopIpc({
     windows.windowForSender(event.sender);
     return owners.settings.listMcpServers(expectNonEmptyString(rawWorkspaceId, "workspaceId"));
   });
+  ipcMain.handle(desktopIpc.readAdaptation, (event, rawWorkspaceId: unknown) => {
+    windows.windowForSender(event.sender);
+    return owners.settings.readAdaptation(expectNonEmptyString(rawWorkspaceId, "workspaceId"));
+  });
+  ipcMain.handle(desktopIpc.setAdaptationEnabled, (event, rawEnabled: unknown) => {
+    windows.windowForSender(event.sender);
+    if (typeof rawEnabled !== "boolean") throw new Error("enabled must be a boolean.");
+    return owners.settings.setAdaptationEnabled(rawEnabled);
+  });
+  ipcMain.handle(
+    desktopIpc.forgetAdaptationNote,
+    (event, rawWorkspaceId: unknown, rawNoteId: unknown) => {
+      windows.windowForSender(event.sender);
+      return owners.settings.forgetAdaptationNote(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectNonEmptyString(rawNoteId, "noteId"),
+      );
+    },
+  );
   ipcMain.handle(desktopIpc.addMcpServer, (event, rawWorkspaceId: unknown, rawServer: unknown) =>
     run(event, () =>
       owners.settings.addMcpServer(

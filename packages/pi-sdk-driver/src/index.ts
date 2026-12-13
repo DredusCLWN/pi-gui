@@ -35,3 +35,4 @@ export type {
   McpServerSummary,
   NewMcpServer,
 } from "./mcp-config.js";
+export { ProjectNoteStore, type ProjectNote } from "./project-notes.js";

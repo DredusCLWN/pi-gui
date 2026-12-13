@@ -185,3 +185,35 @@ await test("learning can be switched off without touching saved notes", async ()
   }
   assert.deepEqual(await new ProjectNoteStore(root).read(), []);
 });
+
+await test("the settings switch disables learning without a restart", async () => {
+  const { lessonFactsExtension } = await import("../dist/lesson-facts.js");
+  const { ProjectNoteStore } = await import("../dist/project-notes.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-lessons-toggle-"));
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  let enabled = false;
+  await lessonFactsExtension(
+    root,
+    () => enabled,
+  )({
+    on(name: string, handler: (event: unknown, ctx: unknown) => unknown) {
+      handlers.set(name, handler);
+    },
+  } as never);
+  const branch = [
+    call("a", "npm run build"),
+    result("a", "npm : not recognized", true),
+    call("b", 'cmd /c "npm run build"'),
+    result("b", "build passed", false),
+  ];
+  const ctx = {
+    model: { baseUrl: "http://127.0.0.1:1234/v1" },
+    sessionManager: { getBranch: () => branch },
+    ui: { notify() {} },
+  };
+  await handlers.get("agent_end")!({ messages: [] }, ctx);
+  assert.deepEqual(await new ProjectNoteStore(root).read(), []);
+  enabled = true;
+  await handlers.get("agent_end")!({ messages: [] }, ctx);
+  assert.equal((await new ProjectNoteStore(root).read()).length, 1);
+});

@@ -1,0 +1,85 @@
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import {
+  getDesktopState,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+} from "../helpers/electron-app";
+
+const note = (id: string, text: string, tags: string[]) => ({
+  id,
+  text,
+  tags,
+  checkedAt: "2026-12-13T10:00:00.000Z",
+  source: { kind: "tool", id: "call-1", toolName: "bash", excerpt: text },
+});
+
+/**
+ * Settings → Adaptation is the user's view of the deterministic lessons: what was learned in
+ * this project, a switch to stop learning, and "Forget" for a single fact. The facts themselves
+ * are project notes, so the test seeds the real file instead of faking the IPC layer.
+ */
+test("adaptation settings list learned lessons, toggle learning and forget one", async () => {
+  const profile = await makeUserDataDir();
+  const workspace = await makeWorkspace("adaptation");
+  await mkdir(join(workspace, ".pi"), { recursive: true });
+  const notesPath = join(workspace, ".pi", "project-notes.json");
+  await writeFile(
+    notesPath,
+    JSON.stringify({
+      version: 1,
+      notes: [
+        note("build-check", "Build with pnpm --filter @pi-gui/desktop typecheck", ["build"]),
+        note("lesson-cmd", '"npm run build" failed; "cmd /c npm run build" worked', [
+          "lesson",
+          "bash",
+        ]),
+      ],
+    }),
+  );
+
+  let app = await launchDesktop(profile, {
+    initialWorkspaces: [workspace],
+    testMode: "background",
+  });
+  try {
+    let window = await app.firstWindow();
+    await window.keyboard.press("Control+,");
+    await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await window.getByRole("button", { name: "Adaptation", exact: true }).click();
+
+    const notes = window.getByTestId("adaptation-notes");
+    await expect(notes).toBeVisible();
+    await expect(notes.locator(".adaptation-note")).toHaveCount(1);
+    await expect(notes).toContainText("cmd /c npm run build");
+    // A hand-written note is not a lesson and stays out of this page.
+    await expect(notes).not.toContainText("typecheck");
+
+    const toggle = window.getByRole("switch", { name: "Learn from repeated mistakes" });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect.poll(async () => (await getDesktopState(window)).adaptationEnabled).toBe(false);
+
+    await notes.getByRole("button", { name: "Forget" }).click();
+    await expect(notes).toBeHidden();
+    const saved = JSON.parse(await readFile(notesPath, "utf8")) as {
+      notes: { id: string; tags: string[] }[];
+    };
+    expect(saved.notes.map((entry) => entry.id)).toEqual(["build-check"]);
+
+    await app.close();
+    app = await launchDesktop(profile, { initialWorkspaces: [workspace], testMode: "background" });
+    window = await app.firstWindow();
+    await window.keyboard.press("Control+,");
+    await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await window.getByRole("button", { name: "Adaptation", exact: true }).click();
+    // The switch is persisted, so a restart cannot silently turn learning back on.
+    await expect(
+      window.getByRole("switch", { name: "Learn from repeated mistakes" }),
+    ).not.toBeChecked();
+  } finally {
+    await app.close();
+  }
+});

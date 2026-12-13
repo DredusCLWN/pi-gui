@@ -115,6 +115,31 @@ export class ProjectNoteStore {
         source: { ...note.source, ...(workspaceFingerprint ? { workspaceFingerprint } : {}) },
       };
     }
+    await this.mutate(signal, (notes) => {
+      const index = notes.findIndex((item) => item.id === note.id);
+      if (index >= 0) notes[index] = note;
+      else {
+        if (notes.length >= 64)
+          throw new Error("Project notes limit is 64. Update an existing note by ID.");
+        notes.push(note);
+      }
+    });
+  }
+
+  /** Removes one note. An unknown id is a no-op so a repeated click stays harmless. */
+  async remove(id: string, signal?: AbortSignal): Promise<void> {
+    await this.mutate(signal, (notes) => {
+      const index = notes.findIndex((item) => item.id === id);
+      if (index >= 0) notes.splice(index, 1);
+    });
+  }
+
+  /** Read-modify-write under the cross-process lease shared with concurrent sessions. */
+  private async mutate(
+    signal: AbortSignal | undefined,
+    change: (notes: ProjectNote[]) => void,
+  ): Promise<void> {
+    await assertWorkspacePath(this.root, this.path);
     await mkdir(this.directory, { recursive: true });
     const lease = `${this.path}.lock`;
     await assertWorkspacePath(this.root, lease);
@@ -135,13 +160,7 @@ export class ProjectNoteStore {
     }
     try {
       const notes = await this.read();
-      const index = notes.findIndex((item) => item.id === note.id);
-      if (index >= 0) notes[index] = note;
-      else {
-        if (notes.length >= 64)
-          throw new Error("Project notes limit is 64. Update an existing note by ID.");
-        notes.push(note);
-      }
+      change(notes);
       signal?.throwIfAborted();
       if (Buffer.byteLength(JSON.stringify({ version: 1, notes }, null, 2), "utf8") > 512 * 1024)
         throw new Error("Project notes exceed 512 KiB; update a shorter existing note.");

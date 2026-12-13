@@ -58,6 +58,7 @@ export interface PersistedUiState {
   readonly projectOrder?: readonly string[];
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
   readonly agentPermissionMode?: AgentPermissionMode;
+  readonly adaptationEnabled?: boolean;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
   readonly sidebarCollapsed?: boolean;
   readonly threadGrouping?: ThreadGrouping;
@@ -148,6 +149,8 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
         ? candidate.agentPermissionMode
         : undefined,
     appGlobalModelSettings: toPersistedModelSettingsSnapshot(candidate.appGlobalModelSettings),
+    adaptationEnabled:
+      typeof candidate.adaptationEnabled === "boolean" ? candidate.adaptationEnabled : undefined,
     sidebarCollapsed:
       typeof candidate.sidebarCollapsed === "boolean" ? candidate.sidebarCollapsed : undefined,
     threadGrouping: isThreadGrouping(candidate.threadGrouping)
@@ -259,6 +262,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "projectOrder",
       "modelSettingsScopeMode",
       "agentPermissionMode",
+      "adaptationEnabled",
       "appGlobalModelSettings",
       "sidebarCollapsed",
       "threadGrouping",
@@ -332,6 +336,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "autoCompactThresholdPercent", (v) => typeof v === "number" && Number.isFinite(v));
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
   optional(root, "agentPermissionMode", (v) => v === "ask" || v === "auto" || v === "full");
+  optional(root, "adaptationEnabled", (v) => typeof v === "boolean");
   if (root.notificationPreferences !== undefined) {
     const preferences =
       objectRecord(root.notificationPreferences) ?? fail("notificationPreferences");

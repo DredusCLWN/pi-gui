@@ -14,6 +14,7 @@ import type {
   SessionTreeSnapshot,
 } from "@pi-gui/session-driver/types";
 import type { ClipboardImageRead } from "./composer-attachments";
+import type { AdaptationSnapshot } from "./adaptation";
 import type { AppUpdateState } from "./app-update";
 import type { DesktopEditorList } from "./editors";
 import type { SessionRef } from "@pi-gui/session-driver/types";
@@ -201,6 +202,9 @@ export const desktopIpc = {
   setSkillEnabled: "pi-gui:set-skill-enabled",
   setExtensionEnabled: "pi-gui:set-extension-enabled",
   listMcpServers: "pi-gui:list-mcp-servers",
+  readAdaptation: "pi-gui:read-adaptation",
+  setAdaptationEnabled: "pi-gui:set-adaptation-enabled",
+  forgetAdaptationNote: "pi-gui:forget-adaptation-note",
   addMcpServer: "pi-gui:add-mcp-server",
   removeMcpServer: "pi-gui:remove-mcp-server",
   setMcpServerEnabled: "pi-gui:set-mcp-server-enabled",
@@ -906,6 +910,9 @@ export interface PiDesktopApi {
     enabled: boolean,
   ): Promise<DesktopAppState>;
   listMcpServers(workspaceId: string): Promise<McpServersSnapshot>;
+  readAdaptation(workspaceId: string): Promise<AdaptationSnapshot>;
+  setAdaptationEnabled(enabled: boolean): Promise<AdaptationSnapshot>;
+  forgetAdaptationNote(workspaceId: string, noteId: string): Promise<AdaptationSnapshot>;
   addMcpServer(workspaceId: string, server: NewMcpServerInput): Promise<DesktopAppState>;
   removeMcpServer(workspaceId: string, name: string): Promise<DesktopAppState>;
   setMcpServerEnabled(

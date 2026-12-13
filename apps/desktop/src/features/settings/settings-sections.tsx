@@ -122,6 +122,15 @@ export const SETTINGS_SECTIONS = [
     needsWorkspace: false,
   },
   {
+    id: "adaptation",
+    titleKey: "settings.nav.adaptation",
+    groupKey: "settings.group.agent",
+    icon: <SkillIcon />,
+    keywords: ["adaptation", "lessons", "micro-skills", "learning", "мастерство", "обучение"],
+    descriptionKey: "settings.section.adaptation.description",
+    needsWorkspace: true,
+  },
+  {
     id: "mcp",
     titleKey: "settings.nav.mcp",
     groupKey: "settings.group.agent",

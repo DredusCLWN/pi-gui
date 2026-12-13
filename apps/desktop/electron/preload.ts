@@ -39,6 +39,7 @@ import {
 } from "../contracts/ipc";
 import type { ExtensionActionEffect, ExtensionActionRequest } from "../contracts/extension-actions";
 import type { ClipboardImageRead } from "../contracts/composer-attachments";
+import type { AdaptationSnapshot } from "../contracts/adaptation";
 import type {
   CreateProjectInput,
   RenameProjectInput,
@@ -502,6 +503,16 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   listMcpServers: (workspaceId: string) =>
     ipcRenderer.invoke(desktopIpc.listMcpServers, workspaceId) as Promise<McpServersSnapshot>,
+  readAdaptation: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.readAdaptation, workspaceId) as Promise<AdaptationSnapshot>,
+  setAdaptationEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke(desktopIpc.setAdaptationEnabled, enabled) as Promise<AdaptationSnapshot>,
+  forgetAdaptationNote: (workspaceId: string, noteId: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.forgetAdaptationNote,
+      workspaceId,
+      noteId,
+    ) as Promise<AdaptationSnapshot>,
   addMcpServer: (workspaceId: string, server: NewMcpServerInput) =>
     ipcRenderer.invoke(desktopIpc.addMcpServer, workspaceId, server) as Promise<DesktopAppState>,
   removeMcpServer: (workspaceId: string, name: string) =>

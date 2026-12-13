@@ -107,3 +107,20 @@ await test("saving a fact cannot re-label evidence from before a later edit as c
     /changed|stale|after/i,
   );
 });
+
+await test("a note can be forgotten and an unknown id stays a harmless no-op", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-notes-remove-"));
+  const store = new ProjectNoteStore(root);
+  await store.put(note("build", "Build using npm run build"));
+  await store.put(note("audio", "Audio uses WAV"));
+  await store.remove("build");
+  assert.deepEqual(
+    (await store.read()).map((item) => item.id),
+    ["audio"],
+  );
+  await store.remove("missing");
+  assert.deepEqual(
+    (await store.read()).map((item) => item.id),
+    ["audio"],
+  );
+});

@@ -255,6 +255,11 @@ export interface PiSdkDriverOptions {
    * read at each turn so edits apply without a restart. Absent or empty adds nothing.
    */
   readonly getModelBehaviorInstructions?: () => string | undefined;
+  /**
+   * Whether deterministic micro-skill lessons may be saved for this workspace, read on every run
+   * so the Settings toggle applies without restarting sessions. Defaults to enabled.
+   */
+  readonly isLessonFactsEnabled?: () => boolean;
   readonly onTurnCaptureBoundary?: import("@pi-gui/session-driver").TurnCaptureObserver;
   readonly turnCaptureTimeoutMs?: number;
   /** Idle sessions kept resident; older ones are reopened from disk. Default 12. */
@@ -422,6 +427,7 @@ export class SessionSupervisor {
   private readonly piAddons: readonly InlineExtension[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly modelBehaviorInstructions: PiSdkDriverOptions["getModelBehaviorInstructions"];
+  private readonly isLessonFactsEnabled: () => boolean;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
   private readonly turnCaptureTimeoutMs: number | undefined;
@@ -441,6 +447,7 @@ export class SessionSupervisor {
   private leaseHeartbeat: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: PiSdkDriverOptions = {}) {
+    this.isLessonFactsEnabled = options.isLessonFactsEnabled ?? (() => true);
     this.lifecycleAudit = options.lifecycleAuditPath
       ? createLifecycleAudit(options.lifecycleAuditPath)
       : undefined;
@@ -621,7 +628,7 @@ export class SessionSupervisor {
             // Deterministic micro-skill facts: "this command failed, that variant worked".
             name: "pi-gui-lesson-facts",
             hidden: true,
-            factory: lessonFactsExtension(workspace.path),
+            factory: lessonFactsExtension(workspace.path, () => this.isLessonFactsEnabled()),
           },
           {
             name: "pi-gui-project-docs",

@@ -170,10 +170,15 @@ export function extractLessonFacts(branch: readonly unknown[]): LessonFact[] {
   return [...lessons.values()];
 }
 
-export function lessonFactsExtension(root: string): ExtensionFactory {
+export function lessonFactsExtension(
+  root: string,
+  isEnabled: () => boolean = () => true,
+): ExtensionFactory {
   return (pi) => {
     const store = new ProjectNoteStore(root);
     pi.on("agent_end", async (_event, ctx) => {
+      // Read per run so the Settings toggle applies without restarting the session.
+      if (!isEnabled()) return;
       if (process.env.PI_GUI_LESSON_FACTS === "0") return;
       if (!ctx.model || !isLoopbackModel(ctx.model)) return;
       try {

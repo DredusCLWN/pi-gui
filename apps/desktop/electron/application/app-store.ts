@@ -32,6 +32,7 @@ import type {
   SessionSnapshot,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
+import { ProjectNoteStore, type ProjectNote } from "@pi-gui/pi-sdk-driver";
 import type {
   ModelSettingsSnapshot,
   RuntimeCommandRecord,
@@ -100,6 +101,7 @@ import { ProjectStore } from "../projects/project-store";
 import { AttachmentStore } from "../persistence/attachment-store";
 import { UsageStatsStore } from "../usage-store";
 import type { UsageStatsSnapshot } from "../../contracts/usage-stats";
+import type { AdaptationNote, AdaptationSnapshot } from "../../contracts/adaptation";
 import {
   type PendingRuntimeCommandExecution,
   getLearnedCommandCompatibility,
@@ -334,6 +336,7 @@ export class DesktopAppStore {
       catalogStorage: this.catalogStore,
       getAgentPermissionMode: () => this.state.agentPermissionMode,
       getModelBehaviorInstructions: () => this.state.modelBehaviorInstructions,
+      isLessonFactsEnabled: () => this.state.adaptationEnabled,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagValuesForSession: (sessionRef) =>
@@ -2092,6 +2095,68 @@ export class DesktopAppStore {
     };
   }
 
+  /**
+   * Settings → Adaptation. Facts live in the workspace's project notes; the page only lists the
+   * learned ones (tag "lesson") and lets the user forget a single fact.
+   */
+  async readAdaptation(workspaceId: string): Promise<AdaptationSnapshot> {
+    await this.initialize();
+    const notes = await this.readLessonNotes(workspaceId);
+    return { enabled: this.state.adaptationEnabled, notes };
+  }
+
+  async setAdaptationEnabled(enabled: boolean): Promise<AdaptationSnapshot> {
+    await this.initialize();
+    this.state = {
+      ...this.state,
+      adaptationEnabled: enabled,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.persistUiState();
+    this.emit();
+    const workspaceId = this.state.selectedWorkspaceId;
+    return {
+      enabled,
+      notes: workspaceId ? await this.readLessonNotes(workspaceId) : [],
+    };
+  }
+
+  async forgetAdaptationNote(workspaceId: string, noteId: string): Promise<AdaptationSnapshot> {
+    await this.initialize();
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) throw new Error(`Unknown workspace: ${workspaceId}`);
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(noteId)) throw new Error("Invalid project note id.");
+    await new ProjectNoteStore(ws.path).remove(noteId);
+    return {
+      enabled: this.state.adaptationEnabled,
+      notes: await this.readLessonNotes(workspaceId),
+    };
+  }
+
+  private async readLessonNotes(workspaceId: string): Promise<AdaptationNote[]> {
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) return [];
+    let notes: readonly ProjectNote[];
+    try {
+      notes = await new ProjectNoteStore(ws.path).read();
+    } catch {
+      // A damaged notes file must not break Settings; the sessions report it separately.
+      return [];
+    }
+    return notes
+      .filter((note) => note.tags.includes("lesson"))
+      .slice(-32)
+      .reverse()
+      .map((note) => ({
+        id: note.id,
+        text: note.text,
+        tags: [...note.tags],
+        checkedAt: note.checkedAt,
+        ...(note.source.toolName ? { toolName: note.source.toolName } : {}),
+      }));
+  }
+
   async addMcpServer(workspaceId: string, server: NewMcpServerInput): Promise<DesktopAppState> {
     // The global file reaches every folder, so a clash with any folder's project file counts.
     return this.withMcpConfigChange(workspaceId, "global", (ws) =>
@@ -2488,6 +2553,7 @@ export class DesktopAppStore {
       pinnedSessionOrder: persisted.pinnedSessionOrder ?? [],
       workspaceOrder: persisted.workspaceOrder ?? [],
       projectOrder: persisted.projectOrder ?? [],
+      adaptationEnabled: persisted.adaptationEnabled ?? this.state.adaptationEnabled,
       themeMode: persisted.themeMode ?? this.state.themeMode,
       themePresetId: persisted.themePresetId ?? this.state.themePresetId,
       sidebarCollapsed: persisted.sidebarCollapsed ?? this.state.sidebarCollapsed,
@@ -2808,6 +2874,7 @@ export class DesktopAppStore {
         pinnedSessionOrder,
         workspaceOrder: this.state.workspaceOrder,
         projectOrder: this.state.projectOrder,
+        adaptationEnabled: this.state.adaptationEnabled,
         collapsedWorkspaceIds: this.state.collapsedWorkspaceIds.filter((id) =>
           liveWorkspaceIds.has(id),
         ),
@@ -4553,6 +4620,7 @@ export class DesktopAppStore {
       projectOrder: this.state.projectOrder.length > 0 ? this.state.projectOrder : undefined,
       modelSettingsScopeMode: this.state.modelSettingsScopeMode,
       agentPermissionMode: this.state.agentPermissionMode,
+      adaptationEnabled: this.state.adaptationEnabled,
       appGlobalModelSettings: hasStoredModelSettings(this.state.globalModelSettings)
         ? this.state.globalModelSettings
         : undefined,

@@ -13,6 +13,7 @@ import type {
 import type { CustomProviderConfig } from "../../../contracts/ipc";
 import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
+import { SettingsAdaptationSection } from "./settings-adaptation-section";
 import { SettingsBehaviorSection } from "./settings-behavior-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
@@ -219,6 +220,10 @@ export function SettingsView({
 
           {section === "mcp" && workspace ? (
             <SettingsMcpSection actions={mcpActions} workspaceId={workspace.id} />
+          ) : null}
+
+          {section === "adaptation" && workspace ? (
+            <SettingsAdaptationSection workspaceId={workspace.id} />
           ) : null}
 
           {section === "notifications" ? (

@@ -48,6 +48,7 @@ export const en = {
   "checks.passed": "Passed",
   "checks.warning": "Warning",
   "checks.failed": "Failed",
+  "checks.details": "Show stage and next step",
   "shell.ask.pi.anything": "Ask pi anything, use / for commands and skills",
   "shell.projects": "Projects",
   "shell.time": "Time",
@@ -193,6 +194,12 @@ export const en = {
   "mcp.status.configError": "Some MCP configuration could not be read. Check Settings.",
   "mcp.status.hint":
     "Configured servers. Connection status is available through /mcp; enabled does not mean connected.",
+  "mcp.sidebar.summary": "MCP servers: {enabled} of {total} enabled",
+  "mcp.status.connectedTitle": "Connected MCP",
+  "mcp.status.activeCount": "{count} active",
+  "mcp.status.activeCount_one": "{count} active",
+  "mcp.status.activeCount_other": "{count} active",
+  "mcp.status.openSettings": "Open MCP settings",
   "timeline.status.thinking": "Thinking…",
   "timeline.status.waiting": "Waiting for the model…",
   "timeline.status.working": "Working…",
@@ -395,6 +402,7 @@ export const en = {
   "settings.nav.models": "Models",
   "settings.nav.behavior": "Behavior",
   "settings.nav.mcp": "MCP servers",
+  "settings.nav.adaptation": "Adaptation",
   "settings.nav.customize": "Skills and extensions",
   "settings.nav.agentTest": "Agent Test",
   "settings.nav.usage": "Usage",
@@ -446,6 +454,19 @@ export const en = {
     "Choose the default model and which models appear in pickers.",
   "settings.section.mcp.description":
     "Add, remove and switch the MCP servers pi connects in each thread.",
+  "settings.section.adaptation.description":
+    "What the agent learned from repeated mistakes in this project, and how to forget it.",
+  "settings.adaptation.enabled.title": "Learn from repeated mistakes",
+  "settings.adaptation.enabled.description":
+    "Save a short lesson when a shell command fails and a variant works. Local models only; no extra model calls.",
+  "settings.adaptation.learned.title": "Learned in this project",
+  "settings.adaptation.learned.description":
+    "Lessons are hints, not rules: they stop loading as soon as the project source changes.",
+  "settings.adaptation.loading": "Reading project notes…",
+  "settings.adaptation.failed": "Project notes could not be read.",
+  "settings.adaptation.empty": "Nothing learned yet.",
+  "settings.adaptation.note.meta": "{tool} · {date}",
+  "settings.adaptation.forget": "Forget",
   "settings.section.behavior.description":
     "Instructions appended to every model's system prompt in every session.",
   "settings.behavior.instructions.title": "Model behavior instructions",

@@ -542,6 +542,11 @@ export interface DesktopAppState {
   readonly projectOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly agentPermissionMode: AgentPermissionMode;
+  /**
+   * Settings → Adaptation: whether the agent may save deterministic lessons ("this command
+   * failed, that variant worked") into this project's notes. Local models only.
+   */
+  readonly adaptationEnabled: boolean;
   /** False when this host has no OS sandbox backend, so `auto` cannot isolate commands. */
   readonly sandboxAvailable?: boolean;
   readonly globalModelSettings: ModelSettingsSnapshot;
@@ -614,6 +619,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     projectOrder: [],
     modelSettingsScopeMode: "app-global",
     agentPermissionMode: "ask",
+    adaptationEnabled: true,
     sandboxAvailable: true,
     globalModelSettings: {
       enabledModelPatterns: [],
