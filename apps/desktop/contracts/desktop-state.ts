@@ -550,6 +550,8 @@ export interface DesktopAppState {
    * failed, that variant worked") into this project's notes. Local models only.
    */
   readonly adaptationEnabled: boolean;
+  /** Disable automatic project-note/lesson/recipe injection for non-loopback models. */
+  readonly noEgressEnabled: boolean;
   /** False when this host has no OS sandbox backend, so `auto` cannot isolate commands. */
   readonly sandboxAvailable?: boolean;
   readonly globalModelSettings: ModelSettingsSnapshot;
@@ -623,6 +625,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     modelSettingsScopeMode: "app-global",
     agentPermissionMode: "ask",
     adaptationEnabled: true,
+    noEgressEnabled: false,
     sandboxAvailable: true,
     globalModelSettings: {
       enabledModelPatterns: [],

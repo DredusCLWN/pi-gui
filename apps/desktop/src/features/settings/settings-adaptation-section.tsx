@@ -53,6 +53,18 @@ export function SettingsAdaptationSection({ workspaceId }: { readonly workspaceI
         />
       </SettingsRow>
 
+      <SettingsRow
+        title={t("settings.adaptation.noEgress.title")}
+        description={t("settings.adaptation.noEgress.description")}
+      >
+        <SettingsSwitch
+          label={t("settings.adaptation.noEgress.title")}
+          checked={snapshot?.noEgress ?? false}
+          disabled={busy || !snapshot}
+          onChange={(enabled) => apply(window.piApp!.setNoEgressEnabled(enabled))}
+        />
+      </SettingsRow>
+
       <div className="settings-row settings-row--stacked">
         <div className="settings-row__label">
           <div className="settings-row__title">{t("settings.adaptation.learned.title")}</div>
@@ -60,6 +72,7 @@ export function SettingsAdaptationSection({ workspaceId }: { readonly workspaceI
             {t("settings.adaptation.learned.description")}
           </div>
         </div>
+        <p className="settings-row__description">{t("settings.adaptation.policy")}</p>
         {failed ? (
           <p className="settings-row__description" role="alert">
             {t("settings.adaptation.failed")}

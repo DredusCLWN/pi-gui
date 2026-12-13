@@ -207,6 +207,7 @@ export const desktopIpc = {
   listMcpServers: "pi-gui:list-mcp-servers",
   readAdaptation: "pi-gui:read-adaptation",
   setAdaptationEnabled: "pi-gui:set-adaptation-enabled",
+  setNoEgressEnabled: "pi-gui:set-no-egress-enabled",
   forgetAdaptationNote: "pi-gui:forget-adaptation-note",
   addMcpServer: "pi-gui:add-mcp-server",
   removeMcpServer: "pi-gui:remove-mcp-server",
@@ -916,6 +917,7 @@ export interface PiDesktopApi {
   listMcpServers(workspaceId: string): Promise<McpServersSnapshot>;
   readAdaptation(workspaceId: string): Promise<AdaptationSnapshot>;
   setAdaptationEnabled(enabled: boolean): Promise<AdaptationSnapshot>;
+  setNoEgressEnabled(enabled: boolean): Promise<AdaptationSnapshot>;
   forgetAdaptationNote(workspaceId: string, noteId: string): Promise<AdaptationSnapshot>;
   addMcpServer(workspaceId: string, server: NewMcpServerInput): Promise<DesktopAppState>;
   removeMcpServer(workspaceId: string, name: string): Promise<DesktopAppState>;

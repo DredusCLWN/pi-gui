@@ -508,6 +508,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.readAdaptation, workspaceId) as Promise<AdaptationSnapshot>,
   setAdaptationEnabled: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setAdaptationEnabled, enabled) as Promise<AdaptationSnapshot>,
+  setNoEgressEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke(desktopIpc.setNoEgressEnabled, enabled) as Promise<AdaptationSnapshot>,
   forgetAdaptationNote: (workspaceId: string, noteId: string) =>
     ipcRenderer.invoke(
       desktopIpc.forgetAdaptationNote,

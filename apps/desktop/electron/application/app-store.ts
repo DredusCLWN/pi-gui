@@ -337,6 +337,7 @@ export class DesktopAppStore {
       getAgentPermissionMode: () => this.state.agentPermissionMode,
       getModelBehaviorInstructions: () => this.state.modelBehaviorInstructions,
       isLessonFactsEnabled: () => this.state.adaptationEnabled,
+      isNoEgressEnabled: () => this.state.noEgressEnabled,
       ...(options.driverOptions ?? {}),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagValuesForSession: (sessionRef) =>
@@ -2102,7 +2103,11 @@ export class DesktopAppStore {
   async readAdaptation(workspaceId: string): Promise<AdaptationSnapshot> {
     await this.initialize();
     const notes = await this.readLessonNotes(workspaceId);
-    return { enabled: this.state.adaptationEnabled, notes };
+    return {
+      enabled: this.state.adaptationEnabled,
+      noEgress: this.state.noEgressEnabled,
+      notes,
+    };
   }
 
   async setAdaptationEnabled(enabled: boolean): Promise<AdaptationSnapshot> {
@@ -2118,6 +2123,25 @@ export class DesktopAppStore {
     const workspaceId = this.state.selectedWorkspaceId;
     return {
       enabled,
+      noEgress: this.state.noEgressEnabled,
+      notes: workspaceId ? await this.readLessonNotes(workspaceId) : [],
+    };
+  }
+
+  async setNoEgressEnabled(enabled: boolean): Promise<AdaptationSnapshot> {
+    await this.initialize();
+    this.state = {
+      ...this.state,
+      noEgressEnabled: enabled,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.persistUiState();
+    this.emit();
+    const workspaceId = this.state.selectedWorkspaceId;
+    return {
+      enabled: this.state.adaptationEnabled,
+      noEgress: enabled,
       notes: workspaceId ? await this.readLessonNotes(workspaceId) : [],
     };
   }
@@ -2130,6 +2154,7 @@ export class DesktopAppStore {
     await new ProjectNoteStore(ws.path).remove(noteId);
     return {
       enabled: this.state.adaptationEnabled,
+      noEgress: this.state.noEgressEnabled,
       notes: await this.readLessonNotes(workspaceId),
     };
   }
@@ -2555,6 +2580,7 @@ export class DesktopAppStore {
       workspaceOrder: persisted.workspaceOrder ?? [],
       projectOrder: persisted.projectOrder ?? [],
       adaptationEnabled: persisted.adaptationEnabled ?? this.state.adaptationEnabled,
+      noEgressEnabled: persisted.noEgressEnabled ?? this.state.noEgressEnabled,
       themeMode: persisted.themeMode ?? this.state.themeMode,
       themePresetId: persisted.themePresetId ?? this.state.themePresetId,
       sidebarCollapsed: persisted.sidebarCollapsed ?? this.state.sidebarCollapsed,
@@ -2876,6 +2902,7 @@ export class DesktopAppStore {
         workspaceOrder: this.state.workspaceOrder,
         projectOrder: this.state.projectOrder,
         adaptationEnabled: this.state.adaptationEnabled,
+        noEgressEnabled: this.state.noEgressEnabled,
         collapsedWorkspaceIds: this.state.collapsedWorkspaceIds.filter((id) =>
           liveWorkspaceIds.has(id),
         ),
@@ -4622,6 +4649,7 @@ export class DesktopAppStore {
       modelSettingsScopeMode: this.state.modelSettingsScopeMode,
       agentPermissionMode: this.state.agentPermissionMode,
       adaptationEnabled: this.state.adaptationEnabled,
+      noEgressEnabled: this.state.noEgressEnabled,
       appGlobalModelSettings: hasStoredModelSettings(this.state.globalModelSettings)
         ? this.state.globalModelSettings
         : undefined,

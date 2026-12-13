@@ -468,6 +468,11 @@ export const ru = {
   "settings.adaptation.failed": "Не удалось прочитать заметки проекта.",
   "settings.adaptation.empty": "Пока ничего не выучено.",
   "settings.adaptation.note.meta": "{tool} · {date}",
+  "settings.adaptation.noEgress.title": "Без egress",
+  "settings.adaptation.noEgress.description":
+    "Не вставлять проектные заметки, уроки и рецепты в запросы к облачным моделям. Облако остаётся доступным.",
+  "settings.adaptation.policy":
+    "Адаптация идёт по возможностям модели (окно контекста, API, кэш), а не по тому, локальная она или облачная.",
   "settings.adaptation.note.usage": "применён {applied} · помог {helped}",
   "settings.adaptation.forget": "Забыть",
   "settings.section.behavior.description":

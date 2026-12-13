@@ -194,6 +194,7 @@ type SettingsOwner = Pick<
   | "setExtensionEnabled"
   | "readAdaptation"
   | "setAdaptationEnabled"
+  | "setNoEgressEnabled"
   | "forgetAdaptationNote"
   | "listMcpServers"
   | "addMcpServer"
@@ -845,6 +846,11 @@ export function registerDesktopIpc({
     windows.windowForSender(event.sender);
     if (typeof rawEnabled !== "boolean") throw new Error("enabled must be a boolean.");
     return owners.settings.setAdaptationEnabled(rawEnabled);
+  });
+  ipcMain.handle(desktopIpc.setNoEgressEnabled, (event, rawEnabled: unknown) => {
+    windows.windowForSender(event.sender);
+    if (typeof rawEnabled !== "boolean") throw new Error("enabled must be a boolean.");
+    return owners.settings.setNoEgressEnabled(rawEnabled);
   });
   ipcMain.handle(
     desktopIpc.forgetAdaptationNote,

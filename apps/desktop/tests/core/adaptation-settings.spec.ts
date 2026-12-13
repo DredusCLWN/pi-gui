@@ -66,6 +66,12 @@ test("adaptation settings list learned lessons, toggle learning and forget one",
     await toggle.click();
     await expect.poll(async () => (await getDesktopState(window)).adaptationEnabled).toBe(false);
 
+    const noEgress = window.getByRole("switch", { name: "No egress" });
+    await expect(noEgress).not.toBeChecked();
+    await noEgress.click();
+    await expect.poll(async () => (await getDesktopState(window)).noEgressEnabled).toBe(true);
+    await expect(window.getByText(/Adaptation follows the model capabilities/)).toBeVisible();
+
     await notes.getByRole("button", { name: "Forget" }).click();
     await expect(notes).toBeHidden();
     const saved = JSON.parse(await readFile(notesPath, "utf8")) as {

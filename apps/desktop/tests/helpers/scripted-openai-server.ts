@@ -33,6 +33,7 @@ export async function startScriptedOpenAiServer(
   reply: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>,
   lmStudioModels?: readonly string[],
   modelCatalog: readonly Readonly<Record<string, unknown>>[] = [],
+  host = "127.0.0.1",
 ): Promise<ScriptedOpenAiServer> {
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
@@ -144,9 +145,9 @@ export async function startScriptedOpenAiServer(
         });
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   return {
-    baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+    baseUrl: `http://${host}:${(server.address() as AddressInfo).port}/v1`,
     requests,
     close: async () => {
       server.closeAllConnections();

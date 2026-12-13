@@ -472,6 +472,11 @@ export const en = {
   "settings.adaptation.failed": "Project notes could not be read.",
   "settings.adaptation.empty": "Nothing learned yet.",
   "settings.adaptation.note.meta": "{tool} · {date}",
+  "settings.adaptation.noEgress.title": "No egress",
+  "settings.adaptation.noEgress.description":
+    "Do not inject project notes, lessons or recipes into requests to cloud models. Cloud models stay available.",
+  "settings.adaptation.policy":
+    "Adaptation follows the model capabilities (context window, API, cache), not whether it runs locally or in the cloud.",
   "settings.adaptation.note.usage": "applied {applied} · helped {helped}",
   "settings.adaptation.forget": "Forget",
   "settings.section.behavior.description":

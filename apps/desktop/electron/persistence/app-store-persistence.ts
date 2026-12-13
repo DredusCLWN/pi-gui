@@ -59,6 +59,7 @@ export interface PersistedUiState {
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
   readonly agentPermissionMode?: AgentPermissionMode;
   readonly adaptationEnabled?: boolean;
+  readonly noEgressEnabled?: boolean;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
   readonly sidebarCollapsed?: boolean;
   readonly threadGrouping?: ThreadGrouping;
@@ -151,6 +152,8 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     appGlobalModelSettings: toPersistedModelSettingsSnapshot(candidate.appGlobalModelSettings),
     adaptationEnabled:
       typeof candidate.adaptationEnabled === "boolean" ? candidate.adaptationEnabled : undefined,
+    noEgressEnabled:
+      typeof candidate.noEgressEnabled === "boolean" ? candidate.noEgressEnabled : undefined,
     sidebarCollapsed:
       typeof candidate.sidebarCollapsed === "boolean" ? candidate.sidebarCollapsed : undefined,
     threadGrouping: isThreadGrouping(candidate.threadGrouping)
@@ -263,6 +266,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "modelSettingsScopeMode",
       "agentPermissionMode",
       "adaptationEnabled",
+      "noEgressEnabled",
       "appGlobalModelSettings",
       "sidebarCollapsed",
       "threadGrouping",
@@ -337,6 +341,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
   optional(root, "agentPermissionMode", (v) => v === "ask" || v === "auto" || v === "full");
   optional(root, "adaptationEnabled", (v) => typeof v === "boolean");
+  optional(root, "noEgressEnabled", (v) => typeof v === "boolean");
   if (root.notificationPreferences !== undefined) {
     const preferences =
       objectRecord(root.notificationPreferences) ?? fail("notificationPreferences");

@@ -21,5 +21,7 @@ export interface AdaptationNote {
 
 export interface AdaptationSnapshot {
   readonly enabled: boolean;
+  /** Automatic project-memory injection is off for non-loopback models. */
+  readonly noEgress: boolean;
   readonly notes: readonly AdaptationNote[];
 }
