@@ -14,6 +14,9 @@ import type {
   SessionTreeSnapshot,
 } from "@pi-gui/session-driver/types";
 import type { ClipboardImageRead } from "./composer-attachments";
+
+export type CopyImageResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 import type { AdaptationSnapshot } from "./adaptation";
 import type { AppUpdateState } from "./app-update";
 import type { DesktopEditorList } from "./editors";
@@ -241,6 +244,7 @@ export const desktopIpc = {
   pickComposerAttachments: "pi-gui:pick-composer-attachments",
   captureScreenAttachment: "pi-gui:capture-screen-attachment",
   readClipboardImage: "pi-gui:read-clipboard-image",
+  copyImageToClipboard: "pi-gui:copy-image-to-clipboard",
   addComposerAttachments: "pi-gui:add-composer-attachments",
   removeComposerAttachment: "pi-gui:remove-composer-attachment",
   editQueuedComposerMessage: "pi-gui:edit-queued-composer-message",
@@ -985,6 +989,7 @@ export interface PiDesktopApi {
   pickComposerAttachments(): Promise<DesktopAppState>;
   captureScreenAttachment(): Promise<DesktopAppState>;
   readClipboardImage(): ClipboardImageRead;
+  copyImageToClipboard(src: string): Promise<CopyImageResult>;
   addComposerAttachments(attachments: readonly ComposerAttachment[]): Promise<DesktopAppState>;
   removeComposerAttachment(attachmentId: string): Promise<DesktopAppState>;
   editQueuedComposerMessage(messageId: string, currentDraft?: string): Promise<DesktopAppState>;

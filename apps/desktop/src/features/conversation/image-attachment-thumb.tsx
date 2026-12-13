@@ -93,6 +93,20 @@ function ImageViewer({
   readonly onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [copyNotice, setCopyNotice] = useState<"idle" | "copied" | "failed">("idle");
+
+  const applyZoom = (next: number) => {
+    setZoom(Math.min(4, Math.max(0.25, Math.round(next * 100) / 100)));
+  };
+
+  const copyImage = async () => {
+    setMenu(null);
+    const result = await window.piApp?.copyImageToClipboard?.(src);
+    setCopyNotice(result?.ok ? "copied" : "failed");
+    if (result?.ok) window.setTimeout(() => setCopyNotice("idle"), 1500);
+  };
 
   useEffect(() => {
     dialogRef.current?.querySelector<HTMLButtonElement>(".image-viewer__close")?.focus();
@@ -106,6 +120,10 @@ function ImageViewer({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      if (menu) {
+        setMenu(null);
+        return;
+      }
       onClose();
     }
   };
@@ -122,7 +140,12 @@ function ImageViewer({
       onKeyDown={handleKeyDown}
       onMouseDown={(event) => {
         const target = event.target as HTMLElement;
-        if (target.closest("button") || target.closest(".image-viewer__image")) return;
+        if (
+          target.closest("button") ||
+          target.closest(".image-viewer__image") ||
+          target.closest(".image-viewer__menu")
+        )
+          return;
         onClose();
       }}
     >
@@ -154,6 +177,38 @@ function ImageViewer({
             </button>
           ) : null}
           <span aria-hidden="true" className="image-viewer__divider" />
+          <div className="image-viewer__zoom" role="group" aria-label="Zoom">
+            <button
+              aria-label="Zoom out"
+              className="image-viewer__action image-viewer__zoom-button"
+              data-testid="image-zoom-out"
+              disabled={zoom <= 0.25}
+              type="button"
+              onClick={() => applyZoom(zoom - 0.25)}
+            >
+              −
+            </button>
+            <button
+              aria-label="Reset zoom"
+              className="image-viewer__action image-viewer__zoom-value"
+              data-testid="image-zoom-reset"
+              type="button"
+              onClick={() => applyZoom(1)}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              aria-label="Zoom in"
+              className="image-viewer__action image-viewer__zoom-button"
+              data-testid="image-zoom-in"
+              disabled={zoom >= 4}
+              type="button"
+              onClick={() => applyZoom(zoom + 0.25)}
+            >
+              +
+            </button>
+          </div>
+          <span aria-hidden="true" className="image-viewer__divider" />
           <button
             aria-label="Close image"
             className="image-viewer__close"
@@ -165,9 +220,56 @@ function ImageViewer({
           </button>
         </div>
       </div>
-      <div className="image-viewer__stage">
-        <img alt={name} className="image-viewer__image" src={src} />
+      <div
+        className="image-viewer__stage"
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenu({ x: event.clientX, y: event.clientY });
+        }}
+        onWheel={(event) => {
+          if (!event.ctrlKey && !event.metaKey) return;
+          event.preventDefault();
+          applyZoom(zoom + (event.deltaY < 0 ? 0.25 : -0.25));
+        }}
+      >
+        <img
+          alt={name}
+          className="image-viewer__image"
+          src={src}
+          style={{
+            zoom,
+            maxWidth: zoom > 1 ? "none" : "100%",
+            maxHeight: zoom > 1 ? "none" : "100%",
+          }}
+        />
       </div>
+      {menu ? (
+        <div
+          className="image-viewer__menu"
+          role="menu"
+          data-testid="image-viewer-menu"
+          style={{ left: menu.x, top: menu.y }}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              copyImage().catch(() => setCopyNotice("failed"));
+            }}
+          >
+            Copy image
+          </button>
+          {copyNotice === "failed" ? (
+            <span className="image-viewer__menu-note">Clipboard unavailable</span>
+          ) : null}
+        </div>
+      ) : null}
+      {copyNotice === "copied" ? (
+        <span className="image-viewer__toast" data-testid="image-copy-toast" role="status">
+          Image copied
+        </span>
+      ) : null}
     </div>,
     document.body,
   );

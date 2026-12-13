@@ -9,6 +9,7 @@ import type {
   DesktopAppState,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
+import type { CopyImageResult } from "../../contracts/ipc";
 import {
   ComposerAttachmentLimitError,
   type ClipboardImageRead,
@@ -251,6 +252,7 @@ export interface DesktopIpcCapabilities {
     existing?: readonly ComposerAttachment[],
   ) => Promise<readonly ComposerAttachment[] | undefined>;
   readonly readClipboardImage: () => ClipboardImageRead;
+  readonly copyImageToClipboard: (src: string) => Promise<CopyImageResult>;
   readonly captureScreenAttachment: () => Promise<ComposerImageAttachment | null>;
   readonly activityHistory: {
     snapshot(): ActivityHistorySnapshot;
@@ -1069,6 +1071,12 @@ export function registerDesktopIpc({
       );
     }),
   );
+  ipcMain.handle(desktopIpc.copyImageToClipboard, async (event, raw: unknown) => {
+    windows.windowForSender(event.sender);
+    if (typeof raw !== "string" || raw.length > 16 * 1024 * 1024)
+      return { ok: false, error: "invalid image source" };
+    return capabilities.copyImageToClipboard(raw);
+  });
   ipcMain.on(desktopIpc.readClipboardImage, (event) => {
     windows.windowForSender(event.sender);
     event.returnValue = capabilities.readClipboardImage();

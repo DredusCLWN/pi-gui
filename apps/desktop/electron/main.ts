@@ -1344,6 +1344,25 @@ app
           return readComposerAttachmentsFromPaths(result.filePaths, existing);
         },
         readClipboardImage: readClipboardImageAttachment,
+        copyImageToClipboard: async (src: string) => {
+          try {
+            if (!src.startsWith("data:image/") && !src.startsWith(`${TOOL_IMAGE_SCHEME}://`))
+              return { ok: false as const, error: "unsupported source" };
+            const image = src.startsWith("data:")
+              ? nativeImage.createFromDataURL(src)
+              : nativeImage.createFromBuffer(
+                  Buffer.from(await (await store.transcriptImageResponse(src)).arrayBuffer()),
+                );
+            if (image.isEmpty()) return { ok: false as const, error: "empty image" };
+            clipboard.writeImage(image);
+            return { ok: true as const };
+          } catch (error) {
+            return {
+              ok: false as const,
+              error: error instanceof Error ? error.message : "copy failed",
+            };
+          }
+        },
         captureScreenAttachment,
         validateComposerAttachments: (attachments) =>
           attachments.flatMap(validateComposerAttachmentPayload),

@@ -39,6 +39,7 @@ import {
 } from "../contracts/ipc";
 import type { ExtensionActionEffect, ExtensionActionRequest } from "../contracts/extension-actions";
 import type { ClipboardImageRead } from "../contracts/composer-attachments";
+import type { CopyImageResult } from "../contracts/ipc";
 import type { AdaptationSnapshot } from "../contracts/adaptation";
 import type {
   CreateProjectInput,
@@ -670,6 +671,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.captureScreenAttachment) as Promise<DesktopAppState>,
   readClipboardImage: () =>
     ipcRenderer.sendSync(desktopIpc.readClipboardImage) as ClipboardImageRead,
+  copyImageToClipboard: (src: string) =>
+    ipcRenderer.invoke(desktopIpc.copyImageToClipboard, src) as Promise<CopyImageResult>,
   addComposerAttachments: (attachments: readonly ComposerAttachment[]) =>
     ipcRenderer.invoke(desktopIpc.addComposerAttachments, attachments) as Promise<DesktopAppState>,
   removeComposerAttachment: (attachmentId: string) =>
