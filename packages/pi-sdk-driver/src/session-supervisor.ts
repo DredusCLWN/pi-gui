@@ -45,9 +45,11 @@ import { projectNotesExtension } from "./project-notes-extension.js";
 import { lessonFactsExtension } from "./lesson-facts.js";
 import { recipeFactsExtension } from "./recipe-facts.js";
 import { projectDocsExtension } from "./project-docs.js";
+import { sessionSearchExtension } from "./session-search.js";
 import { researchDelegateExtension, researcherToolLimiter } from "./research-delegate.js";
 import { createPathRulesExtension } from "./path-rules.js";
 import { access, realpath, stat, unlink } from "node:fs/promises";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
   ModelRegistry,
@@ -641,6 +643,11 @@ export class SessionSupervisor {
             name: "pi-gui-project-docs",
             hidden: true,
             factory: projectDocsExtension(workspace.path),
+          },
+          {
+            name: "pi-gui-session-search",
+            hidden: true,
+            factory: sessionSearchExtension(this.agentDir ?? resolve(homedir(), ".pi", "agent")),
           },
           {
             name: "pi-gui-research-delegate",

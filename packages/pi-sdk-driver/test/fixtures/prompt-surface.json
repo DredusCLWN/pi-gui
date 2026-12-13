@@ -435,6 +435,37 @@
       }
     },
     {
+      "name": "session_search",
+      "source": "pigui",
+      "exposure": "deferred",
+      "defaultActive": false,
+      "description": "Search the user's own past conversations by keyword and return the stored messages, not a summary. No model calls: results are real transcript text. Shapes: {query} finds sessions; {query, session_id} searches inside one; {session_id, around_message_id} reads around a hit; {session_id} reads the end of that session. Use it when the user refers to an earlier discussion, decision or command and the current transcript does not contain it. Cite the returned session id and message index; never invent history.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Keywords to find in past user and assistant messages"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Limit the search to one session, or read that session"
+          },
+          "around_message_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Message index to read around; needs session_id"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Maximum hits, default 5"
+          }
+        }
+      }
+    },
+    {
       "name": "task_checklist",
       "source": "pigui",
       "exposure": "deferred",
