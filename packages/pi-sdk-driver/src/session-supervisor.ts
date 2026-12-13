@@ -43,6 +43,7 @@ import {
 } from "./agent-permissions.js";
 import { projectNotesExtension } from "./project-notes-extension.js";
 import { lessonFactsExtension } from "./lesson-facts.js";
+import { recipeFactsExtension } from "./recipe-facts.js";
 import { projectDocsExtension } from "./project-docs.js";
 import { researchDelegateExtension, researcherToolLimiter } from "./research-delegate.js";
 import { createPathRulesExtension } from "./path-rules.js";
@@ -629,6 +630,12 @@ export class SessionSupervisor {
             name: "pi-gui-lesson-facts",
             hidden: true,
             factory: lessonFactsExtension(workspace.path, () => this.isLessonFactsEnabled()),
+          },
+          {
+            // Deterministic recipes: "for a request like this, these checks worked".
+            name: "pi-gui-recipe-facts",
+            hidden: true,
+            factory: recipeFactsExtension(workspace.path, () => this.isLessonFactsEnabled()),
           },
           {
             name: "pi-gui-project-docs",

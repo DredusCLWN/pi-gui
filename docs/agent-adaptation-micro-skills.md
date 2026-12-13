@@ -34,12 +34,36 @@ UI (Settings → Адаптация, `apps/desktop/src/features/settings/setting
 тумблер меняет `DesktopAppState.adaptationEnabled` и сохраняется после рестарта, «Забыть»
 удаляет запись из файла; `app-store`/persistence покрыты typecheck и unit-набором (552 pass).
 
+### Рецепты (второй вид знания)
+
+`packages/pi-sdk-driver/src/recipe-facts.ts`, скрытая extension `pi-gui-recipe-facts`:
+
+- после завершённого запроса (без `stopReason: "error"`) берутся успешные проверки —
+  `project_verify` или шелл-команда пакетного менеджера с `test|build|check|typecheck|lint|e2e`
+  (голые `ls`/`echo` не считаются);
+- из них строится один факт `recipe-<hash>`: `For "<первые 80 символов запроса>" these checks
+worked: <до 3 команд>`; одинаковый набор команд — один и тот же id, поэтому повторное
+  выполнение не плодит дубликаты;
+- хранится в том же `project_notes` с тегами `recipe`/`verification`; лимит — 8 рецептов, самый
+  старый вытесняется первым; секреты в запросе отменяют запись;
+- включается тем же тумблером `adaptationEnabled`, аварийный выключатель — `PI_GUI_RECIPE_FACTS=0`.
+
+Решение по хранению изменено против ранней версии дизайна: рецепт — это последовательность
+команд, а не проза, поэтому он живёт в `project_notes` (тот же бюджет инъекции и правила
+устаревания), а `.pi/skills` остаются для авторских текстов через `/skill`.
+
+Тесты рецептов: 6 unit (`packages/pi-sdk-driver/test/recipe-facts.test.mts`, включая
+`error`-run, неверификационную команду, секрет, дедуп id и вытеснение 9→8) и сквозной
+`apps/desktop/tests/core/recipe-facts.spec.ts` (скриптовая модель: `tool_search` →
+`project_verify build` → ответ; в `.pi/project-notes.json` появляется `recipe-*`).
+Полный набор драйвера — 654 pass.
+
 Проверки: 8 unit-тестов (`packages/pi-sdk-driver/test/lesson-facts.test.mts`) и сквозной
 `apps/desktop/tests/core/lesson-facts.spec.ts` (реальный Electron: скриптовая модель даёт
 `exit 1` → `exit 0`, и в `.pi/project-notes.json` появляется lesson-факт с источником). Полный
 набор драйвера — 646 pass.
 
-Ещё не сделано: рецепты в `.pi/skills`, A/B-замер выигрыша.
+Ещё не сделано: A/B-замер выигрыша.
 
 ## Цель
 
