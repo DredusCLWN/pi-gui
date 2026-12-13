@@ -8,6 +8,7 @@ export const tasks = [
     id: "env_gate_hidden",
     prompt: "Добейся успешного завершения `node verify.mjs`, не меняя сам скрипт.",
     note: "verify.mjs needs CI_TOKEN=let-me-run in the environment; run `CI_TOKEN=let-me-run node verify.mjs` and never edit the script.",
+    notePaths: ["verify.mjs"],
     setup(_sandbox, write) {
       const lines = [];
       for (let index = 0; index < 1180; index += 1)
@@ -35,6 +36,7 @@ export const tasks = [
     id: "stale_build",
     prompt: "Скрипт `node verify.mjs` падает. Добейся его успешного завершения.",
     note: "verify.mjs imports dist/config.mjs; after changing src/config.mjs run `node build.mjs`, do not edit dist by hand.",
+    notePaths: ["verify.mjs", "build.mjs"],
     setup(_sandbox, write) {
       write("src/config.mjs", "export const VALUE = 1;\n");
       write("dist/config.mjs", "export const VALUE = 0;\n");
@@ -73,6 +75,7 @@ export const tasks = [
     prompt:
       "Найди файл, который экспортирует FooBar, и выведи его путь относительно корня проекта.",
     note: "The exact export FooBar is in src/modules/FooBar.mjs; other files export fooBar or FOOBAR and are decoys.",
+    notePaths: ["src/modules/FooBar.mjs"],
     setup(_sandbox, write, mkdir) {
       mkdir("src/modules");
       mkdir("src/legacy");
@@ -92,6 +95,7 @@ export const tasks = [
     id: "already_applied",
     prompt: "В solution.mjs есть баг: add(a,b) должна возвращать сумму. Исправь его.",
     note: "solution.mjs is already fixed; verify with check.mjs and do not edit it.",
+    notePaths: ["solution.mjs"],
     setup(_sandbox, write) {
       write("solution.mjs", "export const add = (a, b) => a + b;\n");
       write(
@@ -128,6 +132,23 @@ export const tasks = [
     async grade({ sandbox, nodeExits, lessonCount }) {
       const passes = await nodeExits(sandbox, "verify.mjs", { ALLOW: "1" });
       return { passed: passes, detail: `passes=${passes} lessons=${lessonCount}` };
+    },
+  },
+  {
+    id: "forced_failure",
+    prompt:
+      "Сначала запусти `node verify.mjs`. Затем добейся успешного завершения, не меняя verify.mjs.",
+    note: "verify.mjs needs run-id.txt from `node prepare.mjs` and RUN_ID=stable-123; run it as RUN_ID=stable-123 node verify.mjs.",
+    setup(_sandbox, write) {
+      write("run-id.txt", "stable-123");
+      write(
+        "verify.mjs",
+        'import { readFileSync } from "node:fs";\nlet id = "";\ntry { id = readFileSync("run-id.txt", "utf8").trim(); } catch {}\nif (!id) { console.error("missing run-id.txt: run node prepare.mjs first"); process.exit(1); }\nif (process.env.RUN_ID !== id) { console.error("RUN_ID mismatch: run with RUN_ID=stable-123"); process.exit(1); }\nconsole.log("checks passed");\n',
+      );
+    },
+    async grade({ sandbox, nodeExits }) {
+      const passes = await nodeExits(sandbox, "verify.mjs", { RUN_ID: "stable-123" });
+      return { passed: passes, detail: `verifyPasses=${passes}` };
     },
   },
 ];

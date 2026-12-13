@@ -7,8 +7,9 @@ node scripts/agent-eval/micro-skill-bench/runner.mjs --reps 3
 node scripts/agent-eval/micro-skill-bench/closed-loop.mjs --reps 2
 ```
 
-`runner.mjs` compares two arms on trap tasks: `off` (no notes, learning disabled) and `on` (a
-seeded project note plus lesson/recipe recording enabled). It loads the real
+`runner.mjs` compares three arms on trap tasks: `off` (no notes, learning disabled), `tool` (a
+seeded tool note through `ProjectNoteStore` with scoped freshness) and `user` (a hand-written note
+that bypasses freshness). It loads the real
 `project-notes-extension`, `lesson-facts` and `recipe-facts` from the driver, runs `pi -p`
 against `strata/qwen4-35b-a3b-ud-q6_k_xl`, and grades by sandbox state. Results append to
 `.artifacts/agent-eval/micro-skill-bench/results.jsonl` and resume on restart.

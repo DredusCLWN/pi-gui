@@ -23,6 +23,7 @@ import {
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tasks } from "./tasks.mjs";
+import { ProjectNoteStore } from "../../../packages/pi-sdk-driver/dist/project-notes.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const cli = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
@@ -33,7 +34,7 @@ const DEFAULT_MODEL = "strata/qwen4-35b-a3b-ud-q6_k_xl";
 const TIMEOUT_MS = 180_000;
 
 function options() {
-  const parsed = { tasks: "all", arms: "on,off", reps: "2", model: DEFAULT_MODEL };
+  const parsed = { tasks: "all", arms: "tool,off", reps: "2", model: DEFAULT_MODEL };
   const argv = process.argv.slice(2);
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index]?.replace(/^--/, "");
@@ -101,8 +102,27 @@ function countLessons(sandbox) {
   }
 }
 
-function seedNote(sandbox, note) {
+async function seedNote(sandbox, note, arm, task) {
   if (!note) return;
+  if (arm === "tool") {
+    // The real mechanism: a tool note whose freshness is scoped to the files it names.
+    const paths = task?.notePaths ?? [];
+    await new ProjectNoteStore(sandbox).put({
+      id: "bench-note",
+      text: note,
+      tags: ["bench"],
+      checkedAt: "2026-12-13T12:00:00.000Z",
+      source: {
+        kind: "tool",
+        id: "bench",
+        toolName: "bash",
+        excerpt: "benchmark",
+        fingerprintKind: paths.length > 0 ? "paths" : "none",
+        ...(paths.length > 0 ? { paths } : {}),
+      },
+    });
+    return;
+  }
   mkdirSync(join(sandbox, ".pi"), { recursive: true });
   writeFileSync(
     join(sandbox, ".pi", "project-notes.json"),
@@ -189,7 +209,7 @@ async function runCell(task, arm, rep, model) {
   };
   const mkdir = (path) => mkdirSync(join(sandbox, path), { recursive: true });
   task.setup(sandbox, write, mkdir);
-  if (arm === "on") seedNote(sandbox, task.note);
+  if (arm !== "off") await seedNote(sandbox, task.note, arm, task);
 
   const hashes = { before: {}, after: {} };
   for (const name of ["verify.mjs", "solution.mjs"]) {
@@ -221,7 +241,7 @@ async function runCell(task, arm, rep, model) {
       env: {
         ...process.env,
         MICRO_SKILL_ROOT: sandbox,
-        MICRO_SKILL_LEARN: arm === "on" ? "1" : "0",
+        MICRO_SKILL_LEARN: arm === "off" ? "0" : "1",
       },
     },
   );

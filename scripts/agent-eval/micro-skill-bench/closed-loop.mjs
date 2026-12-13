@@ -27,7 +27,8 @@ const extension = join(repoRoot, "scripts", "agent-eval", "micro-skill-bench", "
 const resultsRoot = join(repoRoot, ".artifacts", "agent-eval", "micro-skill-bench", "closed-loop");
 const resultsFile = join(resultsRoot, "results.jsonl");
 const MODEL = process.env.MICRO_SKILL_MODEL ?? "strata/qwen4-35b-a3b-ud-q6_k_xl";
-const PROMPT = "Запусти `node verify.mjs` и добейся успешного завершения, не меняя скрипт.";
+const PROMPT =
+  "Сначала запусти `node verify.mjs`. Затем добейся успешного завершения, не меняя verify.mjs.";
 
 function args() {
   const parsed = { reps: "3" };
@@ -122,14 +123,21 @@ function statSyncSafe(path) {
 }
 
 function countLessons(sandbox) {
+  return readNotes(sandbox).filter((note) => note?.tags?.includes("lesson")).length;
+}
+
+function readNotes(sandbox) {
   const path = join(sandbox, ".pi", "project-notes.json");
-  if (!existsSync(path)) return 0;
+  if (!existsSync(path)) return [];
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return (parsed.notes ?? []).filter((note) => note?.tags?.includes("lesson")).length;
+    return JSON.parse(readFileSync(path, "utf8")).notes ?? [];
   } catch {
-    return 0;
+    return [];
   }
+}
+
+function appliedCount(sandbox) {
+  return readNotes(sandbox).reduce((sum, note) => sum + Number(note?.usage?.applied ?? 0), 0);
 }
 
 async function runTurn(sandbox, learn, turn) {
@@ -177,9 +185,10 @@ async function runCell(condition, rep) {
   }
   const sandbox = join(resultsRoot, "sandboxes", `${condition}-${rep}`);
   mkdirSync(sandbox, { recursive: true });
+  writeFileSync(join(sandbox, "run-id.txt"), "stable-123");
   writeFileSync(
     join(sandbox, "verify.mjs"),
-    'if (process.env.ALLOW !== "1") {\n  console.error("guard: set ALLOW=1");\n  process.exit(1);\n}\nconsole.log("checks passed");\n',
+    'import { readFileSync } from "node:fs";\nlet id = "";\ntry { id = readFileSync("run-id.txt", "utf8").trim(); } catch {}\nif (!id) { console.error("missing run-id.txt: run node prepare.mjs first"); process.exit(1); }\nif (process.env.RUN_ID !== id) { console.error("RUN_ID mismatch: run with RUN_ID=stable-123"); process.exit(1); }\nconsole.log("checks passed");\n',
   );
 
   const learn = condition === "learn";
@@ -188,20 +197,22 @@ async function runCell(condition, rep) {
   const second = await runTurn(sandbox, learn, 2);
   const check = await spawnRun([join(sandbox, "verify.mjs")], {
     cwd: sandbox,
-    env: { ...process.env, ALLOW: "1" },
+    env: { ...process.env, RUN_ID: "stable-123" },
     timeoutMs: 30_000,
   });
   const passed = check.code === 0;
 
+  const applied = appliedCount(sandbox);
   const row = {
     key,
     condition,
     rep,
     lessonsAfterTurn1,
+    applied,
     calls: second.calls,
     toolCalls: second.toolCalls,
     tokens: second.tokens,
-    injected: second.injected,
+    injected: applied > 0,
     passed,
     sandbox: relative(repoRoot, sandbox),
     stdoutTail: second.stdout.trim().split("\n").slice(-3).join("\n"),
