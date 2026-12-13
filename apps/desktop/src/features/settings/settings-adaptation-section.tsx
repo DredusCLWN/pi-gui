@@ -75,6 +75,15 @@ export function SettingsAdaptationSection({ workspaceId }: { readonly workspaceI
                 <div className="adaptation-note__text">{note.text}</div>
                 <div className="adaptation-note__meta">
                   <span>
+                    {note.usage ? (
+                      <>
+                        {t("settings.adaptation.note.usage", {
+                          applied: note.usage.applied,
+                          helped: note.usage.helped,
+                        })}
+                        {" · "}
+                      </>
+                    ) : null}
                     {t("settings.adaptation.note.meta", {
                       tool: note.toolName ?? "tool",
                       date: note.checkedAt.slice(0, 10),

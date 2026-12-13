@@ -32,10 +32,13 @@ test("adaptation settings list learned lessons, toggle learning and forget one",
       version: 1,
       notes: [
         note("build-check", "Build with pnpm --filter @pi-gui/desktop typecheck", ["build"]),
-        note("lesson-cmd", '"npm run build" failed; "cmd /c npm run build" worked', [
-          "lesson",
-          "bash",
-        ]),
+        {
+          ...note("lesson-cmd", '"npm run build" failed; "cmd /c npm run build" worked', [
+            "lesson",
+            "bash",
+          ]),
+          usage: { applied: 2, helped: 1, lastAppliedAt: "2026-12-13T11:00:00.000Z" },
+        },
       ],
     }),
   );
@@ -54,6 +57,7 @@ test("adaptation settings list learned lessons, toggle learning and forget one",
     await expect(notes).toBeVisible();
     await expect(notes.locator(".adaptation-note")).toHaveCount(1);
     await expect(notes).toContainText("cmd /c npm run build");
+    await expect(notes).toContainText("applied 2 · helped 1");
     // A hand-written note is not a lesson and stays out of this page.
     await expect(notes).not.toContainText("typecheck");
 

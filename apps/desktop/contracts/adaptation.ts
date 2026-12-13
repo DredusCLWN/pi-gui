@@ -11,6 +11,12 @@ export interface AdaptationNote {
   /** ISO timestamp of the successful call the fact is anchored to. */
   readonly checkedAt: string;
   readonly toolName?: string;
+  /** Injections and runs that reused the note's working command. */
+  readonly usage?: {
+    readonly applied: number;
+    readonly helped: number;
+    readonly lastAppliedAt?: string;
+  };
 }
 
 export interface AdaptationSnapshot {

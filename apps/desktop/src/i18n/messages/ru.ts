@@ -209,7 +209,7 @@ export const ru = {
   "timeline.status.compacting": "Сжимает контекст…",
   "timeline.status.retrying": "Повторная попытка…",
   "timeline.status.compacted": "Контекст сжат",
-  "microSkill.applying": "Применяет микроскилл…",
+  "microSkill.applying": "Подсказывает микроскилл…",
   "microSkill.recording": "Записывает микроскилл…",
   "settings.models.ram.recovery": "Восстановление при нехватке ОЗУ",
   "settings.models.ram.off": "Выключено",
@@ -468,6 +468,7 @@ export const ru = {
   "settings.adaptation.failed": "Не удалось прочитать заметки проекта.",
   "settings.adaptation.empty": "Пока ничего не выучено.",
   "settings.adaptation.note.meta": "{tool} · {date}",
+  "settings.adaptation.note.usage": "применён {applied} · помог {helped}",
   "settings.adaptation.forget": "Забыть",
   "settings.section.behavior.description":
     "Инструкции, добавляемые к системному промпту каждой модели во всех сессиях.",

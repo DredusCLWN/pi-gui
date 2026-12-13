@@ -107,7 +107,7 @@ test("the composer shows a purple micro-skill status while learning", async () =
     await composer.press("Enter");
     await expect(status).toHaveAttribute("data-visible", "true", { timeout: 60_000 });
     await expect(status).toHaveAttribute("data-phase", "applying");
-    await expect(status).toContainText("Применяет микроскилл");
+    await expect(status).toContainText("Подсказывает микроскилл");
     await page.screenshot({ path: "test-results/micro-skill-applying.png" });
     await expect(page.locator(".timeline-item--assistant .message__content").last()).toContainText(
       "Принято",

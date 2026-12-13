@@ -211,7 +211,7 @@ export const en = {
   "timeline.status.compacting": "Compacting context…",
   "timeline.status.retrying": "Retrying…",
   "timeline.status.compacted": "Context compacted",
-  "microSkill.applying": "Applying a micro-skill…",
+  "microSkill.applying": "Suggesting a micro-skill…",
   "microSkill.recording": "Recording a micro-skill…",
   "settings.models.ram.recovery": "RAM recovery",
   "settings.models.ram.off": "Off",
@@ -472,6 +472,7 @@ export const en = {
   "settings.adaptation.failed": "Project notes could not be read.",
   "settings.adaptation.empty": "Nothing learned yet.",
   "settings.adaptation.note.meta": "{tool} · {date}",
+  "settings.adaptation.note.usage": "applied {applied} · helped {helped}",
   "settings.adaptation.forget": "Forget",
   "settings.section.behavior.description":
     "Instructions appended to every model's system prompt in every session.",

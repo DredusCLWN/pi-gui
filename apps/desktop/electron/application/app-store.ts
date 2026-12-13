@@ -2154,6 +2154,7 @@ export class DesktopAppStore {
         tags: [...note.tags],
         checkedAt: note.checkedAt,
         ...(note.source.toolName ? { toolName: note.source.toolName } : {}),
+        ...(note.usage ? { usage: { ...note.usage } } : {}),
       }));
   }
 
