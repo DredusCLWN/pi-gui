@@ -64,9 +64,9 @@ Selected local development measurements on Windows (details and methodology in t
 - Existing Pi session history remains the source of truth; no competing history store was introduced.
 - The Browser panel is one shared in-memory page per window. Downloads and popups are intentionally blocked; screenshots are paths to temporary files, not base64 data.
 - Deferred tools load on demand through `tool_search`; the CLI code benchmark forces `code` active, so production token overhead for simple navigation can differ.
-- Native Windows sandbox and computer-use features target Windows x64. Linux/macOS behavior and packaging are covered by CI and platform-specific release workflows; local checks for this entry were run on Windows.
+- Native Windows sandbox and computer-use features target Windows x64. Linux/macOS behavior and packaging remain covered by CI configuration; local checks for this entry were run on Windows.
 - Cloud live checks require a configured provider/model in the agent `models.json` and skip otherwise. README comparisons are self-reported development runs, not independent rankings, billing estimates or guarantees for other models or quanta.
-- Local validation for this entry covered driver tests, release helpers/config/version checks, workspace and desktop typechecks, format/lint/architecture checks, the self-contained acceptance/benchmark wrapper and targeted real Electron flows. The local desktop-unit run reached 229 passing tests before the 300 s command limit; the full baseline runs in CI `pnpm check`. The tag release workflow builds and verifies the Windows/Linux installers; a full local desktop core E2E sweep and packaged installer smoke were not rerun as part of this local release entry.
+- Local validation for this entry covered driver tests, release helpers/config/version checks, workspace and desktop typechecks, format/lint/architecture checks, the self-contained acceptance/benchmark wrapper and targeted real Electron flows. The local desktop-unit run reached 229 passing tests before the 300 s command limit; the full baseline runs in CI `pnpm check`. Windows x64 setup/portable artifacts were built locally, staged and verified with `release-artifacts.mjs`; the GitHub Actions Release workflow did not trigger in this fork, so the release was published manually and Linux packages were not built. A full local desktop core E2E sweep and packaged installer smoke were not rerun as part of this local release entry.
 
 ## Русский
 
@@ -130,9 +130,9 @@ pi-gui 1.2.0 — крупный рабочий релиз: в рабочем п�
 - Нативная история Pi остаётся источником истины; конкурирующее хранилище истории не добавлялось.
 - Browser — одна общая in-memory-страница на окно. Загрузки и popup намеренно заблокированы; скриншоты возвращаются как пути к временным файлам, а не base64.
 - Отложенные инструменты загружаются по требованию через `tool_search`; CLI-бенчмарк принудительно держит `code` активным, поэтому накладные расходы токенов в production для простой навигации могут отличаться.
-- Нативные песочница и управление компьютером ориентированы на Windows x64. Поведение и упаковка Linux/macOS покрываются CI и платформенными release-workflow; локальные проверки этого релиза выполнены на Windows.
+- Нативные песочница и управление компьютером ориентированы на Windows x64. Поведение и упаковка Linux/macOS остаются в зоне конфигурации CI; локальные проверки этого релиза выполнены на Windows.
 - Облачные live-проверки требуют настроенного провайдера/модели в `models.json` агента и иначе скипаются. Замеры README — собственные замеры разработки, а не независимый рейтинг, расчёт стоимости или гарантия для других моделей и квантов.
-- Локальная проверка этого релиза покрыла driver-тесты, release helpers/config/version, typecheck workspace и desktop, format/lint/architecture, самодостаточную приёмку/бенчмарк и целевые реальные Electron-сценарии. Локальный прогон desktop unit дошёл до 229 успешных тестов и упёрся в 300-секундный лимит команды; полный baseline выполняется в CI `pnpm check`. Release-workflow по тегу собирает и проверяет установщики Windows/Linux; полный локальный прогон всех desktop core E2E и smoke упакованного установщика в рамках этой локальной записи не повторялись.
+- Локальная проверка этого релиза покрыла driver-тесты, release helpers/config/version, typecheck workspace и desktop, format/lint/architecture, самодостаточную приёмку/бенчмарк и целевые реальные Electron-сценарии. Локальный прогон desktop unit дошёл до 229 успешных тестов и упёрся в 300-секундный лимит команды; полный baseline выполняется в CI `pnpm check`. Windows x64 setup/portable-артефакты собраны локально, разложены и проверены через `release-artifacts.mjs`; GitHub Actions Release-workflow в этом форке не запустился, поэтому релиз опубликован вручную, а Linux-пакеты не собирались. Полный локальный прогон всех desktop core E2E и smoke упакованного установщика в рамках этой локальной записи не повторялись.
 
 ## Release validation / Проверка релиза
 
@@ -147,5 +147,6 @@ Windows x64; локальные проверки и целевые Electron-сц
 | Format / lint / architecture / guards / extension examples / release helpers     | Pass                                                            |
 | Desktop unit (local Windows)                                                     | 229 passed before the 300 s local command limit; full run in CI |
 | Release config / release version (`v1.2.0`)                                      | Pass                                                            |
-| Tag release workflow (Linux/Windows packages)                                    | Runs on `v1.2.0` tag; see GitHub Actions                        |
-| Full local desktop core E2E sweep / packaged installer smoke                     | Not rerun in this local entry; CI/tag workflow covers packaging |
+| Windows x64 artifacts (local build + staged manifest verify)                     | setup.exe, portable.exe, blockmap, latest.yml verified          |
+| Release workflow / Linux packages                                                | Workflow did not trigger in fork; manual Windows release        |
+| Full local desktop core E2E sweep / packaged installer smoke                     | Not rerun in this local entry                                   |
