@@ -5,6 +5,7 @@ import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { isVerificationCommand } from "./verification-ledger.js";
 
 const ENTRY = "pi-gui.goal.v1";
+const READINESS_ENTRY = "pi-gui.readiness.v1";
 /** Consecutive finished turns without a change or a check: a re-read file and the same
  * report again are not progress. */
 const NO_PROGRESS_LIMIT = 3;
@@ -148,7 +149,12 @@ export const goalExtension: ExtensionFactory = (pi) => {
       type: "object",
       properties: {
         action: { type: "string", enum: ["progress", "complete", "blocked"] },
-        reason: { type: "string", maxLength: 600 },
+        reason: {
+          type: "string",
+          maxLength: 600,
+          description:
+            "At most 600 characters; summarize the outcome and put the detailed report in the final answer.",
+        },
       },
       required: ["action"],
     },
@@ -176,7 +182,15 @@ export const goalExtension: ExtensionFactory = (pi) => {
               (entry.data as Partial<Goal> | undefined)?.id === goal.id,
           );
           const readiness = updateTaskReadiness(branch, { resume: true });
-          if (start < 0 || branch.findIndex((entry) => entry.id === readiness.taskId) <= start)
+          // The readiness snapshot can carry the taskId of an earlier request when
+          // resume keeps the criteria through a new user/goal turn. What proves the
+          // goal is that the snapshot itself was recorded after the goal started.
+          const readinessIndex = branch.reduce(
+            (found, entry, index) =>
+              entry.type === "custom" && entry.customType === READINESS_ENTRY ? index : found,
+            -1,
+          );
+          if (start < 0 || readinessIndex <= start)
             return failure(
               "These criteria belong to an earlier task. Record acceptance criteria for this goal first.",
             );
@@ -230,7 +244,13 @@ export const goalExtension: ExtensionFactory = (pi) => {
   });
   pi.on("session_start", (_event, ctx) => {
     const goal = currentGoal(ctx);
-    if (goal && (goal.status === "active" || goal.status === "blocked"))
+    // A blocked goal is already waiting on a concrete user decision. Keep that
+    // status (and its reason) instead of rewriting it to paused on reopen; a
+    // question-blocked goal still needs the normal resume path.
+    if (
+      goal &&
+      (goal.status === "active" || (goal.status === "blocked" && goal.waitingForAnswer === true))
+    )
       save({
         ...goal,
         status: "paused",

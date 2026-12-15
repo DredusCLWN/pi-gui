@@ -464,7 +464,7 @@ export const en = {
     "What the agent learned from repeated mistakes in this project, and how to forget it.",
   "settings.adaptation.enabled.title": "Learn from repeated mistakes",
   "settings.adaptation.enabled.description":
-    "Save a short lesson when a shell command fails and a variant works. Local models only; no extra model calls.",
+    "Save a short lesson when a shell command fails and a variant works. Works for any model with no extra model calls; cloud requests get lessons unless No egress is on.",
   "settings.adaptation.learned.title": "Learned in this project",
   "settings.adaptation.learned.description":
     "Lessons are hints, not rules: they stop loading as soon as the project source changes.",

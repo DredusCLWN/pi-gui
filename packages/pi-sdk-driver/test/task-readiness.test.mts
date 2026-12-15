@@ -954,3 +954,121 @@ await test("a criterion cannot be reworded into a weaker acceptance text", () =>
     "Sidebar MCP panel shows enabled count and panel header next to Settings, labelled as configured",
   );
 });
+
+await test("nested codemode verification is valid evidence and a read-only codemode keeps it verified", () => {
+  const nestedRequest = {
+    id: "nested-request",
+    type: "message",
+    message: { role: "user", content: "Run the tests" },
+  };
+  const codemodeCall = {
+    id: "codemode-call",
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "code1",
+          name: "codemode",
+          arguments: { code: "await tools.project_verify({ check: 'test' })" },
+        },
+      ],
+    },
+  };
+  const nestedResult = {
+    id: "nested-result",
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "codemode",
+      toolCallId: "code1",
+      isError: false,
+      content: [{ type: "text", text: "Script completed" }],
+      nestedCalls: {
+        complete: true,
+        calls: [
+          { id: "code1/1", name: "project_verify", status: "ok", arguments: { check: "test" } },
+          { id: "code1/2", name: "task_checklist", status: "ok", arguments: {} },
+        ],
+      },
+    },
+  };
+  const verified = updateTaskReadiness([nestedRequest, codemodeCall, nestedResult], {
+    criteria: [{ id: "tests", check: "Tests pass", status: "verified", evidence: "code1/1" }],
+  });
+  assert.equal(verified.criteria[0]?.status, "verified");
+
+  const request = {
+    id: "read-only-request",
+    type: "message",
+    message: { role: "user", content: "Run the tests" },
+  };
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "check1", name: "bash", arguments: { command: "node --test" } },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "check1",
+      isError: false,
+      content: [{ type: "text", text: "ok" }],
+    },
+  };
+  const state = updateTaskReadiness([request, checkCall, checkResult], {
+    criteria: [{ id: "tests", check: "Tests pass", status: "verified", evidence: "check1" }],
+  });
+  const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: state };
+  const readOnlyCodemode = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "codemode",
+      toolCallId: "code2",
+      isError: false,
+      content: [{ type: "text", text: "Script completed" }],
+      nestedCalls: {
+        complete: true,
+        calls: [{ id: "code2/1", name: "task_checklist", status: "ok", arguments: {} }],
+      },
+    },
+  };
+  const after = updateTaskReadiness([request, checkCall, checkResult, saved, readOnlyCodemode], {
+    resume: true,
+  });
+  assert.equal(after.criteria[0]?.status, "verified");
+
+  const codeCodemode = {
+    ...readOnlyCodemode,
+    message: {
+      ...readOnlyCodemode.message,
+      nestedCalls: {
+        complete: true,
+        calls: [
+          {
+            id: "code3/1",
+            name: "code",
+            status: "ok",
+            arguments: { action: "refs", symbol: "verifySession" },
+          },
+        ],
+      },
+    },
+  };
+  const afterCode = updateTaskReadiness([request, checkCall, checkResult, saved, codeCodemode], {
+    resume: true,
+  });
+  assert.equal(
+    afterCode.criteria[0]?.status,
+    "verified",
+    "Read-only nested code navigation must not invalidate evidence.",
+  );
+});

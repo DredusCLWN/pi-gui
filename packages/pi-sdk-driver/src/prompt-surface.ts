@@ -9,6 +9,7 @@ import { agentSelfCheckTool } from "./agent-self-check.js";
 import { askUserExtension } from "./ask-user.js";
 import { buildStateTool } from "./build-state.js";
 import { buildLocalToolGuidance } from "./local-tool-guidance.js";
+import { projectCodeExtension } from "./project-code.js";
 import { projectDocsExtension } from "./project-docs.js";
 import { projectNotesExtension } from "./project-notes-extension.js";
 import { projectPointersExtension } from "./project-pointers.js";
@@ -90,6 +91,7 @@ export function collectPromptSurface(): PromptSurface {
 
   const pigui: CapturedTool[] = [agentSelfCheckTool, buildStateTool as unknown as CapturedTool];
   for (const factory of [
+    projectCodeExtension(PROMPT_SURFACE_CWD),
     projectPointersExtension(PROMPT_SURFACE_CWD),
     projectDocsExtension(PROMPT_SURFACE_CWD),
     projectNotesExtension(PROMPT_SURFACE_CWD),

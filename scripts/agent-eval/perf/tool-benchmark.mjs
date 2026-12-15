@@ -346,6 +346,8 @@ try {
                 ),
               (result) => assert.equal(shellText(result), "probe"),
             );
+        // The sandbox keeps one shell per policy; release it so the run can exit.
+        policy.dispose();
       }
       const local = createLocalPowerShellOperations();
       for (let i = -warmups; i < samples; i++) {

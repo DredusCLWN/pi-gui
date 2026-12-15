@@ -399,9 +399,68 @@ await test("reopening a question-blocked goal still requires manual resume", asy
   assert.equal(h.state()?.status, "paused");
 });
 
+await test("goal status documents the 600 character reason limit", async () => {
+  const h = await setup();
+  const tool = h.tools.get("goal_status") as unknown as {
+    parameters: { properties: { reason: { maxLength?: number; description?: string } } };
+  };
+  assert.equal(tool.parameters.properties.reason.maxLength, 600);
+  assert.match(tool.parameters.properties.reason.description ?? "", /600/);
+});
+
+await test("a blocked goal stays blocked when the session reopens", async () => {
+  const h = await setup();
+  await h.commands.get("goal")!.handler("Fix it", h.ctx);
+  await h.tools
+    .get("goal_status")!
+    .execute(
+      "block",
+      { action: "blocked", reason: "Need user credentials" },
+      undefined,
+      undefined,
+      h.ctx,
+    );
+  await h.hooks.get("session_start")!({}, h.ctx);
+  assert.equal(h.state()?.status, "blocked");
+  assert.match(h.state()?.reason ?? "", /credentials/);
+});
+
 await test("overlong goals are rejected without silently losing requirements", async () => {
   const h = await setup();
   await h.commands.get("goal")!.handler("x".repeat(8001), h.ctx);
   assert.equal(h.state(), undefined);
   assert.equal(h.prompts.length, 0);
+});
+
+await test("goal completes when criteria were recorded after the goal despite a stale task id", async () => {
+  const criteria = [
+    {
+      id: "report",
+      check: "Report contents",
+      status: "not_applicable",
+      reason: "Read-only task; no executable check applies.",
+    },
+  ];
+  const h = await setup([
+    { id: "old", type: "message", message: { role: "user", content: "Old task" } },
+    {
+      type: "custom",
+      customType: "pi-gui.readiness.v1",
+      data: { taskId: "old", requestId: "old", criteria },
+    },
+  ]);
+  await h.commands.get("goal")!.handler("Read the marker", h.ctx);
+  h.branch.push(
+    { id: "goal-request", type: "message", message: { role: "user", content: "Read the marker" } },
+    {
+      type: "custom",
+      customType: "pi-gui.readiness.v1",
+      data: { taskId: "old", requestId: "goal-request", criteria },
+    },
+  );
+  const result = await h.tools
+    .get("goal_status")!
+    .execute("complete", { action: "complete" }, undefined, undefined, h.ctx);
+  assert.notEqual(result.isError, true);
+  assert.equal(h.state()?.status, "complete");
 });

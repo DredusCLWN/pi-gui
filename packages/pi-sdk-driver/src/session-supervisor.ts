@@ -24,6 +24,7 @@ import { visionHelperExtension } from "./vision-helper.js";
 import { deleteSavedMessage } from "./message-deletion.js";
 import { defaultVisionAnalyzer } from "./vision-helper-backend.js";
 import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
+import { projectCodeExtension } from "./project-code.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { taskReadinessExtension } from "./task-readiness.js";
 import { askUserExtension } from "./ask-user.js";
@@ -583,6 +584,11 @@ export class SessionSupervisor {
             name: "pi-gui-project-pointers",
             hidden: true,
             factory: projectPointersExtension(workspace.path),
+          },
+          {
+            name: "pi-gui-project-code",
+            hidden: true,
+            factory: projectCodeExtension(workspace.path),
           },
           {
             name: "pi-gui-shell-output-cap",

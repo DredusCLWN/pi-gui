@@ -64,4 +64,7 @@ patches/
 /apps/native/target/
 /.serena/
 /data/
+/.pi/
+# Exact generated prompt-surface snapshot (string-compared by tests).
+/packages/pi-sdk-driver/test/fixtures/prompt-surface.json
 /CLAUDE.md

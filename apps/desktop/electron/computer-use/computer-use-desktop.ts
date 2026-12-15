@@ -56,6 +56,9 @@ export class ComputerUseDesktop {
       },
       inspect: (target, signal, includeImage) => this.inspect(target, signal, includeImage),
       sample: (target, signal) => this.inspect(target, signal, false, true),
+      elements: (target, signal) => this.elements(target, signal),
+      invoke: (target, request, signal) => this.invoke(target, request, signal),
+      waitFor: (target, condition, signal) => this.waitFor(target, condition, signal),
       perform: (target, action, frame, signal) => this.perform(target, action, frame, signal),
       show: (target, frame) => this.show(target, frame),
       hide: () => this.hide(),
@@ -157,6 +160,78 @@ export class ComputerUseDesktop {
     )
       throw new Error("Selected PiGUI window is unavailable.");
     return entry;
+  }
+
+  /** Elements only: no capture, no image. PiGUI windows use the DOM path. */
+  private async elements(
+    target: ComputerTarget,
+    signal?: AbortSignal,
+  ): Promise<readonly unknown[]> {
+    signal?.throwIfAborted();
+    if (target.kind === "pigui") return (await this.inspect(target, signal, false)).elements;
+    const native = (await nativeComputerRequest(
+      await this.nativeHelper(),
+      {
+        action: "elements",
+        handle: nativeComputerHandle(target),
+        identity: target.identity,
+      },
+      signal,
+    )) as { elements?: unknown };
+    this.entry(target);
+    return Array.isArray(native?.elements) ? (native.elements as readonly unknown[]) : [];
+  }
+
+  /** UI Automation pattern activation; no coordinates and no pointer movement. */
+  private async invoke(
+    target: ComputerTarget,
+    request: { label: string; role?: string },
+    signal?: AbortSignal,
+  ): Promise<{ invoked: string; label: string }> {
+    signal?.throwIfAborted();
+    if (target.kind === "pigui")
+      throw new Error(
+        "Pattern invocation is for native windows; use click with a frame for PiGUI.",
+      );
+    const result = (await nativeComputerRequest(
+      await this.nativeHelper(),
+      {
+        action: "invoke",
+        handle: nativeComputerHandle(target),
+        identity: target.identity,
+        label: request.label,
+        role: request.role ?? "",
+      },
+      signal,
+    )) as { invoked: string; label: string };
+    this.entry(target);
+    return result;
+  }
+
+  /** Polls the accessibility tree until the labelled element appears or disappears. */
+  private async waitFor(
+    target: ComputerTarget,
+    condition: { label: string; role?: string; absent?: boolean; timeoutMs?: number },
+    signal?: AbortSignal,
+  ): Promise<{ found: boolean; count: number; element?: unknown; waitedMs: number }> {
+    signal?.throwIfAborted();
+    if (target.kind === "pigui")
+      throw new Error("Element waiting is for native windows; use observe for PiGUI.");
+    const result = (await nativeComputerRequest(
+      await this.nativeHelper(),
+      {
+        action: "waitFor",
+        handle: nativeComputerHandle(target),
+        identity: target.identity,
+        label: condition.label,
+        role: condition.role ?? "",
+        absent: condition.absent === true,
+        timeoutMs: condition.timeoutMs ?? 4000,
+      },
+      signal,
+    )) as { found: boolean; count: number; element?: unknown; waitedMs: number };
+    this.entry(target);
+    return result;
   }
 
   private async inspect(

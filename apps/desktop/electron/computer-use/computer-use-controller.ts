@@ -1,10 +1,12 @@
 import {
   actionSignature,
+  regionChange,
   significantAction,
   targetIsCurrent,
   verifyComputerExpectation,
   visualChange,
   type ComputerExpectation,
+  type ComputerRegion,
 } from "./computer-use-observation";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -15,6 +17,23 @@ export interface ComputerTarget {
   readonly identity: string;
   readonly app?: string;
   readonly minimized?: boolean;
+}
+export interface ComputerWatchOptions {
+  /** change: wait for the frame to differ; liveness: sample several frames and report change. */
+  readonly mode?: "change" | "liveness";
+  readonly region?: ComputerRegion;
+  readonly threshold?: number;
+  readonly timeoutMs?: number;
+  readonly samples?: number;
+}
+export interface ComputerWatchResult {
+  readonly changed: boolean;
+  readonly ratio: number;
+  readonly samples: number;
+  readonly distinct: number;
+  readonly alive: boolean;
+  readonly geometryStable: boolean;
+  readonly waitedMs: number;
 }
 export interface ComputerObservation {
   readonly target: ComputerTarget;
@@ -39,6 +58,12 @@ export interface ComputerAction {
   readonly key?: string;
   readonly delta?: number;
 }
+export interface ComputerWaitCondition {
+  readonly label: string;
+  readonly role?: string;
+  readonly absent?: boolean;
+  readonly timeoutMs?: number;
+}
 export interface ComputerUseBackend {
   list(owner: string, query?: string, targetId?: string): Promise<readonly ComputerTarget[]>;
   prepare?(target: ComputerTarget): Promise<void>;
@@ -48,6 +73,20 @@ export interface ComputerUseBackend {
     includeImage?: boolean,
   ): Promise<ComputerObservation>;
   sample?(target: ComputerTarget, signal: AbortSignal): Promise<ComputerObservation>;
+  /** Accessibility elements only, no capture and no image. */
+  elements?(target: ComputerTarget, signal: AbortSignal): Promise<readonly unknown[]>;
+  /** Activates an element through its UI Automation pattern instead of coordinates. */
+  invoke?(
+    target: ComputerTarget,
+    request: { label: string; role?: string },
+    signal: AbortSignal,
+  ): Promise<{ invoked: string; label: string }>;
+  /** Waits until a labelled element appears (or disappears); no screenshot and no input. */
+  waitFor?(
+    target: ComputerTarget,
+    condition: ComputerWaitCondition,
+    signal: AbortSignal,
+  ): Promise<{ found: boolean; count: number; element?: unknown; waitedMs: number }>;
   perform(
     target: ComputerTarget,
     action: ComputerAction,
@@ -272,6 +311,116 @@ export class ComputerUseController {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Elements only: lets a text-only model read a window without touching it. */
+  async elements(owner: string): Promise<readonly unknown[]> {
+    const lease = this.current(owner);
+    if (!this.backend.elements) throw new Error("Window element listing is unavailable.");
+    return await this.backend.elements(lease.target, lease.abort.signal);
+  }
+
+  /** Pattern activation counts as an input action and invalidates the frame like a click. */
+  async invoke(
+    owner: string,
+    request: { label: string; role?: string },
+  ): Promise<{ invoked: string; label: string }> {
+    const lease = this.current(owner);
+    if (!this.backend.invoke) throw new Error("Element invocation is unavailable.");
+    const budget = this.budget(owner);
+    if (budget.actions >= (this.limits.maxActions ?? 120) || budget.remaining <= 0) {
+      const reason = "Computer Use action/time budget exhausted.";
+      this.exhaust(owner, reason);
+      throw new Error(reason);
+    }
+    budget.actions += 1;
+    const result = await this.backend.invoke(lease.target, request, lease.abort.signal);
+    this.current(owner);
+    lease.frame = undefined;
+    return result;
+  }
+
+  /** Waits on an element condition; does not consume input budget or a frame. */
+  async waitFor(
+    owner: string,
+    condition: ComputerWaitCondition,
+  ): Promise<{ found: boolean; count: number; element?: unknown; waitedMs: number }> {
+    const lease = this.current(owner);
+    if (!this.backend.waitFor) throw new Error("Element waiting is unavailable.");
+    return await this.backend.waitFor(lease.target, condition, lease.abort.signal);
+  }
+
+  /**
+   * Frame watching for canvas targets: a game has no DOM or accessibility tree, so the
+   * only honest signals are "input changed the play field" and "the window still draws".
+   * Text-only models get numbers, not images.
+   */
+  async watch(owner: string, options: ComputerWatchOptions = {}): Promise<ComputerWatchResult> {
+    const lease = this.current(owner);
+    const mode = options.mode ?? "change";
+    const timeoutMs = Math.min(10_000, Math.max(200, options.timeoutMs ?? 4000));
+    const threshold = Math.min(1, Math.max(0.001, options.threshold ?? 0.02));
+    const frameTarget = options.samples ?? (mode === "liveness" ? 4 : 0);
+    const started = performance.now();
+    const sample = async (): Promise<ComputerObservation | undefined> => {
+      try {
+        const target = this.current(owner).target;
+        return this.backend.sample
+          ? await this.backend.sample(target, lease.abort.signal)
+          : await this.backend.inspect(target, lease.abort.signal, false);
+      } catch {
+        return undefined;
+      }
+    };
+    const result = (values: Partial<ComputerWatchResult>): ComputerWatchResult => ({
+      changed: false,
+      ratio: 0,
+      samples: 0,
+      distinct: 0,
+      alive: true,
+      geometryStable: true,
+      waitedMs: Math.round(performance.now() - started),
+      ...values,
+    });
+    const base = await sample();
+    if (!base) return result({ alive: false });
+    const signatures = new Set<string>([base.visual ?? base.image]);
+    let maxRatio = 0;
+    let samples = 1;
+    let alive = true;
+    let geometryStable = true;
+    while (true) {
+      if (mode === "liveness" && samples >= frameTarget) break;
+      if (performance.now() - started >= timeoutMs) break;
+      await delay(120, undefined, { signal: this.current(owner).abort.signal });
+      const observation = await sample();
+      samples += 1;
+      if (!observation) {
+        alive = false;
+        break;
+      }
+      if (observation.geometry !== base.geometry) geometryStable = false;
+      signatures.add(observation.visual ?? observation.image);
+      const ratio = regionChange(base.visual ?? "", observation.visual ?? "", options.region);
+      if (ratio > maxRatio) maxRatio = ratio;
+      if (mode === "change" && ratio >= threshold)
+        return result({
+          changed: true,
+          ratio,
+          samples,
+          distinct: signatures.size,
+          alive,
+          geometryStable,
+        });
+    }
+    return result({
+      changed: maxRatio >= threshold,
+      ratio: maxRatio,
+      samples,
+      distinct: signatures.size,
+      alive,
+      geometryStable,
+    });
   }
 
   async verify(

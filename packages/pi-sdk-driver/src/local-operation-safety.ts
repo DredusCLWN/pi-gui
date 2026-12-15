@@ -140,6 +140,7 @@ export function createLocalOperationSafetyExtension(
               "powershell",
               "project_verify",
               "project_pointers",
+              "code",
               "session_search",
               "project_notes",
               "task_checklist",

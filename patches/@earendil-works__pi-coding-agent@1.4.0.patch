@@ -14,3 +14,30 @@ index a3bab76c952c2a03d6534aba80a72f7743a52b94..ae065e31ecee8c3eeae320d8e5a0b17a
                          }
                          args.push("--", effectivePattern, searchPath);
                          const child = spawn(fdPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+diff --git a/dist/utils/shell.js b/dist/utils/shell.js
+--- a/dist/utils/shell.js
++++ b/dist/utils/shell.js
+@@ -30,10 +30,23 @@ function shellPathExists(path) {
+         return false;
+     }
+ }
++// pi-gui patch: spawning `where`/`which` costs ~65 ms here, and pi resolves the
++// PowerShell executable twice per command (pwsh.exe, then powershell.exe). Cache the
++// outcome briefly so a burst of tool calls pays that lookup once instead of per call.
++const executableLookupCache = new Map();
++const EXECUTABLE_LOOKUP_TTL_MS = 60000;
+ function findExecutableOnPath(executable) {
++    const cached = executableLookupCache.get(executable);
++    if (cached !== undefined && Date.now() - cached.at < EXECUTABLE_LOOKUP_TTL_MS)
++        return cached.path;
++    const path = findExecutableOnPathUncached(executable);
++    executableLookupCache.set(executable, { path, at: Date.now() });
++    return path;
++}
++function findExecutableOnPathUncached(executable) {
+     if (process.platform === "win32") {
+         // Windows: use 'where' and check the returned path.
+         try {
+             const result = spawnSync("where", [executable], {
+                 encoding: "utf-8",
+                 timeout: 5000,

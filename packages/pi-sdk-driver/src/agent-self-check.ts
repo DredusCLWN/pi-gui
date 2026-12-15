@@ -134,15 +134,21 @@ export async function executeAgentSelfCheck(
     if (!model) throw new Error("Select a model in this chat before starting self-check.");
     const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
     if (!auth.ok) throw new Error(auth.error);
+    const baseUrl = auth.baseUrl || model.baseUrl;
+    // opencode's inference gateway rejects requests without a routing session.
+    // The chat id is the same stable value the normal provider path sends.
+    const opencodeSession = /opencode/i.test(`${model.provider} ${baseUrl ?? ""}`)
+      ? { "x-opencode-session": ctx.sessionManager.getSessionId() }
+      : {};
     init.method = "POST";
     init.body = JSON.stringify({
       connection: {
         provider: model.provider,
         modelId: model.id,
-        baseUrl: auth.baseUrl || model.baseUrl,
+        baseUrl,
         api: model.api,
         apiKey: auth.apiKey,
-        headers: { ...model.headers, ...auth.headers },
+        headers: { ...model.headers, ...auth.headers, ...opencodeSession },
         contextWindow: model.contextWindow,
         maxTokens: model.maxTokens,
         reasoning: model.reasoning,

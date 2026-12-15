@@ -26,6 +26,30 @@ await test("small windows bound new workflow guidance while preserving evidence 
   assert.match(compact, /scope/);
 });
 
+await test("guidance prefers parallel calls and time-boxed shell commands", () => {
+  const text = buildLocalToolGuidance(["read", "write", "edit", "bash", "task_checklist"]);
+  assert.match(text, /parallel tool calls/i);
+  assert.match(text, /Time-box shell commands/);
+  assert.match(text, /tests at most 120s/);
+  assert.match(text, /reading files belongs to read/);
+  assert.doesNotMatch(text, /Do not call task_checklist or goal_status inside a codemode script/);
+});
+
+await test("codemode guidance keeps acceptance tools at top level", () => {
+  const text = buildLocalToolGuidance([
+    "read",
+    "write",
+    "edit",
+    "bash",
+    "task_checklist",
+    "goal_status",
+    "codemode",
+  ]);
+  assert.match(text, /Do not call task_checklist or goal_status inside a codemode script/);
+  assert.match(text, /3\+ dependent steps/);
+  assert.match(text, /inspect what was already applied/);
+});
+
 await test("guidance cache switches profiles when the declared model window changes", async () => {
   const { localToolGuidanceExtension } = await import("../dist/local-tool-guidance.js");
   let before:

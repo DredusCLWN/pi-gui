@@ -24,15 +24,25 @@ export function computerUseOwner(ctx: ExtensionContext): string {
   return `${ctx.sessionManager.getCwd?.() ?? ctx.cwd}\0${ctx.sessionManager.getSessionId()}`;
 }
 
+export interface ComputerUseRuntimeOptions {
+  /**
+   * Current permission mode of the session. In `full` access the user has already granted
+   * the agent host-level authority, so opening a selected window does not ask again; in
+   * `ask` and `auto` the window confirmation stays in place.
+   */
+  readonly getPermissionMode?: () => "ask" | "auto" | "full";
+}
+
 export function createComputerUseTool(
   desktop: ComputerUseDesktop,
   analyzeImage?: AnalyzeImage,
+  runtime?: ComputerUseRuntimeOptions,
 ): ToolDefinition {
   return {
     name: "computer_use",
     label: "Computer Use",
     description:
-      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and restores the selected window. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return a screenshot; input returns fresh frame IDs and accessibility elements without images. Prefer element coordinates. verify(expected:{label,role?,value?}) checks one exact accessible element; use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
+      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and restores the selected window. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return a screenshot; input returns fresh frame IDs and accessibility elements without images. In Full access start opens the selected window without asking; in Ask and Auto it asks once. Prefer element coordinates. elements lists accessibility elements without an image (works without vision); invoke activates an element by label through its UI Automation pattern; waitFor waits until a labelled element appears or disappears. watch samples the frame grid for canvas targets: mode change waits until the play field differs, mode liveness reports whether the window still draws; both return numbers, never images. verify(expected:{label,role?,value?,op?,count?}) checks an observable condition (equals default, contains, absent, count); use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
     promptSnippet:
       "computer_use: find and operate a selected application window when useful for the task; no desktop/monitor targets.",
     promptGuidelines: [
@@ -59,6 +69,10 @@ export function createComputerUseTool(
             "finish",
             "release",
             "verify",
+            "elements",
+            "invoke",
+            "waitFor",
+            "watch",
           ],
         },
         window_id: { type: "string", description: "Exact id from list; required for start." },
@@ -95,10 +109,38 @@ export function createComputerUseTool(
             label: { type: "string", maxLength: 120 },
             role: { type: "string", maxLength: 40 },
             value: { type: "string", maxLength: 1000 },
+            op: { type: "string", enum: ["equals", "contains", "absent", "count"] },
+            count: { type: "number", minimum: 0, maximum: 200 },
           },
           description:
-            "Exact observable condition for verify: unique element label, optional role and exact value.",
+            "Observable condition for verify: unique element label, optional role and value; op equals (default) | contains (value contains text) | absent (no such element) | count (exactly count elements).",
         },
+        label: {
+          type: "string",
+          maxLength: 120,
+          description:
+            "Element label from the last elements listing; required for invoke and waitFor.",
+        },
+        role: { type: "string", maxLength: 40 },
+        absent: {
+          type: "boolean",
+          description: "waitFor: wait until no element with this label exists.",
+        },
+        timeout_ms: { type: "number", minimum: 100, maximum: 5000 },
+        mode: { type: "string", enum: ["change", "liveness"] },
+        region: {
+          type: "object",
+          additionalProperties: false,
+          required: ["x", "y", "width", "height"],
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+            width: { type: "number" },
+            height: { type: "number" },
+          },
+          description: "Cells of the 32x24 frame grid to watch (game play field instead of HUD).",
+        },
+        threshold: { type: "number", minimum: 0.001, maximum: 1 },
         key: { type: "string", enum: [...COMPUTER_KEYS] },
         delta: {
           type: "number",
@@ -203,20 +245,89 @@ export function createComputerUseTool(
               throw new Error("The selected model must support images.");
             if (typeof input.window_id !== "string")
               throw new Error("window_id from list is required.");
+            const fullAccess = runtime?.getPermissionMode?.() === "full";
             const frame = await desktop.controller.start(
               owner,
               input.window_id,
               (target) =>
-                ctx.ui.confirm(
-                  "Computer Use",
-                  `Разрешить агенту управлять только окном «${target.title}» (${target.kind}: ${target.id})?\n\n${target.kind !== "pigui" ? "Приложение управляется с вашими правами вне командной песочницы. Используется системная мышь. " : "Системная мышь остаётся свободной. "}Esc — немедленно выйти. Доступ действует до завершения текущего запуска.`,
-                ),
+                fullAccess
+                  ? Promise.resolve(true)
+                  : ctx.ui.confirm(
+                      "Computer Use",
+                      `Разрешить агенту управлять только окном «${target.title}» (${target.kind}: ${target.id})?\n\n${target.kind !== "pigui" ? "Приложение управляется с вашими правами вне командной песочницы. Используется системная мышь. " : "Системная мышь остаётся свободной. "}Esc — немедленно выйти. Доступ действует до завершения текущего запуска.`,
+                    ),
               signal,
             );
             return await captureResult(frame);
           }
           case "observe":
             return await captureResult(await desktop.controller.observe(owner));
+          case "elements": {
+            // Text-only listing: no capture, no image, works for models without vision.
+            const elements = await desktop.controller.elements(owner);
+            return {
+              content: [{ type: "text" as const, text: JSON.stringify({ elements }) }],
+              details: {
+                action: "pi_gui_computer_use",
+                computerUse: { mutated: false, elements: elements.length },
+              },
+            };
+          }
+          case "invoke": {
+            const label = typeof input.label === "string" ? input.label.trim() : "";
+            if (!label || label.length > 120) throw new Error("label from elements is required.");
+            const role = typeof input.role === "string" && input.role ? input.role : undefined;
+            const invoked = await desktop.controller.invoke(owner, {
+              label,
+              ...(role ? { role } : {}),
+            });
+            return {
+              content: [{ type: "text" as const, text: JSON.stringify(invoked) }],
+              details: { action: "pi_gui_computer_use", computerUse: { mutated: true } },
+            };
+          }
+          case "watch": {
+            const mode = input.mode === "liveness" ? "liveness" : "change";
+            const region = input.region as
+              { x: number; y: number; width: number; height: number } | undefined;
+            const watched = await desktop.controller.watch(owner, {
+              mode,
+              ...(region ? { region } : {}),
+              ...(typeof input.threshold === "number" ? { threshold: input.threshold } : {}),
+              ...(typeof input.timeout_ms === "number"
+                ? { timeoutMs: Math.min(5000, Math.max(100, input.timeout_ms)) }
+                : {}),
+            });
+            return {
+              content: [{ type: "text" as const, text: JSON.stringify(watched) }],
+              details: {
+                action: "pi_gui_computer_use",
+                computerUse: { mutated: false, changed: watched.changed, alive: watched.alive },
+              },
+            };
+          }
+          case "waitFor": {
+            const label = typeof input.label === "string" ? input.label.trim() : "";
+            if (!label || label.length > 120) throw new Error("label for waitFor is required.");
+            const role = typeof input.role === "string" && input.role ? input.role : undefined;
+            const timeoutMs =
+              typeof input.timeout_ms === "number"
+                ? Math.min(5000, Math.max(100, input.timeout_ms))
+                : 4000;
+            const waited = await desktop.controller.waitFor(owner, {
+              label,
+              absent: input.absent === true,
+              timeoutMs,
+              ...(role ? { role } : {}),
+            });
+            return {
+              content: [{ type: "text" as const, text: JSON.stringify(waited) }],
+              details: {
+                action: "pi_gui_computer_use",
+                computerUse: { mutated: false, waited: waited.found },
+              },
+            };
+          }
           case "verify": {
             const result = await desktop.controller.verify(
               owner,
@@ -303,11 +414,14 @@ export function createComputerUseTool(
   };
 }
 
-export function createComputerUseExtension(desktop: ComputerUseDesktop): ExtensionFactory {
+export function createComputerUseExtension(
+  desktop: ComputerUseDesktop,
+  runtime?: ComputerUseRuntimeOptions,
+): ExtensionFactory {
   return (pi) => {
     const helper =
       process.platform === "win32" && process.arch === "x64" ? defaultVisionAnalyzer() : undefined;
-    pi.registerTool({ ...createComputerUseTool(desktop, helper), exposure: "deferred" });
+    pi.registerTool({ ...createComputerUseTool(desktop, helper, runtime), exposure: "deferred" });
     pi.on("context", (event) => ({ messages: limitComputerUseImages(event.messages) }));
     pi.on("agent_start", (_event, ctx) => {
       desktop.controller.beginRun(computerUseOwner(ctx), () => ctx.abort());

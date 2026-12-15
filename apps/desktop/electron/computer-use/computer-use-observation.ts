@@ -53,6 +53,41 @@ function elementState(e: ComputerElement): string {
     e.enabled,
   ]);
 }
+export interface ComputerRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/**
+ * Share of changed cells inside a region of the 32x24 frame signature. A region lets a
+ * game be checked on its play field instead of paying attention to HUD jitter or a clock.
+ */
+export function regionChange(
+  before: string,
+  after: string,
+  region?: ComputerRegion,
+  cols = 32,
+  rows = 24,
+): number {
+  if (before.length !== cols * rows || after.length !== cols * rows)
+    return before === after ? 0 : 1;
+  const box = region ?? { x: 0, y: 0, width: cols, height: rows };
+  const left = Math.max(0, Math.floor(box.x));
+  const top = Math.max(0, Math.floor(box.y));
+  const right = Math.min(cols, Math.ceil(box.x + box.width));
+  const bottom = Math.min(rows, Math.ceil(box.y + box.height));
+  let changed = 0;
+  let cells = 0;
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      const index = y * cols + x;
+      if (Math.abs(parseInt(before[index]!, 16) - parseInt(after[index]!, 16)) > 2) changed++;
+      cells++;
+    }
+  }
+  return cells === 0 ? 0 : changed / cells;
+}
 export function visualChange(a: string, b: string): number {
   if (a.length !== 768 || b.length !== 768) return a === b ? 0 : 1;
   let changed = 0;
@@ -134,6 +169,10 @@ export interface ComputerExpectation {
   label: string;
   role?: string;
   value?: string;
+  /** equals (default): one element with this label and value; contains: value contains text;
+   * absent: no element with this label; count: exactly N elements with this label. */
+  op?: "equals" | "contains" | "absent" | "count";
+  count?: number;
 }
 export function verifyComputerExpectation(
   frame: ComputerObservation,
@@ -148,16 +187,41 @@ export function verifyComputerExpectation(
       (typeof expected.value !== "string" || expected.value.length > 1000))
   )
     throw new Error("An exact bounded element label/value is required.");
+  const op = expected.op ?? "equals";
+  if (!["equals", "contains", "absent", "count"].includes(op))
+    throw new Error("Unknown verification op.");
+  if (
+    op === "count" &&
+    (!Number.isInteger(expected.count) || (expected.count ?? -1) < 0 || (expected.count ?? 0) > 200)
+  )
+    throw new Error("count must be an integer from 0 to 200.");
+  if (op === "contains" && typeof expected.value !== "string")
+    throw new Error("contains needs a value.");
   const matches = computerElements(frame).filter(
     (e) => e.label === expected.label && (!expected.role || e.role === expected.role),
   );
   const success =
-    matches.length === 1 &&
-    (expected.value === undefined ||
-      (matches[0]!.value !== undefined &&
-        !matches[0]!.valueTruncated &&
-        String(matches[0]!.value) === expected.value));
-  const description = `GUI element: ${expected.label}${expected.value !== undefined ? ` = ${expected.value}` : ""}`;
+    op === "absent"
+      ? matches.length === 0
+      : op === "count"
+        ? matches.length === expected.count
+        : op === "contains"
+          ? matches.some(
+              (match) => match.value !== undefined && String(match.value).includes(expected.value!),
+            )
+          : matches.length === 1 &&
+            (expected.value === undefined ||
+              (matches[0]!.value !== undefined &&
+                !matches[0]!.valueTruncated &&
+                String(matches[0]!.value) === expected.value));
+  const description =
+    op === "absent"
+      ? `GUI element absent: ${expected.label}`
+      : op === "count"
+        ? `GUI elements: ${expected.count} x ${expected.label}`
+        : op === "contains"
+          ? `GUI element: ${expected.label} contains ${expected.value}`
+          : `GUI element: ${expected.label}${expected.value !== undefined ? ` = ${expected.value}` : ""}`;
   return {
     success,
     check:

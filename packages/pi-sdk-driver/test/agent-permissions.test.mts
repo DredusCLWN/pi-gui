@@ -132,6 +132,31 @@ await test("auto uses the workspace sandbox; full access uses the host; escalati
   assert.equal(observed.at(-1), "host");
 });
 
+await test("shell watchdog stops a silent command and applies the test timeout", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-shell-watchdog-"));
+  const seenTimeouts: Array<number | undefined> = [];
+  const policy = createAgentPermissionPolicy(root, {
+    getMode: () => "auto",
+    shellIdleTimeoutMs: 30,
+    sandboxExec: async (_command, _cwd, options) => {
+      seenTimeouts.push(options.timeout);
+      return new Promise((_resolve, reject) => {
+        options.signal?.addEventListener("abort", () =>
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+        );
+      });
+    },
+  });
+  await assert.rejects(
+    () =>
+      policy.execute("npm test", root, { onData() {} }, { hasUI: false } as never, {
+        exec: async () => ({ exitCode: 0 }),
+      }),
+    /no output/i,
+  );
+  assert.equal(seenTimeouts.at(-1), 120);
+});
+
 await test("benchmark isolation has no host route: node tests run in-process in the sandbox", async () => {
   const prior = process.env.PI_GUI_BENCH_ISOLATED;
   process.env.PI_GUI_BENCH_ISOLATED = "1";

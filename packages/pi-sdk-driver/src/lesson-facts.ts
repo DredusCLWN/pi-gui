@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { isLoopbackModel } from "./local-only.js";
 import {
   ProjectNoteStore,
   referencedProjectPaths,

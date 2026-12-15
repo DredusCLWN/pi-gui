@@ -21,17 +21,26 @@ import {
   isSandboxedNodeTest,
 } from "./local-only.js";
 import { windowsSandboxOperations } from "./windows-sandbox.js";
+import { createWindowsSandboxHost } from "./windows-sandbox-host.js";
 import { permissionPath } from "./permission-path.js";
 import { hashForAudit, type LifecycleAudit } from "./lifecycle-audit.js";
 
 /** A hung test must not consume the whole run budget of a benchmark task. */
 const BENCHMARK_TEST_TIMEOUT_SECONDS = 60;
+/** No-output watchdog: a silent shell is usually hung, not busy. */
+const DEFAULT_SHELL_IDLE_TIMEOUT_MS = 90_000;
+/** Applied when the caller omits a timeout; test runners get the shorter budget. */
+const DEFAULT_SHELL_TIMEOUT_SECONDS = 300;
 
 export interface AgentPermissionOptions {
   readonly getMode?: () => AgentPermissionMode;
   readonly helperPath?: string;
   readonly runtimeRoots?: readonly string[];
   readonly sandboxExec?: BashOperations["exec"];
+  /** Test seam: shorten the no-output watchdog. */
+  readonly shellIdleTimeoutMs?: number;
+  /** Test seam: default deadline for non-test shell commands. */
+  readonly shellDefaultTimeoutSeconds?: number;
   /** Local JSONL lifecycle audit sink; absent disables auditing. */
   readonly audit?: LifecycleAudit;
 }
@@ -46,8 +55,21 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
   const auditMode = () => {
     options.audit?.record({ event: "permission-mode", mode });
   };
+  // One restricted shell per session instead of one AppContainer process per command:
+  // the launcher profile, grants and PowerShell startup are paid once. Created on the
+  // first sandboxed command, so sessions that never use the sandbox spawn nothing.
+  const sandboxHost =
+    options.sandboxExec || process.platform !== "win32" || !options.helperPath
+      ? undefined
+      : createWindowsSandboxHost({
+          helperPath: options.helperPath,
+          root,
+          ...(options.runtimeRoots ? { runtimeRoots: options.runtimeRoots } : {}),
+        });
   const sandbox =
-    options.sandboxExec ?? windowsSandboxOperations(options.helperPath, options.runtimeRoots).exec;
+    options.sandboxExec ??
+    sandboxHost?.exec ??
+    windowsSandboxOperations(options.helperPath, options.runtimeRoots).exec;
   const shellAuditMeta = (decision: string, command: string, hostAccess: boolean) => {
     const risk = classifyCommandRisk(command);
     return {
@@ -67,8 +89,68 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
   // refused without another dialog.
   const declinedActions = new Set<string>();
   let guiMutationDenied = false;
+  const shellIdleTimeoutMs = options.shellIdleTimeoutMs ?? DEFAULT_SHELL_IDLE_TIMEOUT_MS;
+  const defaultShellTimeoutSeconds =
+    options.shellDefaultTimeoutSeconds ?? DEFAULT_SHELL_TIMEOUT_SECONDS;
+  const watchShell = (command: string, execOptions: Parameters<BashOperations["exec"]>[2]) => {
+    const timeout =
+      execOptions.timeout ??
+      (hasTestRunnerCommand(command) ? TEST_COMMAND_TIMEOUT_SECONDS : defaultShellTimeoutSeconds);
+    const controller = new AbortController();
+    const external = execOptions.signal;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    let idleTimedOut = false;
+    const abortFromExternal = () => controller.abort(external?.reason);
+    if (external?.aborted) abortFromExternal();
+    else external?.addEventListener("abort", abortFromExternal, { once: true });
+    const armIdle = () => {
+      if (shellIdleTimeoutMs <= 0) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        idleTimedOut = true;
+        controller.abort(new Error("shell output idle timeout"));
+      }, shellIdleTimeoutMs);
+    };
+    armIdle();
+    return {
+      options: {
+        ...execOptions,
+        timeout,
+        signal: controller.signal,
+        onData: (data: Buffer) => {
+          armIdle();
+          execOptions.onData?.(data);
+        },
+      } satisfies Parameters<BashOperations["exec"]>[2],
+      idleTimedOut: () => idleTimedOut,
+      dispose: () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        external?.removeEventListener("abort", abortFromExternal);
+      },
+    };
+  };
+  const watched = <T>(
+    command: string,
+    execOptions: Parameters<BashOperations["exec"]>[2],
+    run: (options: Parameters<BashOperations["exec"]>[2]) => Promise<T>,
+  ): Promise<T> => {
+    const watch = watchShell(command, execOptions);
+    return run(watch.options)
+      .catch((error: unknown) => {
+        if (watch.idleTimedOut())
+          throw new Error(
+            `Shell command produced no output for ${Math.round(shellIdleTimeoutMs / 1000)} s; stopped to avoid a hung run. Use a shorter diagnostic command and an explicit timeout.`,
+          );
+        throw error;
+      })
+      .finally(watch.dispose);
+  };
   return {
     root,
+    /** Ends the persistent sandbox shell; the next sandboxed command starts a new one. */
+    dispose() {
+      sandboxHost?.dispose();
+    },
     get mode() {
       return mode;
     },
@@ -239,10 +321,12 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
             }
             return auditShell(
               "sandbox-test",
-              sandbox(inProcessNodeTest(command), root, {
-                ...execOptions,
-                timeout: Math.min(execOptions.timeout ?? 300, BENCHMARK_TEST_TIMEOUT_SECONDS),
-              }),
+              watched(command, execOptions, (options) =>
+                sandbox(inProcessNodeTest(command), root, {
+                  ...options,
+                  timeout: Math.min(options.timeout ?? 300, BENCHMARK_TEST_TIMEOUT_SECONDS),
+                }),
+              ),
             );
           }
           if (hasTestRunnerCommand(command))
@@ -250,9 +334,15 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
               "Benchmark isolation: this command mentions a test runner without being a plain `node --test` invocation, so it cannot run. Run node tests alone as `node --test <files>` (the sandbox runs them in-process); other runners, combined commands and paths outside the workspace are unavailable.",
             );
           await assertWorkspacePath(root, cwd);
-          return auditShell("sandbox-isolated", sandbox(command, root, execOptions));
+          return auditShell(
+            "sandbox-isolated",
+            watched(command, execOptions, (options) => sandbox(command, root, options)),
+          );
         }
-        return auditShell("host-full", host.exec(command, cwd, execOptions));
+        return auditShell(
+          "host-full",
+          watched(command, execOptions, (options) => host.exec(command, cwd, options)),
+        );
       }
       const commandRisk = classifyCommandRisk(command);
       const riskNote = describeCommandRisk(commandRisk);
@@ -272,7 +362,10 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
           execOptions.signal,
           riskAudit,
         );
-        return auditShell("host", host.exec(command, cwd, execOptions));
+        return auditShell(
+          "host",
+          watched(command, execOptions, (options) => host.exec(command, cwd, options)),
+        );
       }
       if (mode === "ask")
         await this.confirmOnce(
@@ -284,7 +377,10 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
           riskAudit,
         );
       await assertWorkspacePath(root, cwd);
-      return auditShell("sandbox", sandbox(command, root, execOptions));
+      return auditShell(
+        "sandbox",
+        watched(command, execOptions, (options) => sandbox(command, root, options)),
+      );
     },
   };
 }
@@ -294,6 +390,10 @@ export function installPermissionShellTools(
   pi: Parameters<ExtensionFactory>[0],
   policy: AgentPermissionPolicy,
 ) {
+  // The persistent sandbox shell belongs to this session and must not outlive it.
+  pi.on("session_shutdown", () => {
+    policy.dispose();
+  });
   pi.on("user_bash", (_event, ctx) => ({
     operations: {
       exec: (command, cwd, execOptions) =>

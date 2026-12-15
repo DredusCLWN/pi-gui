@@ -290,6 +290,14 @@ export const desktopIpc = {
   windowFocused: "pi-gui:window-focused",
   ping: "app:ping",
   readMemoryUsage: "app:read-memory-usage",
+  browserSetBounds: "pi-gui:browser-set-bounds",
+  browserNavigate: "pi-gui:browser-navigate",
+  browserBack: "pi-gui:browser-back",
+  browserForward: "pi-gui:browser-forward",
+  browserReload: "pi-gui:browser-reload",
+  browserPick: "pi-gui:browser-pick",
+  browserState: "pi-gui:browser-state",
+  browserGetState: "pi-gui:browser-get-state",
   readSystemTemperature: "app:read-system-temperature",
   readUsageStats: "app:read-usage-stats",
   saveDiagnosticReport: "app:save-diagnostic-report",
@@ -480,6 +488,29 @@ export type ChangedFilesResult =
       readonly state: "unavailable";
       readonly error: ChangedFilesError;
     };
+
+export interface BrowserBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface BrowserState {
+  readonly url: string;
+  readonly title: string;
+  readonly loading: boolean;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly error?: string;
+}
+
+export interface BrowserPickedElement {
+  readonly selector: string;
+  readonly tag: string;
+  readonly text: string;
+  readonly url: string;
+}
 
 export interface WorkspaceFilePreview {
   readonly directory?: boolean;
@@ -800,6 +831,14 @@ export interface PiDesktopApi {
   versions: NodeJS.ProcessVersions;
   ping(): Promise<string>;
   readMemoryUsage(): Promise<DesktopMemoryUsage>;
+  browserSetBounds(bounds: BrowserBounds | null): Promise<void>;
+  browserNavigate(url: string): Promise<BrowserState>;
+  browserBack(): Promise<void>;
+  browserForward(): Promise<void>;
+  browserReload(): Promise<void>;
+  browserPick(): Promise<BrowserPickedElement | null>;
+  browserGetState(): Promise<BrowserState>;
+  onBrowserState(listener: (state: BrowserState) => void): () => void;
   readSystemTemperature(): Promise<SystemTemperatureSample>;
   readUsageStats(): Promise<UsageStatsSnapshot>;
   saveDiagnosticReport(json: string): Promise<boolean>;

@@ -197,6 +197,66 @@ function evidenceMatchesCriterion(
 const ENTRY = "pi-gui.readiness.v1";
 const STATES = ["pending", "verified", "blocked", "not_applicable"];
 
+/** Nested codemode calls that cannot rewrite project sources. */
+const NON_MUTATING_NESTED_TOOLS = new Set([
+  "read",
+  "grep",
+  "find",
+  "ls",
+  "project_pointers",
+  "code",
+  "task_checklist",
+  "project_notes",
+  "tool_search",
+  "transcript_output",
+  "analyze_image",
+  "project_verify",
+  "computer_use",
+  "browser",
+  "ask_user",
+  "goal_status",
+]);
+const NESTED_SHELL_MUTATION =
+  /(?:Set-Content|Out-File|Add-Content|Remove-Item|Move-Item|Copy-Item|Rename-Item|New-Item|writeFileSync|appendFileSync|mkdirSync|rmSync|unlinkSync|rmdirSync|git\s+(?:apply|checkout|reset|commit|stash|clean)|npm\s+(?:install|add|update)|pnpm\s+(?:install|add|update)|prettier\s+--write|\s--fix\b)/i;
+const NESTED_READ_ONLY_SHELL =
+  /^(?:Get-Content|Get-ChildItem|Select-String|Select-Object|Where-Object|Test-Path|Resolve-Path|Get-Item|Get-Location|git\s+(?:status|diff|log|show)|node\s+--check|npx\s+prettier\s+--check|npx\s+eslint|pnpm\s+|npm\s+run\s+|npx\s+playwright\s+test)/i;
+
+function nestedCallCommand(call: Record<string, unknown>): string {
+  const name = String(call.name ?? "");
+  const args = object(call.arguments) ?? {};
+  const command = args.command;
+  if (["bash", "powershell"].includes(name) && typeof command === "string") return command;
+  if (name === "project_verify") {
+    const files = Array.isArray(args.files) ? args.files.map(object) : [];
+    const paths = files
+      .map((file) => (typeof file?.path === "string" ? file.path : ""))
+      .filter(Boolean);
+    return `${String(args.check ?? "")} ${paths.join(" ")} ${files
+      .map((file) => (typeof file?.contains === "string" ? file.contains : ""))
+      .join(" ")}`
+      .trim()
+      .slice(0, 3000);
+  }
+  const text = [args.path, args.pattern, args.query, args.glob].find(
+    (value): value is string => typeof value === "string",
+  );
+  return (text ?? JSON.stringify(args)).slice(0, 3000);
+}
+
+/** A codemode script only changes sources through a nested tool call. */
+function nestedCallChangesSource(call: Record<string, unknown>): boolean {
+  const name = String(call.name ?? "");
+  if (["edit", "write", "apply_patch"].includes(name)) return true;
+  if (["bash", "powershell"].includes(name)) {
+    const command = String(object(call.arguments)?.command ?? "").trim();
+    if (!command) return true;
+    if (isVerificationCommand(command) || runsTestCommand(command)) return false;
+    if (NESTED_SHELL_MUTATION.test(command)) return true;
+    return !NESTED_READ_ONLY_SHELL.test(command);
+  }
+  return !NON_MUTATING_NESTED_TOOLS.has(name);
+}
+
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -328,26 +388,70 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       }
     }
     if (message?.role !== "toolResult") return;
+    const nestedRecord = object(message.nestedCalls);
+    const nestedCalls = Array.isArray(nestedRecord?.calls) ? nestedRecord.calls : [];
+    for (const [nestedOffset, value] of nestedCalls.entries()) {
+      const call = object(value);
+      if (!call || typeof call.id !== "string") continue;
+      const name = String(call.name ?? "");
+      const success = call.status === "ok";
+      const command = nestedCallCommand(call);
+      const args = object(call.arguments) ?? {};
+      // Keep the order of calls inside one codemode script: an edit before a
+      // check invalidates only the checks before it, not the later ones.
+      const nestedIndex = index + (nestedOffset + 1) / (nestedCalls.length + 1);
+      calls.set(call.id, command);
+      evidenceTexts.set(call.id, command);
+      if (name === "project_verify") {
+        const files = Array.isArray(args.files) ? args.files.map(object) : [];
+        projectFiles.set(
+          call.id,
+          files.map((file) => (typeof file?.path === "string" ? file.path : "")).filter(Boolean),
+        );
+      }
+      if (name === "computer_use" && ["list", "release"].includes(String(args.action)))
+        guiDiscoveryCalls.add(call.id);
+      results.set(call.id, {
+        index: nestedIndex,
+        success,
+        discoveryOnly: guiDiscoveryCalls.has(call.id),
+        toolName: name,
+        text: success ? command : String(call.error ?? command).slice(0, 4000),
+        verified: name === "project_verify" && success,
+        ...(name === "project_verify" && typeof args.check === "string"
+          ? { check: args.check }
+          : {}),
+      });
+      if (nestedCallChangesSource(call)) lastEdit = Math.max(lastEdit, nestedIndex - 0.001);
+    }
     const guiCheck = object(object(message.details)?.verification)?.check;
     if (message.toolName === "computer_use" && typeof guiCheck === "string")
       latestGuiChecks.set(guiCheck, index);
-    if (["edit", "write"].includes(String(message.toolName))) lastEdit = Math.max(lastEdit, index);
-    if (
-      message.toolName === "computer_use" &&
-      object(object(message.details)?.computerUse)?.mutated === true
-    )
-      lastEdit = Math.max(lastEdit, index);
-    // A shell command can write before failing. Its own result may verify the new
-    // state, but evidence from earlier commands must no longer be trusted. A known
-    // verification command is exempt: build/test/typecheck must not invalidate itself.
-    if (
-      !(
-        typeof message.toolCallId === "string" &&
-        isVerificationCommand(calls.get(message.toolCallId) ?? "")
-      ) &&
-      toolMayChangeSource(String(message.toolName), message.details)
-    )
-      lastEdit = Math.max(lastEdit, index - 1);
+    const codemode = String(message.toolName) === "codemode";
+    const nestedKnown = codemode && nestedCalls.length > 0 && nestedRecord?.complete === true;
+    // The script only changes sources through its recorded nested calls. A
+    // read-only codemode (test, read, task_checklist) must not invalidate
+    // checks that it or an earlier turn just proved.
+    if (!(codemode && nestedKnown)) {
+      if (["edit", "write"].includes(String(message.toolName)))
+        lastEdit = Math.max(lastEdit, index);
+      if (
+        message.toolName === "computer_use" &&
+        object(object(message.details)?.computerUse)?.mutated === true
+      )
+        lastEdit = Math.max(lastEdit, index);
+      // A shell command can write before failing. Its own result may verify the new
+      // state, but evidence from earlier commands must no longer be trusted. A known
+      // verification command is exempt: build/test/typecheck must not invalidate itself.
+      if (
+        !(
+          typeof message.toolCallId === "string" &&
+          isVerificationCommand(calls.get(message.toolCallId) ?? "")
+        ) &&
+        toolMayChangeSource(String(message.toolName), message.details)
+      )
+        lastEdit = Math.max(lastEdit, index - 1);
+    }
     if (typeof message.toolCallId === "string") {
       const text = Array.isArray(message.content)
         ? message.content

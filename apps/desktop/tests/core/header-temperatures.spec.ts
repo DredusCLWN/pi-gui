@@ -7,7 +7,7 @@ import {
   seedAgentDir,
 } from "../helpers/electron-app";
 
-test("topbar shows hardware temperature chips right of the RAM chip", async () => {
+test("topbar shows the GPU temperature chip right of the RAM chip", async () => {
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
   const workspace = await makeWorkspace("header-temperatures");
@@ -22,15 +22,15 @@ test("topbar shows hardware temperature chips right of the RAM chip", async () =
     await harness.focusWindow();
     const temps = page.getByTestId("header-temperatures");
     await expect(temps).toBeVisible();
-    for (const label of ["GPU", "CPU", "RAM", "SSD"]) {
-      await expect(temps).toContainText(label);
+    await expect(temps).toContainText("GPU");
+    // CPU, RAM and SSD chips were removed from the status bar.
+    for (const label of ["CPU", "RAM", "SSD"]) {
+      await expect(temps).not.toContainText(label);
     }
-    // Every chip shows either a plausible reading or an explicit em-dash.
+    // The GPU chip shows either a plausible reading or an explicit em-dash.
     const chips = temps.locator("span");
-    await expect(chips).toHaveCount(4);
-    for (let index = 0; index < 4; index += 1) {
-      await expect(chips.nth(index).locator("strong")).toHaveText(/^(—|\d{1,3}°C)$/);
-    }
+    await expect(chips).toHaveCount(1);
+    await expect(chips.first().locator("strong")).toHaveText(/^(—|\d{1,3}°C)$/);
     // The temperature cluster sits to the right of the RAM status chip.
     const memory = page.getByTestId("header-memory");
     const memoryBox = await memory.boundingBox();

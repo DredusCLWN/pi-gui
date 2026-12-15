@@ -27,6 +27,8 @@ pi-gui brings conversations, code, tests, diffs, files and terminals into one de
 
 Use a local OpenAI-compatible backend or connect a supported cloud provider. Choose the model and thinking level per thread, work in your checkout or an optional Git worktree, and inspect what the agent actually did.
 
+> **Release 1.2.0:** a full Browser panel and batched `browser` tool, language-agnostic `code` navigation, adaptive lessons/recipes with a no-egress switch, expanded Windows computer use and a persistent sandbox host. See the [1.2.0 release notes](./docs/release-notes-1.2.0.md).
+
 <a id="features"></a>
 
 ## What the agent can do
@@ -39,13 +41,15 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 
 ### Built for day-to-day work
 
-- **Native Pi history:** persistent sessions, fork, rewind and session-tree navigation.
-- **A complete workbench:** file tree and editor, terminal tabs, Review, localhost preview and extension views.
+- **Native Pi history:** persistent sessions, fork, rewind, session-tree navigation and deferred transcript search.
+- **A complete workbench:** file tree and editor, terminal tabs, Review, extension views, and a full Browser panel where the user and the agent share one page (any http(s) URL, batched `browser` runs and compact snapshots).
+- **Code navigation without LSP:** the deferred `code` tool maps a repository and answers outline/def/refs/related queries using on-demand ripgrep or a bounded Node fallback, with compact output and no persistent index.
 - **A practical composer:** file mentions, image paste/drop, screenshot annotation, queued follow-ups and steering.
 - **Readable answers:** Markdown, syntax-highlighted code and mathematical formulas.
-- **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, skills and MCP tools.
-- **Background workflows:** scheduled tasks while the app is running, notifications and optional local activity history.
-- **Windows computer use:** approved window interaction, with visible controls and Stop/Escape revocation.
+- **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, lessons/recipes for every model, skills and MCP tools; a no-egress switch disables automatic non-loopback injection while keeping cloud models available.
+- **Background workflows:** scheduled tasks while the app is running, notifications, deferred transcript search and optional local activity history.
+- **Windows computer use:** approved window interaction with UIA+ controls, watch/verify checks and full-access mode that opens approved windows without a dialog; Stop/Escape still revokes access.
+- **Persistent Windows sandbox:** a per-session AppContainer host keeps warm sandbox commands fast while resetting cwd/env state between commands and matching one-shot isolation.
 
 <details>
 <summary><strong>See the Review and terminal workbench</strong></summary>
@@ -83,9 +87,19 @@ These interface examples come from upstream pi-gui.
 
 ## Measurements, with the conditions attached
 
-These are **self-reported local development measurements recorded on 2026-12-12**, not a benchmark of every model or a performance promise for released binaries. The tool tests and the client comparison are separate experiments.
+These are **self-reported local development measurements recorded on 2026-12-12 and 2026-12-15**, not a benchmark of every model or a performance promise for released binaries. The tool tests and the client comparison are separate experiments.
 
-### Tool performance
+### 1.2.0 development measurements (2026-12-15)
+
+| Scenario                                             |                      Before |                       After | Change                           |
+| ---------------------------------------------------- | --------------------------: | --------------------------: | -------------------------------- |
+| Windows shell, full access, p50                      |                      359 ms |                      206 ms | 43% faster                       |
+| Windows sandbox, warm auto/bash command              |                      891 ms |                     14.6 ms | 61× faster                       |
+| `code` fallback without ripgrep, synthetic repo      |                      530 ms |                      123 ms | 77% faster                       |
+| `code` related, warm repeat (git-log cache)          |                    172.6 ms |                    100.4 ms | 42% faster                       |
+| Cloud `code` related, 3 runs (`deepseek-v4.1-flash`) | 6,579 tok / 9.1 s / 7 calls | 4,047 tok / 5.8 s / 2 calls | 38.5% fewer tokens, 36.4% faster |
+
+### Search index performance (2026-12-12)
 
 Lower is better. These rows compare measured revisions of pi-gui, not pi-gui against another client.
 
@@ -100,6 +114,8 @@ Lower is better. These rows compare measured revisions of pi-gui, not pi-gui aga
 <summary>Tool measurement method and limits</summary>
 
 - Windows, Pi SDK 1.4.0; Node 24 CLI and Electron 37.10.3 / Node 22 host tests.
+- 1.2.0 shell and sandbox rows come from the local tool benchmark (6 measured calls after 2 warm-ups); shell full-access uses the patched executable lookup cache, sandbox rows use the persistent auto/bash host. The fallback row uses the synthetic benchmark (800 files); the warm `code` related row repeats the same repo query with a different limit.
+- Cloud `code` rows: `opencode1/deepseek-v4.1-flash`, 3 repetitions per arm; tokens are input + cached input + output from session JSONL, not a billing estimate. The CLI harness keeps `code` active in the candidate arm while production exposes it as deferred.
 - Warm rows: five warm-ups and 30 measured calls per variant, real registered tools and fixed path/line oracles.
 - Cold rows: five independent processes per variant. Node used 4,000 files; the Electron index microbenchmark used 3,999 files and no BrowserWindow. Separate real Electron UI checks covered search, responsiveness, Stop and the next call.
 - “Cold” means a new index. The operating-system cache was not cleared.
@@ -139,7 +155,7 @@ In this particular run, pi-gui recorded **55.9% fewer tokens** and **73.3% less 
 
 ### Windows x64
 
-Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). Check the release notes for the features included in that build; this README also describes development-tree changes.
+Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). See the [1.2.0 release notes](./docs/release-notes-1.2.0.md) for the features included in this build; this README also describes development-tree changes.
 
 1. Start your chosen local model server, or prepare a supported provider connection.
 2. Open **Settings → Providers** and configure the endpoint or provider. For a local OpenAI-compatible server, use its actual base URL, such as `http://127.0.0.1:<port>/v1`.
@@ -175,13 +191,13 @@ Provider availability and the thread's permission mode are separate settings. Re
 
 ## Permissions and data
 
-- **Ask permission:** confirm operations through the permission flow.
-- **Approve for me:** on Windows, run agent shell commands in the workspace sandbox; host escalation requires approval.
-- **Full access:** explicitly allow host execution with broader permissions.
+- **Ask permission:** confirm operations through the permission flow; Windows computer-use windows also require confirmation.
+- **Approve for me:** on Windows, run agent shell commands in the persistent workspace sandbox; host escalation requires approval.
+- **Full access:** explicitly allow host execution with broader permissions; approved computer-use windows open without a confirmation dialog, while visible controls and Stop/Escape revocation remain.
 
 Session history uses Pi's native format. Project notes are references linked to evidence, not proof that their interpretation is correct. Removing a message from the active conversation is a logical history/context operation; it is not a promise of physical erasure from every saved file or branch.
 
-Local-only mode controls provider availability. Cloud requests go to the configured provider, and MCP/extension services follow their own configuration. Select access deliberately and review changes before applying them.
+Local-only mode controls provider availability. Cloud requests go to the configured provider, and MCP/extension services follow their own configuration. The no-egress switch keeps cloud models available but disables automatic injection of project notes, lessons and recipes for non-loopback models; loopback models keep the normal path. Select access deliberately and review changes before applying them.
 
 ## Shortcuts
 

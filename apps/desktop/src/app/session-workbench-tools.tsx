@@ -2,7 +2,7 @@ import type { ComponentProps, Dispatch, SetStateAction } from "react";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
-import { PreviewPanel } from "../features/workbench/preview-panel";
+import { BrowserPanel } from "../features/workbench/browser-panel";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { renderBuiltinToolPanel } from "../features/workbench/builtin-tools";
 import type { useWorkbench } from "../features/workbench/use-workbench";
@@ -88,10 +88,11 @@ export function renderSessionWorkbenchTools({
         onHide={() => workbench.closeTool("terminal")}
       />
     ),
-    preview: () => (
-      <PreviewPanel
+    browser: () => (
+      <BrowserPanel
+        api={api}
         onPickElement={(element) => {
-          const context = `Preview element: ${element.selector} (${element.tag})${
+          const context = `Browser element: ${element.selector} (${element.tag})${
             element.text ? ` — "${element.text}"` : ""
           }\nURL: ${element.url}`;
           setComposerDraft((current) =>

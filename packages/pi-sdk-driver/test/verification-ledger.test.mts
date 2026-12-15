@@ -92,6 +92,15 @@ await test("a failed check hidden behind a green unit run forces one more reques
   assert.match(settled?.entries?.[0]?.content ?? "", /chat-progress/);
 });
 
+await test("a cloud model gets at most one ledger nudge", async () => {
+  const h = await setup(assistantText("All checks passed."));
+  h.ctx.model = { baseUrl: "https://api.example.com/v1" };
+  h.result(failedPlaywright);
+  assert.equal(h.settle()?.continue, true);
+  h.result(failedPlaywright);
+  assert.equal(h.settle(), undefined, "a second cloud nudge is not allowed");
+});
+
 await test("a final report that admits the failure needs no nudge", async () => {
   const h = await setup(
     assistantText("2 core specs failed: chat-progress и queued-messages; фикс не готов."),
@@ -118,6 +127,40 @@ await test("a successful rerun clears the failure", async () => {
   h.result(failedPlaywright);
   h.result({ ...failedPlaywright, isError: false });
   assert.equal(h.settle(), undefined);
+});
+
+const nodeTest = (command: string, isError: boolean) => ({
+  toolName: "bash",
+  input: { command },
+  isError,
+  content: [],
+});
+
+await test("a broader successful run of the same runner answers the failed one", async () => {
+  // R9 T01: the red test named one file, the green run after the fix named both.
+  const h = await setup(assistantText("Готово: 2/2 теста прошли."));
+  h.result(nodeTest("node --test --test-isolation=none test/cart.test.js", true));
+  h.result(nodeTest("node --test --test-isolation=none test/cart.test.js test/csv.test.js", false));
+  assert.equal(h.settle(), undefined);
+});
+
+await test("only a run that includes the failed targets answers the failure", async () => {
+  for (const [failed, passed] of [
+    // A narrower run leaves the other target unresolved.
+    ["node --test a.test.js b.test.js", "node --test a.test.js"],
+    // Another runner, or the same one with other options, proves nothing about the failure.
+    ["node --test test/cart.test.js", "npx playwright test test/cart.test.js"],
+    ["node --test --test-isolation=process a.test.js", "node --test a.test.js"],
+    // Without named targets the working directory and script are unknown.
+    ["npm test", "npm run test"],
+    // A compound command may have run in another directory.
+    ["cd test && node --test a.test.js", "node --test a.test.js b.test.js"],
+  ] as const) {
+    const h = await setup(assistantText("Готово."));
+    h.result(nodeTest(failed, true));
+    h.result(nodeTest(passed, false));
+    assert.equal(h.settle()?.continue, true, `${failed} → ${passed}`);
+  }
 });
 
 await test("non-verification failures and aborted runs do not trigger the ledger", async () => {

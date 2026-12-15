@@ -31,6 +31,14 @@ export function buildLocalToolGuidance(
         ? "Evidence: cite verified sources and scan scope; git log message filters check commit messages only; bytes are not lines; tests listed are not tests passed. Label estimates and unknowns. Context estimates are not upper bounds. Shell diagnostics are not native exit codes. Use latest answered requirements."
         : "Reports: verify technical claims against the installed version's implementation; cite the source and scan scope, and separate observation from inference. git log message filters check commit messages only, not file contents or full history. Shell warnings and parser errors are not native exit codes; report the structured exit status separately. Keep units distinct: bytes are not lines; tests exist does not mean tests passed. Report counts only from explicit measurements or read line markers, never from imagined formatting (minified JSON can be one line); label supplied metadata as reported, not independently measured. Context estimates are not an upper bound, and configured model capacity is not discovered from usage. State unknowns instead of inventing numbers or declaring a universal best. Each progress update needs a new finding and next concrete action, not another promise to investigate. When the user already answered the questions, do not ask for the same authorization again; continue within the agreed scope.",
     );
+  if (tools.length > 1)
+    lines.push(
+      "Independent tool calls: when calls do not depend on each other's results, emit them together in one assistant message (parallel tool calls) instead of separate turns.",
+    );
+  if (has("codemode"))
+    lines.push(
+      "Codemode: use it for 3+ dependent steps, loops or Promise.allSettled fan-out; for 1–2 independent calls prefer native parallel tool calls. Do not call task_checklist or goal_status inside a codemode script — call them as top-level tools so evidence and acceptance state are recorded directly. If a codemode script fails after changing files, inspect what was already applied instead of blindly rerunning it.",
+    );
   if (has("read")) {
     lines.push(
       options.compact
@@ -105,6 +113,10 @@ export function buildLocalToolGuidance(
   if (has("bash") || has("powershell"))
     lines.push(
       "Credentials: use the existing credential manager or provider login; do not ask for raw access tokens in chat or embed them in commands or project scripts. Retrieve credentials only inside the executing process and never print them.",
+    );
+  if (has("bash") || has("powershell"))
+    lines.push(
+      "Time-box shell commands: pass a timeout (tests at most 120s, other checks at most 300s) and diagnose a command that produces no output instead of rerunning it for many minutes; reading files belongs to read, writes to edit/write.",
     );
   if (has("read"))
     lines.push(

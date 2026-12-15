@@ -25,13 +25,21 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cellStatus, harnessHash } from "../status.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+/** Pins every row to the runner that produced it (see agent-eval/status.mjs). */
+const harness = harnessHash(repoRoot, [
+  fileURLToPath(import.meta.url),
+  join(repoRoot, "scripts", "agent-eval", "status.mjs"),
+]);
 const cli = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 const resultsRoot = join(repoRoot, ".artifacts", "agent-eval", "battery");
 const resultsFile = join(resultsRoot, "results.jsonl");
 
 const DEFAULT_MODEL = "strata/qwen4-35b-a3b-ud-q6_k_xl";
+/** Filesystem-safe model label so two models never share a sandbox directory. */
+const modelSlug = (model) => model.replace(/[^A-Za-z0-9._-]+/g, "-");
 const TIMEOUT_MS = 180_000;
 
 function args() {
@@ -240,7 +248,8 @@ function parseSession(sessionDir) {
 }
 
 async function runCell(task, arm, rep) {
-  const key = `${task.id}|${arm}|${rep}`;
+  // The model is part of the key: another quantization must not reuse these cells.
+  const key = `${task.id}|${arm}|${rep}|${args().model}|${harness}`;
   const existing = existsSync(resultsFile)
     ? readFileSync(resultsFile, "utf8")
         .split("\n")
@@ -252,7 +261,13 @@ async function runCell(task, arm, rep) {
     return;
   }
 
-  const sandbox = join(resultsRoot, "sandboxes", `${task.id}-${arm}-${rep}`);
+  // Harness in the directory name too: a new harness re-measures the cell and must not
+  // collide with the sandbox the previous one left behind.
+  const sandbox = join(
+    resultsRoot,
+    "sandboxes",
+    `${task.id}-${arm}-${rep}-${modelSlug(args().model)}-${harness.slice(0, 8)}`,
+  );
   mkdirSync(join(sandbox, "sessions"), { recursive: true });
   task.setup(sandbox);
   const before = {};
@@ -298,7 +313,16 @@ async function runCell(task, arm, rep) {
     key,
     task: task.id,
     arm,
+    model: args().model,
+    harness,
     rep,
+    status: cellStatus({
+      passed: graded.passed,
+      timedOut: runResult.timedOut,
+      infraError,
+      graderCode: null,
+    }),
+    hung: runResult.timedOut && !infraError,
     passed: graded.passed,
     detail: graded.detail,
     infraError,
@@ -315,7 +339,7 @@ async function runCell(task, arm, rep) {
   };
   appendFileSync(resultsFile, `${JSON.stringify(row)}\n`);
   console.log(
-    `${graded.passed ? "PASS" : "FAIL"} ${key} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} wall=${Math.round(row.wallMs / 1000)}s (${graded.detail})`,
+    `${row.status.toUpperCase()} ${key} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} wall=${Math.round(row.wallMs / 1000)}s (${graded.detail})`,
   );
 }
 

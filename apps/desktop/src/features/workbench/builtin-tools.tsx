@@ -26,9 +26,9 @@ export const BUILTIN_TOOLS = {
     Icon: TerminalIcon,
     shortcutKey: "J",
   },
-  preview: {
-    label: "Preview",
-    description: "Open a localhost page and pick an element for the agent",
+  browser: {
+    label: "Browser",
+    description: "Browse any page the agent drives with you",
     Icon: BrowserPreviewIcon,
   },
 } as const satisfies Record<BuiltinToolKind, BuiltinToolDefinition>;

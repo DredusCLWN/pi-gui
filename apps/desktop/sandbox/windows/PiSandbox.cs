@@ -144,9 +144,10 @@ internal static class PiSandbox {
         StringBuilder block = new StringBuilder(); foreach (KeyValuePair<string,string> item in vars) block.Append(item.Key).Append('=').Append(item.Value).Append('\0');
         return Marshal.StringToHGlobalUni(block.Append('\0').ToString());
     }
-    public static int Main() {
+    public static int Main(string[] rawArgs) {
         IntPtr sid=IntPtr.Zero, attrs=IntPtr.Zero, caps=IntPtr.Zero, handles=IntPtr.Zero, env=IntPtr.Zero, job=IntPtr.Zero;
         ProcessInfo child = new ProcessInfo();
+        bool serve = rawArgs.Length == 2 && rawArgs[0] == "--serve";
         try {
             AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
             AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
@@ -154,7 +155,11 @@ internal static class PiSandbox {
             // JSON requests are UTF-8; the default console input code page (OEM) mangles
             // non-ASCII commands on localized Windows.
             Console.InputEncoding = Encoding.UTF8;
-            Request request = new JavaScriptSerializer().Deserialize<Request>(Console.In.ReadToEnd());
+            // Serve mode keeps one restricted shell alive and reads its config from an
+            // argument: the inherited stdin/stdout stay untouched for that shell, while
+            // the caller talks to it directly. The job object still owns the tree, so
+            // killing this launcher kills the shell and every descendant.
+            Request request = new JavaScriptSerializer().Deserialize<Request>(serve ? Encoding.UTF8.GetString(Convert.FromBase64String(rawArgs[1])) : Console.In.ReadToEnd());
             if (request == null || !Path.IsPathRooted(request.root) || !Path.IsPathRooted(request.executable)) throw new ArgumentException("Absolute workspace and executable paths are required.");
             string root = Path.GetFullPath(request.root).TrimEnd(Path.DirectorySeparatorChar);
             if (!Directory.Exists(root) || Directory.GetParent(root) == null || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("Workspace must be an existing non-root directory, resolved before launch.");
@@ -202,7 +207,10 @@ internal static class PiSandbox {
             Require(SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedLimits))), "Set process job limits");
             StartupInfoEx startup = new StartupInfoEx(); startup.startup.cb = Marshal.SizeOf(typeof(StartupInfoEx)); startup.startup.flags=0x100;
             startup.startup.input=standard[0]; startup.startup.output=standard[1]; startup.startup.error=standard[2]; startup.attributes=attrs;
-            if (String.Equals(Path.GetFileName(request.executable), "powershell.exe", StringComparison.OrdinalIgnoreCase) && request.args != null && request.args.Length == 4 && request.args[2] == "-Command") {
+            // Serve mode merges the shell's stderr into the same pipe: the caller reads one
+            // stream, exactly like the one-shot tool merges both into a single output.
+            if (serve) startup.startup.error = standard[1];
+            if (!serve && String.Equals(Path.GetFileName(request.executable), "powershell.exe", StringComparison.OrdinalIgnoreCase) && request.args != null && request.args.Length == 4 && request.args[2] == "-Command") {
                 // Windows PowerShell otherwise starts at inaccessible C:\ and cannot
                 // resolve native commands. A workspace PSDrive needs no ancestor grants.
                 string script = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; New-PSDrive -Name PiWorkspace -PSProvider FileSystem -Root '" + root.Replace("'", "''") + "' | Out-Null; Set-Location PiWorkspace:\\; [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); " + request.args[3];

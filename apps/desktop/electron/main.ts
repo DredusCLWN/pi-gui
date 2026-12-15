@@ -13,7 +13,9 @@ import {
   type MessageBoxOptions,
 } from "electron";
 import { isValidHttpBaseUrl, stopAgentTestService } from "@pi-gui/pi-sdk-driver";
-import { isAllowedPreviewUrl } from "../contracts/preview-url";
+import { BrowserViewManager } from "./browser/browser-view";
+import { createBrowserToolExtension } from "./browser/browser-tool";
+import { registerBrowserIpc } from "./browser/browser-ipc";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -119,6 +121,10 @@ let windowOwner: WindowOwner;
 const themeManager = new ThemeManager();
 const editorService = new EditorService();
 let mainWindow: BrowserWindow | null = null;
+/** The Browser panel lives in the app window; one shared page per window. */
+let browserWindow: BrowserWindow | null = null;
+let browserView: BrowserViewManager | undefined;
+let browserIpcRegistered = false;
 let notificationManager: NotificationManager | undefined;
 let stopActivityHistory: (() => void) | undefined;
 let notificationPermissionService: NotificationPermissionService | undefined;
@@ -567,9 +573,6 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // The Preview tool embeds a localhost-only webview; will-attach-webview below
-      // strips its preload and blocks any non-local navigation.
-      webviewTag: true,
       autoplayPolicy: "no-user-gesture-required",
       // Keep hidden test windows responsive so Playwright exercises the same UI flows.
       backgroundThrottling: !backgroundTestMode,
@@ -579,27 +582,6 @@ function createWindow(): BrowserWindow {
         ...(process.env.PI_GUI_DEV_DIAGNOSTICS === "1" ? [devDiagnosticsArgument] : []),
       ],
     },
-  });
-
-  window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
-    delete (webPreferences as { preload?: string }).preload;
-    webPreferences.nodeIntegration = false;
-    webPreferences.contextIsolation = true;
-    webPreferences.sandbox = true;
-    if (!isAllowedPreviewUrl(String(params.src ?? ""))) event.preventDefault();
-  });
-  window.webContents.on("did-attach-webview", (_event, contents) => {
-    contents.setWindowOpenHandler(() => ({ action: "deny" }));
-    const blockRemote = (event: Electron.Event, url: string) => {
-      if (!isAllowedPreviewUrl(url)) event.preventDefault();
-    };
-    contents.on("will-navigate", blockRemote);
-    contents.on("will-redirect", blockRemote);
-    contents.session.setPermissionRequestHandler((_webContents, _permission, callback) =>
-      callback(false),
-    );
-    contents.session.setPermissionCheckHandler(() => false);
-    contents.session.on("will-download", (event) => event.preventDefault());
   });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -777,6 +759,16 @@ function createWindow(): BrowserWindow {
 
 function createAppWindow(sourceView?: DesktopAppViewState): BrowserWindow {
   const window = createWindow();
+  browserWindow = window;
+  browserView?.dispose();
+  browserView = new BrowserViewManager(window);
+  if (!browserIpcRegistered) {
+    browserIpcRegistered = true;
+    registerBrowserIpc(
+      () => browserWindow,
+      () => browserView,
+    );
+  }
   const webContentsId = window.webContents.id;
   windowOwner.add(window, sourceView);
   themeManager.trackWindow(window);
@@ -1081,7 +1073,18 @@ app
           displayName: "Computer Use",
           description:
             "Discover and operate an approved application window with the current vision model; excludes desktop and monitors",
-          factory: createComputerUseExtension(computerUse),
+          factory: createComputerUseExtension(computerUse, {
+            getPermissionMode: () => store.snapshot().agentPermissionMode,
+          }),
+        },
+        {
+          name: "pi-gui-browser",
+          allowLocalOnly: true,
+          permissionOwnedTools: ["browser"],
+          displayName: "Browser",
+          description:
+            "Drive the workbench Browser page: DOM checks, navigation and console/network facts",
+          factory: createBrowserToolExtension(() => browserView),
         },
         {
           name: "pi-gui-thread-orchestration",

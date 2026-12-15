@@ -22,15 +22,24 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cellStatus, harnessHash } from "../status.mjs";
 import { tasks } from "./tasks.mjs";
 import { ProjectNoteStore } from "../../../packages/pi-sdk-driver/dist/project-notes.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+/** Pins every row to the runner and task file that produced it (see agent-eval/status.mjs). */
+const harness = harnessHash(repoRoot, [
+  fileURLToPath(import.meta.url),
+  join(repoRoot, "scripts", "agent-eval", "micro-skill-bench", "tasks.mjs"),
+  join(repoRoot, "scripts", "agent-eval", "status.mjs"),
+]);
 const cli = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 const extension = join(repoRoot, "scripts", "agent-eval", "micro-skill-bench", "extension.mjs");
 const resultsRoot = join(repoRoot, ".artifacts", "agent-eval", "micro-skill-bench");
 const resultsFile = join(resultsRoot, "results.jsonl");
 const DEFAULT_MODEL = "strata/qwen4-35b-a3b-ud-q6_k_xl";
+/** Filesystem-safe model label so two models never share a sandbox directory. */
+const modelSlug = (model) => model.replace(/[^A-Za-z0-9._-]+/g, "-");
 const TIMEOUT_MS = 180_000;
 
 function options() {
@@ -189,7 +198,8 @@ function parseSession(sessionDir) {
 }
 
 async function runCell(task, arm, rep, model) {
-  const key = `${task.id}|${arm}|${rep}`;
+  // The model is part of the key: another quantization must not reuse these cells.
+  const key = `${task.id}|${arm}|${rep}|${model}|${harness}`;
   if (
     existsSync(resultsFile) &&
     readFileSync(resultsFile, "utf8")
@@ -201,7 +211,13 @@ async function runCell(task, arm, rep, model) {
     return;
   }
 
-  const sandbox = join(resultsRoot, "sandboxes", `${task.id}-${arm}-${rep}`);
+  // Harness in the directory name too: a new harness re-measures the cell and must not
+  // collide with the sandbox the previous one left behind.
+  const sandbox = join(
+    resultsRoot,
+    "sandboxes",
+    `${task.id}-${arm}-${rep}-${modelSlug(model)}-${harness.slice(0, 8)}`,
+  );
   mkdirSync(join(sandbox, "sessions"), { recursive: true });
   const write = (path, content) => {
     mkdirSync(dirname(join(sandbox, path)), { recursive: true });
@@ -266,9 +282,18 @@ async function runCell(task, arm, rep, model) {
 
   const row = {
     key,
+    model,
+    harness,
     task: task.id,
     arm,
     rep,
+    status: cellStatus({
+      passed: graded.passed,
+      timedOut: result.timedOut,
+      infraError,
+      graderCode: null,
+    }),
+    hung: result.timedOut && !infraError,
     passed: graded.passed,
     detail: graded.detail,
     infraError,
@@ -286,7 +311,7 @@ async function runCell(task, arm, rep, model) {
   };
   appendFileSync(resultsFile, `${JSON.stringify(row)}\n`);
   console.log(
-    `${graded.passed ? "PASS" : "FAIL"} ${key} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} lessons=${row.lessons} wall=${Math.round(row.wallMs / 1000)}s (${graded.detail})`,
+    `${row.status.toUpperCase()} ${key} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} lessons=${row.lessons} wall=${Math.round(row.wallMs / 1000)}s (${graded.detail})`,
   );
 }
 

@@ -10,7 +10,13 @@ import { createLocalOperationSafetyExtension } from "../dist/local-operation-saf
 process.env.PI_GUI_SELF_CHECK_ROOT ??= join(tmpdir(), "pi-agent-test-unit");
 
 type ReceivedRequest = {
-  connection: { modelId: string; baseUrl: string; apiKey: string; contextWindow: number };
+  connection: {
+    modelId: string;
+    baseUrl: string;
+    apiKey: string;
+    contextWindow: number;
+    headers?: Record<string, string>;
+  };
   chatId: string;
 };
 
@@ -74,6 +80,62 @@ await test("self-check sends current chat model and resolved session auth, retur
     assert.equal(received?.chatId, "current-chat");
     assert.equal(JSON.stringify(output).includes("private-token"), false);
     assert.match(JSON.stringify(output), /run-1/);
+  } finally {
+    if (previous === undefined) delete process.env.PI_GUI_SELF_CHECK_URL;
+    else process.env.PI_GUI_SELF_CHECK_URL = previous;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+await test("opencode self-check requests carry the chat session header", async () => {
+  let received: ReceivedRequest | undefined;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.end(
+        JSON.stringify({ ok: true, service: "pigui-agent-test", apiVersion: 3, fresh: true }),
+      );
+      return;
+    }
+    const handle = async () => {
+      let data = "";
+      for await (const chunk of req) data += String(chunk);
+      received = JSON.parse(data) as ReceivedRequest;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ run: { id: "run-opencode", status: "queued" } }));
+    };
+    handle().catch((error) => res.destroy(error as Error));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const previous = process.env.PI_GUI_SELF_CHECK_URL;
+  process.env.PI_GUI_SELF_CHECK_URL = `http://127.0.0.1:${address.port}`;
+  try {
+    const ctx = {
+      model: {
+        id: "deepseek-v4.1-flash",
+        provider: "opencode1",
+        api: "openai-completions",
+        baseUrl: "https://opencode.ai/inference/go/v1",
+        contextWindow: 1000000,
+        maxTokens: 4096,
+        reasoning: false,
+        input: ["text"],
+      },
+      thinkingLevel: "off",
+      modelRegistry: {
+        getApiKeyAndHeaders: async () => ({
+          ok: true,
+          apiKey: "private-token",
+          baseUrl: "https://opencode.ai/inference/go/v1",
+          headers: { "X-Provider": "resolved" },
+        }),
+      },
+      sessionManager: { getSessionId: () => "opencode-chat" },
+    };
+    await agentSelfCheckTool.execute("call", { action: "run" }, undefined, undefined, ctx as never);
+    assert.equal(received?.connection.headers?.["x-opencode-session"], "opencode-chat");
+    assert.equal(received?.connection.headers?.["X-Provider"], "resolved");
   } finally {
     if (previous === undefined) delete process.env.PI_GUI_SELF_CHECK_URL;
     else process.env.PI_GUI_SELF_CHECK_URL = previous;

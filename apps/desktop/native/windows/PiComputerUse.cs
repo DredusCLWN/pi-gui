@@ -149,6 +149,35 @@ class PiComputerUse {
         int left=GetSystemMetrics(76),top=GetSystemMetrics(77),w=GetSystemMetrics(78),height=GetSystemMetrics(79);
         Mouse(0x8000|0x4000|1,(int)Math.Round((p.X-left)*65535.0/(w-1)),(int)Math.Round((p.Y-top)*65535.0/(height-1)),0);
     }
+    static void PrepareBounds(Dictionary<string,object> info) {
+        double nw=Num(info,"nativeWidth"),nh=Num(info,"nativeHeight");
+        double scale=Math.Min(1,768.0/Math.Max(nw,nh));
+        info["width"]=Math.Max(1,(int)Math.Round(nw*scale));
+        info["height"]=Math.Max(1,(int)Math.Round(nh*scale));
+    }
+    static AutomationElement FindByLabel(IntPtr window,string label,string role) {
+        var walker=TreeWalker.ControlViewWalker;
+        var queue=new Queue<AutomationElement>();queue.Enqueue(AutomationElement.FromHandle(window));
+        int visited=0;var timer=Stopwatch.StartNew();
+        while(queue.Count>0 && visited++<240 && timer.ElapsedMilliseconds<700) {
+            AutomationElement element; try { element=queue.Dequeue(); } catch { break; }
+            AutomationElement.AutomationElementInformation current;
+            try { current=element.Current; } catch { continue; }
+            if(!current.IsOffscreen && !current.IsPassword) {
+                string name=current.Name??"";
+                string type=current.ControlType.ProgrammaticName.Replace("ControlType.","").ToLowerInvariant();
+                if(name==label && (role.Length==0||type==role)) return element;
+            }
+            AutomationElement child;
+            try { child=walker.GetFirstChild(element); } catch { continue; }
+            int siblings=0;
+            while(child!=null && siblings++<60 && queue.Count<240) {
+                queue.Enqueue(child);
+                try { child=walker.GetNextSibling(child); } catch { break; }
+            }
+        }
+        return null;
+    }
     static object Run(Dictionary<string,object> req) {
         string action=Str(req,"action");
         if(action=="list") {
@@ -185,6 +214,43 @@ class PiComputerUse {
             return new {ready=true,reason="ready",window=status};
         }
         Check(window,identity,geometry,false); var info=Describe(window);
+        if(action=="elements") {
+            PrepareBounds(info);
+            info["elements"]=Elements(window,info);
+            return info;
+        }
+        if(action=="invoke") {
+            string label=Str(req,"label"),role=Str(req,"role").Trim().ToLowerInvariant();
+            if(label.Length<1||label.Length>120) throw new Exception("Element label required.");
+            var element=FindByLabel(window,label,role);
+            if(element==null) throw new Exception("Element not found: "+label);
+            object pattern;
+            if(element.TryGetCurrentPattern(InvokePattern.Pattern,out pattern)) { ((InvokePattern)pattern).Invoke(); return new {invoked="invoke",label=label}; }
+            if(element.TryGetCurrentPattern(TogglePattern.Pattern,out pattern)) { ((TogglePattern)pattern).Toggle(); return new {invoked="toggle",label=label}; }
+            if(element.TryGetCurrentPattern(SelectionItemPattern.Pattern,out pattern)) { ((SelectionItemPattern)pattern).Select(); return new {invoked="select",label=label}; }
+            throw new Exception("Element has no invokable pattern: "+label);
+        }
+        if(action=="waitFor") {
+            string label=Str(req,"label"),role=Str(req,"role").Trim().ToLowerInvariant();
+            bool absent=req.ContainsKey("absent") && Convert.ToBoolean(req["absent"]);
+            int timeoutMs=req.ContainsKey("timeoutMs")?(int)Num(req,"timeoutMs"):4000;
+            if(timeoutMs<100||timeoutMs>5000) throw new Exception("Timeout must be 100..5000 ms.");
+            var waited=Stopwatch.StartNew();
+            while(true) {
+                var probe=Describe(window); PrepareBounds(probe);
+                var list=Elements(window,probe) as System.Collections.IEnumerable;
+                int count=0;object match=null;
+                if(list!=null) foreach(var item in list) {
+                    var itemMap=item as Dictionary<string,object>; if(itemMap==null) continue;
+                    if(Str(itemMap,"label")==label && (role.Length==0||Str(itemMap,"role")==role)) { count++; if(match==null) match=item; }
+                }
+                bool satisfied=absent ? count==0 : count>0;
+                if(satisfied) return new {found=true,count=count,element=match,waitedMs=(int)waited.ElapsedMilliseconds};
+                if(waited.ElapsedMilliseconds>=timeoutMs) return new {found=false,count=count,element=(object)null,waitedMs=(int)waited.ElapsedMilliseconds};
+                if(Cancelled || GetAsyncKeyState(0x1b)<0) throw new Exception("Computer Use stopped.");
+                Thread.Sleep(120);
+            }
+        }
         if(action=="inspect"||action=="sample") {
             var captureTimer=Stopwatch.StartNew();var cpuBefore=Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds;
             int w=(int)Num(info,"nativeWidth"),height=(int)Num(info,"nativeHeight");

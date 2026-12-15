@@ -154,6 +154,20 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.openAgentDiagnosticsFolder) as Promise<void>,
   readMemoryUsage: () =>
     ipcRenderer.invoke(desktopIpc.readMemoryUsage) as ReturnType<PiDesktopApi["readMemoryUsage"]>,
+  browserSetBounds: (bounds) =>
+    ipcRenderer.invoke(desktopIpc.browserSetBounds, bounds) as Promise<void>,
+  browserNavigate: (url) =>
+    ipcRenderer.invoke(desktopIpc.browserNavigate, url) as ReturnType<
+      PiDesktopApi["browserNavigate"]
+    >,
+  browserBack: () => ipcRenderer.invoke(desktopIpc.browserBack) as Promise<void>,
+  browserForward: () => ipcRenderer.invoke(desktopIpc.browserForward) as Promise<void>,
+  browserReload: () => ipcRenderer.invoke(desktopIpc.browserReload) as Promise<void>,
+  browserPick: () =>
+    ipcRenderer.invoke(desktopIpc.browserPick) as ReturnType<PiDesktopApi["browserPick"]>,
+  browserGetState: () =>
+    ipcRenderer.invoke(desktopIpc.browserGetState) as ReturnType<PiDesktopApi["browserGetState"]>,
+  onBrowserState: (listener) => subscribeIpc(desktopIpc.browserState, listener),
   readSystemTemperature: () =>
     ipcRenderer.invoke(desktopIpc.readSystemTemperature) as ReturnType<
       PiDesktopApi["readSystemTemperature"]
