@@ -27,7 +27,7 @@ pi-gui brings conversations, code, tests, diffs, files and terminals into one de
 
 Use a local OpenAI-compatible backend or connect a supported cloud provider. Choose the model and thinking level per thread, work in your checkout or an optional Git worktree, and inspect what the agent actually did.
 
-> **Release 1.2.1:** goal and task progress above the composer with floating details, polished settings and Usage panels with codicons and accessible tooltips, MCP exposure controls, adaptive thinking and handoff tools, bounded verification summaries/cache, and stricter readiness, goal and verification-ledger behavior. See the [1.2.1 release notes](./docs/release-notes-1.2.1.md).
+> **Release 1.3.0:** deterministic deliverable checks in `project_verify`, explicit user scope/fidelity guards that survive compaction, goal composer menu and slash commands, provider reconnect status, cache-weighted usage statistics and diffable browser outlines, plus a dev-only offline harness-evolution toolkit. See the [1.3.0 release notes](./docs/release-notes-1.3.0.md).
 
 <a id="features"></a>
 
@@ -157,7 +157,7 @@ In this particular run, pi-gui recorded **55.9% fewer tokens** and **73.3% less 
 
 ### Windows x64
 
-Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). See the [1.2.1 release notes](./docs/release-notes-1.2.1.md) for the features included in this build; this README also describes development-tree changes.
+Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). See the [1.3.0 release notes](./docs/release-notes-1.3.0.md) for the features included in this build; this README also describes development-tree changes.
 
 1. Start your chosen local model server, or prepare a supported provider connection.
 2. Open **Settings → Providers** and configure the endpoint or provider. For a local OpenAI-compatible server, use its actual base URL, such as `http://127.0.0.1:<port>/v1`.
