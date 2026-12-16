@@ -10,7 +10,7 @@ import type {
   AgentSessionRuntime,
   ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
-import type { SessionDriverEvent } from "@pi-gui/session-driver";
+import type { SessionDriverEvent, SessionSnapshot } from "@pi-gui/session-driver";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
@@ -64,6 +64,9 @@ async function fixture(
   extension?: ExtensionFactory,
   wrapCatalog?: (catalog: JsonCatalogStore) => SessionFileCatalogStorage,
   providerBaseUrl = "http://127.0.0.1:9/never-contact",
+  settingsOverrides: Record<string, unknown> = {
+    retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
+  },
 ) {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-boundary-lifecycle-"));
   const agentDir = join(root, "agent");
@@ -95,7 +98,7 @@ async function fixture(
       packages: [],
       compaction: { enabled: false },
       cacheWarming: "off",
-      retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
+      ...settingsOverrides,
     }),
   );
   await writeFile(
@@ -353,6 +356,72 @@ await test(
     const final = await h.driver.openSession(h.ref);
     assert.equal(final.status, "idle");
     assert.equal(final.runningRunId, undefined);
+  },
+);
+
+async function assertRetrySnapshot(t: TestContext, providerBaseUrl: string): Promise<void> {
+  let requests = 0;
+  const h = await fixture(
+    t,
+    async (model) => {
+      requests += 1;
+      if (requests === 1) return response(model, "", "503 temporarily unavailable");
+      return response(model, "Recovered after reconnect");
+    },
+    undefined,
+    undefined,
+    providerBaseUrl,
+    { retry: { enabled: true, maxRetries: 5, baseDelayMs: 20, maxAgentDelayMs: 40 } },
+  );
+  await h.driver.sendUserMessage(h.ref, { text: "Retry once" });
+  await h.until(() => h.completions().length > 0);
+  let retrySnapshot: SessionSnapshot | undefined;
+  let retryTimestamp: string | undefined;
+  for (const event of h.events) {
+    if (event.type === "sessionUpdated" && event.snapshot.retry !== undefined) {
+      retrySnapshot = event.snapshot;
+      retryTimestamp = event.timestamp;
+    }
+  }
+  assert.ok(retrySnapshot, "session snapshot carries structured retry status");
+  const retry = retrySnapshot.retry;
+  assert.ok(retry, "retry status is present");
+  assert.equal(retrySnapshot.activityPhase, "retrying");
+  assert.equal(retrySnapshot.status, "running");
+  assert.equal(retry.attempt, 1);
+  assert.equal(retry.maxAttempts, 5);
+  assert.equal(retry.delayMs, 20);
+  assert.equal(retry.reason, "server");
+  assert.equal(retry.scheduledAt, retryTimestamp);
+  assert.equal(
+    h.events.some(
+      (event) =>
+        event.type === "sessionUpdated" &&
+        event.snapshot.retry === undefined &&
+        event.snapshot.status === "running",
+    ),
+    true,
+    "retry status clears after recovery",
+  );
+  const completion = h.completions()[0];
+  assert.ok(completion);
+  assert.equal(completion.snapshot.retry, undefined);
+  assert.equal(completion.snapshot.activityPhase, undefined);
+}
+
+await test(
+  "retry status reports attempt and clears after success for a loopback provider",
+  { timeout: 15000 },
+  async (t) => {
+    await assertRetrySnapshot(t, "http://127.0.0.1:9/never-contact");
+  },
+);
+
+await test(
+  "retry status reports attempt and clears after success for a non-loopback provider",
+  { timeout: 15000 },
+  async (t) => {
+    await assertRetrySnapshot(t, "https://api.example.test/v1");
   },
 );
 

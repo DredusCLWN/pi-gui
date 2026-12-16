@@ -132,7 +132,6 @@ export default function App() {
   useEffect(() => {
     const piApi = window.piApp;
     if (!piApi) return;
-
     void piApi
       .getResolvedTheme()
       .then((theme) => {
@@ -143,7 +142,6 @@ export default function App() {
         // Keep the variant painted at startup so preset changes still apply.
         setResolvedTheme((current) => current ?? getActiveTheme().variant);
       });
-
     const unsub = piApi.onThemeChanged((theme) => {
       setResolvedTheme(theme);
     });
@@ -297,6 +295,7 @@ export default function App() {
       buildDisplayTimelineItems(pins.timeline, {
         lastTurnRunning: selectedSessionRunning,
         activityPhase: selectedSession?.activityPhase,
+        retry: selectedSession?.retry,
         runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
         lastRunOutcome: selectedSessionRunning ? undefined : selectedSession?.lastRunOutcome,
         turnChanges: turnChanges.turns,
@@ -305,6 +304,7 @@ export default function App() {
       pins.timeline,
       selectedSessionRunning,
       selectedSession?.activityPhase,
+      selectedSession?.retry,
       selectedSession?.runningSince,
       selectedSession?.lastRunOutcome,
       turnChanges.turns,

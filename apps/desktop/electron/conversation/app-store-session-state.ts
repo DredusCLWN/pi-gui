@@ -62,6 +62,7 @@ export function updateSessionRecord(
         | "config"
         | "lastRunOutcome"
         | "activityPhase"
+        | "retry"
         | "microSkill"
       >
     >;
@@ -89,6 +90,7 @@ export function updateSessionRecord(
     preview: options.preview ?? options.snapshot?.preview ?? session.preview,
     status: nextStatus,
     activityPhase: options.snapshot ? options.snapshot.activityPhase : session.activityPhase,
+    retry: options.snapshot ? options.snapshot.retry : session.retry,
     microSkill: options.snapshot ? options.snapshot.microSkill : session.microSkill,
     runningSince: options.runningSince,
     lastRunOutcome: options.snapshot?.lastRunOutcome ?? session.lastRunOutcome,

@@ -10,6 +10,7 @@ import type {
   SessionConfig,
   SessionQueuedMessage,
   SessionRef,
+  SessionRetryStatus,
   SessionRunOutcome,
 } from "@pi-gui/session-driver";
 import type {
@@ -155,6 +156,7 @@ export function buildWorkspaceRecords(
   pinnedAtBySession: Map<string, string>,
   lastRunOutcomeBySession: Map<string, SessionRunOutcome>,
   activityPhaseBySession?: ReadonlyMap<string, NonNullable<SessionRecord["activityPhase"]>>,
+  retryBySession?: ReadonlyMap<string, SessionRetryStatus>,
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
 
@@ -186,6 +188,7 @@ export function buildWorkspaceRecords(
             pinnedAtBySession,
             lastRunOutcomeBySession,
             activityPhaseBySession,
+            retryBySession,
           ),
         ),
     };
@@ -286,6 +289,7 @@ function buildSessionRecord(
   pinnedAtBySession: Map<string, string>,
   lastRunOutcomeBySession: Map<string, SessionRunOutcome>,
   activityPhaseBySession?: ReadonlyMap<string, NonNullable<SessionRecord["activityPhase"]>>,
+  retryBySession?: ReadonlyMap<string, SessionRetryStatus>,
 ): SessionRecord {
   const key = sessionKey(session.sessionRef);
   const transcript = transcriptCache.get(key) ?? [];
@@ -304,6 +308,7 @@ function buildSessionRecord(
     preview,
     status: session.status,
     activityPhase: activityPhaseBySession?.get(key),
+    retry: retryBySession?.get(key),
     runningSince: runningSinceBySession.get(key),
     lastRunOutcome: lastRunOutcomeBySession.get(key),
     hasUnseenUpdate: hasUnseenSessionUpdate(

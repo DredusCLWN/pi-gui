@@ -726,6 +726,13 @@
   color: var(--muted-soft);
 }
 
+/* Reconnect reason and countdown next to the reconnect pill. */
+.timeline-working__detail {
+  margin-left: 8px;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
 /* Terminal run status row ("Interrupted", "Last run failed") after the transcript. */
 .timeline-run-status {
   display: flex;

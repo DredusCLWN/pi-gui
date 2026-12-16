@@ -38,6 +38,8 @@ export type {
   SessionRef,
   SessionSnapshot,
   SessionSchemaInfo,
+  SessionRetryReason,
+  SessionRetryStatus,
   SessionRunOutcome,
   SessionStatus,
   SessionTreeNodeKind,

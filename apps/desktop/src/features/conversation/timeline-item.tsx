@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  SessionRetryStatus,
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
 } from "@pi-gui/session-driver";
@@ -961,27 +962,94 @@ function TimelineTurnMarkerItem({ item }: { readonly item: TimelineTurnMarker })
   );
 }
 
+function retryRemainingSeconds(retry: SessionRetryStatus): number | undefined {
+  const scheduled = Date.parse(retry.scheduledAt);
+  if (Number.isNaN(scheduled)) return undefined;
+  return Math.max(0, Math.ceil((scheduled + retry.delayMs - Date.now()) / 1000));
+}
+
+function useRetryCountdown(retry: SessionRetryStatus | undefined): number | undefined {
+  const scheduledAt = retry?.scheduledAt;
+  const delayMs = retry?.delayMs;
+  const [seconds, setSeconds] = useState(() => (retry ? retryRemainingSeconds(retry) : undefined));
+  useEffect(() => {
+    if (scheduledAt === undefined || delayMs === undefined) {
+      setSeconds(undefined);
+      return;
+    }
+    const scheduled = Date.parse(scheduledAt);
+    const update = () => {
+      setSeconds(
+        Number.isNaN(scheduled)
+          ? undefined
+          : Math.max(0, Math.ceil((scheduled + delayMs - Date.now()) / 1000)),
+      );
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [scheduledAt, delayMs]);
+  return seconds;
+}
+
+function retryReasonKey(reason: SessionRetryStatus["reason"]) {
+  switch (reason) {
+    case "network":
+      return "timeline.retry.reason.network" as const;
+    case "timeout":
+      return "timeline.retry.reason.timeout" as const;
+    case "rate_limit":
+      return "timeline.retry.reason.rate_limit" as const;
+    case "overloaded":
+      return "timeline.retry.reason.overloaded" as const;
+    case "server":
+      return "timeline.retry.reason.server" as const;
+    case "stream":
+      return "timeline.retry.reason.stream" as const;
+    case "provider":
+      return "timeline.retry.reason.provider" as const;
+    default:
+      return "timeline.retry.reason.unknown" as const;
+  }
+}
+
 function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator }) {
   const { t } = useTranslation();
   const elapsed = useRunningLabel(item.startedAt);
-  const phaseLabel = t(
-    item.phase === "responding"
-      ? "timeline.status.responding"
-      : item.phase === "compacting"
-        ? "timeline.status.compacting"
-        : item.phase === "retrying"
-          ? "timeline.status.retrying"
-          : item.phase === "tool"
-            ? "timeline.status.tool"
-            : item.phase === "waiting"
-              ? "timeline.status.waiting"
-              : "timeline.status.working",
-  );
+  const retry = item.phase === "retrying" ? item.retry : undefined;
+  const retrySeconds = useRetryCountdown(retry);
+  const phaseLabel = retry
+    ? t("timeline.status.reconnecting", {
+        attempt: retry.attempt,
+        maxAttempts: retry.maxAttempts,
+      })
+    : t(
+        item.phase === "responding"
+          ? "timeline.status.responding"
+          : item.phase === "compacting"
+            ? "timeline.status.compacting"
+            : item.phase === "retrying"
+              ? "timeline.status.retrying"
+              : item.phase === "tool"
+                ? "timeline.status.tool"
+                : item.phase === "waiting"
+                  ? "timeline.status.waiting"
+                  : "timeline.status.working",
+      );
+  const retryDetail = retry
+    ? `${t(retryReasonKey(retry.reason))} · ${
+        retrySeconds !== undefined && retrySeconds > 0
+          ? t("timeline.retry.countdown", { seconds: retrySeconds })
+          : t("timeline.retry.connecting")
+      }`
+    : undefined;
   return (
     <div
       className="timeline-working"
       data-testid="timeline-working"
       data-phase={item.phase}
+      data-retry-attempt={retry?.attempt}
+      data-retry-max={retry?.maxAttempts}
       role="status"
     >
       <StatusPill
@@ -991,6 +1059,11 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
       >
         {phaseLabel}
       </StatusPill>
+      {retryDetail ? (
+        <span className="timeline-working__detail" data-testid="timeline-working-detail">
+          {retryDetail}
+        </span>
+      ) : null}
       {elapsed ? <span className="timeline-working__elapsed">{elapsed}</span> : null}
     </div>
   );

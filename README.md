@@ -48,6 +48,7 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 - **Readable answers:** Markdown, syntax-highlighted code and mathematical formulas.
 - **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, lessons/recipes for every model, skills and MCP tools; a no-egress switch disables automatic non-loopback injection while keeping cloud models available.
 - **Background workflows:** scheduled tasks while the app is running, notifications, deferred transcript search and optional local activity history.
+- **Provider reconnects:** transient network, timeout, rate-limit, overload, server and interrupted-stream failures show `Reconnecting 1/5` (`Подключение 1/5`) with the reason and countdown, with five bounded attempts by default; credential, quota, context-limit and missing-model errors fail fast with actionable guidance.
 - **Windows computer use:** approved window interaction with UIA+ controls, watch/verify checks and full-access mode that opens approved windows without a dialog; Stop/Escape still revokes access.
 - **Persistent Windows sandbox:** a per-session AppContainer host keeps warm sandbox commands fast while resetting cwd/env state between commands and matching one-shot isolation.
 

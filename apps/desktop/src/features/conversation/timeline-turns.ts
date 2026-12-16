@@ -1,3 +1,4 @@
+import type { SessionRetryStatus } from "@pi-gui/session-driver";
 import { toolFilePath } from "./tool-file-path";
 import { groupCompletedTools } from "./timeline-tool-groups";
 import type { TurnChangeSummary } from "../../../contracts/review";
@@ -38,6 +39,7 @@ export function buildDisplayTimelineItems(
   options: {
     readonly lastTurnRunning?: boolean;
     readonly activityPhase?: "compacting" | "retrying";
+    readonly retry?: SessionRetryStatus;
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
@@ -173,6 +175,7 @@ export function buildDisplayTimelineItems(
         (transcript.some((item) => item.kind === "tool" && item.status === "running")
           ? "tool"
           : workingPhase(transcript)),
+      ...(options.retry ? { retry: options.retry } : {}),
     });
   }
   if (runStatus) {

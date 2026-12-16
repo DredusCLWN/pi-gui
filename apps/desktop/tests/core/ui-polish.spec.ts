@@ -420,7 +420,11 @@ test("a transient provider failure shows Retrying and clears it after recovery",
     });
     await startThreadFromSurface(page, { prompt: "Check the retry status." });
     await expect(page.getByTestId("timeline-working")).toHaveAttribute("data-phase", "retrying");
-    await expect(page.getByTestId("timeline-working-pill")).toContainText("Retrying");
+    await expect(page.getByTestId("timeline-working")).toHaveAttribute("data-retry-attempt", "1");
+    await expect(page.getByTestId("timeline-working")).toHaveAttribute("data-retry-max", "5");
+    await expect(page.getByTestId("timeline-working-pill")).toContainText(
+      /Reconnecting 1\/5|Переподключение 1\/5/,
+    );
     await page.screenshot({ path: test.info().outputPath("retrying.png") });
     release();
     await expect(page.locator(".timeline-item--assistant")).toContainText("RETRY_RECOVERED");

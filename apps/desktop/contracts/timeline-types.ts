@@ -1,4 +1,5 @@
 import type {
+  SessionRetryStatus,
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
@@ -92,6 +93,7 @@ export interface TimelineWorkingIndicator {
   readonly id: "working-indicator";
   readonly startedAt?: string;
   readonly phase?: TimelineWorkingPhase;
+  readonly retry?: SessionRetryStatus;
 }
 
 /** Consecutive completed tools, grouped only for display; original calls stay intact. */

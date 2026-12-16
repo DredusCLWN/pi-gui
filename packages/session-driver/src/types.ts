@@ -42,12 +42,34 @@ export interface SessionQueuedMessage {
  */
 export type SessionRunOutcome = "completed" | "stopped" | "failed" | "incomplete";
 
+/** Why the runtime is reconnecting to a model provider, for status wording. */
+export type SessionRetryReason =
+  | "network"
+  | "timeout"
+  | "rate_limit"
+  | "overloaded"
+  | "server"
+  | "stream"
+  | "provider"
+  | "unknown";
+
+/** One scheduled reconnect attempt from Pi's native auto-retry loop. */
+export interface SessionRetryStatus {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+  readonly delayMs: number;
+  readonly reason: SessionRetryReason;
+  /** Epoch ISO timestamp when the attempt was scheduled, for the UI countdown. */
+  readonly scheduledAt: Timestamp;
+}
+
 export interface SessionSnapshot {
   readonly ref: SessionRef;
   readonly workspace: WorkspaceRef;
   readonly title: string;
   readonly status: SessionStatus;
   readonly activityPhase?: "compacting" | "retrying";
+  readonly retry?: SessionRetryStatus;
   /** Transient self-learning status shown above the composer; cleared by the driver. */
   readonly microSkill?: MicroSkillStatus;
   readonly updatedAt: Timestamp;

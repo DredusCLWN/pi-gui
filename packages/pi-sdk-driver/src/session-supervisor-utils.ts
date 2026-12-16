@@ -18,6 +18,7 @@ import type {
   SessionErrorInfo,
   MicroSkillStatus,
   SessionRef,
+  SessionRetryStatus,
   SessionSnapshot,
   SessionStatus,
   SessionTranscriptAttachment,
@@ -41,6 +42,7 @@ const FILE_ATTACHMENT_BLOCK_END = "</pi-gui-file-attachments>";
 
 export interface SnapshotSource {
   readonly activityPhase?: "compacting" | "retrying";
+  readonly retry?: SessionRetryStatus;
   readonly microSkill?: MicroSkillStatus | undefined;
   readonly ref: SessionRef;
   readonly workspace: WorkspaceRef;
@@ -147,8 +149,9 @@ export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
     ref: { ...source.ref },
     workspace: { ...source.workspace },
     title: source.title.trim() || deriveWorkspaceTitle(source.workspace),
-    status: source.activityPhase ? "running" : source.status,
+    status: source.activityPhase || source.retry ? "running" : source.status,
     ...(source.activityPhase ? { activityPhase: source.activityPhase } : {}),
+    ...(source.retry ? { retry: source.retry } : {}),
     ...(source.microSkill ? { microSkill: source.microSkill } : {}),
     updatedAt: source.updatedAt,
     ...(source.archivedAt !== undefined ? { archivedAt: source.archivedAt } : {}),

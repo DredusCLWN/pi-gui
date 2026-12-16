@@ -21,6 +21,22 @@ test("compaction replaces stale thinking with an explicit live phase", () => {
   expect(rows.filter((item) => item.id === "assistant-thinking")).toHaveLength(0);
 });
 
+test("the working row carries reconnect attempt data", () => {
+  const retry = {
+    attempt: 1,
+    maxAttempts: 5,
+    delayMs: 2000,
+    reason: "network" as const,
+    scheduledAt: new Date().toISOString(),
+  };
+  const rows = buildDisplayTimelineItems([message("u1", "user", 0)], {
+    lastTurnRunning: true,
+    activityPhase: "retrying",
+    retry,
+  } as never);
+  expect(rows.at(-1)).toMatchObject({ kind: "working", phase: "retrying", retry });
+});
+
 test("an incomplete last run appends a warning status row", () => {
   const transcript = [message("u1", "user", 0)];
   const incomplete = buildDisplayTimelineItems(transcript, { lastRunOutcome: "incomplete" });

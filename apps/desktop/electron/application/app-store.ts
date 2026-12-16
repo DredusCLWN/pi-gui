@@ -2781,6 +2781,7 @@ export class DesktopAppStore {
         this.sessionState.pinnedAtBySession,
         this.sessionState.lastRunOutcomeBySession,
         this.sessionState.activityPhaseBySession,
+        this.sessionState.retryBySession,
       );
       const worktreesByWorkspace = buildWorktreeRecords(
         workspacesSnapshot.workspaces,
@@ -4048,6 +4049,7 @@ export class DesktopAppStore {
           break;
         case "sessionClosed":
           this.sessionState.activityPhaseBySession.delete(key);
+          this.sessionState.retryBySession.delete(key);
           this.clearExtensionDialogTimeoutsForSession(event.sessionRef);
           this.sessionState.extensionUiBySession.delete(key);
           this.sessionState.sessionCommandsBySession.delete(key);
@@ -5297,6 +5299,11 @@ export class DesktopAppStore {
       this.sessionState.activityPhaseBySession.set(key, snapshot.activityPhase);
     } else {
       this.sessionState.activityPhaseBySession.delete(key);
+    }
+    if (snapshot.retry) {
+      this.sessionState.retryBySession.set(key, snapshot.retry);
+    } else {
+      this.sessionState.retryBySession.delete(key);
     }
     if (snapshot.lastRunOutcome) {
       this.sessionState.lastRunOutcomeBySession.set(key, snapshot.lastRunOutcome);

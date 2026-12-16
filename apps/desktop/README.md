@@ -13,6 +13,19 @@ New chats are named from their first message using the selected model: one short
 tool-free request, at most 800 source characters and 48 output tokens, with thinking off.
 Manual names are preserved. If generation is unavailable, a short message preview is used.
 
+### Reconnects and provider errors
+
+While a provider or network request fails transiently, the working status (where
+Thinking / Waiting for the model appear) shows the reconnect attempt, for example
+`Reconnecting 1/5` (`Подключение 1/5` in Russian), the failure category and the
+countdown before the next attempt. Desktop sessions default to five attempts
+with 1s, 2s, 4s, 8s and 10s backoff unless `retry` is configured in Pi settings.
+Stop cancels a pending reconnect. Coverage includes DNS and connection failures,
+timeouts, rate limits, overloaded providers, 5xx server errors, interrupted
+response streams and raw Node/Chromium transport error codes. Failures that need
+action (credentials, quota/billing, context limit, model unavailable) fail fast
+with guidance in the composer instead of reconnecting in a loop.
+
 ## Computer Use
 
 The current vision model can discover application windows by title or app name,

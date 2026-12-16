@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   ExtensionFlagValues,
   SessionConfig,
+  SessionRetryStatus,
   SessionRunOutcome,
   SessionSnapshot,
   SessionUsageSnapshot,
@@ -72,6 +73,7 @@ export class SessionStateMap {
     string,
     NonNullable<SessionSnapshot["activityPhase"]>
   >();
+  readonly retryBySession = new Map<string, SessionRetryStatus>();
   readonly extensionUiBySession = new Map<string, MutableSessionExtensionUiState>();
   readonly pendingAutoTitleBySession = new Map<string, PendingAutoTitle>();
   readonly loadedTranscriptKeys = new Set<string>();
@@ -119,6 +121,7 @@ export class SessionStateMap {
       this.sessionUsageBySession,
       this.lastRunOutcomeBySession,
       this.activityPhaseBySession,
+      this.retryBySession,
       this.extensionUiBySession,
       this.pendingAutoTitleBySession,
     ];
@@ -184,6 +187,7 @@ export class SessionStateMap {
     this.sessionUsageBySession.delete(key);
     this.lastRunOutcomeBySession.delete(key);
     this.activityPhaseBySession.delete(key);
+    this.retryBySession.delete(key);
     this.extensionUiBySession.delete(key);
     this.pendingAutoTitleBySession.delete(key);
     pendingAutoTitle?.cancel();

@@ -17,6 +17,7 @@ import {
 } from "./session-queue.js";
 import { localOverflowCompactionExtension } from "./local-context-budget.js";
 import { patchAutoCompactSettings } from "./auto-compact-threshold.js";
+import { patchRetryDefaults, retryStatusFromEvent } from "./retry-status.js";
 import { unparsedToolCallExtension } from "./unparsed-tool-call.js";
 import { contextDiagnosticsExtension } from "./context-diagnostics.js";
 import { strataRecoveryExtension } from "./local-autonomy.js";
@@ -95,6 +96,7 @@ import type {
   SessionRef,
   SessionRunOutcome,
   SessionPlanLimits,
+  SessionRetryStatus,
   SessionSnapshot,
   SessionUsageSnapshot,
   SessionSchemaInfo,
@@ -293,6 +295,7 @@ type SendInput = SessionMessageInput & { readonly revivesArchived?: boolean };
 
 interface ManagedSessionRecord {
   activityPhase?: "compacting" | "retrying";
+  retry?: SessionRetryStatus;
   microSkill?: MicroSkillStatus;
   microSkillTimer?: ReturnType<typeof setTimeout>;
   ref: SessionRef;
@@ -2669,6 +2672,7 @@ export class SessionSupervisor {
     // session; the patched getter reads the live value, so no re-apply is
     // needed when the threshold changes later.
     patchAutoCompactSettings(session.settingsManager, () => this.autoCompactThresholdPercent);
+    patchRetryDefaults(session.settingsManager);
     // The old session's agent_settled will not reach this record any more.
     record.runAwaitingSettle = session.isStreaming;
     record.stopBeforeSettle = false;
@@ -3551,15 +3555,30 @@ export class SessionSupervisor {
         return [sessionUpdatedEvent(record)];
       case "compaction_start":
         record.activityPhase = "compacting";
+        delete record.retry;
+        record.updatedAt = timestamp;
         return [sessionUpdatedEvent(record)];
       case "auto_retry_start":
         record.activityPhase = "retrying";
+        record.retry = retryStatusFromEvent(event, timestamp);
+        record.updatedAt = timestamp;
         return [sessionUpdatedEvent(record)];
       case "auto_retry_end":
         delete record.activityPhase;
+        delete record.retry;
+        record.updatedAt = timestamp;
+        return [sessionUpdatedEvent(record)];
+      case "summarization_retry_scheduled":
+        record.retry = retryStatusFromEvent(event, timestamp);
+        record.updatedAt = timestamp;
+        return [sessionUpdatedEvent(record)];
+      case "summarization_retry_finished":
+        delete record.retry;
+        record.updatedAt = timestamp;
         return [sessionUpdatedEvent(record)];
       case "compaction_end": {
         delete record.activityPhase;
+        delete record.retry;
         this.refreshUsage(record);
         const summary =
           event.result && record.session
@@ -3624,6 +3643,7 @@ export class SessionSupervisor {
       }
       case "agent_settled": {
         delete record.activityPhase;
+        delete record.retry;
         const outcome = record.cancellationRequested
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
