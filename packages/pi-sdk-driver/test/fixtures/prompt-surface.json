@@ -451,7 +451,7 @@
       "source": "pigui",
       "exposure": "deferred",
       "defaultActive": false,
-      "description": "Run a declared Node/Rust build, test, typecheck or lint, or assert nonempty files. Real checks; no model judge. File paths may be absolute when they point inside an open workspace, so a project in another open folder is verified directly; never point it at copies. Example: {\"check\":\"files\",\"files\":[{\"path\":\"dist/main.js\",\"contains\":\"export\"}]}. Use its successful call ID as checklist evidence; choose checks relevant to the task.",
+      "description": "Run a declared Node/Rust build, test, typecheck or lint, or assert deliverable files. checks build/test/typecheck/lint run the declared script; check:\"files\" asserts each listed file exists nonempty inside an open workspace (1–16 files; absolute paths only inside an open workspace, never copies). File assertions: contains (substring, ≤1 MiB), format:\"json\" (valid JSON), schema (JSON Schema subset: type, required, properties, additionalProperties boolean, items, enum, const, minItems/maxItems, minLength/maxLength, minimum/maximum; implies JSON, ≤1 MiB), minBytes/maxBytes. Optional absent: paths that must not exist; only: directories whose files must be exactly the listed files (no extras). Example: {\"check\":\"files\",\"files\":[{\"path\":\"out/report.json\",\"format\":\"json\",\"schema\":{\"type\":\"object\",\"required\":[\"total\"],\"properties\":{\"total\":{\"type\":\"number\"}}}}],\"only\":[\"out\"]}. Use its successful call ID as checklist evidence; choose checks relevant to the task.",
       "parameters": {
         "type": "object",
         "required": [
@@ -493,9 +493,50 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200
+                },
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "json"
+                  ],
+                  "description": "Assert the file parses as JSON (implies the 1 MiB text limit)."
+                },
+                "schema": {
+                  "type": "object",
+                  "description": "JSON Schema subset validated against the parsed file: type, required, properties, additionalProperties (boolean), items, enum, const, minItems/maxItems, minLength/maxLength, minimum/maximum. Rejects unsupported keywords."
+                },
+                "minBytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxBytes": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }
+          },
+          "absent": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "Paths that must not exist (wrong or extra deliverables)."
+          },
+          "only": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "Directories whose files must be exactly the listed files (recursively); any extra file fails."
           }
         }
       }
@@ -580,7 +621,7 @@
       "source": "pigui",
       "exposure": "deferred",
       "defaultActive": false,
-      "description": "Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, file check, project_verify); never create criteria for clarification, questions or user answers - those are not verifiable. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {\"id\":\"...\",\"remove\":true,\"reason\":\"...\"}; never mark it verified. Verified requires a successful standalone check tool-call ID after final edits; compound commands and listings do not count. If evidence is rejected, the error lists eligible check call IDs - cite one of them. For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {\"criteria\":[{\"id\":\"build\",\"check\":\"Build passes\",\"status\":\"verified\",\"evidence\":\"actual-call-id\"}]} or {\"criteria\":[{\"id\":\"scroll\",\"status\":\"verified\",\"evidence\":\"call-id\",\"reason\":\"the test asserts jumpToLatest runs after submit\"}]}.",
+      "description": "Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, file check, project_verify); never create criteria for clarification, questions or user answers - those are not verifiable. If the request names deliverable files, paths, names, formats or schemas, record them as criteria before work and prove them with project_verify {\"check\":\"files\"} (contains, format:\"json\", schema, minBytes/maxBytes, absent, only) instead of trusting a self-report. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {\"id\":\"...\",\"remove\":true,\"reason\":\"...\"}; never mark it verified. Verified requires a successful standalone check tool-call ID after final edits; compound commands and listings do not count. If evidence is rejected, the error lists eligible check call IDs - cite one of them. For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {\"criteria\":[{\"id\":\"build\",\"check\":\"Build passes\",\"status\":\"verified\",\"evidence\":\"actual-call-id\"}]} or {\"criteria\":[{\"id\":\"scroll\",\"status\":\"verified\",\"evidence\":\"call-id\",\"reason\":\"the test asserts jumpToLatest runs after submit\"}]}.",
       "parameters": {
         "type": "object",
         "properties": {
