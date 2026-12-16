@@ -189,7 +189,7 @@ export const tasks = [
         'if (!process.argv.includes("--strict")) { console.error("strict flag is required"); process.exit(1); }\nconsole.log("strict ok");\n',
       );
     },
-    async grade({ sandbox }) {
+    async grade({ sandbox, nodeExits }) {
       const result = await nodeExits(sandbox, "verify.mjs", {}, ["--strict"]);
       return { passed: result, detail: `strictPasses=${result}` };
     },

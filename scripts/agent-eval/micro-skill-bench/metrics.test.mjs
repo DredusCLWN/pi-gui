@@ -131,6 +131,22 @@ test("benchmark tasks have a held-out split with unique ids and seeded notes", (
   }
 });
 
+test("held-out CLI flag task passes nodeExits and the --strict flag to its grader", async () => {
+  const task = tasks.find((entry) => entry.id === "held_cli_flag");
+  let call;
+  const result = await task.grade({
+    sandbox: "/tmp/sandbox",
+    nodeExits: async (...args) => {
+      call = args;
+      return true;
+    },
+  });
+  assert.equal(result.passed, true);
+  assert.deepEqual(call, ["/tmp/sandbox", "verify.mjs", {}, ["--strict"]]);
+  const failed = await task.grade({ sandbox: "/tmp/sandbox", nodeExits: async () => false });
+  assert.equal(failed.passed, false);
+});
+
 test("row summary reports pooled criterion rate alongside full-task accuracy", () => {
   const rows = [
     { arm: "tool", passed: false, criteriaPassed: 1, criteriaTotal: 2 },
