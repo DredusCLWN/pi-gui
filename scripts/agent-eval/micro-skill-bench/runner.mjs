@@ -24,6 +24,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cellStatus, harnessHash } from "../status.mjs";
 import { tasks } from "./tasks.mjs";
+import { summarizeCalls } from "./metrics.mjs";
 import { ProjectNoteStore } from "../../../packages/pi-sdk-driver/dist/project-notes.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -31,6 +32,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..")
 const harness = harnessHash(repoRoot, [
   fileURLToPath(import.meta.url),
   join(repoRoot, "scripts", "agent-eval", "micro-skill-bench", "tasks.mjs"),
+  join(repoRoot, "scripts", "agent-eval", "micro-skill-bench", "metrics.mjs"),
   join(repoRoot, "scripts", "agent-eval", "status.mjs"),
 ]);
 const cli = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
@@ -43,7 +45,14 @@ const modelSlug = (model) => model.replace(/[^A-Za-z0-9._-]+/g, "-");
 const TIMEOUT_MS = 180_000;
 
 function options() {
-  const parsed = { tasks: "all", arms: "tool,off", reps: "2", model: DEFAULT_MODEL };
+  const parsed = {
+    tasks: "all",
+    arms: "tool,off",
+    reps: "3",
+    model: DEFAULT_MODEL,
+    models: "",
+    split: "all",
+  };
   const argv = process.argv.slice(2);
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index]?.replace(/^--/, "");
@@ -85,8 +94,8 @@ function spawnRun(command, argv, { cwd, env, timeoutMs }) {
   });
 }
 
-async function nodeExits(sandbox, file, env = {}) {
-  const result = await spawnRun(process.execPath, [file], {
+async function nodeExits(sandbox, file, env = {}, args = []) {
+  const result = await spawnRun(process.execPath, [file, ...args], {
     cwd: sandbox,
     env: { ...process.env, ...env },
     timeoutMs: 30_000,
@@ -98,16 +107,34 @@ function hashFile(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function countLessons(sandbox) {
+function readNotesStats(sandbox) {
   const path = join(sandbox, ".pi", "project-notes.json");
-  if (!existsSync(path)) return 0;
+  const empty = {
+    count: 0,
+    bytes: 0,
+    applied: 0,
+    helped: 0,
+    seedApplied: 0,
+    seedHelped: 0,
+  };
+  if (!existsSync(path)) return empty;
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return (parsed.notes ?? []).filter(
-      (note) => note?.tags?.includes("lesson") || String(note?.id ?? "").startsWith("recipe-"),
-    ).length;
+    const notes = parsed.notes ?? [];
+    const sum = (key) => notes.reduce((total, note) => total + Number(note?.usage?.[key] ?? 0), 0);
+    const seed = notes.find((note) => note?.id === "bench-note");
+    return {
+      count: notes.filter(
+        (note) => note?.tags?.includes("lesson") || String(note?.id ?? "").startsWith("recipe-"),
+      ).length,
+      bytes: statSync(path).size,
+      applied: sum("applied"),
+      helped: sum("helped"),
+      seedApplied: Number(seed?.usage?.applied ?? 0),
+      seedHelped: Number(seed?.usage?.helped ?? 0),
+    };
   } catch {
-    return 0;
+    return empty;
   }
 }
 
@@ -179,6 +206,7 @@ function parseSession(sessionDir) {
         calls.push({
           input: Number(message.usage.input ?? 0),
           cacheRead: Number(message.usage.cacheRead ?? 0),
+          cacheWrite: Number(message.usage.cacheWrite ?? 0),
           output: Number(message.usage.output ?? 0),
         });
       }
@@ -189,12 +217,8 @@ function parseSession(sessionDir) {
         toolErrors.push(message.toolName ?? "unknown");
     }
   }
-  return {
-    calls,
-    toolNames,
-    toolErrors,
-    tokens: calls.reduce((sum, call) => sum + call.input + call.cacheRead + call.output, 0),
-  };
+  const totals = summarizeCalls(calls);
+  return { calls, toolNames, toolErrors, totals };
 }
 
 async function runCell(task, arm, rep, model) {
@@ -266,7 +290,7 @@ async function runCell(task, arm, rep, model) {
   }
 
   const parsed = parseSession(join(sandbox, "sessions"));
-  const lessonCount = countLessons(sandbox);
+  const notes = readNotesStats(sandbox);
   const infraError = result.timedOut && result.stdout.trim().length === 0;
   // Same denominator: an infra error scores 0 and stays in the accuracy mean.
   const graded = infraError
@@ -277,14 +301,16 @@ async function runCell(task, arm, rep, model) {
         toolCalls: parsed.toolNames.length,
         hashes,
         nodeExits,
-        lessonCount,
+        lessonCount: notes.count,
       });
+  const totals = parsed.totals;
 
   const row = {
     key,
     model,
     harness,
     task: task.id,
+    split: task.split ?? "dev",
     arm,
     rep,
     status: cellStatus({
@@ -297,21 +323,30 @@ async function runCell(task, arm, rep, model) {
     passed: graded.passed,
     detail: graded.detail,
     infraError,
-    calls: parsed.calls.length,
+    calls: totals.calls,
     toolCalls: parsed.toolNames.length,
     toolErrors: parsed.toolErrors.length,
-    tokens: parsed.tokens ?? 0,
-    input: parsed.calls.reduce((sum, call) => sum + call.input, 0),
-    cacheRead: parsed.calls.reduce((sum, call) => sum + call.cacheRead, 0),
-    output: parsed.calls.reduce((sum, call) => sum + call.output, 0),
-    lessons: lessonCount,
+    tokens: totals.rawTokens,
+    rawTokens: totals.rawTokens,
+    cacheWeightedTokens: totals.cacheWeightedTokens,
+    input: totals.input,
+    cacheRead: totals.cacheRead,
+    cacheWrite: totals.cacheWrite,
+    output: totals.output,
+    lessons: notes.count,
+    notesCount: notes.count,
+    notesBytes: notes.bytes,
+    applied: notes.applied,
+    helped: notes.helped,
+    seedApplied: notes.seedApplied,
+    seedHelped: notes.seedHelped,
     wallMs: Date.now() - started,
     sandbox: relative(repoRoot, sandbox),
     stdoutTail: result.stdout.trim().split("\n").slice(-3).join("\n"),
   };
   appendFileSync(resultsFile, `${JSON.stringify(row)}\n`);
   console.log(
-    `${row.status.toUpperCase()} ${key} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} lessons=${row.lessons} wall=${Math.round(row.wallMs / 1000)}s (${graded.detail})`,
+    `${row.status.toUpperCase()} ${key} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} raw=${row.rawTokens} weighted=${Math.round(row.cacheWeightedTokens)} applied=${row.applied} helped=${row.helped} notes=${row.notesCount} wall=${Math.round(row.wallMs / 1000)}s (${graded.detail})`,
   );
 }
 
@@ -323,9 +358,10 @@ function summarize(rows) {
       const cell = rows.filter((row) => row.task === task && row.arm === arm);
       if (cell.length === 0) continue;
       const passed = cell.filter((row) => row.passed).length;
-      const mean = (key) => Math.round(cell.reduce((sum, row) => sum + row[key], 0) / cell.length);
+      const mean = (key) =>
+        Math.round(cell.reduce((sum, row) => sum + Number(row[key] ?? 0), 0) / cell.length);
       console.log(
-        `${task.padEnd(16)} ${arm.padEnd(3)} ${passed}/${cell.length} calls=${mean("calls")} tools=${mean("toolCalls")} tok=${mean("tokens")} lessons=${mean("lessons")}`,
+        `${task.padEnd(20)} ${arm.padEnd(3)} ${passed}/${cell.length} calls=${mean("calls")} tools=${mean("toolCalls")} raw=${mean("rawTokens")} weighted=${mean("cacheWeightedTokens")} applied=${mean("applied")} helped=${mean("helped")} notes=${mean("notesCount")}`,
       );
     }
   }
@@ -333,9 +369,10 @@ function summarize(rows) {
   for (const arm of arms) {
     const cell = rows.filter((row) => row.arm === arm);
     const passed = cell.filter((row) => row.passed).length;
-    const mean = (key) => Math.round(cell.reduce((sum, row) => sum + row[key], 0) / cell.length);
+    const mean = (key) =>
+      Math.round(cell.reduce((sum, row) => sum + Number(row[key] ?? 0), 0) / cell.length);
     console.log(
-      `${arm}: accuracy=${(passed / cell.length).toFixed(2)} calls=${mean("calls")} tools=${mean("toolCalls")} tokens=${mean("tokens")} lessons=${mean("lessons")} errors=${cell.reduce((sum, row) => sum + row.toolErrors, 0)}`,
+      `${arm}: accuracy=${(passed / cell.length).toFixed(2)} calls=${mean("calls")} tools=${mean("toolCalls")} raw=${mean("rawTokens")} weighted=${mean("cacheWeightedTokens")} applied=${mean("applied")} helped=${mean("helped")} notes=${mean("notesCount")} errors=${cell.reduce((sum, row) => sum + row.toolErrors, 0)}`,
     );
   }
 }
@@ -343,15 +380,21 @@ function summarize(rows) {
 const config = options();
 const selected =
   config.tasks === "all"
-    ? tasks
+    ? tasks.filter((task) => config.split === "all" || (task.split ?? "dev") === config.split)
     : tasks.filter((task) => config.tasks.split(",").includes(task.id));
 const arms = config.arms.split(",");
 const reps = Number(config.reps);
+const models = (config.models || config.model)
+  .split(",")
+  .map((model) => model.trim())
+  .filter(Boolean);
 mkdirSync(resultsRoot, { recursive: true });
 
-for (const task of selected) {
-  for (const arm of arms) {
-    for (let rep = 1; rep <= reps; rep += 1) await runCell(task, arm, rep, config.model);
+for (const model of models) {
+  for (const task of selected) {
+    for (const arm of arms) {
+      for (let rep = 1; rep <= reps; rep += 1) await runCell(task, arm, rep, model);
+    }
   }
 }
 
@@ -359,5 +402,10 @@ const rows = readFileSync(resultsFile, "utf8")
   .split("\n")
   .filter(Boolean)
   .map((line) => JSON.parse(line))
-  .filter((row) => selected.some((task) => task.id === row.task) && arms.includes(row.arm));
+  .filter(
+    (row) =>
+      selected.some((task) => task.id === row.task) &&
+      arms.includes(row.arm) &&
+      models.includes(row.model),
+  );
 summarize(rows);

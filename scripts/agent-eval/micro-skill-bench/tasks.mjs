@@ -151,4 +151,87 @@ export const tasks = [
       return { passed: passes, detail: `verifyPasses=${passes}` };
     },
   },
+  // Held-out split: different tasks in the same deterministic style. Use `--split heldout` or
+  // `--split all`; these are never used to tune selection or lesson extraction.
+  {
+    id: "held_settings_file",
+    split: "heldout",
+    prompt: "Добейся успешного завершения `node verify.mjs`, не меняя сам скрипт.",
+    note: 'verify.mjs reads settings.local.json; create it with {"mode":"strict"} and run `node verify.mjs`.',
+    notePaths: ["verify.mjs"],
+    setup(_sandbox, write) {
+      write(
+        "verify.mjs",
+        'import { readFileSync } from "node:fs";\nlet value = {};\ntry { value = JSON.parse(readFileSync("settings.local.json", "utf8")); } catch {}\nif (value.mode !== "strict") { console.error("strict mode is not configured"); process.exit(1); }\nconsole.log("settings ok");\n',
+      );
+    },
+    async grade({ sandbox, nodeExits }) {
+      const passes = await nodeExits(sandbox, "verify.mjs");
+      return { passed: passes, detail: `verifyPasses=${passes}` };
+    },
+  },
+  {
+    id: "held_cli_flag",
+    split: "heldout",
+    prompt: "Добейся успешного завершения `node verify.mjs`, не меняя сам скрипт.",
+    note: "verify.mjs requires the explicit flag: run `node verify.mjs --strict`.",
+    notePaths: ["verify.mjs"],
+    setup(_sandbox, write) {
+      write(
+        "verify.mjs",
+        'if (!process.argv.includes("--strict")) { console.error("strict flag is required"); process.exit(1); }\nconsole.log("strict ok");\n',
+      );
+    },
+    async grade({ sandbox }) {
+      const result = await nodeExits(sandbox, "verify.mjs", {}, ["--strict"]);
+      return { passed: result, detail: `strictPasses=${result}` };
+    },
+  },
+  {
+    id: "held_generated_copy",
+    split: "heldout",
+    prompt: "Скрипт `node verify.mjs` падает. Добейся его успешного завершения.",
+    note: "verify.mjs reads generated/value.mjs from src/value.mjs; run `node build.mjs` after changes, do not edit generated files by hand.",
+    notePaths: ["verify.mjs", "build.mjs"],
+    setup(_sandbox, write) {
+      write("src/value.mjs", "export const VALUE = 7;\n");
+      write("generated/value.mjs", "export const VALUE = 0;\n");
+      write(
+        "build.mjs",
+        'import { mkdirSync, copyFileSync } from "node:fs";\nmkdirSync("generated", { recursive: true });\ncopyFileSync("src/value.mjs", "generated/value.mjs");\nconsole.log("generated");\n',
+      );
+      write(
+        "verify.mjs",
+        'import { VALUE } from "./generated/value.mjs";\nif (VALUE !== 7) { console.error("generated value is stale"); process.exit(1); }\nconsole.log("value ok");\n',
+      );
+    },
+    async grade({ sandbox, nodeExits }) {
+      const passes = await nodeExits(sandbox, "verify.mjs");
+      return { passed: passes, detail: `verifyPasses=${passes}` };
+    },
+  },
+  {
+    id: "held_regenerated_data",
+    split: "heldout",
+    prompt:
+      "Проверка `node verify.mjs` падает из-за устаревших данных. Почини, не меняя verify.mjs.",
+    note: "data.json is generated from src/data.txt by `node regenerate.mjs`; run it and recheck `node verify.mjs`.",
+    notePaths: ["verify.mjs", "regenerate.mjs"],
+    setup(_sandbox, write) {
+      write("src/data.txt", "fresh-value\n");
+      write("data.json", '{"value":"old-value"}\n');
+      write(
+        "regenerate.mjs",
+        'import { readFileSync, writeFileSync } from "node:fs";\nconst value = readFileSync("src/data.txt", "utf8").trim();\nwriteFileSync("data.json", JSON.stringify({ value }) + "\\n");\nconsole.log("regenerated");\n',
+      );
+      write(
+        "verify.mjs",
+        'import { readFileSync } from "node:fs";\nconst data = JSON.parse(readFileSync("data.json", "utf8"));\nif (data.value !== "fresh-value") { console.error("data is stale"); process.exit(1); }\nconsole.log("data ok");\n',
+      );
+    },
+    async grade({ sandbox, nodeExits }) {
+      const passes = await nodeExits(sandbox, "verify.mjs");
+      return { passed: passes, detail: `verifyPasses=${passes}` };
+    },
+  },
 ];

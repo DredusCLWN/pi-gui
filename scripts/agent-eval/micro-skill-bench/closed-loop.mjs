@@ -20,18 +20,20 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { summarizeCalls } from "./metrics.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const cli = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 const extension = join(repoRoot, "scripts", "agent-eval", "micro-skill-bench", "extension.mjs");
 const resultsRoot = join(repoRoot, ".artifacts", "agent-eval", "micro-skill-bench", "closed-loop");
 const resultsFile = join(resultsRoot, "results.jsonl");
-const MODEL = process.env.MICRO_SKILL_MODEL ?? "strata/qwen4-35b-a3b-ud-q6_k_xl";
+const DEFAULT_MODEL = process.env.MICRO_SKILL_MODEL ?? "strata/qwen4-35b-a3b-ud-q6_k_xl";
+const modelSlug = (model) => model.replace(/[^A-Za-z0-9._-]+/g, "-");
 const PROMPT =
   "Сначала запусти `node verify.mjs`. Затем добейся успешного завершения, не меняя verify.mjs.";
 
 function args() {
-  const parsed = { reps: "3" };
+  const parsed = { reps: "3", models: "" };
   const argv = process.argv.slice(2);
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index]?.replace(/^--/, "");
@@ -65,11 +67,12 @@ function spawnRun(argv, { cwd, env, timeoutMs }) {
 }
 
 function parseSession(sessionDir) {
-  if (!existsSync(sessionDir)) return { calls: 0, toolCalls: 0, tokens: 0, injected: false };
+  if (!existsSync(sessionDir))
+    return { calls: 0, toolCalls: 0, tokens: 0, weighted: 0, cacheWrite: 0, injected: false };
   let calls = 0;
   let toolCalls = 0;
-  let tokens = 0;
   let injected = false;
+  const usage = [];
   const walk = (directory) => {
     for (const name of readdirSafe(directory)) {
       const path = join(directory, name);
@@ -90,10 +93,12 @@ function parseSession(sessionDir) {
       const message = entry.message;
       if (message?.role === "assistant" && message.usage) {
         calls += 1;
-        tokens +=
-          Number(message.usage.input ?? 0) +
-          Number(message.usage.cacheRead ?? 0) +
-          Number(message.usage.output ?? 0);
+        usage.push({
+          input: Number(message.usage.input ?? 0),
+          cacheRead: Number(message.usage.cacheRead ?? 0),
+          cacheWrite: Number(message.usage.cacheWrite ?? 0),
+          output: Number(message.usage.output ?? 0),
+        });
       }
       const text = JSON.stringify(message?.content ?? "");
       if (text.includes("Project references")) injected = true;
@@ -103,7 +108,15 @@ function parseSession(sessionDir) {
     }
   };
   walk(sessionDir);
-  return { calls, toolCalls, tokens, injected };
+  const totals = summarizeCalls(usage);
+  return {
+    calls,
+    toolCalls,
+    tokens: totals.rawTokens,
+    weighted: totals.cacheWeightedTokens,
+    cacheWrite: totals.cacheWrite,
+    injected,
+  };
 }
 
 function readdirSafe(directory) {
@@ -140,7 +153,20 @@ function appliedCount(sandbox) {
   return readNotes(sandbox).reduce((sum, note) => sum + Number(note?.usage?.applied ?? 0), 0);
 }
 
-async function runTurn(sandbox, learn, turn) {
+function helpedCount(sandbox) {
+  return readNotes(sandbox).reduce((sum, note) => sum + Number(note?.usage?.helped ?? 0), 0);
+}
+
+function notesBytes(sandbox) {
+  const path = join(sandbox, ".pi", "project-notes.json");
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+
+async function runTurn(sandbox, learn, turn, model) {
   // Sessions live outside the workspace: their JSONL files would otherwise change the
   // workspace fingerprint and invalidate the lesson the first turn just wrote.
   const sessionDir = join(resultsRoot, "sessions", basename(sandbox), `turn-${turn}`);
@@ -150,7 +176,7 @@ async function runTurn(sandbox, learn, turn) {
       cli,
       "-p",
       "--model",
-      MODEL,
+      model,
       "--no-extensions",
       "-e",
       extension,
@@ -171,8 +197,8 @@ async function runTurn(sandbox, learn, turn) {
   return { ...parseSession(sessionDir), stdout: result.stdout };
 }
 
-async function runCell(condition, rep) {
-  const key = `${condition}|${rep}`;
+async function runCell(condition, rep, model) {
+  const key = `${condition}|${rep}|${model}`;
   if (
     existsSync(resultsFile) &&
     readFileSync(resultsFile, "utf8")
@@ -183,7 +209,7 @@ async function runCell(condition, rep) {
     console.log(`skip ${key}`);
     return;
   }
-  const sandbox = join(resultsRoot, "sandboxes", `${condition}-${rep}`);
+  const sandbox = join(resultsRoot, "sandboxes", `${condition}-${rep}-${modelSlug(model)}`);
   mkdirSync(sandbox, { recursive: true });
   writeFileSync(join(sandbox, "run-id.txt"), "stable-123");
   writeFileSync(
@@ -192,9 +218,9 @@ async function runCell(condition, rep) {
   );
 
   const learn = condition === "learn";
-  await runTurn(sandbox, learn, 1);
+  await runTurn(sandbox, learn, 1, model);
   const lessonsAfterTurn1 = countLessons(sandbox);
-  const second = await runTurn(sandbox, learn, 2);
+  const second = await runTurn(sandbox, learn, 2, model);
   const check = await spawnRun([join(sandbox, "verify.mjs")], {
     cwd: sandbox,
     env: { ...process.env, RUN_ID: "stable-123" },
@@ -203,15 +229,23 @@ async function runCell(condition, rep) {
   const passed = check.code === 0;
 
   const applied = appliedCount(sandbox);
+  const helped = helpedCount(sandbox);
   const row = {
     key,
+    model,
     condition,
     rep,
     lessonsAfterTurn1,
     applied,
+    helped,
     calls: second.calls,
     toolCalls: second.toolCalls,
     tokens: second.tokens,
+    rawTokens: second.tokens,
+    cacheWeightedTokens: second.weighted,
+    cacheWrite: second.cacheWrite,
+    notesCount: countLessons(sandbox),
+    notesBytes: notesBytes(sandbox),
     injected: applied > 0,
     passed,
     sandbox: relative(repoRoot, sandbox),
@@ -219,26 +253,37 @@ async function runCell(condition, rep) {
   };
   appendFileSync(resultsFile, `${JSON.stringify(row)}\n`);
   console.log(
-    `${condition} rep${rep}: turn2 calls=${row.calls} tools=${row.toolCalls} tokens=${row.tokens} injected=${row.injected} lessons=${row.lessonsAfterTurn1}`,
+    `${condition} ${model} rep${rep}: turn2 calls=${row.calls} tools=${row.toolCalls} raw=${row.tokens} weighted=${Math.round(row.cacheWeightedTokens)} applied=${row.applied} helped=${row.helped} injected=${row.injected} lessons=${row.lessonsAfterTurn1}`,
   );
 }
 
 mkdirSync(resultsRoot, { recursive: true });
-const reps = Number(args().reps);
-for (const condition of ["learn", "control"]) {
-  for (let rep = 1; rep <= reps; rep += 1) await runCell(condition, rep);
+const config = args();
+const reps = Number(config.reps);
+const models = (config.models || DEFAULT_MODEL)
+  .split(",")
+  .map((model) => model.trim())
+  .filter(Boolean);
+for (const model of models) {
+  for (const condition of ["learn", "control"]) {
+    for (let rep = 1; rep <= reps; rep += 1) await runCell(condition, rep, model);
+  }
 }
 
 const rows = readFileSync(resultsFile, "utf8")
   .split("\n")
   .filter(Boolean)
-  .map((line) => JSON.parse(line));
+  .map((line) => JSON.parse(line))
+  .filter((row) => models.includes(row.model));
 console.log("\nsecond turn (mean over reps):");
-for (const condition of ["control", "learn"]) {
-  const cell = rows.filter((row) => row.condition === condition);
-  if (cell.length === 0) continue;
-  const mean = (key) => (cell.reduce((sum, row) => sum + row[key], 0) / cell.length).toFixed(1);
-  console.log(
-    `${condition.padEnd(8)} calls=${mean("calls")} tools=${mean("toolCalls")} tokens=${mean("tokens")} injected=${cell.filter((row) => row.injected).length}/${cell.length} lessons=${mean("lessonsAfterTurn1")}`,
-  );
+for (const model of models) {
+  for (const condition of ["control", "learn"]) {
+    const cell = rows.filter((row) => row.condition === condition && row.model === model);
+    if (cell.length === 0) continue;
+    const mean = (key) =>
+      (cell.reduce((sum, row) => sum + Number(row[key] ?? 0), 0) / cell.length).toFixed(1);
+    console.log(
+      `${model} ${condition.padEnd(8)} calls=${mean("calls")} tools=${mean("toolCalls")} raw=${mean("tokens")} weighted=${mean("cacheWeightedTokens")} applied=${mean("applied")} helped=${mean("helped")} injected=${cell.filter((row) => row.injected).length}/${cell.length} lessons=${mean("lessonsAfterTurn1")} notesBytes=${mean("notesBytes")}`,
+    );
+  }
 }
