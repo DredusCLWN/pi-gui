@@ -143,7 +143,7 @@ test("redactText leaves ordinary text intact and counts replacements", () => {
   assert.doesNotMatch(secret.text, /supersecretvalue|bob/);
 });
 
-test("eval bundle refuses denied verdict patterns and answer paths without echoing data", () => {
+test("buildEvalBundle rejects denied verdict patterns and answer paths with redacted errors and CLI deny flags", () => {
   const rows = [
     {
       task: "t",
@@ -431,6 +431,19 @@ test("patch surface validation rejects escapes, denied paths, oversize, secrets 
     ).ok,
     false,
   );
+});
+
+test("README documents deny patterns, contrasts, namespace provenance and egress/provenance", () => {
+  const readme = readFileSync(join(here, "README.md"), "utf8");
+  for (const needle of [
+    "Deny patterns and paths",
+    "Contrasts",
+    "Namespace and provenance",
+    "validate-proposal",
+    "egress",
+    "report the same identifiers",
+  ])
+    assert.match(readme, new RegExp(needle, "i"), `README must mention ${needle}`);
 });
 
 test("evolution gate accepts only held-out repeated evidence with bounded full cost", () => {
