@@ -191,7 +191,7 @@ export function buildLocalToolGuidance(
     );
   if (has("project_verify"))
     lines.push(
-      `After final edits, verify with project_verify${has("bash") ? " or a specific shell check" : ""}. Mark verified only with successful evidence; blocked/not_applicable need reasons. Report unchecked work.`,
+      `After final edits, verify with project_verify${has("bash") ? " or a specific shell check" : ""}. For deliverable files named by the request (paths, format, schema, absent/extra files), use project_verify {"check":"files"} with contains/format/schema/minBytes/maxBytes/absent/only. Mark verified only with successful evidence; blocked/not_applicable need reasons. Report unchecked work.`,
     );
   if (has("project_notes"))
     lines.push(

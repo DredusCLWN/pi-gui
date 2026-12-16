@@ -6,6 +6,7 @@ import { installTurnReference } from "./turn-reference.js";
 import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-freshness.js";
 import { messageText } from "./session-supervisor-utils.js";
 import { checkCommand, isVerificationCommand, runsTestCommand } from "./verification-command.js";
+import { describeFileChecks } from "./project-verification.js";
 
 type Status = "pending" | "verified" | "blocked" | "not_applicable";
 interface Criterion {
@@ -240,17 +241,7 @@ function nestedCallCommand(call: Record<string, unknown>): string {
   const args = nestedCallArguments(call);
   const command = args.command;
   if (["bash", "powershell"].includes(name) && typeof command === "string") return command;
-  if (name === "project_verify") {
-    const files = Array.isArray(args.files) ? args.files.map(object) : [];
-    const paths = files
-      .map((file) => (typeof file?.path === "string" ? file.path : ""))
-      .filter(Boolean);
-    return `${String(args.check ?? "")} ${paths.join(" ")} ${files
-      .map((file) => (typeof file?.contains === "string" ? file.contains : ""))
-      .join(" ")}`
-      .trim()
-      .slice(0, 3000);
-  }
+  if (name === "project_verify") return describeFileChecks(args);
   const text = [args.path, args.pattern, args.query, args.glob].find(
     (value): value is string => typeof value === "string",
   );
@@ -374,16 +365,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         }
         if (call.name === "project_verify") {
           const files = Array.isArray(args?.files) ? args.files.map(object) : [];
-          const paths = files
-            .map((file) => (typeof file?.path === "string" ? file.path : ""))
-            .filter(Boolean);
-          projectFiles.set(call.id, paths);
-          evidenceTexts.set(
+          projectFiles.set(
             call.id,
-            `${String(args?.check ?? "")} ${paths.join(" ")} ${files
-              .map((file) => (typeof file?.contains === "string" ? file.contains : ""))
-              .join(" ")}`.slice(0, 3000),
+            files.map((file) => (typeof file?.path === "string" ? file.path : "")).filter(Boolean),
           );
+          evidenceTexts.set(call.id, describeFileChecks(args ?? {}));
           continue;
         }
         // MCP and Computer Use calls prove runtime behavior by their tool name and arguments;
@@ -937,7 +923,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     label: "Task checks",
     exposure: "deferred",
     defaultActive: false,
-    description: `Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, file check, project_verify); never create criteria for clarification, questions or user answers - those are not verifiable. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {"id":"...","remove":true,"reason":"..."}; never mark it verified. Verified requires a successful standalone check tool-call ID after final edits; compound commands and listings do not count. If evidence is rejected, the error lists eligible check call IDs - cite one of them. For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} or {"criteria":[{"id":"scroll","status":"verified","evidence":"call-id","reason":"the test asserts jumpToLatest runs after submit"}]}.`,
+    description: `Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, file check, project_verify); never create criteria for clarification, questions or user answers - those are not verifiable. If the request names deliverable files, paths, names, formats or schemas, record them as criteria before work and prove them with project_verify {"check":"files"} (contains, format:"json", schema, minBytes/maxBytes, absent, only) instead of trusting a self-report. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {"id":"...","remove":true,"reason":"..."}; never mark it verified. Verified requires a successful standalone check tool-call ID after final edits; compound commands and listings do not count. If evidence is rejected, the error lists eligible check call IDs - cite one of them. For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} or {"criteria":[{"id":"scroll","status":"verified","evidence":"call-id","reason":"the test asserts jumpToLatest runs after submit"}]}.`,
     prepareArguments: (args) =>
       clampChecklistText(repairJsonStringFields(args, ["criteria"])) as never,
     parameters: {

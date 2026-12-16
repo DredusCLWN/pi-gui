@@ -225,3 +225,104 @@ await test("project checks reuse cached evidence until source or user turn chang
   await run("cache-4");
   assert.equal(await runs(), 3);
 });
+
+await test("file checks validate JSON format, schema, and byte bounds", async () => {
+  const { projectVerificationExtension } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-verify-deliverable-"));
+  const report = JSON.stringify({ total: 3, items: ["a", "b"] });
+  await writeFile(join(root, "report.json"), report);
+  await writeFile(join(root, "broken.json"), '{"total":');
+  await writeFile(join(root, "wrong.json"), '{"total":"3","items":["a",1],"extra":true}');
+  let tool: ToolDefinition | undefined;
+  await projectVerificationExtension(root)({
+    registerTool(value: ToolDefinition) {
+      tool = value;
+    },
+  } as unknown as Parameters<ExtensionFactory>[0]);
+  assert.ok(tool);
+  const run = (files: unknown[]) =>
+    tool!.execute("deliverables", { check: "files", files }, undefined, undefined, {} as never);
+  const schema = {
+    type: "object",
+    required: ["total", "items"],
+    properties: {
+      total: { type: "number", minimum: 0 },
+      items: { type: "array", items: { type: "string" }, minItems: 1 },
+    },
+    additionalProperties: false,
+  };
+
+  const valid = await run([{ path: "report.json", format: "json", schema }]);
+  assert.notEqual(valid.isError, true);
+  assert.match(JSON.stringify(valid.content), /Check ID: deliverables/);
+
+  await assert.rejects(
+    run([{ path: "broken.json", format: "json" }]),
+    /broken\.json: not valid JSON/,
+  );
+  await assert.rejects(run([{ path: "wrong.json", schema }]), /expected number, got string/);
+  await assert.rejects(run([{ path: "wrong.json", schema }]), /at \/items\/1: expected string/);
+  await assert.rejects(run([{ path: "wrong.json", schema }]), /unexpected property "extra"/);
+  await assert.rejects(
+    run([{ path: "report.json", schema: { type: "object", required: ["total", "missing"] } }]),
+    /missing required property "missing"/,
+  );
+  await assert.rejects(
+    run([{ path: "report.json", minBytes: report.length + 1 }]),
+    /below minBytes/,
+  );
+  await assert.rejects(run([{ path: "report.json", maxBytes: 4 }]), /exceeds maxBytes/);
+  await assert.rejects(run([{ path: "report.json", format: "yaml" }]), /Unsupported format "yaml"/);
+  await assert.rejects(
+    run([{ path: "report.json", schema: { type: "object", patternProperties: {} } }]),
+    /Unsupported JSON schema keyword "patternProperties"/,
+  );
+  await assert.rejects(
+    run([{ path: "report.json", schema: { type: "unknown" } }]),
+    /Invalid JSON schema/,
+  );
+});
+
+await test("file checks reject extras in exact directories, absent paths, and escapes", async () => {
+  const { projectVerificationExtension } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-verify-exact-"));
+  await mkdir(join(root, "out", "sub"), { recursive: true });
+  await writeFile(join(root, "out", "a.txt"), "first");
+  await writeFile(join(root, "out", "b.txt"), "second");
+  let tool: ToolDefinition | undefined;
+  await projectVerificationExtension(root)({
+    registerTool(value: ToolDefinition) {
+      tool = value;
+    },
+  } as unknown as Parameters<ExtensionFactory>[0]);
+  assert.ok(tool);
+  const run = (input: Record<string, unknown>) =>
+    tool!.execute("exact", { check: "files", ...input }, undefined, undefined, {} as never);
+
+  await assert.rejects(
+    run({ files: [{ path: "out/a.txt" }], only: ["out"] }),
+    /Unexpected file in out: b\.txt/,
+  );
+  await writeFile(join(root, "out", "sub", "c.txt"), "third");
+  await assert.rejects(
+    run({ files: [{ path: "out/a.txt" }, { path: "out/b.txt" }], only: ["out"] }),
+    /Unexpected file in out: sub\/c\.txt/,
+  );
+  await assert.rejects(
+    run({ files: [{ path: "out/a.txt" }], absent: ["out/b.txt"] }),
+    /out\/b\.txt must not exist/,
+  );
+  await assert.rejects(run({ files: [{ path: "out/a.txt" }], only: [".."] }), /workspace/);
+  await assert.rejects(
+    run({ files: [{ path: "out/a.txt" }], absent: ["../outside.txt"] }),
+    /workspace/,
+  );
+  await mkdir(join(root, "done"));
+  await writeFile(join(root, "done", "keep.txt"), "kept");
+  const exact = await run({
+    files: [{ path: "done/keep.txt" }],
+    absent: ["missing.txt"],
+    only: ["done"],
+  });
+  assert.notEqual(exact.isError, true);
+});

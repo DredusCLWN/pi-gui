@@ -1184,3 +1184,64 @@ await test("persisted SDK codemode details keep verified readiness across zero-c
   assert.equal(afterEdit.criteria[0]?.status, "pending");
   assert.match(afterEdit.criteria[0]?.reason ?? "", /Code changed/);
 });
+
+await test("deliverable file evidence mentions schema fields for criterion matching", () => {
+  const entries = [
+    request,
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "deliverable-check",
+            name: "project_verify",
+            arguments: {
+              check: "files",
+              files: [
+                {
+                  path: "out/report.json",
+                  format: "json",
+                  schema: {
+                    type: "object",
+                    required: ["total"],
+                    properties: { total: { type: "number" } },
+                  },
+                },
+              ],
+              only: ["out"],
+            },
+          },
+        ],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolName: "project_verify",
+        toolCallId: "deliverable-check",
+        isError: false,
+        content: [{ type: "text", text: "Verified 1 nonempty files: out/report.json" }],
+        details: { verification: { success: true, check: "files" } },
+      },
+    },
+  ];
+  const saved = updateTaskReadiness(entries, {
+    criteria: [
+      {
+        id: "report",
+        check: 'Deliverable includes the required "total" field',
+        status: "pending",
+      },
+    ],
+  });
+  const verified = updateTaskReadiness(
+    [...entries, { customType: "pi-gui.readiness.v1", data: saved }],
+    { criteria: [{ id: "report", status: "verified", evidence: "deliverable-check" }] },
+  );
+  assert.equal(saved.criteria[0]?.status, "pending");
+  assert.equal(verified.criteria[0]?.status, "verified");
+  assert.equal(verified.criteria[0]?.evidence, "deliverable-check");
+});
