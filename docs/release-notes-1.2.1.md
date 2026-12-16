@@ -70,13 +70,14 @@ pi-gui 1.2.1 — релиз полировки и надёжности аген�
 
 Windows x64; validation results are recorded after the release build.
 
-| Check / Проверка                                                   | Result / Результат |
-| ------------------------------------------------------------------ | ------------------ |
-| Release version contract / config (`1.2.1`, tag `v1.2.1`)          | Pending            |
-| Format / lint / architecture / typecheck                           | Pending            |
-| Driver suite / release helpers / desktop unit / core checks        | Pending            |
-| Targeted real Electron flows (goal composer, settings, usage, MCP) | Pending            |
-| Live Electron + Strata Qwen4 scenarios                             | Pending            |
-| Windows x64 artifacts + staged manifest verify                     | Pending            |
-| Packaged smoke / install-copy                                      | Pending            |
-| Git tag / fork push / GitHub Release                               | Pending            |
+| Check / Проверка                                                   | Result / Результат                                                                                                                  |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Release version contract / config (`1.2.1`, tag `v1.2.1`)          | Pass (`verify:release-version --tag v1.2.1`, `verify:release-config`)                                                               |
+| Format / lint / architecture / typecheck                           | Pass (`format:check`, `lint`, `check:architecture`, `typecheck`)                                                                    |
+| Driver suite / release helpers / desktop unit / core checks        | Driver 737 pass + 2 platform skips; desktop unit 573 pass + 3 skips; guards, catalogs, extension-ui, examples, release helpers pass |
+| Targeted real Electron flows (goal composer, settings, usage, MCP) | Pass: goal composer + readiness 2, settings visual 10, usage/MCP 4                                                                  |
+| Live Electron + Strata Qwen4 scenarios                             | Pass: read-only codemode readiness and interrupted goal resume, 2 scenarios                                                         |
+| Windows x64 artifacts + staged manifest verify                     | Pass: setup.exe, portable.exe, blockmap, latest.yml staged and verified by `release-artifacts.mjs`                                  |
+| Packaged smoke / install-copy                                      | Pass: packaged smoke 1, packaged terminal 1, `verify:install-copy`                                                                  |
+| Full local core E2E sweep / perf scripts                           | Not rerun locally; targeted Electron suites above passed                                                                            |
+| Git tag / fork push / GitHub Release                               | Fork push + tag `v1.2.1`; GitHub Release unavailable locally (no `gh`/token)                                                        |
