@@ -16,16 +16,32 @@ function distinctReps(rows) {
   return new Set(rows.map((row) => row.rep)).size;
 }
 
+function structuralKey(row) {
+  return `${row.model ?? "unknown"}|${row.task ?? row.stepId ?? "unknown"}|${row.rep ?? "unknown"}`;
+}
+
+function uniqueKey(row) {
+  return `${structuralKey(row)}|${row.arm ?? "unknown"}`;
+}
+
 /** Evidence requirements before any statistical decision is trusted. */
 export function evidenceViolations(baselineRows, candidateRows, options = {}) {
   const minReps = options.minReps ?? 3;
   const requireHeldout = options.requireHeldout ?? true;
   const violations = [];
+  const coverage = {
+    expectedCells: 0,
+    baselineCells: 0,
+    candidateCells: 0,
+    duplicates: { baseline: 0, candidate: 0 },
+    missing: { baseline: 0, candidate: 0 },
+    armMismatches: 0,
+  };
   if (!Array.isArray(baselineRows) || baselineRows.length === 0)
     violations.push("baseline has no result rows");
   if (!Array.isArray(candidateRows) || candidateRows.length === 0)
     violations.push("candidate has no result rows");
-  if (violations.length > 0) return { violations, rows: { baseline: [], candidate: [] } };
+  if (violations.length > 0) return { violations, rows: { baseline: [], candidate: [] }, coverage };
   const pick = (rows) =>
     requireHeldout ? rows.filter((row) => row.split === "heldout") : rows.slice();
   const baseline = pick(baselineRows);
@@ -58,7 +74,59 @@ export function evidenceViolations(baselineRows, candidateRows, options = {}) {
     if (![...baseModels].some((model) => candModels.has(model)))
       violations.push("baseline and candidate have no common model");
   }
-  return { violations, rows: { baseline, candidate } };
+  const indexSide = (rows, label) => {
+    const cells = new Map();
+    const seen = new Map();
+    for (const row of rows) {
+      const unique = uniqueKey(row);
+      seen.set(unique, (seen.get(unique) ?? 0) + 1);
+      const key = structuralKey(row);
+      cells.set(key, (cells.get(key) ?? 0) + 1);
+    }
+    const duplicates = [...seen.entries()].filter(([, count]) => count > 1);
+    coverage.duplicates[label] = duplicates.length;
+    if (duplicates.length > 0)
+      violations.push(
+        `${label} has duplicate result key(s): ${duplicates
+          .slice(0, 3)
+          .map(([key, count]) => `${key} (x${count})`)
+          .join(", ")}${duplicates.length > 3 ? ` and ${duplicates.length - 3} more` : ""}`,
+      );
+    return cells;
+  };
+  const baseCells = indexSide(baseline, "baseline");
+  const candCells = indexSide(candidate, "candidate");
+  const expected = new Set([...baseCells.keys(), ...candCells.keys()]);
+  coverage.expectedCells = expected.size;
+  coverage.baselineCells = baseCells.size;
+  coverage.candidateCells = candCells.size;
+  const missingBase = [...expected].filter((key) => !baseCells.has(key));
+  const missingCand = [...expected].filter((key) => !candCells.has(key));
+  coverage.missing.baseline = missingBase.length;
+  coverage.missing.candidate = missingCand.length;
+  if (missingBase.length > 0)
+    violations.push(
+      `baseline is missing cell(s): ${missingBase.slice(0, 5).join(", ")}${missingBase.length > 5 ? ` and ${missingBase.length - 5} more` : ""}`,
+    );
+  if (missingCand.length > 0)
+    violations.push(
+      `candidate is missing cell(s): ${missingCand.slice(0, 5).join(", ")}${missingCand.length > 5 ? ` and ${missingCand.length - 5} more` : ""}`,
+    );
+  const armMismatches = [];
+  for (const key of expected) {
+    const baseCount = baseCells.get(key) ?? 0;
+    const candCount = candCells.get(key) ?? 0;
+    if (baseCount > 0 && candCount > 0 && baseCount !== candCount)
+      armMismatches.push(
+        `${key} has ${baseCount} baseline arm row(s) and ${candCount} candidate arm row(s)`,
+      );
+  }
+  coverage.armMismatches = armMismatches.length;
+  if (armMismatches.length > 0)
+    violations.push(
+      `matrix arm mismatch: ${armMismatches.slice(0, 3).join("; ")}${armMismatches.length > 3 ? ` and ${armMismatches.length - 3} more` : ""}`,
+    );
+  return { violations, rows: { baseline, candidate }, coverage };
 }
 
 function costCheck(baselineRows, candidateRows, decision, options) {
@@ -99,6 +167,7 @@ export function evolutionGate(options = {}) {
       violations,
       decision: undefined,
       evidence: { baselineRows: baseline.length, candidateRows: candidate.length },
+      coverage: evidence.coverage,
       cost: undefined,
       reason: violations.join("; "),
     };
@@ -115,6 +184,7 @@ export function evolutionGate(options = {}) {
     violations,
     decision,
     evidence: { baselineRows: baseline.length, candidateRows: candidate.length },
+    coverage: evidence.coverage,
     cost: {
       baselineMeanCacheWeighted: baselineMean,
       candidateMeanCacheWeighted: candidateMean,

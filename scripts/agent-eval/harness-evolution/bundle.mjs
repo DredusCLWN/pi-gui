@@ -64,6 +64,228 @@ export function redactText(value) {
   return { text, count };
 }
 
+function patternLabel(pattern) {
+  const raw = pattern instanceof RegExp ? pattern.toString() : String(pattern);
+  return redactText(raw).text.slice(0, 120);
+}
+
+function compileDenyPattern(pattern) {
+  if (pattern instanceof RegExp) return new RegExp(pattern.source, pattern.flags.replace(/g/g, ""));
+  if (typeof pattern !== "string" || !pattern.trim())
+    throw new Error("denyPatterns entries must be non-empty strings or RegExp.");
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(escaped, "i");
+}
+
+function globToRegExp(glob) {
+  if (typeof glob !== "string" || !glob.trim())
+    throw new Error("denyPaths entries must be non-empty glob strings.");
+  const normalized = glob.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+  let out = "^";
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i];
+    if (ch === "*") {
+      if (normalized[i + 1] === "*") {
+        i += 1;
+        out += ".*";
+      } else out += "[^/]*";
+    } else if (ch === "?") out += "[^/]";
+    else out += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`${out}$`, "i");
+}
+
+function pathFragments(value) {
+  const normalized = value.replace(/\\/g, "/");
+  const fragments = new Set([normalized]);
+  for (const token of normalized.split(/\s+/)) {
+    const cleaned = token.replace(/^["'`(\[{]+|[)"'`,;:.\]}]+$/g, "");
+    if (cleaned) fragments.add(cleaned);
+  }
+  return fragments;
+}
+
+function deniedMatch(value, denyPatterns, denyPaths) {
+  for (const pattern of denyPatterns) {
+    if (compileDenyPattern(pattern).test(value))
+      return { kind: "denied pattern", label: patternLabel(pattern) };
+  }
+  if (denyPaths.length === 0) return undefined;
+  const fragments = pathFragments(value);
+  for (const pathPattern of denyPaths) {
+    const regex = globToRegExp(pathPattern);
+    const basenameOnly = !pathPattern.includes("/") && !pathPattern.includes("\\");
+    for (const fragment of fragments) {
+      const base = fragment.split("/").pop() ?? fragment;
+      if (regex.test(fragment) || (basenameOnly && regex.test(base)))
+        return { kind: "denied path", label: patternLabel(pathPattern) };
+    }
+  }
+  return undefined;
+}
+
+function scanDenied(value, location, denyPatterns, denyPaths) {
+  if (typeof value === "string") {
+    const match = deniedMatch(value, denyPatterns, denyPaths);
+    if (match)
+      throw new Error(
+        `bundle rejected: ${match.kind} "${match.label}" matched in ${location}; remove or rename the evidence before exporting.`,
+      );
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) =>
+      scanDenied(entry, `${location}[${index}]`, denyPatterns, denyPaths),
+    );
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  for (const [key, entry] of Object.entries(value)) {
+    scanDenied(key, `${location}.${key} (key)`, denyPatterns, denyPaths);
+    scanDenied(entry, `${location}.${key}`, denyPatterns, denyPaths);
+  }
+}
+
+function namespaceValue(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) return redactText(value.trim().slice(0, 120)).text;
+  return "unknown";
+}
+
+function namespaceMetadata(options, rows) {
+  const source =
+    options.namespace && typeof options.namespace === "object" ? options.namespace : {};
+  const merged = { ...source };
+  for (const key of ["benchmark", "executor", "mode", "k", "seed", "dataRevision"])
+    if (options[key] !== undefined && merged[key] === undefined) merged[key] = options[key];
+  return {
+    benchmark: namespaceValue(merged.benchmark),
+    executor: namespaceValue(merged.executor),
+    mode: namespaceValue(merged.mode),
+    k: namespaceValue(merged.k),
+    seed: namespaceValue(merged.seed),
+    dataRevision: namespaceValue(merged.dataRevision),
+  };
+}
+
+function meanValue(values) {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+}
+
+function contrastKey(row) {
+  return [row.model ?? "", row.task ?? row.stepId ?? "", row.stepId ?? "", row.rep ?? ""].join("|");
+}
+
+function clipDetail(value, limit) {
+  if (typeof value !== "string" || !value) return undefined;
+  return value.length <= limit ? value : `${value.slice(0, Math.max(0, limit - 1))}…`;
+}
+
+function buildContrasts(rows, detailLimit) {
+  const grouped = new Map();
+  for (const row of rows) {
+    const key = contrastKey(row);
+    const byArm = grouped.get(key) ?? new Map();
+    const arm = String(row.arm ?? "unknown");
+    const list = byArm.get(arm) ?? [];
+    list.push(row);
+    byArm.set(arm, list);
+    grouped.set(key, byArm);
+  }
+  const pairs = [];
+  const summary = {
+    compared: 0,
+    improved: 0,
+    regressed: 0,
+    ties: 0,
+    failedToPassed: 0,
+    passedToFailed: 0,
+  };
+  const aggregate = (list) => {
+    const details = [
+      ...new Set(
+        list.map((row) => row.detail).filter((value) => typeof value === "string" && value),
+      ),
+    ];
+    const scored = list.map((row) => {
+      const criteria = criteriaOf(row);
+      return {
+        passed: row.passed ? 1 : 0,
+        pooled: criteria.total > 0 ? criteria.passed / criteria.total : 0,
+        rawTokens: number(row.rawTokens ?? row.tokens),
+        cacheWeightedTokens: number(row.cacheWeightedTokens),
+        applied: number(row.applied),
+        helped: number(row.helped),
+      };
+    });
+    const mean = (key) => meanValue(scored.map((entry) => entry[key]));
+    return {
+      passed: mean("passed"),
+      pooled: mean("pooled"),
+      rawTokens: mean("rawTokens"),
+      cacheWeightedTokens: mean("cacheWeightedTokens"),
+      applied: mean("applied"),
+      helped: mean("helped"),
+      detail: details[0],
+    };
+  };
+  for (const [key, byArm] of grouped) {
+    const arms = [...byArm.keys()].sort();
+    if (arms.length < 2) continue;
+    const baselineArm =
+      arms.find((arm) => ["off", "control", "base"].includes(arm.toLowerCase())) ?? arms[0];
+    for (const candidateArm of arms.filter((arm) => arm !== baselineArm)) {
+      const baseRows = byArm.get(baselineArm) ?? [];
+      const candRows = byArm.get(candidateArm) ?? [];
+      if (baseRows.length === 0 || candRows.length === 0) continue;
+      const base = aggregate(baseRows);
+      const cand = aggregate(candRows);
+      summary.compared += 1;
+      const pooledDelta = cand.pooled - base.pooled;
+      if (pooledDelta > 1e-12) summary.improved += 1;
+      else if (pooledDelta < -1e-12) summary.regressed += 1;
+      else summary.ties += 1;
+      if (base.passed === 0 && cand.passed === 1) summary.failedToPassed += 1;
+      if (base.passed === 1 && cand.passed === 0) summary.passedToFailed += 1;
+      const item = {
+        key,
+        baselineArm,
+        candidateArm,
+        baseline: {
+          passed: base.passed,
+          pooled: base.pooled,
+          rawTokens: base.rawTokens,
+          cacheWeightedTokens: base.cacheWeightedTokens,
+          applied: base.applied,
+          helped: base.helped,
+        },
+        candidate: {
+          passed: cand.passed,
+          pooled: cand.pooled,
+          rawTokens: cand.rawTokens,
+          cacheWeightedTokens: cand.cacheWeightedTokens,
+          applied: cand.applied,
+          helped: cand.helped,
+        },
+        delta: {
+          accuracy: cand.passed - base.passed,
+          pooled: pooledDelta,
+          rawTokens: cand.rawTokens - base.rawTokens,
+          cacheWeightedTokens: cand.cacheWeightedTokens - base.cacheWeightedTokens,
+          applied: cand.applied - base.applied,
+          helped: cand.helped - base.helped,
+        },
+      };
+      const before = clipDetail(base.detail, Math.min(detailLimit, 160));
+      const after = clipDetail(cand.detail, Math.min(detailLimit, 160));
+      if (before !== after && (before || after)) item.detail = { before, after };
+      pairs.push(item);
+    }
+  }
+  pairs.sort((left, right) => left.key.localeCompare(right.key));
+  return { summary, items: pairs };
+}
+
 function boundedText(value, limit, state) {
   if (value === undefined || value === null) return undefined;
   const raw = typeof value === "string" ? value : JSON.stringify(value);
@@ -151,19 +373,37 @@ export function buildEvalBundle(rows, options = {}) {
     throw new Error("bundle requires at least one result row.");
   const maxBytes = options.maxBytes ?? 65_536;
   const detailLimit = options.detailChars ?? 400;
+  const maxContrastItems = options.maxContrastItems ?? 24;
   if (!Number.isInteger(maxBytes) || maxBytes < 256)
     throw new Error("maxBytes must be an integer of at least 256.");
   if (!Number.isInteger(detailLimit) || detailLimit < 32)
     throw new Error("detailChars must be an integer of at least 32.");
+  if (!Number.isInteger(maxContrastItems) || maxContrastItems < 0)
+    throw new Error("maxContrastItems must be a non-negative integer.");
+  const denyPatterns = options.denyPatterns ?? [];
+  const denyPaths = options.denyPaths ?? [];
+  if (!Array.isArray(denyPatterns) || !Array.isArray(denyPaths))
+    throw new Error("denyPatterns and denyPaths must be arrays.");
+  for (const pattern of denyPatterns) compileDenyPattern(pattern);
+  for (const pattern of denyPaths) globToRegExp(pattern);
   const state = { redactions: 0, truncated: 0 };
   const compactRows = [];
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
     compactRows.push(compactRow(row, detailLimit, state));
   }
+  const contrasts = buildContrasts(compactRows, detailLimit);
+  contrasts.omitted = 0;
+  contrasts.trimmed = false;
+  if (contrasts.items.length > maxContrastItems) {
+    contrasts.omitted = contrasts.items.length - maxContrastItems;
+    contrasts.items = contrasts.items.slice(0, maxContrastItems);
+    contrasts.trimmed = true;
+  }
   const bundle = {
     version: 1,
     generatedAt: options.now ?? new Date().toISOString(),
+    namespace: namespaceMetadata(options, rows),
     harnessVersion:
       typeof options.harnessVersion === "string"
         ? options.harnessVersion
@@ -179,15 +419,29 @@ export function buildEvalBundle(rows, options = {}) {
     }, {}),
     totals: summarize(rows),
     rows: compactRows,
+    contrasts,
     redactions: 0,
     truncated: 0,
     omittedRows: 0,
     trimmed: false,
   };
+  scanDenied(bundle.rows, "rows", denyPatterns, denyPaths);
+  scanDenied(bundle.contrasts, "contrasts", denyPatterns, denyPaths);
+  scanDenied(bundle.namespace, "namespace", denyPatterns, denyPaths);
   const size = () => Buffer.byteLength(JSON.stringify(bundle), "utf8");
   for (const field of ["trace", "stdoutTail", "detail"]) {
     if (size() <= maxBytes) break;
     for (const row of bundle.rows) delete row[field];
+    bundle.trimmed = true;
+  }
+  if (size() > maxBytes && bundle.contrasts.items.length > 0) {
+    for (const item of bundle.contrasts.items) delete item.detail;
+    bundle.trimmed = true;
+  }
+  while (size() > maxBytes && bundle.contrasts.items.length > 0) {
+    bundle.contrasts.items.pop();
+    bundle.contrasts.omitted += 1;
+    bundle.contrasts.trimmed = true;
     bundle.trimmed = true;
   }
   while (size() > maxBytes && bundle.rows.length > 1) {

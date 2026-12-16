@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { buildEvalBundle, proposerPrompt, redactText } from "./bundle.mjs";
 import { crossModelPromptGate, decompositionGate, evolutionGate } from "./gates.mjs";
+import {
+  createSurface,
+  defaultPatchSurface,
+  normalizeRelPath,
+  validateProposal,
+} from "./surface.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = join(here, "cli.mjs");
@@ -123,8 +129,8 @@ test("eval bundle redacts secrets and home paths and stays bounded", () => {
   assert.match(prompt, /harnessVersion/);
   assert.doesNotMatch(prompt, /sk-abcdefghijklmnopqrstuvwxyz/);
 
-  const tiny = buildEvalBundle(rows, { maxBytes: 700, detailChars: 48 });
-  assert.ok(Buffer.byteLength(JSON.stringify(tiny), "utf8") <= 700);
+  const tiny = buildEvalBundle(rows, { maxBytes: 1000, detailChars: 48 });
+  assert.ok(Buffer.byteLength(JSON.stringify(tiny), "utf8") <= 1000);
   assert.ok(tiny.omittedRows >= 1, `omittedRows=${tiny.omittedRows}`);
   assert.equal(tiny.trimmed, true);
 });
@@ -135,6 +141,296 @@ test("redactText leaves ordinary text intact and counts replacements", () => {
   const secret = redactText("api_key=supersecretvalue path /home/bob/x");
   assert.equal(secret.count, 2);
   assert.doesNotMatch(secret.text, /supersecretvalue|bob/);
+});
+
+test("eval bundle refuses denied verdict patterns and answer paths without echoing data", () => {
+  const rows = [
+    {
+      task: "t",
+      model: "m",
+      arm: "off",
+      rep: 1,
+      split: "heldout",
+      passed: false,
+      criteriaPassed: 0,
+      criteriaTotal: 1,
+      detail: "out/RUBRICS.json judge_verdict secret-answer-123",
+    },
+  ];
+  const options = { now: "2026-12-16T00:00:00.000Z", denyPatterns: ["judge_verdict"] };
+  assert.throws(
+    () => buildEvalBundle(rows, options),
+    (error) =>
+      /denied pattern/i.test(error.message) &&
+      /judge_verdict/.test(error.message) &&
+      !/secret-answer-123/.test(error.message),
+  );
+  assert.throws(
+    () => buildEvalBundle(rows, { ...options, denyPatterns: [], denyPaths: ["**/RUBRICS.json"] }),
+    (error) =>
+      /denied path/i.test(error.message) &&
+      /RUBRICS\.json/.test(error.message) &&
+      !/secret-answer-123/.test(error.message),
+  );
+  assert.throws(
+    () => buildEvalBundle(rows, { ...options, denyPatterns: [], denyPaths: ["RUBRICS.json"] }),
+    /denied path/i,
+  );
+  const clean = [
+    {
+      task: "t",
+      model: "m",
+      arm: "off",
+      rep: 1,
+      passed: true,
+      criteriaPassed: 1,
+      criteriaTotal: 1,
+      detail: "ordinary result",
+    },
+  ];
+  assert.doesNotThrow(() => buildEvalBundle(clean, { ...options, denyPaths: ["RUBRICS.json"] }));
+  assert.throws(() => buildEvalBundle(rows, { denyPatterns: [""] }), /non-empty/);
+});
+
+test("eval bundle records namespace provenance and contrasts for paired arms", () => {
+  const rows = [
+    {
+      task: "t",
+      model: "m",
+      arm: "off",
+      rep: 1,
+      split: "heldout",
+      passed: false,
+      criteriaPassed: 1,
+      criteriaTotal: 2,
+      rawTokens: 100,
+      cacheWeightedTokens: 40,
+      applied: 0,
+      helped: 0,
+      detail: "failed at C:\\Users\\Alice\\secret sk-abcdefghijklmnop",
+    },
+    {
+      task: "t",
+      model: "m",
+      arm: "tool",
+      rep: 1,
+      split: "heldout",
+      passed: true,
+      criteriaPassed: 2,
+      criteriaTotal: 2,
+      rawTokens: 130,
+      cacheWeightedTokens: 50,
+      applied: 1,
+      helped: 1,
+      detail: "ok now",
+    },
+    {
+      task: "t2",
+      model: "m",
+      arm: "off",
+      rep: 1,
+      split: "heldout",
+      passed: true,
+      criteriaPassed: 2,
+      criteriaTotal: 2,
+      rawTokens: 50,
+      cacheWeightedTokens: 20,
+      applied: 0,
+      helped: 0,
+      detail: "same",
+    },
+    {
+      task: "t2",
+      model: "m",
+      arm: "tool",
+      rep: 1,
+      split: "heldout",
+      passed: true,
+      criteriaPassed: 2,
+      criteriaTotal: 2,
+      rawTokens: 55,
+      cacheWeightedTokens: 22,
+      applied: 1,
+      helped: 0,
+      detail: "same",
+    },
+  ];
+  const bundle = buildEvalBundle(rows, {
+    now: "2026-12-16T00:00:00.000Z",
+    maxBytes: 8000,
+    detailChars: 120,
+    namespace: {
+      benchmark: "micro-skill",
+      executor: "pi",
+      mode: "parallel",
+      k: 3,
+      seed: 42,
+      dataRevision: "abc123",
+    },
+  });
+  assert.deepEqual(bundle.namespace, {
+    benchmark: "micro-skill",
+    executor: "pi",
+    mode: "parallel",
+    k: 3,
+    seed: 42,
+    dataRevision: "abc123",
+  });
+  assert.equal(bundle.contrasts.summary.compared, 2);
+  assert.equal(bundle.contrasts.summary.improved, 1);
+  assert.equal(bundle.contrasts.summary.ties, 1);
+  assert.equal(bundle.contrasts.summary.failedToPassed, 1);
+  assert.equal(bundle.contrasts.summary.passedToFailed, 0);
+  const item = bundle.contrasts.items.find((entry) => entry.key.includes("|t|"));
+  assert.ok(item);
+  assert.equal(item.baselineArm, "off");
+  assert.equal(item.candidateArm, "tool");
+  assert.equal(item.delta.accuracy, 1);
+  assert.equal(item.delta.pooled, 0.5);
+  assert.equal(item.delta.rawTokens, 30);
+  assert.equal(item.delta.cacheWeightedTokens, 10);
+  assert.equal(item.delta.applied, 1);
+  assert.equal(item.delta.helped, 1);
+  assert.match(item.detail.before, /failed at/);
+  assert.equal(item.detail.after, "ok now");
+  assert.doesNotMatch(JSON.stringify(bundle.contrasts), /Alice|sk-abcdefghijklmnop/);
+  const unchanged = bundle.contrasts.items.find((entry) => entry.key.includes("|t2|"));
+  assert.equal(unchanged.detail, undefined);
+
+  const defaults = buildEvalBundle(rows, { now: "2026-12-16T00:00:00.000Z" });
+  assert.equal(defaults.namespace.benchmark, "unknown");
+  assert.equal(defaults.namespace.dataRevision, "unknown");
+
+  const tiny = buildEvalBundle(rows, { maxBytes: 1200, detailChars: 80 });
+  assert.ok(Buffer.byteLength(JSON.stringify(tiny), "utf8") <= 1200);
+  assert.equal(tiny.trimmed, true);
+  const noPairs = buildEvalBundle([rows[0], rows[2]], { now: "2026-12-16T00:00:00.000Z" });
+  assert.equal(noPairs.contrasts.summary.compared, 0);
+  assert.deepEqual(noPairs.contrasts.items, []);
+});
+
+test("evolution gate rejects duplicate keys and incomplete or arm-mismatched matrices", () => {
+  const pair = promotedPair();
+  const full = evolutionGate(pair);
+  assert.equal(full.approved, true);
+  assert.deepEqual(full.coverage, {
+    expectedCells: 5,
+    baselineCells: 5,
+    candidateCells: 5,
+    duplicates: { baseline: 0, candidate: 0 },
+    missing: { baseline: 0, candidate: 0 },
+    armMismatches: 0,
+  });
+
+  const duplicate = evolutionGate({
+    baselineRows: [...pair.baselineRows, { ...pair.baselineRows[0] }],
+    candidateRows: pair.candidateRows,
+  });
+  assert.equal(duplicate.approved, false);
+  assert.match(duplicate.violations.join(" "), /duplicate result key/i);
+  assert.equal(duplicate.coverage.duplicates.baseline, 1);
+
+  const missingCandidate = evolutionGate({
+    baselineRows: pair.baselineRows,
+    candidateRows: pair.candidateRows.slice(0, 4),
+  });
+  assert.equal(missingCandidate.approved, false);
+  assert.match(missingCandidate.violations.join(" "), /candidate is missing cell/i);
+  assert.equal(missingCandidate.coverage.missing.candidate, 1);
+
+  const extraCandidate = evolutionGate({
+    baselineRows: pair.baselineRows,
+    candidateRows: [...pair.candidateRows, { ...pair.candidateRows[0], rep: 6 }],
+  });
+  assert.equal(extraCandidate.approved, false);
+  assert.match(extraCandidate.violations.join(" "), /baseline is missing cell/i);
+  assert.equal(extraCandidate.coverage.missing.baseline, 1);
+
+  const armMismatch = evolutionGate({
+    baselineRows: [
+      ...pair.baselineRows,
+      ...pair.baselineRows.map((row) => ({ ...row, arm: "tool" })),
+    ],
+    candidateRows: pair.candidateRows,
+  });
+  assert.equal(armMismatch.approved, false);
+  assert.match(armMismatch.violations.join(" "), /arm mismatch/i);
+  assert.equal(armMismatch.coverage.armMismatches, 5);
+});
+
+test("patch surface validation rejects escapes, denied paths, oversize, secrets and bad JSON", () => {
+  const surface = createSurface({
+    allowPaths: ["packages/pi-sdk-driver/src/**", "docs/**", "scripts/agent-eval/**"],
+    denyPaths: ["**/dist/**", "pnpm-lock.yaml", ".env*", "**/*.key"],
+    maxFiles: 3,
+    maxFileBytes: 120,
+    maxTotalBytes: 200,
+  });
+  const ok = validateProposal(
+    {
+      files: [
+        { path: "packages/pi-sdk-driver/src/a.ts", content: "export const a = 1;" },
+        { path: "docs/report.json", content: '{"ok":true}' },
+      ],
+    },
+    surface,
+  );
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.summary, { files: 2, bytes: 30 });
+
+  const bad = validateProposal(
+    {
+      files: [
+        { path: "../outside.ts", content: "x" },
+        { path: "packages/pi-sdk-driver/dist/a.js", content: "x" },
+        { path: "/abs/path.ts", content: "x" },
+        { path: "docs/big.json", content: JSON.stringify({ x: "a".repeat(200) }) },
+        { path: "docs/broken.json", content: "{not json" },
+        { path: "docs/secret.txt", content: "sk-abcdefghijklmnop" },
+      ],
+    },
+    surface,
+  );
+  assert.equal(bad.ok, false);
+  const text = bad.errors.join("\n");
+  assert.match(text, /escapes the editable surface/i);
+  assert.match(text, /absolute path escapes/i);
+  assert.match(text, /denied by/);
+  assert.match(text, /maxFileBytes/);
+  assert.match(text, /maxFiles is 3/);
+  assert.match(text, /invalid JSON/i);
+  assert.match(text, /secret-like pattern/i);
+  assert.doesNotMatch(text, /sk-abcdefghijklmnop/);
+
+  const total = validateProposal(
+    {
+      files: [
+        { path: "docs/a.txt", content: "x".repeat(110) },
+        { path: "docs/b.txt", content: "y".repeat(110) },
+      ],
+    },
+    surface,
+  );
+  assert.equal(total.ok, false);
+  assert.match(total.errors.join(" "), /maxTotalBytes/);
+
+  assert.equal(normalizeRelPath("./docs/a.md"), "docs/a.md");
+  assert.throws(() => normalizeRelPath("docs/../a.md"), /escapes/);
+  assert.equal(validateProposal(null, surface).ok, false);
+  assert.equal(validateProposal({ files: [] }, surface).ok, false);
+  const defaults = defaultPatchSurface();
+  assert.equal(
+    validateProposal({ files: [{ path: "docs/ok.md", content: "# ok" }] }, defaults).ok,
+    true,
+  );
+  assert.equal(
+    validateProposal(
+      { files: [{ path: "packages/pi-sdk-driver/dist/x.js", content: "x" }] },
+      defaults,
+    ).ok,
+    false,
+  );
 });
 
 test("evolution gate accepts only held-out repeated evidence with bounded full cost", () => {
@@ -310,6 +606,20 @@ test("dev CLI exports a bundle, builds a proposer prompt and gates evidence", ()
       promptPath,
       "--max-bytes",
       "3000",
+      "--benchmark",
+      "micro-skill",
+      "--executor",
+      "pi",
+      "--mode",
+      "parallel",
+      "--k",
+      "3",
+      "--seed",
+      "42",
+      "--data-revision",
+      "abc123",
+      "--deny-pattern",
+      "judge_verdict",
     ],
     { encoding: "utf8" },
   );
@@ -317,8 +627,82 @@ test("dev CLI exports a bundle, builds a proposer prompt and gates evidence", ()
   const bundle = JSON.parse(readFileSync(bundlePath, "utf8"));
   assert.equal(bundle.totals.rows, 5);
   assert.ok(bundle.redactions >= 1);
+  assert.deepEqual(bundle.namespace, {
+    benchmark: "micro-skill",
+    executor: "pi",
+    mode: "parallel",
+    k: 3,
+    seed: 42,
+    dataRevision: "abc123",
+  });
   assert.doesNotMatch(readFileSync(bundlePath, "utf8"), /sk-abcdefghijklmnop/);
   assert.match(readFileSync(promptPath, "utf8"), /dev-only harness proposer/);
+
+  const leakPath = join(dir, "leak.jsonl");
+  const leakOut = join(dir, "leak-bundle.json");
+  writeFileSync(
+    leakPath,
+    `${JSON.stringify({ task: "t", model: "m", arm: "off", rep: 1, detail: "out/RUBRICS.json judge_verdict secret-answer-123" })}\n`,
+  );
+  const leakRun = spawnSync(
+    process.execPath,
+    [
+      cli,
+      "bundle",
+      "--results",
+      leakPath,
+      "--out",
+      leakOut,
+      "--deny-pattern",
+      "judge_verdict",
+      "--deny-pattern",
+      "answer_key",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(leakRun.status, 1);
+  assert.match(leakRun.stderr, /denied pattern/i);
+  assert.doesNotMatch(leakRun.stderr, /secret-answer-123/);
+  const leakPathRun = spawnSync(
+    process.execPath,
+    [cli, "bundle", "--results", leakPath, "--out", leakOut, "--deny-path", "**/RUBRICS.json"],
+    { encoding: "utf8" },
+  );
+  assert.equal(leakPathRun.status, 1);
+  assert.match(leakPathRun.stderr, /denied path/i);
+  assert.doesNotMatch(leakPathRun.stderr, /secret-answer-123/);
+
+  const validManifest = join(dir, "valid-proposal.json");
+  const invalidManifest = join(dir, "invalid-proposal.json");
+  writeFileSync(
+    validManifest,
+    JSON.stringify({ files: [{ path: "docs/proposal.md", content: "# patch plan" }] }),
+  );
+  writeFileSync(
+    invalidManifest,
+    JSON.stringify({
+      files: [
+        { path: "../outside.ts", content: "x" },
+        { path: "packages/pi-sdk-driver/dist/x.js", content: "x" },
+      ],
+    }),
+  );
+  const validProposal = spawnSync(
+    process.execPath,
+    [cli, "validate-proposal", "--manifest", validManifest],
+    { encoding: "utf8" },
+  );
+  assert.equal(validProposal.status, 0, validProposal.stderr);
+  assert.equal(JSON.parse(validProposal.stdout).ok, true);
+  const invalidProposal = spawnSync(
+    process.execPath,
+    [cli, "validate-proposal", "--manifest", invalidManifest],
+    { encoding: "utf8" },
+  );
+  assert.equal(invalidProposal.status, 1);
+  const invalidOutput = JSON.parse(invalidProposal.stdout);
+  assert.equal(invalidOutput.ok, false);
+  assert.match(invalidOutput.errors.join(" "), /escapes|denied/);
 
   const gateRun = spawnSync(
     process.execPath,

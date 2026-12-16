@@ -5,20 +5,26 @@
  *   node scripts/agent-eval/harness-evolution/cli.mjs gate --baseline <base.jsonl> --candidate <cand.jsonl>
  *   node scripts/agent-eval/harness-evolution/cli.mjs prompt-gate --profiles <profiles.json>
  *   node scripts/agent-eval/harness-evolution/cli.mjs decomposition-gate --baseline <base.jsonl> --candidate <cand.jsonl>
+ *   node scripts/agent-eval/harness-evolution/cli.mjs validate-proposal --manifest <proposal.json>
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { buildEvalBundle, proposerPrompt } from "./bundle.mjs";
 import { crossModelPromptGate, decompositionGate, evolutionGate } from "./gates.mjs";
+import { defaultPatchSurface, validateProposal } from "./surface.mjs";
 
 const USAGE = `Usage (dev-only, runs outside user sessions):
-  cli.mjs bundle --results <results.jsonl> --out <bundle.json> [--max-bytes N] [--detail-chars N] [--prompt <file>]
+  cli.mjs bundle --results <results.jsonl> --out <bundle.json> [--max-bytes N] [--detail-chars N] [--max-contrast-items N] [--prompt <file>] [--deny-pattern S ...] [--deny-path G ...] [--benchmark S] [--executor S] [--mode S] [--k N] [--seed N] [--data-revision S]
   cli.mjs gate --baseline <base.jsonl> --candidate <candidate.jsonl> [--min-reps N] [--min-delta N] [--alpha N] [--min-pairs N] [--max-cost-ratio N] [--allow-dev]
   cli.mjs prompt-gate --profiles <profiles.json> [--min-models N] [--min-reps N] [--min-delta N] [--alpha N] [--allow-dev]
   cli.mjs decomposition-gate --baseline <base.jsonl> --candidate <candidate.jsonl> [--max-overhead N] [--min-reps N] [--min-delta N] [--alpha N] [--allow-dev]
+  cli.mjs validate-proposal --manifest <proposal.json> [--allow G ...] [--deny G ...] [--max-files N] [--max-file-bytes N] [--max-total-bytes N]
   cli.mjs help
 A harness rule is promoted only after held-out runs, >=3 reps and a significant paired delta;
-full cost (raw + cache-weighted tokens) is always reported.`;
+full cost (raw + cache-weighted tokens) is always reported. Bundle export refuses denied
+rubric/verdict patterns and paths before writing.`;
+
+const REPEATABLE = new Set(["deny-pattern", "deny-path", "allow", "deny"]);
 
 function parseArgs(argv) {
   const [command = "help", ...rest] = argv;
@@ -32,10 +38,12 @@ function parseArgs(argv) {
       continue;
     }
     const next = rest[index + 1];
-    if (next !== undefined && !next.startsWith("--")) {
-      options[key] = next;
-      index += 1;
-    } else options[key] = "1";
+    const hasValue = next !== undefined && !next.startsWith("--");
+    const value = hasValue ? next : "1";
+    if (hasValue) index += 1;
+    if (REPEATABLE.has(key)) {
+      options[key] = [...(options[key] ?? []), value === "1" && !hasValue ? "" : value];
+    } else options[key] = value;
   }
   return { command, options };
 }
@@ -89,9 +97,21 @@ function main() {
     const rows = readRows(options.results);
     const maxBytes = numberOption(options, "max-bytes");
     const detailChars = numberOption(options, "detail-chars");
+    const maxContrastItems = numberOption(options, "max-contrast-items");
+    const namespace = {};
+    if (options.benchmark !== undefined) namespace.benchmark = options.benchmark;
+    if (options.executor !== undefined) namespace.executor = options.executor;
+    if (options.mode !== undefined) namespace.mode = options.mode;
+    if (options.k !== undefined) namespace.k = numberOption(options, "k");
+    if (options.seed !== undefined) namespace.seed = numberOption(options, "seed");
+    if (options["data-revision"] !== undefined) namespace.dataRevision = options["data-revision"];
     const bundle = buildEvalBundle(rows, {
       ...(maxBytes !== undefined ? { maxBytes } : {}),
       ...(detailChars !== undefined ? { detailChars } : {}),
+      ...(maxContrastItems !== undefined ? { maxContrastItems } : {}),
+      denyPatterns: options["deny-pattern"] ?? [],
+      denyPaths: options["deny-path"] ?? [],
+      namespace,
     });
     if (!options.out) return fail("bundle needs --out <bundle.json>");
     writeFileSync(resolve(options.out), JSON.stringify(bundle));
@@ -99,6 +119,24 @@ function main() {
     console.log(
       `bundle written to ${options.out}: rows=${bundle.rows.length} omitted=${bundle.omittedRows} redactions=${bundle.redactions} trimmed=${bundle.trimmed}`,
     );
+    return;
+  }
+  if (command === "validate-proposal") {
+    if (!options.manifest) return fail("validate-proposal needs --manifest <proposal.json>");
+    const proposal = JSON.parse(readFileSync(resolve(options.manifest), "utf8"));
+    const maxFiles = numberOption(options, "max-files");
+    const maxFileBytes = numberOption(options, "max-file-bytes");
+    const maxTotalBytes = numberOption(options, "max-total-bytes");
+    const surface = defaultPatchSurface({
+      ...(options.allow ? { allowPaths: options.allow } : {}),
+      ...(options.deny ? { denyPaths: options.deny } : {}),
+      ...(maxFiles !== undefined ? { maxFiles } : {}),
+      ...(maxFileBytes !== undefined ? { maxFileBytes } : {}),
+      ...(maxTotalBytes !== undefined ? { maxTotalBytes } : {}),
+    });
+    const result = validateProposal(proposal, surface);
+    printJson(result);
+    if (!result.ok) process.exitCode = 1;
     return;
   }
   if (command === "gate") {
