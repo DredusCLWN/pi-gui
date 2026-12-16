@@ -195,13 +195,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node apps/desktop/scripts/github-release-state.mjs
 
+      - name: Prepare release body
+        run: cp "docs/release-notes-${GITHUB_REF_NAME#v}.md" release-body.md
+
       - name: Upload validated draft
         uses: softprops/action-gh-release@v3
         with:
           files: release-candidate/*
+          body_path: release-body.md
           draft: true
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
-          generate_release_notes: true
+          generate_release_notes: false
           fail_on_unmatched_files: true
 
   verify-draft-linux:
