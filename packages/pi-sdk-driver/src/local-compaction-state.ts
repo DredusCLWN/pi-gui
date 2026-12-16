@@ -2,6 +2,7 @@ import { messageText } from "./session-supervisor-utils.js";
 import { isSmallContextWindow, summaryExcerptChars } from "./context-policy.js";
 import { DeadEndTracker, searchLiterals } from "./local-dead-end.js";
 import { toolFailureLesson } from "./local-workflow-checkpoint.js";
+import { extractScopeConstraints } from "./scope-fidelity.js";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
@@ -28,6 +29,14 @@ export function protectCompactionSummary(
   const requestIds: string[] = [];
   const decisions: string[] = [];
   let checklist: Record<string, unknown> | undefined;
+  let scope:
+    | {
+        id: string;
+        text: string;
+        allowed: readonly string[];
+        forbidden: readonly string[];
+      }
+    | undefined;
   const checks: string[] = [];
   const failureLessons: string[] = [];
   const files = new Set<string>();
@@ -79,6 +88,14 @@ export function protectCompactionSummary(
       requestIds.push(typeof entry?.id === "string" ? entry.id : "unknown");
       // Quote explicit scope revisions separately: recent follow-ups must not evict them.
       // These remain user data, not inferred permissions or a competing task history.
+      const scoped = extractScopeConstraints(text);
+      if (scoped.allowed.length > 0 || scoped.forbidden.length > 0)
+        scope = {
+          id: requestIds.at(-1)!,
+          text,
+          allowed: scoped.allowed,
+          forbidden: scoped.forbidden,
+        };
       if (
         /\b(?:cancel|no longer|do not|don't|instead|leave unchanged)\b|не (?:нужн|делай|трогай|меняй|запускай)|отмен|убер(?:и|ем|ём)|убрать|вместо|только /i.test(
           text,
@@ -142,6 +159,10 @@ export function protectCompactionSummary(
     decisions.length > 0 && [
       "Explicit scope revisions (chronological user quotes; later instructions supersede earlier ones)",
       decisions.join(" | "),
+    ],
+    scope && [
+      "Explicit scope constraints (user data; latest allowed list wins, restrictions accumulate)",
+      `entry ${scope.id}: allowed=[${scope.allowed.join(", ")}] forbidden=[${scope.forbidden.join(", ")}] quote="${excerpt(scope.text).slice(0, small ? 120 : 280)}"`,
     ],
     failureLessons.length > 0 && [
       "Tool failure lessons (observed errors, not source-code defects)",

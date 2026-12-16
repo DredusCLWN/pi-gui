@@ -7,6 +7,7 @@ import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-fr
 import { messageText } from "./session-supervisor-utils.js";
 import { checkCommand, isVerificationCommand, runsTestCommand } from "./verification-command.js";
 import { describeFileChecks } from "./project-verification.js";
+import { collectScopeConstraints, scopeViolation } from "./scope-fidelity.js";
 
 type Status = "pending" | "verified" | "blocked" | "not_applicable";
 interface Criterion {
@@ -1124,6 +1125,25 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
         ],
       };
     }
+  });
+  pi.on("tool_call", (event, ctx) => {
+    if (!ctx.model) return;
+    if (event.toolName !== "edit" && event.toolName !== "write") return;
+    const input = event.input as { path?: unknown } | undefined;
+    const path = typeof input?.path === "string" ? input.path : "";
+    if (!path) return;
+    let constraints;
+    try {
+      constraints = collectScopeConstraints(ctx.sessionManager.getBranch());
+    } catch {
+      return;
+    }
+    const reason = scopeViolation(constraints, path, ctx.cwd ?? ".");
+    if (!reason) return;
+    return {
+      block: true,
+      reason: `${reason} Stay within the stated scope, or call ask_user if the requirement changed.`,
+    };
   });
   pi.on("tool_result", (event, ctx) => {
     if (!ctx.model || !isLoopbackModel(ctx.model)) return;
