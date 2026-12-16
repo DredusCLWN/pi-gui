@@ -122,6 +122,21 @@ export default function goalProgressFixture(pi) {
       });
     },
   });
+  pi.registerCommand("task-only", {
+    description: "Append only a task checklist card without a goal",
+    handler: async () => {
+      pi.appendEntry("pi-gui.card", {
+        key: "readiness-task-only",
+        title: "Task checks",
+        subtitle: "0/2 verified",
+        tone: "neutral",
+        rows: [
+          { kind: "criterion", label: "Проверить окружение", value: "pending" },
+          { kind: "criterion", label: "Написать программу", value: "pending" },
+        ],
+      });
+    },
+  });
 }
 `;
 
@@ -175,6 +190,7 @@ test("goal chips above the composer show task-chip (Выполняется X/Y f
     await sendComposer(window, "/goal-paused ");
     const pausedProgress = window.getByTestId("goal-progress");
     await expect(pausedProgress).toBeVisible();
+    await expect(window.locator('[data-card-key^="readiness-"]')).toHaveCount(0);
     const pausedChip = window.getByTestId("goal-tasks-chip");
     await expect(pausedChip).toContainText("0/6");
     await expect(pausedChip).toContainText(/Paused|Пауза/);
@@ -297,6 +313,63 @@ test("goal chips above the composer show task-chip (Выполняется X/Y f
     await expect(marker).toHaveCount(1);
     await expect(marker).toContainText(/Worked for|Время работы/);
     await window.screenshot({ path: test.info().outputPath("goal-complete.png") });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("readiness cards stay out of the transcript and task progress renders above the composer without a goal", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("goal-task-only-progress");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "goal-progress-test",
+      defaultModel: "scripted",
+      enabledModels: ["goal-progress-test/scripted"],
+      packages: [],
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  await mkdir(join(workspacePath, "src"), { recursive: true });
+  await initGitRepo(workspacePath);
+  await writeProjectExtension(workspacePath, "goal-progress-fixture.ts", providerExtension);
+  await commitAllInGitRepo(workspacePath, "Before task-only progress");
+
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Task-only composer");
+    await chooseAgentPermissionMode(window, "Approve for me");
+    await sendComposer(window, "/task-only ");
+
+    const chip = window.getByTestId("goal-tasks-chip");
+    await expect(chip).toBeVisible();
+    await expect(chip).toContainText("0/2");
+    await expect(window.locator('[data-card-key^="readiness-"]')).toHaveCount(0);
+    await expect(window.getByTestId("extension-card")).toHaveCount(0);
+
+    const progressBox = await window.getByTestId("goal-progress").boundingBox();
+    const surfaceBox = await window.locator(".composer__surface").boundingBox();
+    expect(progressBox && surfaceBox && progressBox.y + progressBox.height <= surfaceBox.y).toBe(
+      true,
+    );
+
+    await chip.click();
+    const taskList = window.getByTestId("goal-task-list");
+    await expect(taskList).toContainText("Проверить окружение");
+    await expect(taskList.locator(".goal-task-list__item")).toHaveCount(2);
+    await window.screenshot({ path: test.info().outputPath("task-only-composer.png") });
   } finally {
     await harness.close();
   }

@@ -169,7 +169,15 @@ test("local workflow loads scoped context, saves notes, journals duration and st
     await composer.press("Enter");
     await waitForAutomaticRun(window);
     await expect(window.getByTestId("transcript")).toContainText("Checks and notes saved.");
-    await expect(window.getByRole("region", { name: "Task checks" })).toContainText("Verified");
+    const tasksChip = window.getByTestId("goal-tasks-chip");
+    await expect(tasksChip).toContainText(/0\/1/);
+    await expect(window.locator('[data-card-key^="readiness-"]')).toHaveCount(0);
+    await tasksChip.click();
+    const taskList = window.getByTestId("goal-task-list");
+    await expect(taskList).toContainText("Verified");
+    await expect(taskList).toContainText("The build passes");
+    await expect(taskList.locator('[data-status="pending"]')).toHaveCount(1);
+    await window.keyboard.press("Escape");
     await expect(window.getByTestId("tool-duration").first()).toBeVisible();
     expect(JSON.stringify(server.requests)).toContain("WORKFLOW_RULE");
     expect(JSON.stringify(server.requests)).toMatch(/timed out|timeout/i);
@@ -244,9 +252,11 @@ test("local workflow loads scoped context, saves notes, journals duration and st
     expect(resumed).not.toContain("Use npm run build to check this project.");
     expect(resumed).not.toContain("WORKFLOW_RULE");
     expect(resumed).toContain("Workspace recovery");
-    await expect(window.getByRole("region", { name: "Task checks" })).toContainText(
-      "Checking follow-up",
-    );
+    const resumedTasksChip = window.getByTestId("goal-tasks-chip");
+    await expect(resumedTasksChip).toBeVisible();
+    await resumedTasksChip.click();
+    await expect(window.getByTestId("goal-task-list")).toContainText("Checking follow-up");
+    await window.keyboard.press("Escape");
     await composer.fill("Start the cancellable command.");
     await composer.press("Enter");
     await expect

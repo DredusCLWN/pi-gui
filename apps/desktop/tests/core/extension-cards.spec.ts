@@ -251,71 +251,10 @@ test("extension cards appear live beside a streaming reply, survive relaunch onc
     await expect(card.nth(1)).toContainText("Deployed to production");
     await expect(card.nth(1).locator(".extension-card__tone")).toHaveText("Passed");
 
-    // Task-checklist criteria render as thin status dots with accessible labels.
-    await sendComposer(window, "/checklist-card ");
-    await expect(card).toHaveCount(3);
-    const checklist = card.nth(2);
-    await expect(checklist.locator(".extension-card__dot--verified")).toHaveAttribute(
-      "aria-label",
-      "verified",
-    );
-    await expect(checklist.locator(".extension-card__dot--pending")).toHaveAttribute(
-      "aria-label",
-      "pending",
-    );
-    await expect(checklist.locator(".extension-card__reason")).toHaveText("waiting for CI");
-
-    // A very long criterion (long sentence + one unbroken word) plus a long reason must
-    // render as dots and wrap inside the card instead of overflowing it.
-    await sendComposer(window, "/long-checklist-card ");
-    await expect(card).toHaveCount(4);
-    const longChecklist = card.nth(3);
-    await expect(longChecklist.locator(".extension-card__dot--pending")).toHaveAttribute(
-      "aria-label",
-      "pending",
-    );
-    await expect(longChecklist.locator(".extension-card__dot--blocked")).toHaveAttribute(
-      "aria-label",
-      "blocked",
-    );
-    await expect(longChecklist).toContainText("Supercalifragilisticexpialidocious");
-
     await sendComposer(window, "/broken-card ");
     const broken = window.getByTestId("timeline-custom-message");
     await expect(broken).toContainText("pi-gui.card");
     await expect(broken).toContainText("This card was not shown");
-
-    // Regression: a checklist card with a blocked criterion starts expanded AND
-    // its details toggle still collapses/expands the rows (it used to be a no-op).
-    // Readiness-keyed cards render the standard "Task checks" title, so filter by subtitle.
-    const longCard = window.getByTestId("extension-card").filter({ hasText: "layout stress test" });
-    const longToggle = longCard.locator(".extension-card__details-toggle");
-    const longCriterion = longCard.getByText("Supercalifragilisticexpialidocious");
-    await expect(longCriterion).toBeVisible();
-    // The label describes the click: the body is expanded, so the next click collapses it.
-    await expect(longToggle).toHaveAttribute("aria-label", "Collapse card");
-    await longToggle.click();
-    await expect(longCriterion).toBeHidden();
-    await expect(longToggle).toHaveAttribute("aria-label", "Expand card");
-    await longToggle.click();
-    await expect(longCriterion).toBeVisible();
-
-    // Stage/next rows are hidden by their structural kind, not by matching English label text.
-    await sendComposer(window, "/meta-rows-card ");
-    const metaCard = window
-      .getByTestId("extension-card")
-      .filter({ hasText: "Meta rows" })
-      .filter({ hasNotText: "problem" });
-    await expect(metaCard).toContainText("The build passes");
-    await expect(metaCard).not.toContainText("Следующий шаг");
-
-    // With a problem the rows are shown, and the meta label is localized instead of raw.
-    await sendComposer(window, "/meta-rows-blocked-card ");
-    const blockedMetaCard = window
-      .getByTestId("extension-card")
-      .filter({ hasText: "Meta rows with a problem" });
-    await expect(blockedMetaCard).toContainText("Next step");
-    await expect(blockedMetaCard).not.toContainText("Следующий шаг");
   } finally {
     await firstRun.close();
   }
@@ -328,15 +267,13 @@ test("extension cards appear live beside a streaming reply, survive relaunch onc
     await expect(window.locator(".timeline-item--assistant .message__content")).toHaveText([
       "Checking CI. The search test fails on a blank query.",
     ]);
-    // Four seeded cards plus the two meta-row cards sent above.
-    await expect(card).toHaveCount(6);
+    await expect(card).toHaveCount(2);
     await expect(card.first()).toContainText("CI failed on main");
     await waitForTimelineLayout(window);
     const reopenedReplyBox = await window.locator(".timeline-item--assistant").boundingBox();
     const reopenedCardBox = await card.first().boundingBox();
     expect(reopenedCardBox!.y + reopenedCardBox!.height).toBeLessThanOrEqual(reopenedReplyBox!.y);
     await expect(card.nth(1)).toContainText("Deployed to production");
-    await expect(card.nth(3)).toContainText("Supercalifragilisticexpialidocious");
     await expect(window.getByTestId("timeline-custom-message")).toHaveCount(1);
 
     await waitForTimelineLayout(window);

@@ -223,13 +223,15 @@ export function deriveGoalProgress(
   turns: readonly TurnChangeSummary[],
 ): GoalProgress | undefined {
   const found = latestCard(timeline, (card) => card.key === GOAL_CARD_KEY);
-  if (!found) return undefined;
-  const status = goalStatusOf(found.item.card);
-  if (!status) return undefined;
+  const status = found ? goalStatusOf(found.item.card) : undefined;
+  if (found && !status) return undefined;
   const checklist = deriveChecklist(timeline);
-  const changes = deriveChanges(timeline, found.index, turns);
+  // A task_checklist without a goal still belongs above the composer; a goal card keeps its
+  // own lifecycle status, while a readiness-only task is shown as active work.
+  if (!found && !checklist) return undefined;
+  const changes = deriveChanges(timeline, found?.index, turns);
   return {
-    status,
+    status: status ?? "active",
     ...(checklist ? { checklist } : {}),
     ...(changes ? { changes } : {}),
   };

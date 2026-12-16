@@ -111,10 +111,14 @@ test("criteria show evidence, reject invented checks and invalidate after anothe
     await waitForAutomaticRun(window);
     const transcript = window.getByTestId("transcript");
     await expect(transcript).toContainText("Ready with a checked build.");
-    await expect(transcript.getByRole("region", { name: "Task checks" })).toContainText(
-      "1/1 verified",
-    );
-    await expect(transcript).toContainText("Updated task checks");
+    const tasksChip = window.getByTestId("goal-tasks-chip");
+    await expect(tasksChip).toContainText(/1\/1/);
+    await expect(transcript.locator('[data-card-key^="readiness-"]')).toHaveCount(0);
+    await tasksChip.click();
+    const taskList = window.getByTestId("goal-task-list");
+    await expect(taskList).toContainText("The sample builds");
+    await expect(taskList.locator('[data-status="verified"]')).toHaveCount(1);
+    await window.keyboard.press("Escape");
     await expect(transcript).not.toContainText("Explored files with task_checklist");
     expect(JSON.stringify(server.requests)).toContain("successful check");
     expect(server.requests[0]?.toolNames).not.toContain("task_checklist");
@@ -124,8 +128,12 @@ test("criteria show evidence, reject invented checks and invalidate after anothe
     await composer.press("Enter");
     await waitForAutomaticRun(window);
     await expect(transcript).toContainText("The later change still needs verification.");
-    const pending = transcript.getByTestId("extension-card").filter({ hasText: "0/1 verified" });
-    await expect(pending).toContainText("Code changed after this check");
+    await expect(tasksChip).toContainText(/0\/1/);
+    await tasksChip.click();
+    const pendingItem = window.getByTestId("goal-task-list").locator('[data-status="pending"]');
+    await expect(pendingItem).toContainText("The sample builds");
+    await expect(pendingItem).toHaveAttribute("title", /Code changed after this check/);
+    await window.keyboard.press("Escape");
     await window.screenshot({ path: test.info().outputPath("criteria-invalidated.png") });
     await composer.fill("Try the operations that must require permission.");
     await composer.press("Enter");

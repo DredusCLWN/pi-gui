@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { TranscriptMessage } from "../../contracts/timeline-types";
+import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
 import {
   buildDisplayTimelineItems,
   completedResponseMessageIds,
@@ -114,6 +114,32 @@ test("response metadata belongs only to the final assistant reply after its turn
   expect([...completedResponseMessageIds([...transcript, tool("late-tool", 4)], false)]).toEqual(
     [],
   );
+});
+
+test("readiness cards are hidden from the displayed transcript while goal and generic cards remain", () => {
+  const card = (id: string, key: string): TimelineTranscriptItem => ({
+    kind: "card",
+    id,
+    createdAt: at(1),
+    card: {
+      key,
+      title: key,
+      subtitle: "",
+      tone: "neutral",
+      rows: [],
+      actions: [],
+    },
+  });
+  const transcript: TimelineTranscriptItem[] = [
+    message("u1", "user", 0),
+    card("goal-card", "pi-gui.goal"),
+    card("readiness-card", "readiness-task-only"),
+    card("generic-card", "deploy-result"),
+  ];
+  const ids = buildDisplayTimelineItems(transcript).map((item) => item.id);
+  expect(ids).toContain("goal-card");
+  expect(ids).toContain("generic-card");
+  expect(ids).not.toContain("readiness-card");
 });
 
 test("the marker sits directly above the turn's final assistant reply", () => {

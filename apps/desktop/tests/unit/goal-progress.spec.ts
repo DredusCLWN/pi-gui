@@ -118,3 +118,15 @@ test("a completed goal keeps its progress data derivable while the UI hides the 
   expect(progress?.status).toBe("complete");
   expect(progress?.checklist?.total).toBe(6);
 });
+
+test("readiness-only task checklist yields active composer progress without a goal card", () => {
+  const timeline: TimelineTranscriptItem[] = [
+    userMessage("task-user", "2026-12-15T10:00:01.000Z"),
+    readinessCard("2026-12-15T10:00:05.000Z", "task-only"),
+  ];
+  const progress = deriveGoalProgress(timeline, []);
+  expect(progress?.status).toBe("active");
+  expect(progress?.checklist).toMatchObject({ verified: 4, total: 6 });
+  expect(progress?.checklist?.items).toHaveLength(7);
+  expect(progress?.changes).toBeUndefined();
+});

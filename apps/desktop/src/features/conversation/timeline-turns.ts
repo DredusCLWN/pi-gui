@@ -15,6 +15,11 @@ function isUserMessage(item: TimelineTranscriptItem | undefined): boolean {
   return item?.kind === "message" && item.role === "user";
 }
 
+/** Readiness/task_checklist cards are projected above the composer, never shown in the chat. */
+function isComposerProgressCard(item: TimelineTranscriptItem): boolean {
+  return item.kind === "card" && item.card.key?.startsWith("readiness-") === true;
+}
+
 /**
  * Insert "Worked for Ns" turn markers, derived purely from real message/tool
  * timestamps. A turn begins at a user message and runs until the next user
@@ -47,23 +52,24 @@ export function buildDisplayTimelineItems(
     readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   } = {},
 ): readonly DisplayTimelineItem[] {
+  const visibleTranscript = transcript.filter((item) => !isComposerProgressCard(item));
   // Marker to emit immediately before the transcript item at that index.
-  // Index `transcript.length` means "after the last item".
+  // Index `visibleTranscript.length` means "after the last item".
   const markersBefore = new Map<number, TimelineTurnMarker>();
   const toolEditsBefore = new Map<number, DisplayTimelineItem>();
   const capturedEntries = new Set(options.turnChanges?.flatMap((turn) => turn.entryIds));
 
-  for (let start = 0; start < transcript.length; start += 1) {
-    const prompt = transcript[start];
+  for (let start = 0; start < visibleTranscript.length; start += 1) {
+    const prompt = visibleTranscript[start];
     if (!prompt || !isUserMessage(prompt)) {
       continue;
     }
 
     let end = start + 1;
-    while (end < transcript.length && !isUserMessage(transcript[end])) {
+    while (end < visibleTranscript.length && !isUserMessage(visibleTranscript[end])) {
       end += 1;
     }
-    if (end === transcript.length && options.lastTurnRunning) {
+    if (end === visibleTranscript.length && options.lastTurnRunning) {
       break;
     }
 
@@ -79,7 +85,7 @@ export function buildDisplayTimelineItems(
     );
     const editedFiles = new Set<string>();
     for (let index = start + 1; index < end; index += 1) {
-      const item = transcript[index];
+      const item = visibleTranscript[index];
       if (!item) {
         continue;
       }
@@ -113,7 +119,7 @@ export function buildDisplayTimelineItems(
       toolEditsBefore.set(end, {
         kind: "activity",
         id: `tool-edits:${prompt.id}`,
-        createdAt: transcript[end - 1]?.createdAt ?? prompt.createdAt,
+        createdAt: visibleTranscript[end - 1]?.createdAt ?? prompt.createdAt,
         label: `Edited ${count} ${count === 1 ? "file" : "files"} with tools`,
       });
     }
@@ -134,7 +140,7 @@ export function buildDisplayTimelineItems(
     });
   }
 
-  const cardsAfter = turnChangeCardPositions(transcript, options.turnChanges ?? []);
+  const cardsAfter = turnChangeCardPositions(visibleTranscript, options.turnChanges ?? []);
   const runStatus = runStatusItem(options.lastRunOutcome);
   if (
     markersBefore.size === 0 &&
@@ -143,18 +149,18 @@ export function buildDisplayTimelineItems(
     !options.lastTurnRunning &&
     !runStatus
   ) {
-    return groupCompletedTools(transcript);
+    return groupCompletedTools(visibleTranscript);
   }
 
   const result: DisplayTimelineItem[] = [];
-  for (let index = 0; index <= transcript.length; index += 1) {
+  for (let index = 0; index <= visibleTranscript.length; index += 1) {
     const toolEdits = toolEditsBefore.get(index);
     if (toolEdits) result.push(toolEdits);
     const marker = markersBefore.get(index);
     if (marker) {
       result.push(marker);
     }
-    const item = transcript[index];
+    const item = visibleTranscript[index];
     if (item) {
       if (!(options.activityPhase && item.id === "assistant-thinking")) result.push(item);
     }
@@ -164,7 +170,7 @@ export function buildDisplayTimelineItems(
   }
   if (
     options.lastTurnRunning &&
-    (options.activityPhase || transcript.at(-1)?.id !== "assistant-thinking")
+    (options.activityPhase || visibleTranscript.at(-1)?.id !== "assistant-thinking")
   ) {
     result.push({
       kind: "working",
@@ -172,9 +178,9 @@ export function buildDisplayTimelineItems(
       startedAt: options.runningSince,
       phase:
         options.activityPhase ??
-        (transcript.some((item) => item.kind === "tool" && item.status === "running")
+        (visibleTranscript.some((item) => item.kind === "tool" && item.status === "running")
           ? "tool"
-          : workingPhase(transcript)),
+          : workingPhase(visibleTranscript)),
       ...(options.retry ? { retry: options.retry } : {}),
     });
   }

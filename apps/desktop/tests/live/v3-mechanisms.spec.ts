@@ -228,10 +228,9 @@ test("read-only codemode preserves verified readiness on the real local model", 
       window,
       `Use project_verify (load it via tool_search if needed) with {"check":"files","files":[{"path":"${LAB_SUBDIR}/codemode-keep.txt","contains":"KEEP-ME"}]}. Then call task_checklist (load it via tool_search if needed) with resume:true and criteria [{"id":"keep","check":"${LAB_SUBDIR}/codemode-keep.txt exists with content KEEP-ME","status":"verified","evidence":"the tool call ID of that successful project_verify call"}]. Reply CHECKLIST_DONE when finished.`,
     );
-    const readiness = window
-      .locator('[data-card-key^="readiness-"] .extension-card__subtitle')
-      .last();
-    await expect(readiness).toHaveText(/1\/1 verified/);
+    const tasksChip = window.getByTestId("goal-tasks-chip");
+    await expect(tasksChip).toContainText(/1\/1/);
+    await expect(window.locator('[data-card-key^="readiness-"]')).toHaveCount(0);
 
     await sendAndFinish(
       window,
@@ -240,7 +239,8 @@ test("read-only codemode preserves verified readiness on the real local model", 
     const transcript = await getSelectedTranscript(window);
     const tools = toolItems(transcript);
     expect(tools.some((item) => item.toolName === "codemode")).toBe(true);
-    await expect(readiness).toHaveText(/1\/1 verified/);
+    await expect(tasksChip).toContainText(/1\/1/);
+    await expect(window.locator('[data-card-key^="readiness-"]')).toHaveCount(0);
   } finally {
     await harness.close();
   }
