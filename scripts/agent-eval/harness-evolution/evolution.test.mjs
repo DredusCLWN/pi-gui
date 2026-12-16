@@ -447,7 +447,7 @@ test("README documents deny patterns, contrasts, namespace provenance and egress
     assert.match(readme, new RegExp(needle, "i"), `README must mention ${needle}`);
 });
 
-test("bundle selects latest harness by default and isolates contrasts per harness", () => {
+test("Bundle/CLI/runner/ab-cost select latest harness by default and isolate contrasts per harness", () => {
   const row = (harness, arm, passed, criteriaPassed, rawTokens, detail) => ({
     task: "t",
     model: "m",
