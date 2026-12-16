@@ -80,4 +80,4 @@ Windows x64; validation results are recorded after the release build.
 | Windows x64 artifacts + staged manifest verify                     | Pass: setup.exe, portable.exe, blockmap, latest.yml staged and verified by `release-artifacts.mjs`                                  |
 | Packaged smoke / install-copy                                      | Pass: packaged smoke 1, packaged terminal 1, `verify:install-copy`                                                                  |
 | Full local core E2E sweep / perf scripts                           | Not rerun locally; targeted Electron suites above passed                                                                            |
-| Git tag / fork push / GitHub Release                               | Fork push + tag `v1.2.1`; GitHub Release unavailable locally (no `gh`/token)                                                        |
+| Git tag / fork push / GitHub Release                               | Pass: fork `main` + tag `v1.2.1` pushed; GitHub Release published with Windows x64 artifacts                                        |
