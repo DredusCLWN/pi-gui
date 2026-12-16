@@ -5,6 +5,7 @@ import type { BrowserViewManager } from "../../electron/browser/browser-view";
 /** Minimal stand-in for the shared page: records calls and returns scripted DOM facts. */
 function fixtureManager() {
   const calls: string[] = [];
+  let elements = [{ tag: "button", label: "Save", selector: "#save" }];
   const values = new Map<string, unknown>([
     ["text", "Hello from the browser"],
     ["count", 3],
@@ -32,12 +33,8 @@ function fixtureManager() {
     evaluate: async (expression: string) => {
       calls.push(`evaluate:${expression.slice(0, 30)}`);
       if (expression.includes("collect(40)"))
-        return {
-          text: "Hello from the browser",
-          elements: [{ tag: "button", label: "Save", selector: "#save" }],
-        };
-      if (expression.includes("collect(60)"))
-        return [{ tag: "button", label: "Save", selector: "#save" }];
+        return { text: "Hello from the browser", elements: [...elements] };
+      if (expression.includes("collect(60)")) return [...elements];
       if (expression.includes("length")) return values.get("count");
       if (expression.includes("getBoundingClientRect")) return values.get("visible");
       if (expression.includes("innerText")) return values.get("text");
@@ -46,7 +43,13 @@ function fixtureManager() {
     getConsoleErrors: () => ["boom"],
     getFailedRequests: () => ["404 /api"],
   } as unknown as BrowserViewManager;
-  return { manager, calls };
+  return {
+    manager,
+    calls,
+    setElements: (next: typeof elements) => {
+      elements = next;
+    },
+  };
 }
 
 async function toolFor(manager: BrowserViewManager) {
@@ -94,6 +97,51 @@ test("browser tool: навигация, DOM-факты и проверки во�
   expect(payload(await tool.execute("8", { action: "expectConsoleClean" })).ok).toBe(false);
   expect(payload(await tool.execute("9", { action: "expectNoFailedRequests" })).ok).toBe(false);
   expect(payload(await tool.execute("10", { action: "screenshot" })).file).toBe("C:/tmp/shot.png");
+});
+
+test("browser tool: outline returns compact controls and diff lists only changes", async () => {
+  const { manager, setElements } = fixtureManager();
+  const tool = await toolFor(manager);
+  const outline = (id: string, input: Record<string, unknown>) =>
+    tool.execute(id, input).then(payload, (error: unknown) => ({
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  const first = await outline("1", { action: "outline" });
+  expect(first).toEqual({
+    url: "https://example.com/",
+    title: "Example",
+    lines: ['button "Save" #save'],
+    total: 1,
+  });
+
+  setElements([
+    { tag: "button", label: "Cancel", selector: "#cancel" },
+    { tag: "input", label: "Name", selector: "#name" },
+  ]);
+  const changed = await outline("2", { action: "outline", diff: true });
+  expect(changed).toEqual({
+    url: "https://example.com/",
+    title: "Example",
+    changed: true,
+    added: ['button "Cancel" #cancel', 'input "Name" #name'],
+    removed: ['button "Save" #save'],
+    total: 2,
+  });
+
+  const same = await outline("3", { action: "outline", diff: true });
+  expect(same).toEqual({
+    url: "https://example.com/",
+    title: "Example",
+    changed: false,
+    added: [],
+    removed: [],
+    total: 2,
+  });
+
+  expect(await outline("4", { action: "run", steps: [{ action: "outline" }] })).toMatchObject({
+    ok: true,
+    results: [{ lines: ['button "Cancel" #cancel', 'input "Name" #name'], total: 2 }],
+  });
 });
 
 test("browser tool: snapshot отдаёт текст и элементы одним вызовом", async () => {

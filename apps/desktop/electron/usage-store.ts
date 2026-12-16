@@ -19,8 +19,8 @@ interface ScannedFile {
 
 /** Shape of the persisted file; version-stamped so it can be migrated later. */
 interface UsageStatsData {
-  /** 3: automated chats are excluded and unnamed usage follows the chat's last model. */
-  readonly version: 3;
+  /** 4: per-model cache-weighted and cache-read tokens are stored alongside raw tokens. */
+  readonly version: 4;
   /** Files still on disk; size and mtime decide whether one is read again. */
   readonly files: Record<string, ScannedFile>;
   /** Sessions still on disk, replaced from their file whenever it changes. */
@@ -52,18 +52,38 @@ export class UsageStatsStore {
 
   async getSnapshot(): Promise<UsageStatsSnapshot> {
     const data = await this.load();
-    const days = new Map<string, DayUsage>();
+    interface AggregateDay extends DayUsage {
+      weightedTokens: number;
+      cacheReadTokens: number;
+      hasBreakdown: boolean;
+      breakdownComplete: boolean;
+    }
+    const days = new Map<string, AggregateDay>();
     let longestSessionMs = 0;
     let sessionCount = 0;
     for (const usage of [...Object.values(data.sessions), ...Object.values(data.retired)]) {
       let sessionTokens = 0;
       for (const [date, day] of Object.entries(usage.days)) {
-        const total = days.get(date) ?? { tokens: 0, byModel: {} };
+        const total = days.get(date) ?? {
+          tokens: 0,
+          byModel: {},
+          weightedTokens: 0,
+          cacheReadTokens: 0,
+          hasBreakdown: false,
+          breakdownComplete: true,
+        };
         let dayTokens = 0;
         for (const [model, tokens] of Object.entries(day.byModel)) {
           if (isAutomatedModel(model)) continue;
           dayTokens += tokens;
           total.byModel[model] = (total.byModel[model] ?? 0) + tokens;
+          const weighted = day.weightedByModel?.[model];
+          const cacheRead = day.cacheReadByModel?.[model];
+          const hasBreakdown = typeof weighted === "number" && typeof cacheRead === "number";
+          total.weightedTokens += hasBreakdown ? weighted : tokens;
+          total.cacheReadTokens += hasBreakdown ? cacheRead : 0;
+          if (hasBreakdown) total.hasBreakdown = true;
+          else total.breakdownComplete = false;
         }
         // A day that only held fixture or unattributed tokens is not the user's usage.
         if (dayTokens <= 0) continue;
@@ -80,8 +100,14 @@ export class UsageStatsStore {
       date,
       tokens: day.tokens,
       byModel: { ...day.byModel },
+      weightedTokens: day.weightedTokens,
+      cacheReadTokens: day.cacheReadTokens,
     }));
     const totalTokens = allDays.reduce((sum, d) => sum + d.tokens, 0);
+    const totalWeightedTokens = allDays.reduce((sum, d) => sum + d.weightedTokens, 0);
+    const cacheReadTokens = allDays.reduce((sum, d) => sum + d.cacheReadTokens, 0);
+    const cacheBreakdownAvailable =
+      days.size > 0 && [...days.values()].every((day) => day.hasBreakdown && day.breakdownComplete);
     let peakDailyTokens = 0;
     let peakDailyDate: string | null = null;
     for (const d of allDays) {
@@ -114,6 +140,9 @@ export class UsageStatsStore {
     }
     return {
       totalTokens,
+      totalWeightedTokens,
+      cacheReadTokens,
+      cacheBreakdownAvailable,
       peakDailyTokens,
       peakDailyDate,
       longestSessionMs,
@@ -168,11 +197,11 @@ export class UsageStatsStore {
     if (this.data) return this.data;
     const saved = await readJsonWithBackup(this.filePath);
     if (isSavedData(saved.value)) this.data = saved.value;
-    else if (isVersion2Data(saved.value)) {
+    else if (isLegacyData(saved.value, 2) || isLegacyData(saved.value, 3)) {
       // Unchanged files were skipped, so every chat is read again; deleted chats keep their usage.
-      this.data = { version: 3, files: {}, sessions: {}, retired: saved.value.retired };
+      this.data = { version: 4, files: {}, sessions: {}, retired: saved.value.retired };
     } else {
-      this.data = { version: 3, files: {}, sessions: {}, retired: {} };
+      this.data = { version: 4, files: {}, sessions: {}, retired: {} };
       if (saved.corrupted)
         // This file is rebuilt from session files; invalid bytes must not block the next save.
         await fs.rm(this.filePath, { force: true });
@@ -189,20 +218,21 @@ export class UsageStatsStore {
   }
 }
 
-/** A store saved before version 3; its retired chats are in the current shape. */
-function isVersion2Data(
+/** A store saved before version 4; its retired chats are in the current shape. */
+function isLegacyData(
   value: unknown,
-): value is { version: 2; retired: Record<string, SessionUsage> } {
+  version: 2 | 3,
+): value is { version: 2 | 3; retired: Record<string, SessionUsage> } {
   if (!value || typeof value !== "object") return false;
   const saved = value as { version?: unknown; retired?: unknown };
-  return saved.version === 2 && !!saved.retired && typeof saved.retired === "object";
+  return saved.version === version && !!saved.retired && typeof saved.retired === "object";
 }
 
 function isSavedData(value: unknown): value is UsageStatsData {
   if (!value || typeof value !== "object") return false;
   const saved = value as Partial<UsageStatsData>;
   return (
-    saved.version === 3 &&
+    saved.version === 4 &&
     [saved.files, saved.sessions, saved.retired].every((part) => !!part && typeof part === "object")
   );
 }

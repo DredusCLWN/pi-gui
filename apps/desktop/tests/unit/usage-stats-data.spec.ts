@@ -10,11 +10,15 @@ const days: UsageDayEntry[] = [
     date: "2026-12-04",
     tokens: 1_720,
     byModel: { strata: 1_000, "infrastructure-fixture": 720 },
+    weightedTokens: 1_000,
+    cacheReadTokens: 0,
   },
   {
     date: "2026-12-05",
     tokens: 1_080,
     byModel: { strata: 1_000, probe: 50, unknown: 30 },
+    weightedTokens: 1_000,
+    cacheReadTokens: 0,
   },
 ];
 

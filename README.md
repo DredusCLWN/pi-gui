@@ -42,13 +42,14 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 ### Built for day-to-day work
 
 - **Native Pi history:** persistent sessions, fork, rewind, session-tree navigation and deferred transcript search.
-- **A complete workbench:** file tree and editor, terminal tabs, Review, extension views, and a full Browser panel where the user and the agent share one page (any http(s) URL, batched `browser` runs and compact snapshots).
+- **A complete workbench:** file tree and editor, terminal tabs, Review, extension views, and a full Browser panel where the user and the agent share one page (any http(s) URL, batched `browser` runs, compact snapshots and diffable `outline` output).
 - **Code navigation without LSP:** the deferred `code` tool maps a repository and answers outline/def/refs/related queries using on-demand ripgrep or a bounded Node fallback, with compact output and no persistent index.
 - **A practical composer:** file mentions, image paste/drop, screenshot annotation, queued follow-ups and steering.
 - **Readable answers:** Markdown, syntax-highlighted code and mathematical formulas.
 - **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, lessons/recipes for every model, skills and MCP tools; a no-egress switch disables automatic non-loopback injection while keeping cloud models available.
 - **Background workflows:** scheduled tasks while the app is running, notifications, deferred transcript search and optional local activity history.
 - **Provider reconnects:** transient network, timeout, rate-limit, overload, server and interrupted-stream failures show `Reconnecting 1/5` (`Подключение 1/5`) with the reason and countdown, with five bounded attempts by default; credential, quota, context-limit and missing-model errors fail fast with actionable guidance.
+- **Honest usage statistics:** persistent per-chat usage shows cache-weighted tokens (`input 1× · cache read 0.2× · cache write 1× · output 4×`) and the cache-read share, so prompt-cache savings stay visible instead of counting cache reads as fresh input.
 - **Windows computer use:** approved window interaction with UIA+ controls, watch/verify checks and full-access mode that opens approved windows without a dialog; Stop/Escape still revokes access.
 - **Persistent Windows sandbox:** a per-session AppContainer host keeps warm sandbox commands fast while resetting cwd/env state between commands and matching one-shot isolation.
 

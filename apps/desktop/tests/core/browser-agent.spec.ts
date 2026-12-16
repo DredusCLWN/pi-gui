@@ -48,7 +48,9 @@ test("agent drives the shared Browser page through the browser tool", async () =
               { action: "open", url: localUrl },
               { action: "waitFor", selector: "h1" },
               { action: "expectText", selector: "h1", text: "Agent page" },
+              { action: "outline" },
               { action: "fill", selector: "#name", value: "Ann" },
+              { action: "outline", diff: true },
               { action: "expectText", selector: "#echo", text: "Hello Ann" },
               { action: "snapshot" },
               { action: "expectConsoleClean" },
@@ -120,6 +122,8 @@ test("agent drives the shared Browser page through the browser tool", async () =
       .join("\n");
     expect(toolResults).toContain('"ok":true');
     expect(toolResults).toContain('"filled":"#name"');
+    expect(toolResults).toContain('"lines":[');
+    expect(toolResults).toContain('"changed":false');
     expect(toolResults).toContain('"elements":[');
     expect(toolResults).toContain('"ms":');
     const shotPath = /"file":"([^"]+)"/.exec(toolResults)?.[1];

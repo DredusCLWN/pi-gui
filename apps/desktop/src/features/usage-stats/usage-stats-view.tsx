@@ -188,6 +188,10 @@ export function UsageStatsView() {
   const cumulative = cumulativeValues(days);
   const cumulativeMax = Math.max(1, cumulative[cumulative.length - 1] ?? 0);
   const totalTokens = snapshot?.totalTokens ?? 0;
+  const totalWeightedTokens = snapshot?.totalWeightedTokens ?? 0;
+  const cacheReadTokens = snapshot?.cacheReadTokens ?? 0;
+  const cacheBreakdownAvailable = snapshot?.cacheBreakdownAvailable ?? false;
+  const cacheSharePercent = totalTokens > 0 ? Math.round((cacheReadTokens / totalTokens) * 100) : 0;
   const peakDaily = snapshot?.peakDailyTokens ?? 0;
   const longestMs = snapshot?.longestSessionMs ?? 0;
   const currentStreak = snapshot?.currentStreakDays ?? 0;
@@ -225,6 +229,7 @@ export function UsageStatsView() {
   const orderedModels = [...chartModelTotals.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m);
 
   const valueTotal = useCountUp(totalTokens);
+  const valueWeighted = useCountUp(totalWeightedTokens);
   const valuePeak = useCountUp(peakDaily);
   const valueLongest = useCountUp(longestMs);
   const valueCurrent = useCountUp(currentStreak);
@@ -276,6 +281,21 @@ export function UsageStatsView() {
             tooltip={{
               title: formatTokens(totalTokens),
               lines: [t("usage.card.total"), `${sessionCount} ${t("usage.tooltip.sessionsSub")}`],
+            }}
+          />
+          <StatCard
+            icon="dashboard"
+            value={formatTokens(valueWeighted)}
+            label={t("usage.card.weighted")}
+            hint={t("usage.weighted.hint")}
+            tooltip={{
+              title: formatTokens(totalWeightedTokens),
+              lines: [
+                t("usage.weighted.formula"),
+                ...(cacheBreakdownAvailable && totalTokens > 0
+                  ? [t("usage.weighted.cacheShare", { percent: cacheSharePercent })]
+                  : []),
+              ],
             }}
           />
           <StatCard

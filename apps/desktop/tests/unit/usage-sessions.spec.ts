@@ -42,7 +42,12 @@ test("usage spent outside an assistant message belongs to the model the chat las
     const result = await readSessionUsage(path);
 
     expect(result?.days).toEqual({
-      [localDay()]: { tokens: 330, byModel: { "real-model": 330 } },
+      [localDay()]: {
+        tokens: 330,
+        byModel: { "real-model": 330 },
+        weightedByModel: { "real-model": 420 },
+        cacheReadByModel: { "real-model": 0 },
+      },
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -65,6 +70,37 @@ test("a chat an automated check ran in the OS temp folder is not user usage", as
     expect(result?.id).toBe("s2");
     expect(result?.days).toEqual({});
     expect(result?.startAt).toBe(0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("usage buckets produce cache-weighted totals and keep legacy totals readable", async () => {
+  const root = await sessionFolder("weighted");
+  try {
+    const project = resolve(sep, "projects", "weighted");
+    const path = await writeSession(root, project, [
+      { type: "session", version: 3, id: "s3", timestamp: DAY, cwd: project },
+      {
+        type: "message",
+        timestamp: new Date(DAY).toISOString(),
+        message: {
+          role: "assistant",
+          model: "real-model",
+          usage: { input: 1000, output: 100, cacheRead: 2000, cacheWrite: 500 },
+        },
+      },
+    ]);
+    const result = await readSessionUsage(path);
+
+    expect(result?.days).toEqual({
+      [localDay()]: {
+        tokens: 3600,
+        byModel: { "real-model": 3600 },
+        weightedByModel: { "real-model": 2300 },
+        cacheReadByModel: { "real-model": 2000 },
+      },
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -6,6 +6,10 @@ import { createInterface } from "node:readline";
 export interface DayUsage {
   tokens: number;
   byModel: Record<string, number>;
+  /** Cache-weighted tokens per model; absent in legacy saved data. */
+  weightedByModel?: Record<string, number>;
+  /** Cache-read tokens per model; absent in legacy saved data. */
+  cacheReadByModel?: Record<string, number>;
 }
 
 /** One saved chat: its usage per local day, dated by the entries that spent it. */
@@ -128,19 +132,35 @@ function parse(line: string): SessionEntry | undefined {
   }
 }
 
+const CACHE_READ_WEIGHT = 0.2;
+const OUTPUT_WEIGHT = 4;
+
 function add(
   usage: { days: Record<string, DayUsage>; startAt: number; endAt: number },
   time: number,
   counts: UsageCounts,
   model: string,
 ) {
-  const tokens =
-    (counts.input ?? 0) + (counts.output ?? 0) + (counts.cacheRead ?? 0) + (counts.cacheWrite ?? 0);
+  const input = counts.input ?? 0;
+  const output = counts.output ?? 0;
+  const cacheRead = counts.cacheRead ?? 0;
+  const cacheWrite = counts.cacheWrite ?? 0;
+  const tokens = input + output + cacheRead + cacheWrite;
   if (!Number.isFinite(time) || !Number.isFinite(tokens) || tokens <= 0) return;
+  const weighted = input + cacheWrite + cacheRead * CACHE_READ_WEIGHT + output * OUTPUT_WEIGHT;
   const key = localDateKey(time);
-  const day = (usage.days[key] ??= { tokens: 0, byModel: {} });
+  const day = (usage.days[key] ??= {
+    tokens: 0,
+    byModel: {},
+    weightedByModel: {},
+    cacheReadByModel: {},
+  });
   day.tokens += tokens;
   day.byModel[model] = (day.byModel[model] ?? 0) + tokens;
+  day.weightedByModel ??= {};
+  day.weightedByModel[model] = (day.weightedByModel[model] ?? 0) + weighted;
+  day.cacheReadByModel ??= {};
+  day.cacheReadByModel[model] = (day.cacheReadByModel[model] ?? 0) + cacheRead;
   usage.startAt = usage.startAt ? Math.min(usage.startAt, time) : time;
   usage.endAt = Math.max(usage.endAt, time);
 }

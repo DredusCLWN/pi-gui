@@ -56,6 +56,7 @@ const STEP_ACTIONS = [
   "reload",
   "text",
   "elements",
+  "outline",
   "snapshot",
   "click",
   "fill",
@@ -77,6 +78,11 @@ const STEP_PROPERTIES = {
   action: { type: "string", enum: [...STEP_ACTIONS] },
   url: { type: "string", maxLength: 2048 },
   selector: { type: "string", maxLength: 400 },
+  diff: {
+    type: "boolean",
+    description:
+      "outline only: list only lines added or removed since the previous outline of this page",
+  },
   value: { type: "string", maxLength: 4000 },
   key: { type: "string", maxLength: 20 },
   text: { type: "string", maxLength: 1000 },
@@ -86,9 +92,54 @@ const STEP_PROPERTIES = {
 
 const MAX_RUN_STEPS = 20;
 
+interface OutlineState {
+  url: string;
+  title: string;
+  lines: string[];
+}
+
+type OutlineStates = WeakMap<BrowserViewManager, OutlineState>;
+
+function compactOutline(elements: unknown): string[] {
+  if (!Array.isArray(elements)) return [];
+  const lines: string[] = [];
+  for (const raw of elements) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as { tag?: unknown; label?: unknown; selector?: unknown };
+    if (typeof item.tag !== "string" || typeof item.label !== "string") continue;
+    const selector = typeof item.selector === "string" && item.selector ? ` ${item.selector}` : "";
+    lines.push(`${item.tag} ${JSON.stringify(item.label)}${selector}`);
+  }
+  return lines;
+}
+
+function diffOutline(previous: readonly string[], current: readonly string[]) {
+  const counts = (lines: readonly string[]) => {
+    const map = new Map<string, number>();
+    for (const line of lines) map.set(line, (map.get(line) ?? 0) + 1);
+    return map;
+  };
+  const remainingPrevious = counts(previous);
+  const added: string[] = [];
+  for (const line of current) {
+    const left = remainingPrevious.get(line) ?? 0;
+    if (left > 0) remainingPrevious.set(line, left - 1);
+    else added.push(line);
+  }
+  const remainingCurrent = counts(current);
+  const removed: string[] = [];
+  for (const line of previous) {
+    const left = remainingCurrent.get(line) ?? 0;
+    if (left > 0) remainingCurrent.set(line, left - 1);
+    else removed.push(line);
+  }
+  return { added, removed };
+}
+
 async function runAction(
   browser: BrowserViewManager,
   input: Record<string, unknown>,
+  outlineStates: OutlineStates,
 ): Promise<Record<string, unknown>> {
   const action = String(input.action);
   const selector = typeof input.selector === "string" ? input.selector : "";
@@ -118,6 +169,29 @@ async function runAction(
     }
     case "elements":
       return { elements: await browser.evaluate(ELEMENTS_SCRIPT) };
+    case "outline": {
+      const lines = compactOutline(await browser.evaluate(ELEMENTS_SCRIPT));
+      const state = browser.state();
+      const previous = outlineStates.get(browser);
+      outlineStates.set(browser, { url: state.url, title: state.title, lines });
+      if (input.diff === true && previous?.url === state.url) {
+        const { added, removed } = diffOutline(previous.lines, lines);
+        return {
+          url: state.url,
+          title: state.title,
+          changed: added.length > 0 || removed.length > 0,
+          added,
+          removed,
+          total: lines.length,
+        };
+      }
+      return {
+        url: state.url,
+        title: state.title,
+        lines,
+        total: lines.length,
+      };
+    }
     case "snapshot": {
       const state = browser.state();
       const data = await browser.evaluate<{ text?: string; elements?: unknown[] }>(SNAPSHOT_SCRIPT);
@@ -211,12 +285,14 @@ export function createBrowserToolExtension(
   getBrowser: () => BrowserViewManager | undefined,
 ): ExtensionFactory {
   return (pi) => {
+    const outlineStates: OutlineStates = new WeakMap();
     pi.registerTool({
       name: "browser",
       label: "Browser",
       description:
-        "Drive the visible Browser page shared with the user; any http(s) URL opens without confirmation. Prefer one action:run call with steps to batch a flow; single actions and consoleErrors also work.",
-      promptSnippet: "browser: drive visible page; batch via run",
+        'Drive the visible Browser page shared with the user; any http(s) URL opens without confirmation. Prefer one action:run call with steps to batch a flow; single actions and consoleErrors also work. Use action:outline for compact one-line visible controls (tag "label" selector), and diff:true to return only lines added or removed since the previous outline of the same page.',
+      promptSnippet:
+        "browser: drive visible page; batch via run; outline for compact diffable controls",
       exposure: "deferred",
       parameters: {
         type: "object",
@@ -246,7 +322,7 @@ export function createBrowserToolExtension(
           details: { action: "pi_gui_browser" as const },
         });
         const action = String(input.action);
-        if (action !== "run") return reply(await runAction(browser, input));
+        if (action !== "run") return reply(await runAction(browser, input, outlineStates));
         const steps = Array.isArray(input.steps) ? input.steps : [];
         if (steps.length === 0) throw new Error("steps must be a non-empty array for run.");
         if (steps.length > MAX_RUN_STEPS)
@@ -259,7 +335,7 @@ export function createBrowserToolExtension(
           if (!step || typeof step !== "object" || String(step.action) === "run")
             throw new Error("Each run step must be an object with a single non-run action.");
           try {
-            const result = await runAction(browser, step);
+            const result = await runAction(browser, step, outlineStates);
             results.push(result);
             if (result.ok === false || result.found === false) {
               failedAt = index;
