@@ -23,11 +23,23 @@ import {
 import { windowsSandboxOperations } from "./windows-sandbox.js";
 import { createWindowsSandboxHost } from "./windows-sandbox-host.js";
 import { permissionPath } from "./permission-path.js";
+import {
+  effectiveShellCwd,
+  shellBackgroundKind,
+  shellResultHint,
+} from "./shell-result-metadata.js";
+import { workspaceSourceFingerprint } from "./workspace-source-fingerprint.js";
+import {
+  cachedVerificationMessage,
+  truncateCachedOutput,
+  VerificationCheckCache,
+  verificationCacheKey,
+} from "./verification-check-cache.js";
 import { hashForAudit, type LifecycleAudit } from "./lifecycle-audit.js";
 
 /** A hung test must not consume the whole run budget of a benchmark task. */
 const BENCHMARK_TEST_TIMEOUT_SECONDS = 60;
-/** No-output watchdog: a silent shell is usually hung, not busy. */
+/** No-output watchdog when the caller omits a timeout: a silent shell is usually hung, not busy. */
 const DEFAULT_SHELL_IDLE_TIMEOUT_MS = 90_000;
 /** Applied when the caller omits a timeout; test runners get the shorter budget. */
 const DEFAULT_SHELL_TIMEOUT_SECONDS = 300;
@@ -93,9 +105,13 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
   const defaultShellTimeoutSeconds =
     options.shellDefaultTimeoutSeconds ?? DEFAULT_SHELL_TIMEOUT_SECONDS;
   const watchShell = (command: string, execOptions: Parameters<BashOperations["exec"]>[2]) => {
+    const explicitTimeout = execOptions.timeout !== undefined;
     const timeout =
       execOptions.timeout ??
       (hasTestRunnerCommand(command) ? TEST_COMMAND_TIMEOUT_SECONDS : defaultShellTimeoutSeconds);
+    // An explicit deadline is the caller's contract: rely on it instead of aborting a
+    // deliberately silent long-running command at the default no-output window.
+    const idleTimeoutMs = explicitTimeout ? 0 : shellIdleTimeoutMs;
     const controller = new AbortController();
     const external = execOptions.signal;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -104,12 +120,12 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
     if (external?.aborted) abortFromExternal();
     else external?.addEventListener("abort", abortFromExternal, { once: true });
     const armIdle = () => {
-      if (shellIdleTimeoutMs <= 0) return;
+      if (idleTimeoutMs <= 0) return;
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
         idleTimedOut = true;
         controller.abort(new Error("shell output idle timeout"));
-      }, shellIdleTimeoutMs);
+      }, idleTimeoutMs);
     };
     armIdle();
     return {
@@ -139,7 +155,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
       .catch((error: unknown) => {
         if (watch.idleTimedOut())
           throw new Error(
-            `Shell command produced no output for ${Math.round(shellIdleTimeoutMs / 1000)} s; stopped to avoid a hung run. Use a shorter diagnostic command and an explicit timeout.`,
+            `Shell command produced no output for ${Math.round(shellIdleTimeoutMs / 1000)} s; stopped to avoid a hung run. Pass an explicit timeout to allow a longer silent command.`,
           );
         throw error;
       })
@@ -394,6 +410,11 @@ export function installPermissionShellTools(
   pi.on("session_shutdown", () => {
     policy.dispose();
   });
+  const verificationCache = new VerificationCheckCache();
+  pi.on("before_agent_start", (event) => {
+    if (event.messageType === "custom") return;
+    verificationCache.clear();
+  });
   pi.on("user_bash", (_event, ctx) => ({
     operations: {
       exec: (command, cwd, execOptions) =>
@@ -422,7 +443,7 @@ export function installPermissionShellTools(
             type: "number",
             minimum: 1,
             maximum: 1800,
-            description: `Seconds the command may run; test commands stop at ${TEST_COMMAND_TIMEOUT_SECONDS} s unless you raise this`,
+            description: `Seconds the command may run; test commands stop at ${TEST_COMMAND_TIMEOUT_SECONDS} s unless you raise this. An explicit timeout disables the separate no-output idle guard.`,
           },
           host_access: {
             type: "boolean",
@@ -432,13 +453,60 @@ export function installPermissionShellTools(
       },
       async execute(id, input, signal, onUpdate, ctx) {
         const params = input as { command: string; timeout?: number; host_access?: boolean };
+        const started = Date.now();
+        let commandCwd = policy.root;
+        const baseCwdForKey = effectiveShellCwd(params.command, policy.root);
+        const cacheKey = verificationCacheKey(params.command, baseCwdForKey);
+        if (cacheKey) {
+          const fingerprint = await workspaceSourceFingerprint(policy.root);
+          const cached = fingerprint ? verificationCache.get(cacheKey, fingerprint) : undefined;
+          if (cached && fingerprint) {
+            const cwd = effectiveShellCwd(params.command, policy.root);
+            const background = shellBackgroundKind(params.command);
+            const hint = shellResultHint({
+              cwd,
+              baseCwd: policy.root,
+              ...(background ? { background } : {}),
+            });
+            return {
+              content: [
+                { type: "text" as const, text: cachedVerificationMessage(cached, params.command) },
+                ...(hint ? [{ type: "text" as const, text: hint }] : []),
+              ],
+              details: {
+                piGuiShell: {
+                  exitCode: 0,
+                  cwd,
+                  ...(cwd !== policy.root ? { baseCwd: policy.root } : {}),
+                  durationMs: 0,
+                  cached: true,
+                },
+                piGuiVerificationCache: {
+                  hit: true,
+                  fingerprint,
+                  cachedAt: cached.cachedAt,
+                },
+              },
+              structuredContent: { exit_code: 0 },
+            };
+          }
+        }
         const host =
           process.platform === "win32"
             ? createLocalPowerShellOperations()
             : createLocalBashOperations();
         const operations: BashOperations = {
-          exec: (command, cwd, execOptions) =>
-            policy.execute(command, cwd, execOptions, ctx, host, params.host_access === true),
+          exec: (command, cwd, execOptions) => {
+            commandCwd = cwd;
+            return policy.execute(
+              command,
+              cwd,
+              execOptions,
+              ctx,
+              host,
+              params.host_access === true,
+            );
+          },
         };
         const tool =
           process.platform !== "win32"
@@ -457,9 +525,56 @@ export function installPermissionShellTools(
         // Pi's native ToolResultMessage keeps details, but not structuredContent.
         const exitCode = (result.structuredContent as { exit_code?: unknown } | undefined)
           ?.exit_code;
-        return typeof exitCode === "number" && Number.isFinite(exitCode)
-          ? { ...result, details: { ...result.details, piGuiShell: { exitCode } } }
-          : result;
+        if (cacheKey) {
+          const success = exitCode === 0 && (result as { isError?: boolean }).isError !== true;
+          if (success) {
+            const fingerprint = await workspaceSourceFingerprint(policy.root);
+            const output = result.content
+              .filter((part) => part.type === "text")
+              .map((part) => (part as { text?: unknown }).text)
+              .filter((part): part is string => typeof part === "string")
+              .join("\n");
+            if (fingerprint) {
+              const truncated = truncateCachedOutput(output);
+              verificationCache.set(cacheKey, {
+                fingerprint,
+                output: truncated.text,
+                literalOutputLength: truncated.literalLength,
+                cachedAt: new Date().toISOString(),
+                exitCode: 0,
+              });
+            }
+          } else {
+            verificationCache.delete(cacheKey);
+          }
+        }
+        const baseCwd = commandCwd;
+        const cwd = effectiveShellCwd(params.command, baseCwd);
+        const background = shellBackgroundKind(params.command);
+        const hint = shellResultHint({ cwd, baseCwd, ...(background ? { background } : {}) });
+        const priorDetails =
+          result.details && typeof result.details === "object" && !Array.isArray(result.details)
+            ? (result.details as Record<string, unknown>)
+            : {};
+        const existingShell =
+          priorDetails.piGuiShell && typeof priorDetails.piGuiShell === "object"
+            ? (priorDetails.piGuiShell as Record<string, unknown>)
+            : {};
+        return {
+          ...result,
+          ...(hint ? { content: [...result.content, { type: "text" as const, text: hint }] } : {}),
+          details: {
+            ...priorDetails,
+            piGuiShell: {
+              ...existingShell,
+              ...(typeof exitCode === "number" && Number.isFinite(exitCode) ? { exitCode } : {}),
+              cwd,
+              ...(cwd !== baseCwd ? { baseCwd } : {}),
+              ...(background ? { background } : {}),
+              durationMs: Math.max(0, Date.now() - started),
+            },
+          },
+        };
       },
     });
   }

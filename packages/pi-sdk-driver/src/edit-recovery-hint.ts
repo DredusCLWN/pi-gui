@@ -15,9 +15,63 @@ const SINGLE_NOT_FOUND = "Could not find the exact text in ";
 const EDIT_INDEX_PATTERN = /Could not find edits\[(\d+)\] in /;
 /** Below this length a whitespace-collapsed match is too easy to hit by accident. */
 const MIN_FUZZY_LENGTH = 40;
+const MIN_NEAR_MATCH_CHARS = 20;
+const MIN_ANCHOR_LENGTH = 12;
 
 const normalize = (text: string): string => text.replace(/\r\n/g, "\n");
 const collapse = (text: string): string => normalize(text).replace(/\s+/g, " ").trim();
+
+interface NearMatch {
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly kind: "whitespace" | "anchor";
+}
+
+/** Finds a unique whitespace-insensitive occurrence and maps it back to file lines. */
+function whitespaceNearMatch(fileText: string, oldText: string): NearMatch | undefined {
+  const target = collapse(oldText);
+  if (target.length < MIN_NEAR_MATCH_CHARS) return undefined;
+  const lines = normalize(fileText).split("\n");
+  let folded = "";
+  const spans: Array<{ start: number; end: number; line: number }> = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const part = lines[i]!.replace(/\s+/g, " ").trim();
+    if (!part) continue;
+    if (folded.length > 0) folded += " ";
+    const start = folded.length;
+    folded += part;
+    spans.push({ start, end: folded.length, line: i + 1 });
+  }
+  const first = folded.indexOf(target);
+  if (first < 0 || folded.indexOf(target, first + 1) >= 0) return undefined;
+  const last = first + target.length - 1;
+  const startSpan = spans.find((span) => span.start <= first && first < span.end);
+  const endSpan = spans.find((span) => span.start <= last && last < span.end);
+  if (!startSpan || !endSpan) return undefined;
+  return { startLine: startSpan.line, endLine: endSpan.line, kind: "whitespace" };
+}
+
+/** Unique first-line anchor for a stale multi-line oldText; conservative on ambiguity. */
+function anchorNearMatch(fileText: string, oldText: string): NearMatch | undefined {
+  const oldLines = normalize(oldText)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (oldLines.length < 2) return undefined;
+  const anchor = oldLines[0]!;
+  if (anchor.length < MIN_ANCHOR_LENGTH) return undefined;
+  const fileLines = normalize(fileText).split("\n");
+  const candidates = fileLines
+    .map((line, index) => ({ line: index + 1, text: line.trim() }))
+    .filter((entry) => entry.text === anchor);
+  if (candidates.length !== 1) return undefined;
+  const startLine = candidates[0]!.line;
+  return {
+    startLine,
+    endLine: Math.min(fileLines.length, startLine + oldLines.length - 1),
+    kind: "anchor",
+  };
+}
 
 function textOf(content: readonly unknown[]): string {
   const part = content.find((item) => (item as { type?: string })?.type === "text");
@@ -54,15 +108,25 @@ export const editRecoveryHintExtension: ExtensionFactory = (pi) => {
     const alreadyApplied =
       file.includes(replacement) ||
       (replacement.length >= MIN_FUZZY_LENGTH && collapse(file).includes(collapse(replacement)));
-    if (!alreadyApplied) return;
+    if (alreadyApplied) {
+      return {
+        content: [
+          ...event.content,
+          {
+            type: "text" as const,
+            text: `Hint: ${label} replacement text is already present in the file, so the edit appears to have been applied before. Do not re-apply it; continue with the task.`,
+          },
+        ],
+      };
+    }
+    const near = whitespaceNearMatch(file, edit.oldText) ?? anchorNearMatch(file, edit.oldText);
+    if (!near) return;
+    const text =
+      near.kind === "whitespace"
+        ? `Hint: ${label} oldText differs from the current file only by whitespace/newlines. Closest match is at lines ${near.startLine}-${near.endLine}; re-read that range and retry with the exact current text.`
+        : `Hint: ${label} oldText was not found; the first line matches near line ${near.startLine} (possible range ${near.startLine}-${near.endLine}). Re-read that range before retrying.`;
     return {
-      content: [
-        ...event.content,
-        {
-          type: "text" as const,
-          text: `Hint: ${label} replacement text is already present in the file, so the edit appears to have been applied before. Do not re-apply it; continue with the task.`,
-        },
-      ],
+      content: [...event.content, { type: "text" as const, text }],
     };
   });
 };

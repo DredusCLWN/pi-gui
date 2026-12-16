@@ -156,6 +156,72 @@ await test("ignores non-edit results, successful results and cloud models", asyn
   });
 });
 
+await test("suggests the whitespace-insensitive match range when oldText is not found", async () => {
+  const fileText = 'fn main() {\n    let value = 1;\n    println!("{value}");\n}\n';
+  await withTempFile(fileText, async (file, dir) => {
+    const handler = await installHandler();
+    const result = await handler(
+      editEvent(
+        file,
+        [
+          {
+            oldText: 'fn main() {\n  let value = 1;\n  println!("{value}");\n}',
+            newText: "never applied",
+          },
+        ],
+        "Could not find the exact text in sample.txt. The old text must match exactly.",
+      ),
+      LOCAL_CTX(dir),
+    );
+    assert.ok(result);
+    const parts = result.content as { type: string; text?: string }[];
+    assert.equal(parts.length, 2);
+    assert.match(parts[1].text ?? "", /lines 1-4/i);
+    assert.match(parts[1].text ?? "", /whitespace/i);
+    assert.match(parts[1].text ?? "", /Re-read/i);
+  });
+});
+
+await test("suggests a unique anchor line when the full oldText is stale", async () => {
+  const fileText = "alpha\n    betaValue = 42\ngamma\ndelta\n";
+  await withTempFile(fileText, async (file, dir) => {
+    const handler = await installHandler();
+    const result = await handler(
+      editEvent(
+        file,
+        [{ oldText: "betaValue = 42\ngamma\nmissing line", newText: "never applied" }],
+        "Could not find the exact text in sample.txt. The old text must match exactly.",
+      ),
+      LOCAL_CTX(dir),
+    );
+    assert.ok(result);
+    const parts = result.content as { type: string; text?: string }[];
+    assert.equal(parts.length, 2);
+    assert.match(parts[1].text ?? "", /near line 2/i);
+    assert.match(parts[1].text ?? "", /Re-read/i);
+  });
+});
+
+await test("does not guess when oldText is unrelated to the file", async () => {
+  await withTempFile("line1\nline2\n", async (file, dir) => {
+    const handler = await installHandler();
+    const result = await handler(
+      editEvent(
+        file,
+        [
+          {
+            oldText: "a completely unrelated old block of text that is not in this file",
+            newText: "never applied",
+          },
+        ],
+        "Could not find the exact text in sample.txt. The old text must match exactly.",
+      ),
+      LOCAL_CTX(dir),
+    );
+    assert.equal(result, undefined);
+  });
+});
+
 await test("keeps the original error text and the file unchanged", async () => {
   const original = "line1\nAPPLIED TEXT\nline3\n";
   await withTempFile(original, async (file, dir) => {

@@ -37,6 +37,7 @@ import { isTextColor } from "../../contracts/theme";
 import type {
   CustomProviderConfig,
   CustomProviderProbeInput,
+  McpServerExposure,
   McpServerScope,
   NewMcpServerInput,
   TerminalSize,
@@ -411,6 +412,13 @@ export function expectCustomProviderConfig(value: unknown): CustomProviderConfig
 export function expectMcpServerScope(value: unknown): McpServerScope {
   if (value !== "global" && value !== "project") {
     throw new TypeError("scope must be global or project");
+  }
+  return value;
+}
+
+export function expectMcpServerExposure(value: unknown): McpServerExposure {
+  if (value !== "codemode" && value !== "deferred" && value !== "direct" && value !== "hidden") {
+    throw new TypeError("exposure must be codemode, deferred, direct or hidden");
   }
   return value;
 }

@@ -13,6 +13,18 @@ import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 
 export type McpServerScope = "global" | "project";
+export type McpServerExposure = "codemode" | "deferred" | "direct" | "hidden";
+
+export const MCP_SERVER_EXPOSURES: readonly McpServerExposure[] = [
+  "codemode",
+  "deferred",
+  "direct",
+  "hidden",
+];
+
+export function isMcpServerExposure(value: unknown): value is McpServerExposure {
+  return typeof value === "string" && (MCP_SERVER_EXPOSURES as readonly string[]).includes(value);
+}
 
 export interface McpServerSummary {
   readonly name: string;
@@ -23,6 +35,10 @@ export interface McpServerSummary {
   readonly url?: string;
   /** What the server offers, in a sentence; pi shows it to the model with the server. */
   readonly description?: string;
+  /** Explicit pi tool exposure; absent means pi's default (`codemode`). */
+  readonly exposure?: McpServerExposure;
+  /** Per-tool exposure overrides declared in the server entry. */
+  readonly toolExposure?: Readonly<Record<string, McpServerExposure>>;
   readonly enabled: boolean;
   /** The entry has environment variables, headers or sign-in config, which are never listed. */
   readonly hasHiddenSettings: boolean;
@@ -191,6 +207,29 @@ export function setMcpServerEnabled(
   });
 }
 
+/**
+ * Sets the server's pi tool exposure. Use `codemode` for large servers so their tool schemas are
+ * reached through codemode instead of being declared on every request; `direct` declares every
+ * tool, `deferred` loads matches through tool_search, `hidden` keeps them unreachable.
+ */
+export function setMcpServerExposure(
+  location: McpConfigLocation,
+  scope: McpServerScope,
+  name: string,
+  exposure: McpServerExposure,
+): void {
+  if (!isMcpServerExposure(exposure)) {
+    throw new Error(`Invalid MCP exposure "${String(exposure)}"`);
+  }
+  const path = mcpConfigPath(location, scope);
+  editMcpServers(path, (servers) => {
+    const server = servers && Object.hasOwn(servers, name) ? servers[name] : undefined;
+    if (!isRecord(server)) throw new Error(`${path} does not define MCP server "${name}"`);
+    server.exposure = exposure;
+    return true;
+  });
+}
+
 /** An earlier name, other than `name` itself, that shares `name`'s namespace. */
 function namespaceClash(names: readonly string[], name: string): string | undefined {
   return names.find((other) => other !== name && mcpNamespace(other) === mcpNamespace(name));
@@ -233,10 +272,17 @@ function summarizeServer(
     typeof value.description === "string" && value.description.trim()
       ? { description: value.description.trim() }
       : {};
+  const exposure = isMcpServerExposure(value.exposure) ? { exposure: value.exposure } : {};
+  const toolExposure = summarizeToolExposure(value.toolExposure);
+  const extras = {
+    ...description,
+    ...exposure,
+    ...(toolExposure ? { toolExposure } : {}),
+  };
   // pi treats a server with both as http, so the url wins here too.
   if (typeof value.url === "string" && value.url) {
     const url = redactUrl(value.url);
-    return { name, scope, transport: "http", url, ...description, enabled, hasHiddenSettings };
+    return { name, scope, transport: "http", url, ...extras, enabled, hasHiddenSettings };
   }
   if (typeof value.command === "string" && value.command) {
     const args = Array.isArray(value.args)
@@ -248,12 +294,23 @@ function summarizeServer(
       transport: "stdio",
       command: value.command,
       args,
-      ...description,
+      ...extras,
       enabled,
       hasHiddenSettings,
     };
   }
   return undefined;
+}
+
+function summarizeToolExposure(
+  value: unknown,
+): Readonly<Record<string, McpServerExposure>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).filter((entry): entry is [string, McpServerExposure] =>
+    isMcpServerExposure(entry[1]),
+  );
+  if (entries.length === 0) return undefined;
+  return Object.fromEntries(entries);
 }
 
 const HIDDEN_FIELDS = ["env", "headers", "oauth", "auth"] as const;

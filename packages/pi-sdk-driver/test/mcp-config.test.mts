@@ -8,6 +8,7 @@ import {
   listMcpServers,
   removeMcpServer,
   setMcpServerEnabled,
+  setMcpServerExposure,
 } from "../dist/mcp-config.js";
 
 function setup() {
@@ -161,6 +162,56 @@ await test("listing returns no secrets and marks project servers", () => {
   assert.deepEqual(readJson(join(cwd, ".pi", "mcp.json")), {
     mcpServers: { project: { command: "./run", enabled: false } },
   });
+});
+
+await test("exposure is listed and editable without losing hidden settings or field order", () => {
+  const { agentDir, cwd, globalPath } = setup();
+  writeFileSync(
+    globalPath,
+    JSON.stringify(
+      {
+        mcpServers: {
+          sprite: {
+            command: "node",
+            args: ["server.mjs"],
+            env: { SECRET: "s3cret" },
+            description: "Pixel art tools",
+            exposure: "codemode",
+            toolExposure: { preflight: "direct", look: "direct", ignored: "bogus" },
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  const first = listMcpServers({ agentDir, cwd });
+  assert.deepEqual(first.errors, []);
+  assert.equal(first.servers[0]?.exposure, "codemode");
+  assert.deepEqual(first.servers[0]?.toolExposure, { preflight: "direct", look: "direct" });
+  assert.doesNotMatch(JSON.stringify(first), /s3cret/);
+
+  setMcpServerExposure({ agentDir, cwd }, "global", "sprite", "deferred");
+  const saved = readJson(globalPath) as {
+    mcpServers: { sprite: Record<string, unknown> };
+  };
+  assert.equal(saved.mcpServers.sprite.exposure, "deferred");
+  assert.deepEqual(saved.mcpServers.sprite.env, { SECRET: "s3cret" });
+  assert.deepEqual(saved.mcpServers.sprite.toolExposure, {
+    preflight: "direct",
+    look: "direct",
+    ignored: "bogus",
+  });
+  assert.equal(listMcpServers({ agentDir, cwd }).servers[0]?.exposure, "deferred");
+
+  assert.throws(
+    () => setMcpServerExposure({ agentDir, cwd }, "global", "sprite", "bogus" as never),
+    /Invalid MCP exposure/,
+  );
+  assert.throws(
+    () => setMcpServerExposure({ agentDir, cwd }, "global", "missing", "direct"),
+    /does not define MCP server/,
+  );
 });
 
 await test("a file that does not parse is reported and never overwritten", () => {

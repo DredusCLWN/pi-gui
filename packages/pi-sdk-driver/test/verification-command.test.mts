@@ -21,3 +21,20 @@ await test("a leading cd or Set-Location does not invalidate a standalone check"
   assert.equal(runsVerificationCommand("cd D:\\Projects\\PIGUI; pnpm test"), true);
   assert.equal(isVerificationCommand("Get-ChildItem -Recurse"), false);
 });
+
+await test("Playwright through pnpm exec or npx is a standalone verification command", () => {
+  for (const command of [
+    "pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/a.spec.ts",
+    "pnpm --filter @pi-gui/desktop exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/a.spec.ts",
+    "npx playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/a.spec.ts",
+  ]) {
+    assert.equal(isVerificationCommand(command), true, command);
+    assert.equal(checkCommand(command), true, command);
+  }
+  assert.equal(
+    isVerificationCommand(
+      "pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/a.spec.ts && rm -rf out",
+    ),
+    false,
+  );
+});

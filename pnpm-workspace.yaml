@@ -18,6 +18,7 @@ onlyBuiltDependencies:
 # a newer release passes packaged-runtime-deps and the packaged Electron smoke.
 patchedDependencies:
   "@earendil-works/pi-coding-agent@1.4.0": patches/@earendil-works__pi-coding-agent@1.4.0.patch
+  "@earendil-works/pi-ai@1.4.0": patches/@earendil-works__pi-ai@1.4.0.patch
   app-builder-lib@26.8.1: patches/app-builder-lib@26.8.1.patch
 
 overrides:

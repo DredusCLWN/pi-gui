@@ -42,6 +42,7 @@ export function SettingsDiagnosticsSection() {
     <SettingsGroup
       title={t("settings.diagnostics.title")}
       description={t("settings.diagnostics.description")}
+      icon="pulse"
     >
       <SettingsRow
         title={t("settings.diagnostics.summary.title")}

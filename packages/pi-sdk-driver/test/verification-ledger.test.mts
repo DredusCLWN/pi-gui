@@ -18,6 +18,7 @@ async function setup(branch: unknown[] = []) {
     },
   } as unknown as Parameters<ExtensionFactory>[0]);
   const ctx = {
+    cwd: process.cwd(),
     model: { baseUrl: "http://127.0.0.1:47831/v1" },
     sessionManager: { getBranch: () => branch },
   };
@@ -180,4 +181,81 @@ await test("the ledger nudges at most twice per run and resets with the next run
   h.reset();
   h.result(failedPlaywright);
   assert.equal(h.settle()?.continue, true);
+});
+
+const pipedCheck = (exitCode: number, lastLines: number) => ({
+  toolName: "bash",
+  input: {
+    command:
+      "Set-Location D:\\Projects\\PIGUI; $env:PI_APP_TEST_DISPLAY='secondary'; " +
+      `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/a.spec.ts 2>&1 | Select-Object -Last ${lastLines}; Write-Output "PW_EXIT=$LASTEXITCODE"`,
+  },
+  isError: false,
+  content: [
+    {
+      type: "text",
+      text: `Running 1 test\n${exitCode === 0 ? "1 passed" : "1 failed"}\nPW_EXIT=${exitCode}`,
+    },
+  ],
+});
+
+await test("a pipelined verification keeps its real exit status and clears on a matching green run", async () => {
+  const h = await setup(assistantText("Готово."));
+  h.result(pipedCheck(1, 20));
+  assert.equal(
+    h.settle()?.continue,
+    true,
+    "PW_EXIT=1 is a failed verification even without isError",
+  );
+  h.result(pipedCheck(0, 12));
+  assert.equal(h.settle(), undefined, "the same runner/flags/targets with PW_EXIT=0 answers it");
+});
+
+await test("stale dynamic or deleted Playwright targets are cleared by a later green Playwright run", async () => {
+  const h = await setup(assistantText("Готово."));
+  h.result({
+    toolName: "bash",
+    input: {
+      command:
+        "Set-Location D:\\Projects\\PIGUI; $env:PI_APP_TEST_DISPLAY='secondary'; " +
+        "$files = (Get-ChildItem apps/desktop/tests/core -Filter 'settings-*.spec.ts').FullName; " +
+        "pnpm exec playwright test -c apps/desktop/playwright.config.ts $files",
+    },
+    isError: true,
+    content: [{ type: "text", text: "Error: No tests found." }],
+  });
+  h.result({
+    toolName: "bash",
+    input: {
+      command:
+        "Set-Location D:\\Projects\\PIGUI; $env:PI_APP_TEST_DISPLAY='secondary'; " +
+        "pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/a.spec.ts apps/desktop/tests/core/b.spec.ts",
+    },
+    isError: false,
+    content: [{ type: "text", text: "2 passed" }],
+  });
+  assert.equal(h.settle(), undefined, "dynamic $files failure is superseded by a green batch");
+
+  const d = await setup(assistantText("Готово."));
+  d.result({
+    toolName: "bash",
+    input: {
+      command:
+        "Set-Location D:\\Projects\\PIGUI; $env:PI_APP_TEST_DISPLAY='secondary'; " +
+        "pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/missing-temp-diag.spec.ts",
+    },
+    isError: true,
+    content: [{ type: "text", text: "1 failed" }],
+  });
+  d.result({
+    toolName: "bash",
+    input: {
+      command:
+        "Set-Location D:\\Projects\\PIGUI; $env:PI_APP_TEST_DISPLAY='secondary'; " +
+        "pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/a.spec.ts",
+    },
+    isError: false,
+    content: [{ type: "text", text: "1 passed" }],
+  });
+  assert.equal(d.settle(), undefined, "a deleted temporary spec cannot remain a stale check");
 });

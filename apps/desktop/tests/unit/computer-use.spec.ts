@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   ComputerUseController,
+  ComputerUsePausedError,
   type ComputerTarget,
 } from "../../electron/computer-use/computer-use-controller";
 import { limitComputerUseImages } from "../../electron/computer-use/computer-use-context";
@@ -226,6 +227,33 @@ test("pause excludes user waiting from the active budget and resume restores its
   await f.controller.act("one", { action: "key", key: "ArrowDown", frame: frame.id });
   expect(f.controller.owner).toBe("one");
   f.controller.stop("released");
+});
+test("a paused backend error keeps input ownership recoverable after observing again", async () => {
+  let hidden = false;
+  const controller = new ComputerUseController({
+    list: async () => [target],
+    inspect: async () => {
+      if (hidden) throw new ComputerUsePausedError("Originating chat is no longer visible.");
+      return {
+        target,
+        geometry: "100,100,800,600",
+        width: 800,
+        height: 600,
+        image: "png",
+        elements: [],
+      };
+    },
+    perform: async () => {},
+    show: async () => {},
+    hide: () => {},
+  });
+  await controller.start("one", target.id, async () => true);
+  hidden = true;
+  await expect(controller.observe("one")).rejects.toThrow(/Originating chat is no longer visible/);
+  expect(controller.owner).toBe("one");
+  hidden = false;
+  await expect(controller.observe("one")).resolves.toMatchObject({ width: 800 });
+  controller.stop("released");
 });
 test("settling samples wait for changed content before returning the final observation", async () => {
   let sample = 0;

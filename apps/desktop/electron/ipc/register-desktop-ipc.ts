@@ -61,6 +61,7 @@ import {
   expectCustomProviderProbeInput,
   expectForkThreadInput,
   expectHostUiResponse,
+  expectMcpServerExposure,
   expectMcpServerScope,
   expectModelSettingsScopeMode,
   expectAutoCompactThresholdPercent,
@@ -200,6 +201,7 @@ type SettingsOwner = Pick<
   | "addMcpServer"
   | "removeMcpServer"
   | "setMcpServerEnabled"
+  | "setMcpServerExposure"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
@@ -887,6 +889,18 @@ export function registerDesktopIpc({
           expectMcpServerScope(rawScope),
           expectNonEmptyString(rawName, "name"),
           expectBoolean(rawEnabled, "enabled"),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.setMcpServerExposure,
+    (event, rawWorkspaceId: unknown, rawScope: unknown, rawName: unknown, rawExposure: unknown) =>
+      run(event, () =>
+        owners.settings.setMcpServerExposure(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectMcpServerScope(rawScope),
+          expectNonEmptyString(rawName, "name"),
+          expectMcpServerExposure(rawExposure),
         ),
       ),
   );

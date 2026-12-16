@@ -67,18 +67,28 @@ export function filterModels(
 export function SettingsGroup({
   title,
   description,
+  icon,
   plain = false,
   children,
 }: {
   readonly title?: string;
   readonly description?: string;
+  /** Codicon class suffix (e.g. "globe") shown beside the section title. */
+  readonly icon?: string;
   /** Lay children out without the rounded card, for tiles and other custom content. */
   readonly plain?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <div className="settings-section">
-      {title ? <h3 className="settings-section__title">{title}</h3> : null}
+      {title ? (
+        <span className="settings-section__title-row">
+          {icon ? (
+            <span aria-hidden="true" className={`codicon settings-section__icon codicon-${icon}`} />
+          ) : null}
+          <h3 className="settings-section__title">{title}</h3>
+        </span>
+      ) : null}
       {description ? <p className="settings-section__description">{description}</p> : null}
       {plain ? children : <div className="settings-group">{children}</div>}
     </div>

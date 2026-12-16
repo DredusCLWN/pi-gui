@@ -11,13 +11,24 @@ const READINESS_ENTRY = "pi-gui.readiness.v1";
 const NO_PROGRESS_LIMIT = 3;
 /** Finished turns one goal may be continued on its own; /goal resume starts a fresh count. */
 const MAX_CONTINUATIONS = 10;
+type PauseKind = "user" | "interrupted" | "reopened";
 interface Goal {
   id: string;
   version: 1;
   objective: string;
   status: "active" | "paused" | "blocked" | "complete";
   reason?: string;
+  pauseKind?: PauseKind;
   waitingForAnswer?: boolean;
+}
+const PAUSE_KINDS = ["user", "interrupted", "reopened"] as const;
+const INTERRUPTED_PAUSE = /^Run (?:interrupted|stopped or failed)/i;
+function isInterruptedPause(goal: Goal): boolean {
+  return (
+    goal.status === "paused" &&
+    (goal.pauseKind === "interrupted" ||
+      (goal.pauseKind === undefined && INTERRUPTED_PAUSE.test(goal.reason ?? "")))
+  );
 }
 function currentGoal(ctx: ExtensionContext): Goal | undefined {
   for (const entry of [...ctx.sessionManager.getBranch()].reverse()) {
@@ -38,6 +49,10 @@ function currentGoal(ctx: ExtensionContext): Goal | undefined {
         objective: data.objective.slice(0, 8000),
         status: data.status,
         ...(typeof data.reason === "string" ? { reason: data.reason.slice(0, 600) } : {}),
+        ...(typeof data.pauseKind === "string" &&
+        (PAUSE_KINDS as readonly string[]).includes(data.pauseKind)
+          ? { pauseKind: data.pauseKind as PauseKind }
+          : {}),
         ...(data.waitingForAnswer === true ? { waitingForAnswer: true } : {}),
       };
   }
@@ -117,7 +132,8 @@ export const goalExtension: ExtensionFactory = (pi) => {
         return;
       }
       if (input === "pause" || input === "stop") {
-        if (prior) save({ ...prior, status: "paused", reason: "Paused by user" });
+        if (prior)
+          save({ ...prior, status: "paused", reason: "Paused by user", pauseKind: "user" });
         ctx.abort();
         return;
       }
@@ -254,6 +270,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
       save({
         ...goal,
         status: "paused",
+        pauseKind: "reopened",
         reason: `Session reopened; use /goal resume. ${goal.reason ?? ""}`.slice(0, 600),
       });
   });
@@ -263,6 +280,14 @@ export const goalExtension: ExtensionFactory = (pi) => {
       continuations = 0;
     }
     let goal = currentGoal(ctx);
+    // A new user turn is user authorization to continue an automatically interrupted run.
+    // An explicit /goal pause and a reopened session still require /goal resume.
+    if (event.messageType === "user" && goal && isInterruptedPause(goal)) {
+      goal = { ...goal, status: "active" };
+      delete goal.reason;
+      delete goal.pauseKind;
+      save(goal);
+    }
     if (event.messageType !== "custom" && goal?.status === "blocked" && goal.waitingForAnswer) {
       goal = { ...goal, status: "active", waitingForAnswer: false };
       delete goal.reason;
@@ -290,7 +315,12 @@ export const goalExtension: ExtensionFactory = (pi) => {
     const goal = currentGoal(ctx);
     if (goal?.status !== "active") return;
     if (event.outcome !== "completed") {
-      save({ ...goal, status: "paused", reason: "Run stopped or failed; use /goal resume" });
+      save({
+        ...goal,
+        status: "paused",
+        pauseKind: "interrupted",
+        reason: "Run stopped or failed; use /goal resume",
+      });
       return;
     }
     if (!ctx.model) return;
@@ -327,6 +357,11 @@ export const goalExtension: ExtensionFactory = (pi) => {
   pi.on("agent_settled", (event, ctx) => {
     const goal = currentGoal(ctx);
     if (event.aborted && goal?.status === "active")
-      save({ ...goal, status: "paused", reason: "Run interrupted; use /goal resume" });
+      save({
+        ...goal,
+        status: "paused",
+        pauseKind: "interrupted",
+        reason: "Run interrupted; use /goal resume",
+      });
   });
 };

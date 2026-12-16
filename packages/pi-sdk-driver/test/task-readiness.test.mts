@@ -1072,3 +1072,115 @@ await test("nested codemode verification is valid evidence and a read-only codem
     "Read-only nested code navigation must not invalidate evidence.",
   );
 });
+
+await test("persisted SDK codemode details keep verified readiness across zero-call and read-only scripts", () => {
+  const request = {
+    id: "persisted-request",
+    type: "message",
+    message: { role: "user", content: "Run the tests" },
+  };
+  const checkCall = {
+    id: "check-call",
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "check1", name: "bash", arguments: { command: "node --test" } },
+      ],
+    },
+  };
+  const checkResult = {
+    id: "check-result",
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "check1",
+      isError: false,
+      content: [{ type: "text", text: "ok" }],
+    },
+  };
+  const state = updateTaskReadiness([request, checkCall, checkResult], {
+    criteria: [{ id: "tests", check: "Tests pass", status: "verified", evidence: "check1" }],
+  });
+  const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: state };
+  const emptyScript = {
+    id: "empty-script",
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "codemode",
+      toolCallId: "code-empty",
+      isError: false,
+      content: [{ type: "text", text: "Script completed" }],
+      details: { calls: [] },
+    },
+  };
+  const afterEmpty = updateTaskReadiness([request, checkCall, checkResult, saved, emptyScript], {
+    resume: true,
+  });
+  assert.equal(
+    afterEmpty.criteria[0]?.status,
+    "verified",
+    "A persisted codemode result with no nested calls must not invalidate evidence.",
+  );
+  const readScript = {
+    id: "read-script",
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "codemode",
+      toolCallId: "code-read",
+      isError: false,
+      content: [{ type: "text", text: "Script completed" }],
+      details: {
+        calls: [
+          {
+            id: "code-read/1",
+            name: "read",
+            args: JSON.stringify({ path: "src/app.ts" }),
+            status: "ok",
+          },
+          {
+            id: "code-read/2",
+            name: "bash",
+            args: JSON.stringify({ command: "Get-ChildItem src" }),
+            status: "ok",
+          },
+        ],
+      },
+    },
+  };
+  const afterRead = updateTaskReadiness(
+    [request, checkCall, checkResult, saved, emptyScript, readScript],
+    { resume: true },
+  );
+  assert.equal(afterRead.criteria[0]?.status, "verified");
+  const editScript = {
+    id: "edit-script",
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "codemode",
+      toolCallId: "code-edit",
+      isError: false,
+      content: [{ type: "text", text: "Script completed" }],
+      details: {
+        calls: [
+          {
+            id: "code-edit/1",
+            name: "edit",
+            args: JSON.stringify({ path: "src/app.ts", edits: [] }),
+            status: "ok",
+          },
+        ],
+      },
+    },
+  };
+  const afterEdit = updateTaskReadiness(
+    [request, checkCall, checkResult, saved, emptyScript, readScript, editScript],
+    { resume: true },
+  );
+  assert.equal(afterEdit.criteria[0]?.status, "pending");
+  assert.match(afterEdit.criteria[0]?.reason ?? "", /Code changed/);
+});

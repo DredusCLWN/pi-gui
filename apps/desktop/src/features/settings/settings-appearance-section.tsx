@@ -54,7 +54,7 @@ export function SettingsAppearanceSection({
     : [...UI_SCALE_OPTIONS, uiScalePercent].sort((a, b) => a - b);
   return (
     <>
-      <SettingsGroup title={t("settings.appearance.groupTheme")}>
+      <SettingsGroup title={t("settings.appearance.groupTheme")} icon="color-mode">
         <SettingsRow
           title={t("settings.appearance.themeLabel")}
           description={t("settings.appearance.themeMode.description")}
@@ -143,7 +143,7 @@ export function SettingsAppearanceSection({
           </div>
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title={t("settings.appearance.groupInterface")}>
+      <SettingsGroup title={t("settings.appearance.groupInterface")} icon="zoom-in">
         <SettingsRow
           title={t("settings.appearance.scale.title")}
           description={t("settings.appearance.scale.description")}

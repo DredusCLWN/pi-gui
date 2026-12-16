@@ -1,12 +1,13 @@
 import { useTranslation, type Translate } from "../../i18n";
 import { useCallback, useEffect, useState } from "react";
 import type {
+  McpServerExposure,
   McpServerRecord,
   McpServerScope,
   McpServersSnapshot,
   NewMcpServerInput,
 } from "../../../contracts/ipc";
-import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
+import { SettingsSegmented, SettingsSelect, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
 /** Each returns the error to show, or undefined when the change was saved. */
@@ -17,6 +18,11 @@ export interface McpSettingsActions {
     scope: McpServerScope,
     name: string,
     enabled: boolean,
+  ) => Promise<string | undefined>;
+  readonly onSetServerExposure: (
+    scope: McpServerScope,
+    name: string,
+    exposure: McpServerExposure,
   ) => Promise<string | undefined>;
   readonly onSetCodemodeAlwaysOn: (alwaysOn: boolean) => Promise<string | undefined>;
 }
@@ -96,6 +102,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
         description={t("ui.sharedWithPiInTheTerminalValuePlusThisProjectSPi", {
           globalConfigPath: globalConfigPath,
         })}
+        icon="server"
       >
         {problems.map((problem) => (
           <div className="settings-row" key={problem}>
@@ -124,6 +131,9 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             onToggle={(enabled) =>
               run(() => actions.onSetServerEnabled(server.scope, server.name, enabled))
             }
+            onSetExposure={(exposure) =>
+              run(() => actions.onSetServerExposure(server.scope, server.name, exposure))
+            }
           />
         ))}
       </SettingsGroup>
@@ -134,7 +144,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
         onAdd={(server) => apply(() => actions.onAddServer(server))}
       />
 
-      <SettingsGroup title={t("ui.codeMode")}>
+      <SettingsGroup title={t("ui.codeMode")} icon="code">
         <SettingsRow
           title={t("ui.alwaysOn")}
           description={t("ui.letsTheModelRunScriptsThatCallToolsTurningItOnAlso")}
@@ -155,11 +165,13 @@ function McpServerRow({
   server,
   disabled,
   onToggle,
+  onSetExposure,
   onRemove,
 }: {
   readonly server: McpServerRecord;
   readonly disabled: boolean;
   readonly onToggle: (enabled: boolean) => void;
+  readonly onSetExposure: (exposure: McpServerExposure) => void;
   readonly onRemove: () => void;
 }) {
   const { t } = useTranslation();
@@ -168,6 +180,7 @@ function McpServerRow({
     server.transport === "http"
       ? (server.url ?? "")
       : [server.command ?? "", ...(server.args ?? []).map(quoteArgument)].join(" ");
+  const exposure = server.exposure ?? "codemode";
   return (
     <div className="settings-row" data-testid="mcp-server-row" data-server-name={server.name}>
       <div className="settings-row__label">
@@ -177,6 +190,21 @@ function McpServerRow({
         ) : null}
         <div className="settings-row__description">
           {server.scope === "project" ? t("ui.thisProjectValue", { target: target }) : target}
+        </div>
+        <div className="settings-row__description">
+          {t("mcp.exposure")}:{" "}
+          <SettingsSelect<McpServerExposure>
+            disabled={disabled}
+            label={t("mcp.exposureFor", { name: server.name })}
+            options={[
+              { value: "codemode", label: t("mcp.exposure.codemode") },
+              { value: "deferred", label: t("mcp.exposure.deferred") },
+              { value: "direct", label: t("mcp.exposure.direct") },
+              { value: "hidden", label: t("mcp.exposure.hidden") },
+            ]}
+            value={exposure}
+            onChange={onSetExposure}
+          />
         </div>
       </div>
       <div className="settings-row__actions">
@@ -250,6 +278,7 @@ function AddMcpServerForm({
     <SettingsGroup
       title={t("ui.addServer")}
       description={t("ui.savedToValue", { configPath: configPath })}
+      icon="plus"
     >
       <SettingsRow title={t("ui.name")}>
         <input

@@ -40,7 +40,7 @@ export function SettingsAdaptationSection({ workspaceId }: { readonly workspaceI
   };
 
   return (
-    <SettingsGroup>
+    <SettingsGroup title={t("settings.adaptation.groupTitle")} icon="book">
       <SettingsRow
         title={t("settings.adaptation.enabled.title")}
         description={t("settings.adaptation.enabled.description")}

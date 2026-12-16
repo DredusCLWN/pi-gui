@@ -127,6 +127,7 @@ import {
 } from "./app-store-utils";
 import type {
   CustomProviderConfig,
+  McpServerExposure,
   McpServerScope,
   McpServersSnapshot,
   NewMcpServerInput,
@@ -2211,6 +2212,17 @@ export class DesktopAppStore {
   ): Promise<DesktopAppState> {
     return this.withMcpConfigChange(workspaceId, scope, (ws) =>
       this.driver.runtimeSupervisor.setMcpServerEnabled(ws, scope, name, enabled),
+    );
+  }
+
+  async setMcpServerExposure(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    exposure: McpServerExposure,
+  ): Promise<DesktopAppState> {
+    return this.withMcpConfigChange(workspaceId, scope, (ws) =>
+      this.driver.runtimeSupervisor.setMcpServerExposure(ws, scope, name, exposure),
     );
   }
 

@@ -73,6 +73,7 @@ export function SettingsNotificationsSection({
       <SettingsGroup
         title={t("settings.notifications.sound.title")}
         description={t("settings.notifications.sound.description")}
+        icon="bell"
       >
         <SettingsRow
           title={t("settings.notifications.sound.file")}
@@ -148,6 +149,7 @@ export function SettingsNotificationsSection({
       <SettingsGroup
         title={t("settings.notifications.groupInApp")}
         description={t("settings.notifications.groupInApp.description")}
+        icon="info"
       >
         <SettingsRow
           title={t("settings.notifications.completion.title")}

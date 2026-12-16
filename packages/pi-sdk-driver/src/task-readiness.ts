@@ -221,9 +221,23 @@ const NESTED_SHELL_MUTATION =
 const NESTED_READ_ONLY_SHELL =
   /^(?:Get-Content|Get-ChildItem|Select-String|Select-Object|Where-Object|Test-Path|Resolve-Path|Get-Item|Get-Location|git\s+(?:status|diff|log|show)|node\s+--check|npx\s+prettier\s+--check|npx\s+eslint|pnpm\s+|npm\s+run\s+|npx\s+playwright\s+test)/i;
 
+function parsedNestedArgs(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  try {
+    return object(JSON.parse(value));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The SDK persists codemode nested args as a JSON string in details.calls[].args. */
+function nestedCallArguments(call: Record<string, unknown>): Record<string, unknown> {
+  return object(call.arguments) ?? parsedNestedArgs(call.args) ?? {};
+}
+
 function nestedCallCommand(call: Record<string, unknown>): string {
   const name = String(call.name ?? "");
-  const args = object(call.arguments) ?? {};
+  const args = nestedCallArguments(call);
   const command = args.command;
   if (["bash", "powershell"].includes(name) && typeof command === "string") return command;
   if (name === "project_verify") {
@@ -248,7 +262,7 @@ function nestedCallChangesSource(call: Record<string, unknown>): boolean {
   const name = String(call.name ?? "");
   if (["edit", "write", "apply_patch"].includes(name)) return true;
   if (["bash", "powershell"].includes(name)) {
-    const command = String(object(call.arguments)?.command ?? "").trim();
+    const command = String(nestedCallArguments(call).command ?? "").trim();
     if (!command) return true;
     if (isVerificationCommand(command) || runsTestCommand(command)) return false;
     if (NESTED_SHELL_MUTATION.test(command)) return true;
@@ -388,15 +402,18 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       }
     }
     if (message?.role !== "toolResult") return;
-    const nestedRecord = object(message.nestedCalls);
-    const nestedCalls = Array.isArray(nestedRecord?.calls) ? nestedRecord.calls : [];
+    const details = object(message.details);
+    const nestedRecord = object(message.nestedCalls) ?? object(details?.nestedCalls);
+    const legacyCalls = Array.isArray(nestedRecord?.calls) ? nestedRecord.calls : undefined;
+    const detailsCalls = Array.isArray(details?.calls) ? details.calls : undefined;
+    const nestedCalls = detailsCalls ?? legacyCalls ?? [];
     for (const [nestedOffset, value] of nestedCalls.entries()) {
       const call = object(value);
       if (!call || typeof call.id !== "string") continue;
       const name = String(call.name ?? "");
       const success = call.status === "ok";
       const command = nestedCallCommand(call);
-      const args = object(call.arguments) ?? {};
+      const args = nestedCallArguments(call);
       // Keep the order of calls inside one codemode script: an edit before a
       // check invalidates only the checks before it, not the later ones.
       const nestedIndex = index + (nestedOffset + 1) / (nestedCalls.length + 1);
@@ -428,7 +445,10 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
     if (message.toolName === "computer_use" && typeof guiCheck === "string")
       latestGuiChecks.set(guiCheck, index);
     const codemode = String(message.toolName) === "codemode";
-    const nestedKnown = codemode && nestedCalls.length > 0 && nestedRecord?.complete === true;
+    const nestedKnown =
+      codemode &&
+      (detailsCalls !== undefined ||
+        (legacyCalls !== undefined && nestedRecord?.complete === true));
     // The script only changes sources through its recorded nested calls. A
     // read-only codemode (test, read, task_checklist) must not invalidate
     // checks that it or an earlier turn just proved.

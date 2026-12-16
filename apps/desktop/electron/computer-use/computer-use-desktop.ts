@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   ComputerUseController,
+  ComputerUsePausedError,
   type ComputerAction,
   type ComputerFrame,
   type ComputerObservation,
@@ -150,7 +151,7 @@ export class ComputerUseDesktop {
     // Both native Paint and PiGUI leases belong to a visible, unchanged originating chat.
     const ownerWindow = this.options.windowForOwner(entry.owner);
     if (!ownerWindow || ownerWindow.isDestroyed())
-      throw new Error("Originating chat is no longer visible.");
+      throw new ComputerUsePausedError("Originating chat is no longer visible.");
     if (
       entry.window &&
       (entry.window !== ownerWindow ||

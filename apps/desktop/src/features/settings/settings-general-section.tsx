@@ -45,7 +45,7 @@ export function SettingsGeneralSection({
 
   return (
     <>
-      <SettingsGroup>
+      <SettingsGroup title={t("settings.general.groupLanguage")} icon="globe">
         <SettingsRow
           title={t("settings.appearance.language.title")}
           description={t("settings.appearance.language.description")}
@@ -61,7 +61,7 @@ export function SettingsGeneralSection({
           />
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title={t("settings.general.groupAgent")}>
+      <SettingsGroup title={t("settings.general.groupAgent")} icon="gear">
         <SettingsRow
           title={t("settings.general.modelScope.title")}
           description={t("settings.general.modelScope.description")}
@@ -120,7 +120,7 @@ export function SettingsGeneralSection({
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings.general.groupTerminal")}>
+      <SettingsGroup title={t("settings.general.groupTerminal")} icon="terminal">
         <SettingsRow
           title={t("settings.general.shell.title")}
           description={t("settings.general.shell.description")}

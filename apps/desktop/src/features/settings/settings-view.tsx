@@ -15,6 +15,7 @@ import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsAdaptationSection } from "./settings-adaptation-section";
 import { SettingsBehaviorSection } from "./settings-behavior-section";
+import { SettingsDiagnosticsSection } from "./settings-diagnostics-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
 import { SettingsModelsSection } from "./settings-models-section";
@@ -225,6 +226,8 @@ export function SettingsView({
           {section === "adaptation" && workspace ? (
             <SettingsAdaptationSection workspaceId={workspace.id} />
           ) : null}
+
+          {section === "diagnostics" ? <SettingsDiagnosticsSection /> : null}
 
           {section === "notifications" ? (
             <SettingsNotificationsSection

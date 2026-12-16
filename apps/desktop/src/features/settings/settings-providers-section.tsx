@@ -123,6 +123,7 @@ export function SettingsProvidersSection({
         <SettingsGroup
           title={t("ui.needsAttention")}
           description={t("ui.yourDefaultModelUsesThisProviderButItIsNotConnected")}
+          icon="alert"
         >
           {attentionProviders.map((provider) => (
             <ProviderRow
@@ -140,10 +141,13 @@ export function SettingsProvidersSection({
       ) : null}
 
       <section className="settings-section">
-        <h3 className="settings-section__title">
-          {t("ui.connected")}{" "}
-          <span className="resource-list__count">{connectedProviders.length}</span>
-        </h3>
+        <span className="settings-section__title-row">
+          <span aria-hidden="true" className="codicon settings-section__icon codicon-check" />
+          <h3 className="settings-section__title">
+            {t("ui.connected")}{" "}
+            <span className="resource-list__count">{connectedProviders.length}</span>
+          </h3>
+        </span>
         <p className="settings-section__description">
           {t("ui.piPicksModelsFromConnectedProvidersFirst")}
         </p>
@@ -179,10 +183,13 @@ export function SettingsProvidersSection({
 
       <section className="settings-section">
         <div className="settings-section__header">
-          <h3 className="settings-section__title">
-            {t("ui.available")}{" "}
-            <span className="resource-list__count">{availableProviders.length}</span>
-          </h3>
+          <span className="settings-section__title-row">
+            <span aria-hidden="true" className="codicon settings-section__icon codicon-add" />
+            <h3 className="settings-section__title">
+              {t("ui.available")}{" "}
+              <span className="resource-list__count">{availableProviders.length}</span>
+            </h3>
+          </span>
           <label className="resource-search">
             <SearchIcon />
             <input

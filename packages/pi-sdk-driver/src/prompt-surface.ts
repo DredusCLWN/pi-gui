@@ -14,6 +14,7 @@ import { projectDocsExtension } from "./project-docs.js";
 import { projectNotesExtension } from "./project-notes-extension.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { projectVerificationExtension } from "./project-verification.js";
+import { sessionHandoffExtension } from "./session-handoff.js";
 import { sessionSearchExtension } from "./session-search.js";
 import { taskReadinessExtension } from "./task-readiness.js";
 
@@ -98,6 +99,7 @@ export function collectPromptSurface(): PromptSurface {
     projectVerificationExtension(PROMPT_SURFACE_CWD),
     askUserExtension,
     taskReadinessExtension,
+    sessionHandoffExtension,
     sessionSearchExtension(PROMPT_SURFACE_CWD),
   ]) {
     captureTools(factory, pigui);

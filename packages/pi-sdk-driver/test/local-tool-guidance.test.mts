@@ -31,8 +31,48 @@ await test("guidance prefers parallel calls and time-boxed shell commands", () =
   assert.match(text, /parallel tool calls/i);
   assert.match(text, /Time-box shell commands/);
   assert.match(text, /tests at most 120s/);
+  assert.match(text, /disables the 90 s no-output idle guard/);
   assert.match(text, /reading files belongs to read/);
+  assert.match(text, /keep the model, active tool set and system prompt fixed/i);
   assert.doesNotMatch(text, /Do not call task_checklist or goal_status inside a codemode script/);
+});
+
+await test("guidance keeps reads and verification targeted", () => {
+  const text = buildLocalToolGuidance(["read", "write", "edit", "bash", "task_checklist"]);
+  assert.match(text, /read only the ranges/i);
+  assert.match(text, /after an edit re-read the exact affected range/i);
+  assert.match(text, /smaller unique fragment/i);
+  assert.match(text, /full test and lint suites after a group of edits/i);
+  const compact = buildLocalToolGuidance(["read", "write", "edit", "bash"], { compact: true });
+  assert.match(compact, /read only changed ranges/i);
+  assert.match(compact, /full test\/lint suites after a group of edits/i);
+});
+
+await test("MCP via codemode guidance explains CallToolResult shape and schema/ID discipline", () => {
+  const tools = ["read", "bash", "codemode", "mcp__sprite__preflight", "mcp__sprite__look"];
+  const normal = buildLocalToolGuidance(tools);
+  assert.match(normal, /content, structuredContent and isError/);
+  assert.match(normal, /Check isError after every call/);
+  assert.match(normal, /instead of assuming a structuredContent\.text field/);
+  assert.match(normal, /image\(result\.content\[0\]\)/);
+  assert.match(normal, /describeTool or describeNamespace/);
+  assert.match(normal, /track IDs returned by create operations/);
+  assert.match(normal, /blocked, empty or partial script result means the batch did not apply/);
+  assert.match(normal, /Never pass an argument whose description says it is ignored/);
+  assert.match(normal, /verify one result \(dimensions, alpha, palette\)/);
+  const compact = buildLocalToolGuidance(tools, { compact: true });
+  assert.match(compact, /content\/structuredContent\/isError/);
+  assert.match(compact, /never assume structuredContent\.text/);
+  assert.match(compact, /describeTool\/describeNamespace/);
+  assert.match(compact, /IDs returned by create calls/);
+  assert.match(compact, /blocked\/empty\/partial result means the batch did not apply/);
+  assert.match(compact, /Never pass an argument whose description says it is ignored/);
+  assert.match(compact, /verify one item of a large batch/);
+  assert.doesNotMatch(normal, /ask the user to add or enable the server/);
+  assert.match(
+    buildLocalToolGuidance(["bash"]),
+    /ask the user to add or enable the server in Settings -> MCP/,
+  );
 });
 
 await test("codemode guidance keeps acceptance tools at top level", () => {
@@ -48,6 +88,12 @@ await test("codemode guidance keeps acceptance tools at top level", () => {
   assert.match(text, /Do not call task_checklist or goal_status inside a codemode script/);
   assert.match(text, /3\+ dependent steps/);
   assert.match(text, /inspect what was already applied/);
+  assert.match(text, /injected bindings \(tools, store, load, ALL_TOOLS/);
+  assert.match(
+    text,
+    /describeNamespace, searchTools, describeTool and ALL_TOOLS are globals, not members of tools/,
+  );
+  assert.match(text, /never redeclare those names with const\/let\/var/);
 });
 
 await test("guidance cache switches profiles when the declared model window changes", async () => {
@@ -245,6 +291,62 @@ await test("recovery guidance bounds self-repair and defines the final grace mes
   const withoutChecklist = buildLocalToolGuidance(["read", "edit"]);
   assert.match(withoutChecklist, /the next message is final/);
   assert.doesNotMatch(withoutChecklist, /task_checklist criteria/);
+});
+
+await test("guidance enforces stop rules, real state checks, tool contracts and checkpoints", () => {
+  const full = buildLocalToolGuidance([
+    "read",
+    "edit",
+    "write",
+    "bash",
+    "powershell",
+    "codemode",
+    "task_checklist",
+    "goal_status",
+    "project_verify",
+  ]);
+  assert.match(full, /Repeated failures: after 2–3 identical tool or command errors/);
+  assert.match(full, /stop repeating; change strategy, check the contract\/environment/);
+  assert.match(full, /re-read actual goal\/readiness state after the last change/);
+  assert.match(full, /never claim verified from your own summary/);
+  assert.match(full, /mark criteria verified while full verification is red/);
+  assert.match(full, /never weaken criteria or mask flakes/);
+  assert.match(full, /codemode nested calls are details\.calls with JSON args/);
+  assert.match(full, /PowerShell 5\.1 lacks \.NET ArgumentList/);
+  assert.match(full, /nested pnpm under cross-env fails/);
+  assert.match(full, /rebuild before visual tests/);
+  assert.match(full, /commit each logical stage separately per repo rules/);
+  assert.match(full, /stage only that stage/);
+  assert.match(full, /loopback and non-loopback providers/);
+  assert.match(full, /include the agent's own tool\/time cost in optimization reports/);
+});
+
+await test("agent-logic guidance applies to loopback and non-loopback model endpoints", async () => {
+  const { localToolGuidanceExtension } = await import("../dist/local-tool-guidance.js");
+  const tools = ["read", "edit", "bash", "codemode", "task_checklist", "project_verify"];
+  for (const baseUrl of ["http://127.0.0.1:1234/v1", "https://api.example.com/v1"]) {
+    let before: ((event: unknown, ctx: unknown) => unknown) | undefined;
+    await localToolGuidanceExtension({
+      on(name: string, fn: unknown) {
+        if (name === "before_agent_start") before = fn as typeof before;
+      },
+      getAllTools: () => tools.map((name) => ({ name })),
+      registerFlag() {},
+      getFlag: () => undefined,
+    } as unknown as Parameters<ExtensionFactory>[0]);
+    assert.ok(before);
+    const event = { systemPromptOptions: { appendSystemPrompt: "" } };
+    before(event, { model: { baseUrl } });
+    const appended = event.systemPromptOptions.appendSystemPrompt;
+    assert.match(appended, /Repeated failures: after 2–3 identical tool or command errors/);
+    assert.match(appended, /State: re-read actual goal\/readiness state after the last change/);
+    assert.match(appended, /Tool contracts: check real argument\/result shape and OS limits first/);
+    assert.match(appended, /Checkpoints: commit each logical stage separately per repo rules/);
+    assert.match(
+      appended,
+      /Coverage: test new agent behavior on loopback and non-loopback providers/,
+    );
+  }
 });
 
 await test("path containment guidance appears only when edit or write is available", () => {

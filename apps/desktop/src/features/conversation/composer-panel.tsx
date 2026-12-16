@@ -44,6 +44,8 @@ import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { TaskDiagnostics } from "./task-diagnostics";
+import { GoalProgressBar } from "./goal-progress-bar";
+import type { GoalChangedFile, GoalProgress } from "./goal-progress";
 
 interface ComposerPanelProps {
   readonly permissionControl?: ReactNode;
@@ -117,6 +119,9 @@ interface ComposerPanelProps {
   readonly onDismissExtensionDock: () => void;
   readonly extensionNotices?: readonly SessionExtensionNoticeRecord[];
   readonly annotations: TranscriptAnnotations;
+  /** Goal progress for the current session, shown as chips above the composer. */
+  readonly goalProgress?: GoalProgress;
+  readonly onOpenGoalChangedFile?: (file: GoalChangedFile) => void;
 }
 
 export function ComposerPanel({
@@ -179,6 +184,8 @@ export function ComposerPanel({
   onDismissExtensionDock,
   extensionNotices,
   annotations,
+  goalProgress,
+  onOpenGoalChangedFile,
 }: ComposerPanelProps) {
   const { t } = useTranslation();
   const hasComposerInput =
@@ -198,6 +205,9 @@ export function ComposerPanel({
             title={selectedSession.title}
             usage={usage}
           />
+        ) : null}
+        {goalProgress ? (
+          <GoalProgressBar progress={goalProgress} onOpenChangedFile={onOpenGoalChangedFile} />
         ) : null}
         <ExtensionNotices notices={extensionNotices} />
         <ComposerSurface

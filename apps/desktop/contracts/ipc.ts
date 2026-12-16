@@ -91,6 +91,7 @@ export type CustomProviderProbeResult =
   | { readonly ok: false; readonly error: string };
 
 export type McpServerScope = "global" | "project";
+export type McpServerExposure = "codemode" | "deferred" | "direct" | "hidden";
 
 /** An `mcp.json` server as Settings shows it; `env`, `headers` and `oauth` never leave main. */
 export interface McpServerRecord {
@@ -102,6 +103,10 @@ export interface McpServerRecord {
   readonly url?: string;
   /** What the server offers, in a sentence; pi shows it to the model with the server. */
   readonly description?: string;
+  /** Explicit pi tool exposure; absent means pi's default (`codemode`). */
+  readonly exposure?: McpServerExposure;
+  /** Per-tool exposure overrides declared in the server entry. */
+  readonly toolExposure?: Readonly<Record<string, McpServerExposure>>;
   readonly enabled: boolean;
   /** Environment variables, headers or sign-in config are set; their values never leave main. */
   readonly hasHiddenSettings: boolean;
@@ -212,6 +217,7 @@ export const desktopIpc = {
   addMcpServer: "pi-gui:add-mcp-server",
   removeMcpServer: "pi-gui:remove-mcp-server",
   setMcpServerEnabled: "pi-gui:set-mcp-server-enabled",
+  setMcpServerExposure: "pi-gui:set-mcp-server-exposure",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
@@ -965,6 +971,12 @@ export interface PiDesktopApi {
     scope: McpServerScope,
     name: string,
     enabled: boolean,
+  ): Promise<DesktopAppState>;
+  setMcpServerExposure(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    exposure: McpServerExposure,
   ): Promise<DesktopAppState>;
   setCodemodeAlwaysOn(workspaceId: string, alwaysOn: boolean): Promise<DesktopAppState>;
   respondToHostUiRequest(

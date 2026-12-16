@@ -5,6 +5,7 @@ import {
   expectCustomProviderConfig,
   expectForkThreadInput,
   expectHostUiResponse,
+  expectMcpServerExposure,
   expectMcpServerScope,
   expectModelSettingsScopeMode,
   expectNewMcpServerInput,
@@ -285,4 +286,10 @@ test("IPC request validation accepts one MCP server shape and a known scope", ()
   );
   expect(expectMcpServerScope("project")).toBe("project");
   expect(() => expectMcpServerScope("extension")).toThrow("scope must be global or project");
+  for (const exposure of ["codemode", "deferred", "direct", "hidden"] as const) {
+    expect(expectMcpServerExposure(exposure)).toBe(exposure);
+  }
+  expect(() => expectMcpServerExposure("bogus")).toThrow(
+    "exposure must be codemode, deferred, direct or hidden",
+  );
 });

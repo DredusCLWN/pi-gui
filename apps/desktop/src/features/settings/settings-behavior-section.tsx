@@ -30,7 +30,7 @@ export function SettingsBehaviorSection({
   };
 
   return (
-    <SettingsGroup>
+    <SettingsGroup title={t("settings.behavior.groupInstructions")} icon="comment">
       <SettingsRow
         title={t("settings.behavior.instructions.title")}
         description={t("settings.behavior.instructions.description")}

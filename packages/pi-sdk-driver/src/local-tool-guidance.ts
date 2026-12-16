@@ -35,9 +35,35 @@ export function buildLocalToolGuidance(
     lines.push(
       "Independent tool calls: when calls do not depend on each other's results, emit them together in one assistant message (parallel tool calls) instead of separate turns.",
     );
+  if (tools.length > 0)
+    lines.push(
+      options.compact
+        ? "Session stability: keep model, tool set and system prompt fixed within a task; load needed deferred tools once up front."
+        : "Session stability: keep the model, active tool set and system prompt fixed during a task; load needed deferred tools once before substantive work instead of toggling tools mid-task so the prompt prefix stays cacheable.",
+    );
+  if (tools.length > 0) {
+    lines.push(
+      "Repeated failures: after 2–3 identical tool or command errors, stop repeating; change strategy, check the contract/environment, or report the concrete blocker.",
+    );
+    lines.push(
+      "State: re-read actual goal/readiness state after the last change; never claim verified from your own summary, never mark criteria verified while full verification is red, and never weaken criteria or mask flakes instead of fixing the cause.",
+    );
+  }
+  if (has("codemode") || has("bash") || has("powershell"))
+    lines.push(
+      "Tool contracts: check real argument/result shape and OS limits first; codemode nested calls are details.calls with JSON args; PowerShell 5.1 lacks .NET ArgumentList; if nested pnpm under cross-env fails, use the declared script or node CLI; rebuild before visual tests.",
+    );
+  if (has("edit") || has("write"))
+    lines.push(
+      "Checkpoints: commit each logical stage separately per repo rules; stage only that stage's files, never unrelated dirty work; keep global config/upstream patches minimal and documented.",
+    );
+  if (tools.length > 0)
+    lines.push(
+      "Coverage: test new agent behavior on loopback and non-loopback providers; include the agent's own tool/time cost in optimization reports.",
+    );
   if (has("codemode"))
     lines.push(
-      "Codemode: use it for 3+ dependent steps, loops or Promise.allSettled fan-out; for 1–2 independent calls prefer native parallel tool calls. Do not call task_checklist or goal_status inside a codemode script — call them as top-level tools so evidence and acceptance state are recorded directly. If a codemode script fails after changing files, inspect what was already applied instead of blindly rerunning it.",
+      "Codemode: use it for 3+ dependent steps, loops or Promise.allSettled fan-out; for 1–2 independent calls prefer native parallel tool calls. Do not call task_checklist or goal_status inside a codemode script — call them as top-level tools so evidence and acceptance state are recorded directly. Use the injected bindings (tools, store, load, ALL_TOOLS, searchTools, describeTool, describeNamespace, image) directly; describeNamespace, searchTools, describeTool and ALL_TOOLS are globals, not members of tools (tools holds the tool callables); never redeclare those names with const/let/var. If a codemode script fails after changing files, inspect what was already applied instead of blindly rerunning it.",
     );
   if (has("read")) {
     lines.push(
@@ -50,9 +76,16 @@ export function buildLocalToolGuidance(
         "Answer the requested questions only; omit unsupported extra defects. Negative claims about missing manifest keys require checking those exact keys. Do not infer compilation failure from a missing import or a snippet alone: transforms and runtime settings may supply it. Report build behavior as unknown until an actual check or a verified version-specific contract supports it.",
       );
   }
-  if (has("bash") && !tools.some((name) => name.startsWith("mcp__")))
+  const hasMcpTools = tools.some((name) => name.startsWith("mcp__"));
+  if (has("bash") && !hasMcpTools)
     lines.push(
       "External app integration: MCP tools appear as mcp__<server>__<tool>. When the task needs one and none is listed, ask the user to add or enable the server in Settings -> MCP; do not build an ad-hoc HTTP/JSON-RPC bridge or drive the app through undocumented endpoints.",
+    );
+  if (hasMcpTools && has("codemode"))
+    lines.push(
+      options.compact
+        ? "MCP via codemode: results carry content/structuredContent/isError. Check isError after each call; read text from content, never assume structuredContent.text. Inspect complex schemas once with describeTool/describeNamespace; track IDs returned by create calls, not display names. A blocked/empty/partial result means the batch did not apply — verify actual state/files before continuing. Never pass an argument whose description says it is ignored with another flag, and verify one item of a large batch (dimensions/alpha/palette) before drawing the rest."
+        : "MCP and codemode: MCP calls inside a codemode script return a CallToolResult with content, structuredContent and isError (images stay in content). Check isError after every call before continuing; read text from content blocks instead of assuming a structuredContent.text field, and forward an image explicitly with image(result.content[0]) when needed. Before a complex MCP tool call with nested or union arguments, inspect its schema once with describeTool or describeNamespace instead of guessing; track IDs returned by create operations rather than display names, and verify the effect after batch scripts. A blocked, empty or partial script result means the batch did not apply — inspect the actual sprite/file state before continuing instead of trusting only isError. Never pass an argument whose description says it is ignored with another flag, and after the first item of a large batch verify one result (dimensions, alpha, palette) before drawing all remaining items.",
     );
   if (has("bash") && (has("edit") || has("write")))
     lines.push(
@@ -69,6 +102,12 @@ export function buildLocalToolGuidance(
   if (has("read") && (has("edit") || has("write")))
     lines.push(
       "Before editing existing files, read current affected ranges; preserve existing user changes and unrelated code. Make the change with edit or write, not shell string replacement, heredocs or redirection; do not probe files with shell commands to re-derive text you already hold.",
+    );
+  if (has("read") && (has("edit") || has("write")))
+    lines.push(
+      options.compact
+        ? "Large files: read only changed ranges; after edit re-read exact range. If edit oldText misses, use a smaller unique fragment."
+        : "Large files and retries: read only the ranges you will change; after an edit re-read the exact affected range instead of the whole file. If edit oldText does not match, re-read and retry with a smaller unique fragment.",
     );
   if (has("edit") || has("write"))
     lines.push(
@@ -116,7 +155,13 @@ export function buildLocalToolGuidance(
     );
   if (has("bash") || has("powershell"))
     lines.push(
-      "Time-box shell commands: pass a timeout (tests at most 120s, other checks at most 300s) and diagnose a command that produces no output instead of rerunning it for many minutes; reading files belongs to read, writes to edit/write.",
+      "Time-box shell commands: pass a timeout (tests at most 120s, other checks at most 300s; an explicit timeout also disables the 90 s no-output idle guard) and diagnose a command that produces no output instead of rerunning it for many minutes; reading files belongs to read, writes to edit/write.",
+    );
+  if ((has("bash") || has("powershell")) && has("read") && (has("edit") || has("write")))
+    lines.push(
+      options.compact
+        ? "Checks: targeted check between edits; full test/lint suites after a group of edits."
+        : "Verification cost: run a quick targeted check between edits; run full test and lint suites after a group of edits, not after every change.",
     );
   if (has("read"))
     lines.push(
@@ -187,6 +232,12 @@ export const localToolGuidanceExtension: ExtensionFactory = (pi) => {
     type: "boolean",
     default: false,
     description: "Write the failing test first for behavior changes (local sessions)",
+  });
+  pi.registerFlag("adaptive-thinking", {
+    type: "boolean",
+    default: false,
+    description:
+      "Automatically lower routine thinking and escalate after failures (general; off by default)",
   });
   // Byte-stable prompt caching (future-ideas #3): the appended block depends only
   // on the active tool set, context-window profile and opt-in behavior flags, so rebuild it solely

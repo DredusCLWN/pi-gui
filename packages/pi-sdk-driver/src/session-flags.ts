@@ -32,13 +32,20 @@ export const localSessionFlags: readonly RuntimeExtensionFlag[] = [
     default: false,
     description: "Write the failing test first for behavior changes (local sessions)",
   },
+  {
+    name: "adaptive-thinking",
+    type: "boolean",
+    default: false,
+    description:
+      "Automatically lower routine thinking and escalate after failures (general; off by default)",
+  },
 ];
 
 export const localSessionFlagsRecord: RuntimeExtensionRecord = {
   path: "<inline:pi-gui-session-flags>",
   displayName: "Pi session flags",
   description:
-    "Opt-in behavior flags the local driver registers for new threads (clarify-first, research-delegate, tdd-first).",
+    "Opt-in behavior flags the local driver registers for new threads (clarify-first, research-delegate, tdd-first, adaptive-thinking).",
   enabled: true,
   sourceInfo: {
     path: "<inline:pi-gui-session-flags>",

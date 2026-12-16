@@ -69,6 +69,31 @@ test("adds, switches and removes an MCP server from Settings, editing mcp.json i
     await expect(row("project-docs").getByRole("button", { name: "Remove" })).toHaveCount(0);
     await expect(surface).not.toContainText("do-not-show-this");
 
+    const existingExposure = row("existing").getByRole("combobox", {
+      name: "Exposure for existing",
+    });
+    await expect(existingExposure).toHaveValue("direct");
+    await existingExposure.selectOption("codemode");
+    await expect
+      .poll(async () => {
+        const servers = (await readJson(mcpPath)).mcpServers as Record<
+          string,
+          Record<string, unknown>
+        >;
+        return servers.existing?.exposure;
+      })
+      .toBe("codemode");
+    await existingExposure.selectOption("direct");
+    await expect
+      .poll(async () => {
+        const servers = (await readJson(mcpPath)).mcpServers as Record<
+          string,
+          Record<string, unknown>
+        >;
+        return servers.existing?.exposure;
+      })
+      .toBe("direct");
+
     await surface.getByLabel("Server name").fill("fixture");
     await surface.getByLabel("Server description").fill("Writes marker files");
     await surface.getByLabel("Server command").fill(process.execPath);

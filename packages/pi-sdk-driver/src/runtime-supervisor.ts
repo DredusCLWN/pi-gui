@@ -57,7 +57,9 @@ import {
   listMcpServers,
   removeMcpServer,
   setMcpServerEnabled,
+  setMcpServerExposure,
   type McpConfigLocation,
+  type McpServerExposure,
   type McpServerListing,
   type McpServerScope,
   type NewMcpServer,
@@ -407,6 +409,15 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     enabled: boolean,
   ): void {
     setMcpServerEnabled(this.mcpConfigLocation(workspace), scope, name, enabled);
+  }
+
+  setMcpServerExposure(
+    workspace: WorkspaceRef,
+    scope: McpServerScope,
+    name: string,
+    exposure: McpServerExposure,
+  ): void {
+    setMcpServerExposure(this.mcpConfigLocation(workspace), scope, name, exposure);
   }
 
   private mcpConfigLocation(workspace: WorkspaceRef): McpConfigLocation {

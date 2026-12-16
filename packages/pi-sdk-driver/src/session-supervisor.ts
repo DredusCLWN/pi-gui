@@ -24,15 +24,19 @@ import { visionHelperExtension } from "./vision-helper.js";
 import { deleteSavedMessage } from "./message-deletion.js";
 import { defaultVisionAnalyzer } from "./vision-helper-backend.js";
 import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
+import { readResultMetadataExtension } from "./read-result-metadata.js";
 import { projectCodeExtension } from "./project-code.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { taskReadinessExtension } from "./task-readiness.js";
 import { askUserExtension } from "./ask-user.js";
 import { verificationLedgerExtension } from "./verification-ledger.js";
+import { verificationSummaryExtension } from "./verification-summary.js";
 import { taskRecoveryExtension } from "./task-recovery.js";
 import { executeAgentSelfCheck } from "./agent-self-check.js";
 import { projectVerificationExtension } from "./project-verification.js";
 import { localToolGuidanceExtension } from "./local-tool-guidance.js";
+import { adaptiveThinkingExtension } from "./adaptive-thinking.js";
+import { sessionHandoffExtension } from "./session-handoff.js";
 import { createLocalWorkflowCheckpointExtension } from "./local-workflow-checkpoint.js";
 import { RecoveryTracker } from "./recovery-state.js";
 import { createLocalOperationSafetyExtension } from "./local-operation-safety.js";
@@ -596,12 +600,19 @@ export class SessionSupervisor {
             factory: shellOutputCapExtension,
           },
           { name: "pi-gui-local-tool-guidance", hidden: true, factory: localToolGuidanceExtension },
+          { name: "pi-gui-adaptive-thinking", hidden: true, factory: adaptiveThinkingExtension },
+          { name: "pi-gui-session-handoff", hidden: true, factory: sessionHandoffExtension },
           {
             name: "pi-gui-local-workflow-checkpoint",
             hidden: true,
             factory: createLocalWorkflowCheckpointExtension(recovery),
           },
           { name: "pi-gui-edit-recovery-hint", hidden: true, factory: editRecoveryHintExtension },
+          {
+            name: "pi-gui-read-result-metadata",
+            hidden: true,
+            factory: readResultMetadataExtension,
+          },
           { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
           { name: "pi-gui-goal", hidden: true, factory: goalExtension },
           { name: "pi-gui-ask-user", hidden: true, factory: askUserExtension },
@@ -621,6 +632,11 @@ export class SessionSupervisor {
             name: "pi-gui-verification-ledger",
             hidden: true,
             factory: verificationLedgerExtension,
+          },
+          {
+            name: "pi-gui-verification-summary",
+            hidden: true,
+            factory: verificationSummaryExtension,
           },
           {
             name: "pi-gui-task-recovery",

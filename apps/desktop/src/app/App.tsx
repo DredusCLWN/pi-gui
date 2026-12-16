@@ -20,6 +20,7 @@ import { canTogglePrimarySidebar } from "./app-shell-utils";
 import { useDesktopCommands } from "./use-desktop-commands";
 import { useTimelineViewport } from "../features/conversation/hooks/use-timeline-viewport";
 import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
+import { useGoalComposerProps } from "../features/conversation/goal-progress";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel } from "../features/conversation/composer-panel";
@@ -100,7 +101,6 @@ import { useComposerDraftSync } from "../features/conversation/hooks/use-compose
 import { useSessionComposer } from "../features/conversation/hooks/use-session-composer";
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
-
 export default function App() {
   const desktop = useDesktopAppState();
   const workbenchWidth = useWorkbenchWidth();
@@ -129,7 +129,6 @@ export default function App() {
   const { t } = useTranslation();
   const [agentTestOpen, setAgentTestOpen] = useState(false);
   const permissionControl = useAgentPermissionControl(api, snapshot, setSnapshot);
-
   useEffect(() => {
     const piApi = window.piApp;
     if (!piApi) return;
@@ -292,6 +291,7 @@ export default function App() {
     running: selectedSessionRunning,
     workbench,
   });
+  const goalComposerProps = useGoalComposerProps(pins.timeline, turnChanges);
   const timelineRows = useMemo(
     () =>
       buildDisplayTimelineItems(pins.timeline, {
@@ -1307,6 +1307,7 @@ export default function App() {
                 onDismissExtensionDock={shownExtensionDock.dismiss}
                 extensionNotices={selectedExtensionUi?.notices}
                 annotations={transcriptAnnotations}
+                {...goalComposerProps}
               />
               {activeExtensionDialog ? (
                 <ExtensionDialog

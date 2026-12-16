@@ -157,6 +157,34 @@ await test("shell watchdog stops a silent command and applies the test timeout",
   assert.equal(seenTimeouts.at(-1), 120);
 });
 
+await test("an explicit shell timeout replaces the no-output watchdog", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-shell-explicit-timeout-"));
+  const seenTimeouts: Array<number | undefined> = [];
+  const policy = createAgentPermissionPolicy(root, {
+    getMode: () => "auto",
+    shellIdleTimeoutMs: 25,
+    sandboxExec: async (_command, _cwd, options) => {
+      seenTimeouts.push(options.timeout);
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve({ exitCode: 0 }), 60);
+        options.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        });
+      });
+    },
+  });
+  const result = await policy.execute(
+    'pi --print "long silent task"',
+    root,
+    { onData() {}, timeout: 1800 },
+    { hasUI: false } as never,
+    { exec: async () => ({ exitCode: 0 }) },
+  );
+  assert.equal(result.exitCode, 0);
+  assert.equal(seenTimeouts.at(-1), 1800);
+});
+
 await test("benchmark isolation has no host route: node tests run in-process in the sandbox", async () => {
   const prior = process.env.PI_GUI_BENCH_ISOLATED;
   process.env.PI_GUI_BENCH_ISOLATED = "1";

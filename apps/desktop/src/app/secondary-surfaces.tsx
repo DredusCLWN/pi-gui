@@ -263,6 +263,10 @@ export function SecondarySurfaces({
       updateSettingsWorkspace((workspaceId) =>
         api.setMcpServerEnabled(workspaceId, scope, name, enabled),
       ),
+    onSetServerExposure: (scope, name, exposure) =>
+      updateSettingsWorkspace((workspaceId) =>
+        api.setMcpServerExposure(workspaceId, scope, name, exposure),
+      ),
     onSetCodemodeAlwaysOn: (alwaysOn) =>
       updateSettingsWorkspace((workspaceId) => api.setCodemodeAlwaysOn(workspaceId, alwaysOn)),
   };

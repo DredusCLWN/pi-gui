@@ -21,6 +21,7 @@ import {
   type CustomProviderConfig,
   type CustomProviderProbeInput,
   type CustomProviderProbeResult,
+  type McpServerExposure,
   type McpServerScope,
   type McpServersSnapshot,
   type NewMcpServerInput,
@@ -546,6 +547,19 @@ contextBridge.exposeInMainWorld("piApp", {
       scope,
       name,
       enabled,
+    ) as Promise<DesktopAppState>,
+  setMcpServerExposure: (
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    exposure: McpServerExposure,
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.setMcpServerExposure,
+      workspaceId,
+      scope,
+      name,
+      exposure,
     ) as Promise<DesktopAppState>,
   setCodemodeAlwaysOn: (workspaceId: string, alwaysOn: boolean) =>
     ipcRenderer.invoke(

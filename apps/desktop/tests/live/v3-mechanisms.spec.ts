@@ -207,3 +207,75 @@ test("a genuinely missing replacement does not get the hint (S8)", async () => {
     await harness.close();
   }
 });
+
+test("read-only codemode preserves verified readiness on the real local model", async () => {
+  test.setTimeout(420_000);
+  const realAuth = getRealAuthConfig();
+  test.skip(!realAuth.enabled, realAuth.skipReason);
+
+  const { harness, window, workspacePath } = await launchV3();
+  try {
+    await mkdir(join(workspacePath, ".pi"), { recursive: true });
+    await writeFile(
+      join(workspacePath, ".pi", "tool-search.json"),
+      '{"preloadPercent":100}',
+      "utf8",
+    );
+    await labFile(workspacePath, "codemode-keep.txt", "KEEP-ME\n");
+    await createNamedThread(window, "Read-only codemode readiness");
+    await chooseAgentPermissionMode(window, "Full access");
+    await sendAndFinish(
+      window,
+      `Use project_verify (load it via tool_search if needed) with {"check":"files","files":[{"path":"${LAB_SUBDIR}/codemode-keep.txt","contains":"KEEP-ME"}]}. Then call task_checklist (load it via tool_search if needed) with resume:true and criteria [{"id":"keep","check":"${LAB_SUBDIR}/codemode-keep.txt exists with content KEEP-ME","status":"verified","evidence":"the tool call ID of that successful project_verify call"}]. Reply CHECKLIST_DONE when finished.`,
+    );
+    const readiness = window
+      .locator('[data-card-key^="readiness-"] .extension-card__subtitle')
+      .last();
+    await expect(readiness).toHaveText(/1\/1 verified/);
+
+    await sendAndFinish(
+      window,
+      `Use codemode (load it via tool_search if needed) to run a read-only script: return ALL_TOOLS.length; do not call any tools.* functions and do not change any files. Reply CODEMODE_READ_ONLY_DONE.`,
+    );
+    const transcript = await getSelectedTranscript(window);
+    const tools = toolItems(transcript);
+    expect(tools.some((item) => item.toolName === "codemode")).toBe(true);
+    await expect(readiness).toHaveText(/1\/1 verified/);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an interrupted goal resumes on the next user turn on the real local model", async () => {
+  test.setTimeout(180_000);
+  const realAuth = getRealAuthConfig();
+  test.skip(!realAuth.enabled, realAuth.skipReason);
+
+  const { harness, window } = await launchV3();
+  try {
+    await createNamedThread(window, "Interrupted goal resume");
+    await chooseAgentPermissionMode(window, "Full access");
+    const composer = window.getByTestId("composer");
+    const send = window.getByTestId("send");
+    const goal = window.locator('[data-card-key="pi-gui.goal"]');
+    await composer.fill(
+      "/goal Wait for my verification; do not change files and do not call goal_status.",
+    );
+    await composer.press("Enter");
+    await expect(send).toHaveAttribute("data-action", "stop", { timeout: 20_000 });
+    await send.click();
+    await expect(goal.locator(".extension-card__subtitle")).toHaveText("paused", {
+      timeout: 20_000,
+    });
+    await expect(send).toHaveAttribute("data-action", "send", { timeout: 20_000 });
+    await composer.fill(
+      "Continue the same goal. Reply CONTINUED only and do not call goal_status.",
+    );
+    await composer.press("Enter");
+    await expect(goal.locator(".extension-card__subtitle")).toHaveText("active", {
+      timeout: 20_000,
+    });
+  } finally {
+    await harness.close();
+  }
+});

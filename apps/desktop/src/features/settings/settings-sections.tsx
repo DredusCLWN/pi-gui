@@ -139,6 +139,15 @@ export const SETTINGS_SECTIONS = [
     descriptionKey: "settings.section.mcp.description",
     needsWorkspace: true,
   },
+  {
+    id: "diagnostics",
+    titleKey: "settings.nav.diagnostics",
+    groupKey: "settings.group.agent",
+    icon: <CheckIcon />,
+    keywords: ["diagnostics", "lifecycle", "logs", "audit", "health"],
+    descriptionKey: "settings.diagnostics.description",
+    needsWorkspace: false,
+  },
 ] as const satisfies readonly SettingsSectionDefinition[];
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];

@@ -106,7 +106,7 @@ export function SettingsModelsSection({
 
   return (
     <>
-      <SettingsGroup>
+      <SettingsGroup title={t("settings.models.groupDefaults")} icon="gear">
         <SettingsRow title={t("ui.refreshModelList")}>
           <button
             type="button"
@@ -158,15 +158,18 @@ export function SettingsModelsSection({
 
       <section className="settings-section">
         <div className="settings-section__header">
-          <h3 className="settings-section__title">
-            {t("ui.enabledModels")}{" "}
-            <span className="resource-list__count">
-              {t("models.enabledCount", {
-                enabled: enabledModels.length,
-                total: availableModels.length,
-              })}
-            </span>
-          </h3>
+          <span className="settings-section__title-row">
+            <span aria-hidden="true" className="codicon settings-section__icon codicon-check" />
+            <h3 className="settings-section__title">
+              {t("ui.enabledModels")}{" "}
+              <span className="resource-list__count">
+                {t("models.enabledCount", {
+                  enabled: enabledModels.length,
+                  total: availableModels.length,
+                })}
+              </span>
+            </h3>
+          </span>
           <label className="resource-search">
             <SearchIcon />
             <input
@@ -238,10 +241,13 @@ export function SettingsModelsSection({
       {unconnectedModels.length > 0 && (!searching || visibleUnconnected.length > 0) ? (
         <section className="settings-section">
           <div className="settings-section__header">
-            <h3 className="settings-section__title">
-              {t("ui.notConnected")}{" "}
-              <span className="resource-list__count">{visibleUnconnected.length}</span>
-            </h3>
+            <span className="settings-section__title-row">
+              <span aria-hidden="true" className="codicon settings-section__icon codicon-alert" />
+              <h3 className="settings-section__title">
+                {t("ui.notConnected")}{" "}
+                <span className="resource-list__count">{visibleUnconnected.length}</span>
+              </h3>
+            </span>
             <button className="button button--secondary" type="button" onClick={onOpenProviders}>
               {t("ui.connectAProvider")}
             </button>

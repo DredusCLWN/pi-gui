@@ -75,6 +75,7 @@
 
 .usage-stats__card {
   --delay: 0ms;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -149,6 +150,28 @@
 
 .usage-stats__card-hint {
   font-size: 11px;
+  color: var(--muted, #8a8a92);
+}
+
+.usage-stats__card-icon {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--accent, #3d7dff);
+  opacity: 0.85;
+}
+
+.usage-stats__section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-stats__section-icon {
+  font-size: 15px;
+  line-height: 1;
   color: var(--muted, #8a8a92);
 }
 
@@ -407,6 +430,32 @@
 }
 
 .usage-stats__popover-line {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted, #9a9aa2);
+}
+
+/* Radix Tooltip content (stat cards + heatmap cells) mirrors the popover look. */
+.usage-stats__radix-tooltip {
+  z-index: 60;
+  max-width: 260px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--usage-line);
+  background: color-mix(in srgb, var(--surface-strong, #16161a) 92%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 32px -8px rgba(0, 0, 0, 0.65);
+  animation: usage-popover-in 140ms ease both;
+}
+
+.usage-stats__radix-tooltip-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-strong, #fff);
+}
+
+.usage-stats__radix-tooltip-line {
   margin: 0;
   font-size: 11px;
   color: var(--muted, #9a9aa2);

@@ -464,3 +464,49 @@ await test("goal completes when criteria were recorded after the goal despite a 
   assert.notEqual(result.isError, true);
   assert.equal(h.state()?.status, "complete");
 });
+
+await test("an interrupted goal resumes on the next user turn while an explicit pause stays paused", async () => {
+  const h = await setup();
+  await h.commands.get("goal")!.handler("Fix it", h.ctx);
+  await h.hooks.get("agent_settled")!({ aborted: true }, h.ctx);
+  assert.equal(h.state()?.status, "paused");
+  assert.match(h.state()?.reason ?? "", /Run interrupted/);
+  const continued = {
+    messageType: "user",
+    prompt: "continue the same goal",
+    systemPromptOptions: { appendSystemPrompt: "" },
+  };
+  await h.hooks.get("before_agent_start")!(continued, h.ctx);
+  assert.equal(h.state()?.status, "active");
+  assert.equal(h.state()?.reason, undefined);
+  assert.match(continued.systemPromptOptions.appendSystemPrompt, /Active user goal: Fix it/);
+
+  await h.commands.get("goal")!.handler("pause", h.ctx);
+  assert.equal(h.state()?.status, "paused");
+  assert.match(h.state()?.reason ?? "", /Paused by user/);
+  const explicit = {
+    messageType: "user",
+    prompt: "continue",
+    systemPromptOptions: { appendSystemPrompt: "" },
+  };
+  await h.hooks.get("before_agent_start")!(explicit, h.ctx);
+  assert.equal(h.state()?.status, "paused", "explicit /goal pause requires /goal resume");
+  assert.doesNotMatch(explicit.systemPromptOptions.appendSystemPrompt, /Active user goal/);
+
+  // A reopened active goal still requires an explicit /goal resume.
+  const reopened = await setup([
+    {
+      type: "custom",
+      customType: "pi-gui.goal.v1",
+      data: { version: 1, id: "saved-goal", objective: "Fix it", status: "active" },
+    },
+  ]);
+  await reopened.hooks.get("session_start")!({}, reopened.ctx);
+  const afterReopen = {
+    messageType: "user",
+    prompt: "continue",
+    systemPromptOptions: { appendSystemPrompt: "" },
+  };
+  await reopened.hooks.get("before_agent_start")!(afterReopen, reopened.ctx);
+  assert.equal(reopened.state()?.status, "paused");
+});
