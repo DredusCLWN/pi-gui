@@ -287,3 +287,107 @@ await test("operation duration is persisted without changing text or structured 
   assert.ok(result.details.piGuiOperation.durationMs >= 0);
   assert.equal("content" in result, false);
 });
+
+await test("parallel batches share one workspace snapshot and finish without a second edit scan", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-batch-snapshot-"));
+  await mkdir(join(root, "src"));
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "full" });
+  const hooks = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();
+  await createLocalOperationSafetyExtension(
+    policy,
+    new Set(),
+  )({
+    on(name: string, handler: unknown) {
+      hooks.set(name, handler as never);
+    },
+  } as never);
+  const ctx = {
+    cwd: root,
+    model: { baseUrl: "https://api.openai.com/v1" },
+    hasUI: false,
+    ui: { confirm: async () => false },
+  };
+  const shared = policy.captureBatchBeforeWorkspace(root);
+  assert.equal(policy.captureBatchBeforeWorkspace(root), shared);
+  await shared;
+  policy.resetBatchBeforeWorkspace();
+  assert.notEqual(policy.captureBatchBeforeWorkspace(root), shared);
+  policy.clearWorkspaceSnapshots();
+
+  const calls = [0, 1, 2, 3].map((index) => ({
+    toolName: "edit",
+    toolCallId: `parallel-edit-${index}`,
+    input: { path: `src/file-${index}.ts`, edits: [] },
+  }));
+  for (const call of calls) assert.equal(await hooks.get("tool_call")!(call, ctx), undefined);
+  const results = (await Promise.all(
+    calls.map((call) => hooks.get("tool_result")!({ ...call, isError: false, details: {} }, ctx)),
+  )) as Array<{ details: { piGuiWorkspace?: Record<string, unknown> } }>;
+  for (const result of results) {
+    assert.deepEqual(result.details.piGuiWorkspace, { changed: true, changeState: "changed" });
+    assert.equal("fingerprint" in result.details.piGuiWorkspace!, false);
+  }
+});
+
+await test("cached verification results keep the workspace unchanged without a second scan", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-cache-hit-"));
+  const hooks = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();
+  await createLocalOperationSafetyExtension(
+    createAgentPermissionPolicy(root, { getMode: () => "full" }),
+    new Set(),
+  )({
+    on(name: string, handler: unknown) {
+      hooks.set(name, handler as never);
+    },
+  } as never);
+  const ctx = {
+    cwd: root,
+    model: { baseUrl: "https://api.openai.com/v1" },
+    hasUI: false,
+    ui: { confirm: async () => false },
+  };
+  await hooks.get("tool_call")!(
+    { toolName: "bash", toolCallId: "cached-check", input: { command: "node --test" } },
+    ctx,
+  );
+  const result = (await hooks.get("tool_result")!(
+    {
+      toolName: "bash",
+      toolCallId: "cached-check",
+      isError: false,
+      details: { piGuiVerificationCache: { hit: true } },
+    },
+    ctx,
+  )) as { details: { piGuiWorkspace?: Record<string, unknown> } };
+  assert.equal(result.details.piGuiWorkspace?.changed, false);
+  assert.equal(result.details.piGuiWorkspace?.changeState, "unchanged");
+});
+
+await test("nested codemode calls cannot record checklist or goal evidence", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-nested-guidance-"));
+  const hooks = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();
+  await localOperationSafetyExtension({
+    on(name: string, handler: unknown) {
+      hooks.set(name, handler as never);
+    },
+  } as never);
+  const ctx = {
+    cwd: root,
+    model: { baseUrl: "https://api.openai.com/v1" },
+    hasUI: false,
+    ui: { confirm: async () => false },
+  };
+  for (const toolName of ["task_checklist", "goal_status"]) {
+    const blocked = (await hooks.get("tool_call")!(
+      {
+        toolName,
+        toolCallId: `nested-${toolName}`,
+        parentToolCallId: "codemode-1",
+        input: {},
+      },
+      ctx,
+    )) as { block?: boolean; reason?: string };
+    assert.equal(blocked.block, true);
+    assert.match(blocked.reason ?? "", /top-level tool/);
+  }
+});

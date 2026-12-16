@@ -101,6 +101,16 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
   // refused without another dialog.
   const declinedActions = new Set<string>();
   let guiMutationDenied = false;
+  let batchBeforeWorkspace: { root: string; promise: Promise<string | undefined> } | undefined;
+  const callBeforeWorkspace = new Map<string, string | undefined>();
+  const callAfterWorkspace = new Map<string, string | undefined>();
+  const trimWorkspaceCalls = (map: Map<string, string | undefined>) => {
+    while (map.size > 64) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  };
   const shellIdleTimeoutMs = options.shellIdleTimeoutMs ?? DEFAULT_SHELL_IDLE_TIMEOUT_MS;
   const defaultShellTimeoutSeconds =
     options.shellDefaultTimeoutSeconds ?? DEFAULT_SHELL_TIMEOUT_SECONDS;
@@ -166,6 +176,44 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
     /** Ends the persistent sandbox shell; the next sandboxed command starts a new one. */
     dispose() {
       sandboxHost?.dispose();
+    },
+    /** Share one pre-batch snapshot across the sequentially prepared hooks of a parallel batch. */
+    captureBatchBeforeWorkspace(root: string): Promise<string | undefined> {
+      if (!batchBeforeWorkspace || batchBeforeWorkspace.root !== root) {
+        batchBeforeWorkspace = { root, promise: workspaceSourceFingerprint(root) };
+      }
+      return batchBeforeWorkspace.promise;
+    },
+    resetBatchBeforeWorkspace(): void {
+      batchBeforeWorkspace = undefined;
+    },
+    rememberToolBeforeWorkspace(toolCallId: string, fingerprint: string | undefined): void {
+      callBeforeWorkspace.set(toolCallId, fingerprint);
+      trimWorkspaceCalls(callBeforeWorkspace);
+    },
+    hasToolBeforeWorkspace(toolCallId: string): boolean {
+      return callBeforeWorkspace.has(toolCallId);
+    },
+    takeToolBeforeWorkspace(toolCallId: string): string | undefined {
+      const fingerprint = callBeforeWorkspace.get(toolCallId);
+      callBeforeWorkspace.delete(toolCallId);
+      return fingerprint;
+    },
+    async workspaceAfterFingerprint(toolCallId: string, root: string): Promise<string | undefined> {
+      if (callAfterWorkspace.has(toolCallId)) return callAfterWorkspace.get(toolCallId);
+      const fingerprint = await workspaceSourceFingerprint(root);
+      callAfterWorkspace.set(toolCallId, fingerprint);
+      trimWorkspaceCalls(callAfterWorkspace);
+      return fingerprint;
+    },
+    clearToolWorkspace(toolCallId: string): void {
+      callBeforeWorkspace.delete(toolCallId);
+      callAfterWorkspace.delete(toolCallId);
+    },
+    clearWorkspaceSnapshots(): void {
+      batchBeforeWorkspace = undefined;
+      callBeforeWorkspace.clear();
+      callAfterWorkspace.clear();
     },
     get mode() {
       return mode;
@@ -414,6 +462,7 @@ export function installPermissionShellTools(
   pi.on("before_agent_start", (event) => {
     if (event.messageType === "custom") return;
     verificationCache.clear();
+    policy.clearWorkspaceSnapshots();
   });
   pi.on("user_bash", (_event, ctx) => ({
     operations: {
@@ -458,7 +507,9 @@ export function installPermissionShellTools(
         const baseCwdForKey = effectiveShellCwd(params.command, policy.root);
         const cacheKey = verificationCacheKey(params.command, baseCwdForKey);
         if (cacheKey) {
-          const fingerprint = await workspaceSourceFingerprint(policy.root);
+          const fingerprint = policy.hasToolBeforeWorkspace(id)
+            ? policy.takeToolBeforeWorkspace(id)
+            : await workspaceSourceFingerprint(policy.root);
           const cached = fingerprint ? verificationCache.get(cacheKey, fingerprint) : undefined;
           if (cached && fingerprint) {
             const cwd = effectiveShellCwd(params.command, policy.root);
@@ -528,7 +579,7 @@ export function installPermissionShellTools(
         if (cacheKey) {
           const success = exitCode === 0 && (result as { isError?: boolean }).isError !== true;
           if (success) {
-            const fingerprint = await workspaceSourceFingerprint(policy.root);
+            const fingerprint = await policy.workspaceAfterFingerprint(id, policy.root);
             const output = result.content
               .filter((part) => part.type === "text")
               .map((part) => (part as { text?: unknown }).text)

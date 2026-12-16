@@ -6,6 +6,8 @@ export interface CachedVerificationCheck {
   readonly literalOutputLength: number;
   readonly cachedAt: string;
   readonly exitCode: number;
+  /** Optional digest of the original output when the cache stores a bounded excerpt. */
+  readonly digest?: string;
 }
 
 const MAX_ENTRIES = 16;

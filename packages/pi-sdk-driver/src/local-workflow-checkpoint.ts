@@ -7,6 +7,33 @@ import { successfulSourceCalls } from "./transcript-assets.js";
 import { RecoveryTracker } from "./recovery-state.js";
 import { runsVerificationCommand } from "./verification-command.js";
 
+/** Safe single-file PowerShell reads/searches route to active tracked tools on every provider. */
+function readLikeShellRedirect(command: string, active: readonly string[]): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  if (active.includes("read")) {
+    const match =
+      /^\s*Get-Content\s+(?:(?:-LiteralPath|-Path)\s+)?(?:"([^"`$]+)"|'([^']+)'|([^\s'";$`|&()]+))(?:\s*\|\s*Select-Object\s+(?:-First|-Head)\s+(\d{1,4}))?\s*$/i.exec(
+        command,
+      );
+    const path = match?.[1] ?? match?.[2] ?? match?.[3];
+    const limit = match?.[4] ? Number(match[4]) : undefined;
+    if (path && !/[?*\[\]]/.test(path) && !path.startsWith("-")) {
+      return `Use the active read tool with path ${JSON.stringify(path)}${limit ? ` and limit ${limit}` : ""}. It preserves UTF-8, range controls and Pi's read-file tracking. Shell pipelines and actual processing remain available. If shell-specific semantics are required, retry the same explicit command once.`;
+    }
+  }
+  if (!active.includes("grep")) return undefined;
+  const search =
+    /^\s*Select-String\s+-Path\s+(?:"([^"`$]+)"|'([^']+)'|([^\s'";$`|&()]+))\s+(?:-Pattern\s+)?(?:"([^"]+)"|'([^']+)'|([^\s'";$`|&()]+))\s*$/i.exec(
+      command,
+    );
+  const searchPath = search?.[1] ?? search?.[2] ?? search?.[3];
+  const pattern = search?.[4] ?? search?.[5] ?? search?.[6];
+  if (searchPath && pattern && !/[?*\[\]]/.test(searchPath) && !searchPath.startsWith("-")) {
+    return `Use the active grep tool with path ${JSON.stringify(searchPath)} and pattern ${JSON.stringify(pattern)}. It is bounded and tracked; shell pipelines remain available. If shell-specific semantics are required, retry the same explicit command once.`;
+  }
+  return undefined;
+}
+
 const EXPLORATION = new Set([
   "read",
   "grep",
@@ -112,6 +139,7 @@ export function createLocalWorkflowCheckpointExtension(
     // Calls blocked here never executed, so their results are not exploration.
     const suppressed = new Set<string>();
     const redirectedReads = new Set<string>();
+    const cloudRedirectedReads = new Set<string>();
     const redirect = (command: string, reason: string, toolCallId: string) => {
       const key = command.trim();
       if (redirectedReads.has(key)) return;
@@ -139,6 +167,7 @@ export function createLocalWorkflowCheckpointExtension(
       lastAction = "";
       deadEnds.reset();
       redirectedReads.clear();
+      cloudRedirectedReads.clear();
       suppressed.clear();
     });
     // Long silent runs (session 01a25608: 37 minutes without a user-visible update) get a
@@ -158,7 +187,19 @@ export function createLocalWorkflowCheckpointExtension(
       });
     });
     pi.on("tool_call", (event, ctx) => {
-      if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+      if (!ctx.model || !isLoopbackModel(ctx.model)) {
+        if (!ctx.model || !["bash", "powershell"].includes(event.toolName)) return;
+        const cloudCommand = (event.input as { command?: unknown } | undefined)?.command;
+        if (typeof cloudCommand !== "string") return;
+        const reason = readLikeShellRedirect(cloudCommand, pi.getActiveTools());
+        if (!reason) return;
+        const key = cloudCommand.trim();
+        if (cloudRedirectedReads.has(key)) return;
+        cloudRedirectedReads.add(key);
+        if (cloudRedirectedReads.size > 64)
+          cloudRedirectedReads.delete(cloudRedirectedReads.values().next().value!);
+        return { block: true, reason };
+      }
       toolCalls += 1;
       const runCommand = (event.input as { command?: unknown } | undefined)?.command;
       lastAction =
@@ -311,39 +352,10 @@ export function createLocalWorkflowCheckpointExtension(
           "Copying compiled DLLs into Assets/Plugins changes the runtime and does not resolve a package conflict. Ask the user about the render pipeline and package version, then install the matching package.",
           event.toolCallId,
         );
-      if (process.platform !== "win32") return;
-      // Redirect a single literal file read, including the common `| Select-Object -First N`
-      // page, to the tracked read tool. Other pipelines and processing keep shell semantics.
-      if (active.includes("read")) {
-        const match =
-          /^\s*Get-Content\s+(?:(?:-LiteralPath|-Path)\s+)?(?:"([^"`$]+)"|'([^']+)'|([^\s'";$`|&()]+))(?:\s*\|\s*Select-Object\s+(?:-First|-Head)\s+(\d{1,4}))?\s*$/i.exec(
-            command,
-          );
-        const path = match?.[1] ?? match?.[2] ?? match?.[3];
-        const limit = match?.[4] ? Number(match[4]) : undefined;
-        if (path && !/[?*\[\]]/.test(path) && !path.startsWith("-")) {
-          return redirect(
-            command,
-            `Use the active read tool with path ${JSON.stringify(path)}${limit ? ` and limit ${limit}` : ""}. It preserves UTF-8, range controls and Pi's read-file tracking. Shell pipelines and actual processing remain available. If shell-specific semantics are required, retry the same explicit command once.`,
-            event.toolCallId,
-          );
-        }
-      }
-      if (!active.includes("grep")) return;
-      // Single-file Select-String is a grep; keep pipelines and variables in the shell.
-      const search =
-        /^\s*Select-String\s+-Path\s+(?:"([^"`$]+)"|'([^']+)'|([^\s'";$`|&()]+))\s+(?:-Pattern\s+)?(?:"([^"]+)"|'([^']+)'|([^\s'";$`|&()]+))\s*$/i.exec(
-          command,
-        );
-      const searchPath = search?.[1] ?? search?.[2] ?? search?.[3];
-      const pattern = search?.[4] ?? search?.[5] ?? search?.[6];
-      if (searchPath && pattern && !/[?*\[\]]/.test(searchPath) && !searchPath.startsWith("-")) {
-        return redirect(
-          command,
-          `Use the active grep tool with path ${JSON.stringify(searchPath)} and pattern ${JSON.stringify(pattern)}. It is bounded and tracked; shell pipelines remain available. If shell-specific semantics are required, retry the same explicit command once.`,
-          event.toolCallId,
-        );
-      }
+      // Redirect single literal reads/searches to active tracked tools on every provider;
+      // other pipelines and processing keep shell semantics.
+      const readReason = readLikeShellRedirect(command, active);
+      if (readReason) return redirect(command, readReason, event.toolCallId);
     });
     pi.on("tool_result", (event, ctx) => {
       if (!ctx.model || !isLoopbackModel(ctx.model)) return;

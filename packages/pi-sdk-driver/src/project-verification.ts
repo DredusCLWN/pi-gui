@@ -5,6 +5,12 @@ import { repairJsonStringFields } from "./argument-repair.js";
 import { approveLocalCommand } from "./local-operation-safety.js";
 import type { AgentPermissionPolicy } from "./agent-permissions.js";
 import {
+  cachedVerificationMessage,
+  truncateCachedOutput,
+  VerificationCheckCache,
+} from "./verification-check-cache.js";
+import { workspaceSourceFingerprint } from "./workspace-source-fingerprint.js";
+import {
   createBashTool,
   createPowerShellTool,
   createLocalPowerShellOperations,
@@ -120,6 +126,13 @@ export function projectVerificationExtension(
   extraRoots?: () => Promise<readonly string[]>,
 ): ExtensionFactory {
   return (pi) => {
+    const verificationCache = new VerificationCheckCache();
+    if (typeof pi.on === "function") {
+      pi.on("before_agent_start", (event) => {
+        if (event.messageType === "custom") return;
+        verificationCache.clear();
+      });
+    }
     pi.registerTool({
       name: "project_verify",
       label: "Project verification",
@@ -187,6 +200,42 @@ export function projectVerificationExtension(
         if (!Number.isInteger(timeout) || timeout < 1 || timeout > 1800)
           throw new Error("timeout must be an integer from 1 to 1800 seconds.");
         const command = await planProjectCheck(root, params.check);
+        signal?.throwIfAborted();
+        const cacheKey = `project_verify\0${root}\0${params.check}\0${command}`;
+        let fingerprintBefore: string | undefined;
+        if (policy?.hasToolBeforeWorkspace(id)) {
+          fingerprintBefore = policy.takeToolBeforeWorkspace(id);
+        } else {
+          fingerprintBefore = await workspaceSourceFingerprint(root);
+        }
+        if (fingerprintBefore) {
+          const cached = verificationCache.get(cacheKey, fingerprintBefore);
+          if (cached) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `Passed ${command}\nCheck ID: ${id}\n${cachedVerificationMessage(cached, command)}`,
+                },
+              ],
+              structuredContent: { exit_code: cached.exitCode },
+              details: {
+                piGuiVerificationCache: {
+                  hit: true,
+                  fingerprint: fingerprintBefore,
+                  cachedAt: cached.cachedAt,
+                },
+                verification: {
+                  success: true,
+                  check: params.check,
+                  command,
+                  digest: cached.digest ?? verificationDigest(cached.output),
+                  exitCode: cached.exitCode,
+                },
+              },
+            };
+          }
+        }
         if (!policy) await approveLocalCommand(ctx, command, signal);
         signal?.throwIfAborted();
         const host =
@@ -211,6 +260,24 @@ export function projectVerificationExtension(
           .join("\n");
         const exitCode = (result.structuredContent as { exit_code?: unknown } | undefined)
           ?.exit_code;
+        if (exitCode === 0 && result.isError !== true) {
+          const fingerprintAfter = policy
+            ? await policy.workspaceAfterFingerprint(id, root)
+            : await workspaceSourceFingerprint(root);
+          if (fingerprintAfter && fingerprintBefore === fingerprintAfter) {
+            const truncated = truncateCachedOutput(output);
+            verificationCache.set(cacheKey, {
+              fingerprint: fingerprintBefore,
+              output: truncated.text,
+              literalOutputLength: truncated.literalLength,
+              cachedAt: new Date().toISOString(),
+              exitCode: 0,
+              digest: verificationDigest(output),
+            });
+          }
+        } else {
+          verificationCache.delete(cacheKey);
+        }
         return {
           ...result,
           content: result.content.map((part, index) =>

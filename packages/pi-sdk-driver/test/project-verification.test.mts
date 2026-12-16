@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -168,4 +168,60 @@ await test("files in another open workspace are verified directly, not through c
   assert.deepEqual(await verifyProjectFiles(root, [{ path: "result.txt" }], undefined, [other]), [
     "result.txt",
   ]);
+});
+
+await test("project checks reuse cached evidence until source or user turn changes", async () => {
+  const { projectVerificationExtension } = await import("../dist/project-verification.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-verify-cache-"));
+  await mkdir(join(root, ".artifacts"));
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({
+      scripts: { test: `node -e "require('fs').appendFileSync('.artifacts/runs.txt','x')"` },
+    }),
+  );
+  let tool: ToolDefinition | undefined;
+  const hooks = new Map<string, (event: unknown) => unknown>();
+  await projectVerificationExtension(root)({
+    registerTool(value: ToolDefinition) {
+      tool = value;
+    },
+    on(name: string, handler: (event: unknown) => unknown) {
+      hooks.set(name, handler);
+    },
+  } as unknown as Parameters<ExtensionFactory>[0]);
+  assert.ok(tool);
+  const run = (id: string) =>
+    tool!.execute(id, { check: "test", timeout: 20 }, undefined, undefined, {} as never);
+  const runs = async () => {
+    try {
+      return (await readFile(join(root, ".artifacts/runs.txt"), "utf8")).length;
+    } catch {
+      return 0;
+    }
+  };
+
+  const first = await run("cache-1");
+  assert.notEqual(first.isError, true);
+  assert.equal(
+    (first.details as { piGuiVerificationCache?: unknown }).piGuiVerificationCache,
+    undefined,
+  );
+  const second = await run("cache-2");
+  assert.equal(await runs(), 1);
+  assert.equal(
+    (second.details as { piGuiVerificationCache?: { hit?: boolean } }).piGuiVerificationCache?.hit,
+    true,
+  );
+  assert.match(JSON.stringify(second.content), /Check ID: cache-2/);
+  assert.match(JSON.stringify(second.content), /Cached verification result/);
+  assert.match(JSON.stringify(second.content), /Passed/);
+
+  hooks.get("before_agent_start")?.({ messageType: "user" });
+  await run("cache-3");
+  assert.equal(await runs(), 2);
+
+  await writeFile(join(root, "source.ts"), "export const value = 1;\n");
+  await run("cache-4");
+  assert.equal(await runs(), 3);
 });

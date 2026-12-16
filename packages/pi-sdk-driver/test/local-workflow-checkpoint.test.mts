@@ -690,3 +690,32 @@ await test("a long silent run shows a status card at most every twenty minutes",
     mock.timers.reset();
   }
 });
+
+await test(
+  "cloud routes also redirect simple shell reads and searches once",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const h = await setup("https://api.example.invalid/v1", ["read", "grep"]);
+    const readCommand = "Get-Content 'src/settings.ts' | Select-Object -First 20";
+    const read = h.call({ toolName: "bash", input: { command: readCommand } });
+    assert.equal(read?.block, true);
+    assert.match(read.reason, /read.*src\/settings\.ts.*limit 20/);
+    assert.equal(h.call({ toolName: "bash", input: { command: readCommand } }), undefined);
+
+    const searchCommand = "Select-String -Path 'src/app.ts' -Pattern 'TODO'";
+    const search = h.call({ toolName: "bash", input: { command: searchCommand } });
+    assert.equal(search?.block, true);
+    assert.match(search.reason, /grep.*src\/app\.ts.*TODO/);
+    assert.equal(h.call({ toolName: "bash", input: { command: searchCommand } }), undefined);
+
+    assert.equal(
+      h.call({ toolName: "bash", input: { command: "Get-Content stats.json | ConvertFrom-Json" } }),
+      undefined,
+    );
+    const shellOnly = await setup("https://api.example.invalid/v1", ["bash"]);
+    assert.equal(
+      shellOnly.call({ toolName: "bash", input: { command: "Get-Content src/settings.ts" } }),
+      undefined,
+    );
+  },
+);

@@ -88,16 +88,40 @@ export function createLocalOperationSafetyExtension(
   return (pi) => {
     const starts = new Map<string, { monotonic: number; timestamp: string }>();
     const sourceBefore = new Map<string, string | undefined>();
+    let localBatchBefore: { root: string; promise: Promise<string | undefined> } | undefined;
+    const captureBatchBefore = (root: string): Promise<string | undefined> => {
+      if (policy) return policy.captureBatchBeforeWorkspace(root);
+      if (!localBatchBefore || localBatchBefore.root !== root) {
+        localBatchBefore = { root, promise: workspaceSourceFingerprint(root) };
+      }
+      return localBatchBefore.promise;
+    };
+    const resetBatchBefore = () => {
+      localBatchBefore = undefined;
+      policy?.resetBatchBeforeWorkspace();
+    };
     pi.on("before_agent_start", () => {
       policy?.captureMode();
       starts.clear();
       sourceBefore.clear();
+      localBatchBefore = undefined;
+      policy?.clearWorkspaceSnapshots();
     });
     pi.on("session_shutdown", () => {
       starts.clear();
       sourceBefore.clear();
+      resetBatchBefore();
     });
     pi.on("tool_call", (event, ctx) => {
+      const parentToolCallId = (event as { parentToolCallId?: unknown }).parentToolCallId;
+      if (
+        typeof parentToolCallId === "string" &&
+        (event.toolName === "task_checklist" || event.toolName === "goal_status")
+      )
+        return {
+          block: true,
+          reason: `Call ${event.toolName} as a top-level tool, not inside codemode: acceptance evidence and goal state must be recorded by direct tool calls so the transcript can verify the call ID.`,
+        };
       const isolated = benchmarkIsolationEnabled();
       if (!isolated && !policy && !isLocalOnly() && (!ctx.model || !isLoopbackModel(ctx.model)))
         return;
@@ -157,8 +181,14 @@ export function createLocalOperationSafetyExtension(
             await assertBenchmarkCommand(ctx.cwd, String(input.command ?? ""));
           if (!policy && ["bash", "powershell"].includes(event.toolName))
             await approveLocalCommand(ctx, String(input.command ?? ""));
-          if (["bash", "powershell", "project_verify", "edit", "write"].includes(event.toolName))
-            sourceBefore.set(event.toolCallId, await workspaceSourceFingerprint(ctx.cwd));
+          const tracked =
+            ["bash", "powershell", "project_verify", "edit", "write"].includes(event.toolName) &&
+            !(event.toolName === "project_verify" && input.check === "files");
+          if (tracked) {
+            const fingerprint = await captureBatchBefore(ctx.cwd);
+            sourceBefore.set(event.toolCallId, fingerprint);
+            policy?.rememberToolBeforeWorkspace(event.toolCallId, fingerprint);
+          }
         } catch (error) {
           return { block: true, reason: error instanceof Error ? error.message : String(error) };
         }
@@ -187,6 +217,7 @@ export function createLocalOperationSafetyExtension(
       return policy || isLocalOnly() || isolated ? enforce() : undefined;
     });
     pi.on("tool_result", async (event, ctx) => {
+      resetBatchBefore();
       const started = starts.get(event.toolCallId);
       starts.delete(event.toolCallId);
       if (!started) return;
@@ -212,14 +243,31 @@ export function createLocalOperationSafetyExtension(
       if (sourceBefore.has(event.toolCallId)) {
         const before = sourceBefore.get(event.toolCallId);
         sourceBefore.delete(event.toolCallId);
-        const after = await workspaceSourceFingerprint(ctx.cwd);
-        const changeState = workspaceChangeState(before, after);
-        workspace = {
-          changed: changeState !== "unchanged",
-          changeState,
-          ...(after ? { fingerprint: after } : {}),
-        };
+        const cacheHit =
+          (prior as { piGuiVerificationCache?: { hit?: unknown } }).piGuiVerificationCache?.hit ===
+          true;
+        if (cacheHit) {
+          workspace = {
+            changed: false,
+            changeState: "unchanged",
+            ...(before ? { fingerprint: before } : {}),
+          };
+        } else if (!event.isError && (event.toolName === "edit" || event.toolName === "write")) {
+          // A successful edit/write already proves a source mutation; no second full scan is needed.
+          workspace = { changed: true, changeState: "changed" };
+        } else {
+          const after = policy
+            ? await policy.workspaceAfterFingerprint(event.toolCallId, ctx.cwd)
+            : await workspaceSourceFingerprint(ctx.cwd);
+          const changeState = workspaceChangeState(before, after);
+          workspace = {
+            changed: changeState !== "unchanged",
+            changeState,
+            ...(after ? { fingerprint: after } : {}),
+          };
+        }
       }
+      policy?.clearToolWorkspace(event.toolCallId);
       return {
         details: {
           ...prior,
