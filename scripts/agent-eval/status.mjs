@@ -72,5 +72,11 @@ export function selectHarnessRows(rows, requested = "latest") {
       `no rows for harness "${mode}". Available harnesses: ${harnesses.slice(0, 4).join(", ") || "none"}.`,
     );
   const selected = list.filter((row) => harnessOf(row) === mode);
-  return { rows: selected, harness: mode, harnesses, omitted: list.length - selected.length, mode };
+  return {
+    rows: selected,
+    harness: mode,
+    harnesses,
+    omitted: list.length - selected.length,
+    mode: "hash",
+  };
 }

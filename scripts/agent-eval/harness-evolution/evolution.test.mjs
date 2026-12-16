@@ -485,6 +485,7 @@ test("bundle selects latest harness by default and isolates contrasts per harnes
   const old = buildEvalBundle(rows, { harness: "old", now: "2026-12-16T00:00:00.000Z" });
   assert.equal(old.rows.length, 2);
   assert.equal(old.harnessVersion, "old");
+  assert.equal(old.harnessSelection.mode, "hash");
   assert.equal(old.contrasts.summary.compared, 1);
   assert.equal(old.contrasts.summary.ties, 1);
   assert.ok(old.contrasts.items[0].key.endsWith("|old"));
