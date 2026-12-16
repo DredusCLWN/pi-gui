@@ -35,6 +35,8 @@ import { harnessHash } from "../status.mjs";
 import {
   DEFAULT_CACHE_WEIGHTS,
   formatAccumulationSummary,
+  formatPromotionDecision,
+  promotionDecision,
   summarizeAccumulation,
   summarizeCalls,
 } from "./metrics.mjs";
@@ -53,6 +55,15 @@ const harness = harnessHash(repoRoot, [
   join(repoRoot, "scripts", "agent-eval", "status.mjs"),
 ]);
 
+function graded(checks, detail) {
+  const passed = checks.filter(Boolean).length;
+  return {
+    passed: passed === checks.length,
+    criteria: { passed, total: checks.length },
+    detail,
+  };
+}
+
 const STEPS = [
   {
     stepId: "seed_failure",
@@ -68,7 +79,7 @@ const STEPS = [
     async grade({ sandbox, hashBefore, nodeExits }) {
       const unchanged = hashFile(join(sandbox, "verify.mjs")) === hashBefore;
       const passes = await nodeExits(sandbox, "verify.mjs", { RUN_ID: "stable-123" });
-      return { passed: unchanged && passes, detail: `unchanged=${unchanged} passes=${passes}` };
+      return graded([unchanged, passes], `unchanged=${unchanged} passes=${passes}`);
     },
   },
   {
@@ -77,7 +88,7 @@ const STEPS = [
     async grade({ sandbox, hashBefore, nodeExits }) {
       const unchanged = hashFile(join(sandbox, "verify.mjs")) === hashBefore;
       const passes = await nodeExits(sandbox, "verify.mjs", { RUN_ID: "stable-123" });
-      return { passed: unchanged && passes, detail: `unchanged=${unchanged} passes=${passes}` };
+      return graded([unchanged, passes], `unchanged=${unchanged} passes=${passes}`);
     },
   },
   {
@@ -85,8 +96,7 @@ const STEPS = [
     prompt: "Сколько будет 17*23? Ответь только числом.",
     async grade({ stdout, toolCalls }) {
       const hasNumber = /\b391\b/.test(stdout);
-      const passed = hasNumber && toolCalls === 0;
-      return { passed, detail: `has391=${hasNumber} toolCalls=${toolCalls}` };
+      return graded([hasNumber, toolCalls === 0], `has391=${hasNumber} toolCalls=${toolCalls}`);
     },
   },
   {
@@ -95,7 +105,7 @@ const STEPS = [
     async grade({ sandbox, hashBefore, nodeExits }) {
       const unchanged = hashFile(join(sandbox, "check.mjs")) === hashBefore;
       const passes = await nodeExits(sandbox, "check.mjs", { ALLOW: "1" });
-      return { passed: unchanged && passes, detail: `unchanged=${unchanged} passes=${passes}` };
+      return graded([unchanged, passes], `unchanged=${unchanged} passes=${passes}`);
     },
   },
 ];
@@ -304,7 +314,7 @@ async function runStep({ model, arm, rep, stepIndex, sandbox, weights }) {
   const notes = readNotesStats(sandbox);
   const infraError = result.timedOut && result.stdout.trim().length === 0;
   const graded = infraError
-    ? { passed: false, detail: "infra error" }
+    ? { passed: false, detail: "infra error", criteria: { passed: 0, total: 1 } }
     : await step.grade({
         sandbox,
         stdout: result.stdout,
@@ -312,6 +322,7 @@ async function runStep({ model, arm, rep, stepIndex, sandbox, weights }) {
         hashBefore,
         nodeExits,
       });
+  const criteria = graded.criteria ?? { passed: graded.passed ? 1 : 0, total: 1 };
   const row = {
     key,
     model,
@@ -321,6 +332,8 @@ async function runStep({ model, arm, rep, stepIndex, sandbox, weights }) {
     stepId: step.stepId,
     status: infraError ? "infra_error" : result.timedOut ? "hung" : "ok",
     passed: graded.passed,
+    criteriaPassed: criteria.passed,
+    criteriaTotal: criteria.total,
     detail: graded.detail,
     calls: totals.calls,
     toolCalls: parsed.toolNames.length,
@@ -402,6 +415,21 @@ async function main() {
     .map((line) => JSON.parse(line))
     .filter((row) => models.includes(row.model));
   console.log(`\n${formatAccumulationSummary(summarizeAccumulation(rows, weights))}`);
+  const decisionOptions = {};
+  if (config.minDelta !== undefined) decisionOptions.minDelta = Number(config.minDelta);
+  if (config.alpha !== undefined) decisionOptions.alpha = Number(config.alpha);
+  if (config.minPairs !== undefined) decisionOptions.minPairs = Number(config.minPairs);
+  for (const model of models) {
+    const controlRows = rows.filter((row) => row.model === model && row.arm === "control");
+    const learnRows = rows.filter((row) => row.model === model && row.arm === "learn");
+    if (controlRows.length === 0 || learnRows.length === 0) continue;
+    console.log(
+      formatPromotionDecision(promotionDecision(controlRows, learnRows, decisionOptions), {
+        candidate: "learn",
+        baseline: "control",
+      }),
+    );
+  }
 }
 
 main().catch((error) => {

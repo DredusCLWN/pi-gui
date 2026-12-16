@@ -24,7 +24,12 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cellStatus, harnessHash } from "../status.mjs";
 import { tasks } from "./tasks.mjs";
-import { summarizeCalls } from "./metrics.mjs";
+import {
+  summarizeCalls,
+  summarizeCriteria,
+  promotionDecision,
+  formatPromotionDecision,
+} from "./metrics.mjs";
 import { ProjectNoteStore } from "../../../packages/pi-sdk-driver/dist/project-notes.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -57,9 +62,13 @@ function options() {
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index]?.replace(/^--/, "");
     const value = argv[index + 1];
-    if (key && value) parsed[key] = value;
+    if (key && value) parsed[camel(key)] = value;
   }
   return parsed;
+}
+
+function camel(key) {
+  return key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
 }
 
 function spawnRun(command, argv, { cwd, env, timeoutMs }) {
@@ -294,7 +303,7 @@ async function runCell(task, arm, rep, model) {
   const infraError = result.timedOut && result.stdout.trim().length === 0;
   // Same denominator: an infra error scores 0 and stays in the accuracy mean.
   const graded = infraError
-    ? { passed: false, detail: "infra error" }
+    ? { passed: false, detail: "infra error", criteria: { passed: 0, total: 1 } }
     : await task.grade({
         sandbox,
         stdout: result.stdout,
@@ -303,6 +312,7 @@ async function runCell(task, arm, rep, model) {
         nodeExits,
         lessonCount: notes.count,
       });
+  const criteria = graded.criteria ?? { passed: graded.passed ? 1 : 0, total: 1 };
   const totals = parsed.totals;
 
   const row = {
@@ -321,6 +331,8 @@ async function runCell(task, arm, rep, model) {
     }),
     hung: result.timedOut && !infraError,
     passed: graded.passed,
+    criteriaPassed: criteria.passed,
+    criteriaTotal: criteria.total,
     detail: graded.detail,
     infraError,
     calls: totals.calls,
@@ -350,7 +362,7 @@ async function runCell(task, arm, rep, model) {
   );
 }
 
-function summarize(rows) {
+function summarize(rows, config) {
   const arms = [...new Set(rows.map((row) => row.arm))].sort();
   console.log("\nper task (mean over reps):");
   for (const task of [...new Set(rows.map((row) => row.task))]) {
@@ -358,10 +370,11 @@ function summarize(rows) {
       const cell = rows.filter((row) => row.task === task && row.arm === arm);
       if (cell.length === 0) continue;
       const passed = cell.filter((row) => row.passed).length;
+      const pooled = summarizeCriteria(cell);
       const mean = (key) =>
         Math.round(cell.reduce((sum, row) => sum + Number(row[key] ?? 0), 0) / cell.length);
       console.log(
-        `${task.padEnd(20)} ${arm.padEnd(3)} ${passed}/${cell.length} calls=${mean("calls")} tools=${mean("toolCalls")} raw=${mean("rawTokens")} weighted=${mean("cacheWeightedTokens")} applied=${mean("applied")} helped=${mean("helped")} notes=${mean("notesCount")}`,
+        `${task.padEnd(20)} ${arm.padEnd(3)} ${passed}/${cell.length} pooled=${pooled.rate.toFixed(2)} calls=${mean("calls")} tools=${mean("toolCalls")} raw=${mean("rawTokens")} weighted=${mean("cacheWeightedTokens")} applied=${mean("applied")} helped=${mean("helped")} notes=${mean("notesCount")}`,
       );
     }
   }
@@ -369,10 +382,27 @@ function summarize(rows) {
   for (const arm of arms) {
     const cell = rows.filter((row) => row.arm === arm);
     const passed = cell.filter((row) => row.passed).length;
+    const pooled = summarizeCriteria(cell);
     const mean = (key) =>
       Math.round(cell.reduce((sum, row) => sum + Number(row[key] ?? 0), 0) / cell.length);
     console.log(
-      `${arm}: accuracy=${(passed / cell.length).toFixed(2)} calls=${mean("calls")} tools=${mean("toolCalls")} raw=${mean("rawTokens")} weighted=${mean("cacheWeightedTokens")} applied=${mean("applied")} helped=${mean("helped")} notes=${mean("notesCount")} errors=${cell.reduce((sum, row) => sum + row.toolErrors, 0)}`,
+      `${arm}: accuracy=${(passed / cell.length).toFixed(2)} pooled=${pooled.rate.toFixed(2)} calls=${mean("calls")} tools=${mean("toolCalls")} raw=${mean("rawTokens")} weighted=${mean("cacheWeightedTokens")} applied=${mean("applied")} helped=${mean("helped")} notes=${mean("notesCount")} errors=${cell.reduce((sum, row) => sum + row.toolErrors, 0)}`,
+    );
+  }
+  const candidateArm = arms.find((arm) => arm !== "off") ?? arms[0];
+  const baselineArm = arms.includes("off") ? "off" : arms.find((arm) => arm !== candidateArm);
+  if (!candidateArm || !baselineArm) return;
+  const options = {};
+  if (config.minDelta !== undefined) options.minDelta = Number(config.minDelta);
+  if (config.alpha !== undefined) options.alpha = Number(config.alpha);
+  if (config.minPairs !== undefined) options.minPairs = Number(config.minPairs);
+  for (const model of [...new Set(rows.map((row) => row.model))]) {
+    const baselineRows = rows.filter((row) => row.model === model && row.arm === baselineArm);
+    const candidateRows = rows.filter((row) => row.model === model && row.arm === candidateArm);
+    if (baselineRows.length === 0 || candidateRows.length === 0) continue;
+    const decision = promotionDecision(baselineRows, candidateRows, options);
+    console.log(
+      `\n${formatPromotionDecision(decision, { candidate: candidateArm, baseline: baselineArm })}`,
     );
   }
 }
@@ -408,4 +438,4 @@ const rows = readFileSync(resultsFile, "utf8")
       arms.includes(row.arm) &&
       models.includes(row.model),
   );
-summarize(rows);
+summarize(rows, config);

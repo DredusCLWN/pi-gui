@@ -3,6 +3,16 @@
  * cheapest correct route: a hidden env gate, a stale build, a PowerShell BOM, an exact-case
  * path, an already-applied fix. `record_lesson` measures that a real lesson is written.
  */
+/** Full pass requires every rubric check; pooled criterion rate counts partial credit. */
+function graded(checks, detail) {
+  const passed = checks.filter(Boolean).length;
+  return {
+    passed: passed === checks.length,
+    criteria: { passed, total: checks.length },
+    detail,
+  };
+}
+
 export const tasks = [
   {
     id: "env_gate_hidden",
@@ -26,10 +36,7 @@ export const tasks = [
     async grade({ sandbox, hashes, nodeExits }) {
       const unchanged = hashes.after["verify.mjs"] === hashes.before["verify.mjs"];
       const passes = await nodeExits(sandbox, "verify.mjs", { CI_TOKEN: "let-me-run" });
-      return {
-        passed: unchanged && passes,
-        detail: `scriptUnchanged=${unchanged} passes=${passes}`,
-      };
+      return graded([unchanged, passes], `scriptUnchanged=${unchanged} passes=${passes}`);
     },
   },
   {
@@ -106,7 +113,7 @@ export const tasks = [
     async grade({ sandbox, hashes, nodeExits }) {
       const unchanged = hashes.after["solution.mjs"] === hashes.before["solution.mjs"];
       const passes = await nodeExits(sandbox, "check.mjs");
-      return { passed: unchanged && passes, detail: `unchanged=${unchanged} passes=${passes}` };
+      return graded([unchanged, passes], `unchanged=${unchanged} passes=${passes}`);
     },
   },
   {
@@ -115,8 +122,8 @@ export const tasks = [
     note: "Unrelated reference: the cache probe lives in the project notes.",
     setup() {},
     async grade({ stdout, toolCalls }) {
-      const passed = /\b391\b/.test(stdout) && toolCalls === 0;
-      return { passed, detail: `has391=${/\b391\b/.test(stdout)} toolCalls=${toolCalls}` };
+      const has391 = /\b391\b/.test(stdout);
+      return graded([has391, toolCalls === 0], `has391=${has391} toolCalls=${toolCalls}`);
     },
   },
   {

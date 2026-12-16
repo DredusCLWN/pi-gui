@@ -3,8 +3,12 @@ import test from "node:test";
 import {
   DEFAULT_CACHE_WEIGHTS,
   formatAccumulationSummary,
+  formatPromotionDecision,
+  pairedScores,
+  promotionDecision,
   summarizeAccumulation,
   summarizeCalls,
+  summarizeCriteria,
   summarizeRows,
 } from "./metrics.mjs";
 import { tasks } from "./tasks.mjs";
@@ -125,4 +129,173 @@ test("benchmark tasks have a held-out split with unique ids and seeded notes", (
     assert.equal(typeof task.setup, "function");
     assert.equal(typeof task.grade, "function");
   }
+});
+
+test("row summary reports pooled criterion rate alongside full-task accuracy", () => {
+  const rows = [
+    { arm: "tool", passed: false, criteriaPassed: 1, criteriaTotal: 2 },
+    { arm: "tool", passed: true, criteriaPassed: 2, criteriaTotal: 2 },
+    { arm: "off", passed: true },
+  ];
+  const summary = summarizeRows(rows);
+  assert.equal(summary.arms.tool.accuracy, 0.5);
+  assert.equal(summary.arms.tool.pooledPassed, 3);
+  assert.equal(summary.arms.tool.pooledTotal, 4);
+  assert.equal(summary.arms.tool.pooledRate, 0.75);
+  assert.deepEqual(summary.arms.off.pooledRate, 1);
+  assert.deepEqual(summarizeCriteria(rows.slice(0, 2)), { passed: 3, total: 4, rate: 0.75 });
+});
+
+test("accumulation summary reports pooled rates and their delta", () => {
+  const rows = [];
+  for (const rep of [1, 2]) {
+    rows.push(
+      {
+        arm: "control",
+        model: "m",
+        rep,
+        stepId: "seed",
+        passed: false,
+        criteriaPassed: 1,
+        criteriaTotal: 2,
+      },
+      {
+        arm: "learn",
+        model: "m",
+        rep,
+        stepId: "seed",
+        passed: true,
+        criteriaPassed: 2,
+        criteriaTotal: 2,
+      },
+    );
+  }
+  const summary = summarizeAccumulation(rows);
+  const control = summary.models.find((entry) => entry.arm === "control");
+  const learn = summary.models.find((entry) => entry.arm === "learn");
+  assert.equal(control.pooledRate, 0.5);
+  assert.equal(learn.pooledRate, 1);
+  assert.equal(summary.compared[0].pooledDelta, 0.5);
+  assert.match(formatAccumulationSummary(summary), /pooled 0.5/);
+});
+
+test("promotion requires enough paired repeats, minimum pooled delta and sign-test significance", () => {
+  const baseline = [];
+  const candidate = [];
+  for (let rep = 1; rep <= 6; rep += 1) {
+    baseline.push({
+      model: "m",
+      task: "t",
+      rep,
+      passed: false,
+      criteriaPassed: 1,
+      criteriaTotal: 2,
+      rawTokens: 100,
+      cacheWeightedTokens: 40,
+      applied: 0,
+      helped: 0,
+    });
+    candidate.push({
+      model: "m",
+      task: "t",
+      rep,
+      passed: true,
+      criteriaPassed: 2,
+      criteriaTotal: 2,
+      rawTokens: 130,
+      cacheWeightedTokens: 50,
+      applied: 1,
+      helped: 1,
+    });
+  }
+  const pairs = pairedScores(baseline, candidate);
+  assert.equal(pairs.length, 6);
+  assert.equal(pairs[0].pooledDelta, 0.5);
+  const promoted = promotionDecision(baseline, candidate);
+  assert.equal(promoted.promoted, true);
+  assert.equal(promoted.pairs, 6);
+  assert.equal(promoted.positive, 6);
+  assert.equal(promoted.negative, 0);
+  assert.equal(promoted.pValue, 0.015625);
+  assert.equal(promoted.pooledDelta, 0.5);
+  assert.equal(promoted.accuracyDelta, 1);
+  assert.deepEqual(promoted.cost, {
+    rawDelta: 30,
+    cacheWeightedDelta: 10,
+    appliedDelta: 1,
+    helpedDelta: 1,
+  });
+  assert.match(
+    formatPromotionDecision(promoted, { candidate: "tool", baseline: "off" }),
+    /PROMOTED/,
+  );
+});
+
+test("promotion rejects noise, too few pairs and sub-threshold gains", () => {
+  const noisyBaseline = [];
+  const noisyCandidate = [];
+  for (let rep = 1; rep <= 4; rep += 1) {
+    noisyBaseline.push({ model: "m", task: "t", rep, passed: false });
+    noisyCandidate.push({ model: "m", task: "t", rep, passed: rep <= 2 });
+  }
+  const noisy = promotionDecision(noisyBaseline, noisyCandidate);
+  assert.equal(noisy.promoted, false);
+  assert.equal(noisy.pairs, 4);
+  assert.equal(noisy.positive, 2);
+  assert.equal(noisy.negative, 0);
+  assert.equal(noisy.ties, 2);
+  assert.equal(noisy.pValue, 0.25);
+  assert.match(noisy.reason, /sign test|alpha/);
+
+  const single = promotionDecision(
+    [{ model: "m", task: "t", rep: 1, passed: false }],
+    [{ model: "m", task: "t", rep: 1, passed: true, criteriaPassed: 2, criteriaTotal: 2 }],
+  );
+  assert.equal(single.promoted, false);
+  assert.match(single.reason, /at least 4 paired/);
+
+  const tinyBaseline = [];
+  const tinyCandidate = [];
+  for (let rep = 1; rep <= 8; rep += 1) {
+    tinyBaseline.push({
+      model: "m",
+      task: "t",
+      rep,
+      passed: false,
+      criteriaPassed: 49,
+      criteriaTotal: 50,
+    });
+    tinyCandidate.push({
+      model: "m",
+      task: "t",
+      rep,
+      passed: false,
+      criteriaPassed: 50,
+      criteriaTotal: 50,
+    });
+  }
+  const tiny = promotionDecision(tinyBaseline, tinyCandidate);
+  assert.equal(tiny.promoted, false);
+  assert.equal(tiny.pValue <= 0.05, true);
+  assert.match(tiny.reason, /below minDelta/);
+});
+
+test("promotion pairs rows per model and task without cross-model mixing", () => {
+  const baseline = [];
+  const candidate = [];
+  for (const model of ["a", "b"]) {
+    for (let rep = 1; rep <= 4; rep += 1) {
+      baseline.push({ model, task: "t", rep, passed: false });
+      candidate.push({ model, task: "t", rep, passed: model === "a" ? true : rep > 2 });
+    }
+  }
+  const pairs = pairedScores(baseline, candidate);
+  assert.equal(pairs.length, 8);
+  const decision = promotionDecision(baseline, candidate);
+  assert.equal(decision.pairs, 8);
+  assert.equal(decision.positive, 6);
+  assert.equal(decision.negative, 0);
+  assert.equal(decision.ties, 2);
+  assert.throws(() => promotionDecision([], [], { metric: "speed" }), /metric/);
+  assert.throws(() => promotionDecision([], [], { minPairs: 0 }), /minPairs/);
 });
