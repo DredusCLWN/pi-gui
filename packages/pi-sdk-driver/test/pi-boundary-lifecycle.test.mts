@@ -71,12 +71,18 @@ async function fixture(
   await mkdir(agentDir);
   await mkdir(cwd);
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const previousLocalOnly = process.env.PI_GUI_LOCAL_ONLY;
   // SessionSupervisor creates the SessionManager before invoking its factory.
   // Keep that default session-directory resolution inside this test's temp dir.
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  // Lifecycle tests are deterministic under both local-only and mixed fleets;
+  // the cloud goal case must not fail when the launching service exports the toggle.
+  delete process.env.PI_GUI_LOCAL_ONLY;
   t.after(() => {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    if (previousLocalOnly === undefined) delete process.env.PI_GUI_LOCAL_ONLY;
+    else process.env.PI_GUI_LOCAL_ONLY = previousLocalOnly;
   });
   const fetch = t.mock.method(globalThis, "fetch", async () => {
     throw new Error("Lifecycle regression tests must never use the network");

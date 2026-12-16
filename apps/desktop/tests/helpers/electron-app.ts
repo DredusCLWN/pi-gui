@@ -430,6 +430,10 @@ function buildDesktopLaunchEnv(
   options: LaunchDesktopOptions,
 ): NodeJS.ProcessEnv {
   const baseEnv = options.inheritParentEnv === false ? {} : { ...process.env };
+  // Agent Test spawns its runner with ELECTRON_RUN_AS_NODE=1 for its own Node entry;
+  // inheriting it would make the launched Electron app start as plain Node and reject
+  // Chromium flags such as --remote-debugging-port. Callers can still set it explicitly.
+  delete baseEnv.ELECTRON_RUN_AS_NODE;
   // Ambient provider credentials must never turn a fixture test into a real request.
   // Explicit envOverrides remain available for tests of environment configuration.
   for (const key of Object.keys(baseEnv)) {
