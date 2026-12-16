@@ -20,7 +20,7 @@ import { canTogglePrimarySidebar } from "./app-shell-utils";
 import { useDesktopCommands } from "./use-desktop-commands";
 import { useTimelineViewport } from "../features/conversation/hooks/use-timeline-viewport";
 import { buildDisplayTimelineItems } from "../features/conversation/timeline-turns";
-import { useGoalComposerProps } from "../features/conversation/goal-progress";
+import { useGoalProps } from "../features/conversation/goal-progress";
 import { useTurnChanges } from "../features/conversation/hooks/use-turn-changes";
 import { restoreTopmostDialogFocus } from "../ui/dialog-focus";
 import { ComposerPanel } from "../features/conversation/composer-panel";
@@ -289,7 +289,6 @@ export default function App() {
     running: selectedSessionRunning,
     workbench,
   });
-  const goalComposerProps = useGoalComposerProps(pins.timeline, turnChanges);
   const timelineRows = useMemo(
     () =>
       buildDisplayTimelineItems(pins.timeline, {
@@ -464,7 +463,7 @@ export default function App() {
     focusComposer,
     onMessageSent: viewport.jumpToLatest,
   });
-
+  const goalComposerProps = useGoalProps(pins.timeline, turnChanges, runExtensionCardAction);
   const dismissSchemaSkewNotice = useCallback((sessionKey: string) => {
     setDismissedSchemaSkewSessionKeys((current) => {
       if (current.has(sessionKey)) {
@@ -1235,6 +1234,7 @@ export default function App() {
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
+                appliedSlashCommand={slashMenu.appliedSlashCommand}
                 attachments={composerAttachments}
                 queuedMessages={queuedComposerMessages}
                 editingQueuedMessageId={editingQueuedMessageId}

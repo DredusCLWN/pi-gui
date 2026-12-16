@@ -39,6 +39,7 @@ interface ComposerSurfaceProps {
   readonly lastError?: string;
   readonly activeSlashCommand?: ComposerSlashCommand;
   readonly activeSlashCommandMeta?: string;
+  readonly appliedSlashCommand?: ComposerSlashCommand;
   readonly topNotice?: ReactNode;
   readonly composerDraft: string;
   readonly setComposerDraft: (draft: string) => void;
@@ -96,6 +97,7 @@ export function ComposerSurface({
   lastError,
   activeSlashCommand,
   activeSlashCommandMeta,
+  appliedSlashCommand,
   topNotice,
   composerDraft,
   setComposerDraft,
@@ -198,6 +200,11 @@ export function ComposerSurface({
         <div className="composer__drop-indicator" data-testid="composer-drop-indicator">
           {t("shell.drop.images.or.files.to.attach")}
         </div>
+      ) : null}
+      {appliedSlashCommand ? (
+        <span className="composer__slash-command-badge" data-testid="applied-slash-command">
+          {appliedSlashCommand.command}
+        </span>
       ) : null}
       {activeSlashCommand ? (
         <div className="composer__slash-intent">

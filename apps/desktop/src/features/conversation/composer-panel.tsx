@@ -45,7 +45,7 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { TaskDiagnostics } from "./task-diagnostics";
 import { GoalProgressBar } from "./goal-progress-bar";
-import type { GoalChangedFile, GoalProgress } from "./goal-progress";
+import type { GoalChangedFile, GoalMenuAction, GoalProgress } from "./goal-progress";
 
 interface ComposerPanelProps {
   readonly permissionControl?: ReactNode;
@@ -63,6 +63,7 @@ interface ComposerPanelProps {
   readonly extensionFlags?: ExtensionFlagValues;
   readonly activeSlashCommand?: ComposerSlashCommand;
   readonly activeSlashCommandMeta?: string;
+  readonly appliedSlashCommand?: ComposerSlashCommand;
   readonly composerDraft: string;
   readonly setComposerDraft: Dispatch<SetStateAction<string>>;
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
@@ -122,6 +123,7 @@ interface ComposerPanelProps {
   /** Goal progress for the current session, shown as chips above the composer. */
   readonly goalProgress?: GoalProgress;
   readonly onOpenGoalChangedFile?: (file: GoalChangedFile) => void;
+  readonly onRunGoalAction?: (action: GoalMenuAction) => void;
 }
 
 export function ComposerPanel({
@@ -135,6 +137,7 @@ export function ComposerPanel({
   extensionFlags,
   activeSlashCommand,
   activeSlashCommandMeta,
+  appliedSlashCommand,
   composerDraft,
   setComposerDraft,
   composerRef,
@@ -186,6 +189,7 @@ export function ComposerPanel({
   annotations,
   goalProgress,
   onOpenGoalChangedFile,
+  onRunGoalAction,
 }: ComposerPanelProps) {
   const { t } = useTranslation();
   const hasComposerInput =
@@ -207,13 +211,18 @@ export function ComposerPanel({
           />
         ) : null}
         {goalProgress ? (
-          <GoalProgressBar progress={goalProgress} onOpenChangedFile={onOpenGoalChangedFile} />
+          <GoalProgressBar
+            progress={goalProgress}
+            onOpenChangedFile={onOpenGoalChangedFile}
+            onRunGoalAction={onRunGoalAction}
+          />
         ) : null}
         <ExtensionNotices notices={extensionNotices} />
         <ComposerSurface
           lastError={lastError}
           activeSlashCommand={activeSlashCommand}
           activeSlashCommandMeta={activeSlashCommandMeta}
+          appliedSlashCommand={appliedSlashCommand}
           topNotice={
             <ModelOnboardingNoticeBanner
               notice={modelOnboarding.notice}

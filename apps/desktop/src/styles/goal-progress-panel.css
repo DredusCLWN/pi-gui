@@ -1,7 +1,13 @@
-/* Goal status chips above the composer and their floating lists. */
+/* Goal status chips above the composer and their floating lists. The chip row is an
+   overlay above the composer surface so showing/hiding it never changes the chat height. */
 .goal-progress {
-  position: relative;
-  margin-bottom: 10px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 30;
+  margin-bottom: 0;
+  pointer-events: none;
 }
 
 .goal-progress__chips {
@@ -10,6 +16,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  pointer-events: auto;
 }
 
 .goal-progress__chip {
@@ -82,7 +89,92 @@
   background: var(--surface);
   box-shadow: 0 8px 24px #0004;
   transform: translateX(-50%);
+  pointer-events: auto;
   animation: goal-progress-popover-in var(--motion-fast) var(--ease-out);
+}
+
+/* Applied slash command pill inside the composer surface (absolute: no layout shift). */
+.composer__slash-command-badge {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint-bg);
+  color: var(--accent);
+  font-family:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+/* Compact active goal menu opened from the goal chip. */
+.goal-goal-menu {
+  display: grid;
+  gap: 10px;
+}
+
+.goal-goal-menu__details {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.goal-goal-menu__objective {
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.goal-goal-menu__status {
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.goal-goal-menu__reason {
+  color: var(--muted-strong);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.goal-goal-menu__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.goal-goal-menu__action {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.goal-goal-menu__action:hover:not(:disabled) {
+  background: var(--overlay-hover);
+  border-color: var(--border-heavy);
+}
+
+.goal-goal-menu__action:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.goal-goal-menu__action:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 @keyframes goal-progress-popover-in {

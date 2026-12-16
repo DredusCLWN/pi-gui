@@ -672,7 +672,15 @@ async function sendExtensionCommand(
   if (!store.conversationState.loadedTranscriptKeys.has(sessionKey(sessionRef))) {
     await store.ensureSessionReady(sessionRef);
   }
-  await store.driver.sendUserMessage(sessionRef, { text, extensionCommandOnly: true });
+  await store.driver.sendUserMessage(sessionRef, {
+    text: normalizeExtensionCommandWhitespace(text),
+    extensionCommandOnly: true,
+  });
+}
+
+/** pi splits the command name on the first ASCII space; normalize tabs/newlines after it. */
+function normalizeExtensionCommandWhitespace(text: string): string {
+  return text.trim().replace(/^(\/[^\s]+)\s+/, "$1 ");
 }
 
 async function setSessionModel(

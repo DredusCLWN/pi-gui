@@ -1,31 +1,41 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "../../i18n";
-import type { GoalChangedFile, GoalProgress } from "./goal-progress";
+import type { GoalChangedFile, GoalMenuAction, GoalProgress } from "./goal-progress";
 import { GoalTaskList } from "./goal-task-list";
 import { GoalChangesList } from "./goal-changes-list";
 
-type OpenPanel = "tasks" | "changes" | null;
+type OpenPanel = "goal" | "tasks" | "changes" | null;
+
+const GOAL_STATUS_KEYS = {
+  active: "goal.active",
+  paused: "goal.paused",
+  blocked: "goal.blocked",
+  complete: "goal.complete",
+} as const;
 
 /**
- * Compact goal status chips above the composer. The tasks chip reports the checked
- * acceptance criteria and opens a floating task list; the changes chip reports captured
- * file changes and opens a floating changed files list. The panels overlay the timeline
+ * Compact goal status chips above the composer. The goal chip opens the active goal's
+ * details and pause/continue/complete menu; the tasks chip reports the checked acceptance
+ * criteria; the changes chip reports captured file changes. The panels overlay the timeline
  * instead of changing the composer's height, so opening one never shifts the chat.
  */
 export function GoalProgressBar({
   progress,
   onOpenChangedFile,
+  onRunGoalAction,
 }: {
   readonly progress: GoalProgress;
   readonly onOpenChangedFile?: (file: GoalChangedFile) => void;
+  readonly onRunGoalAction?: (action: GoalMenuAction) => void;
 }) {
   const { t } = useTranslation();
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const { checklist, changes } = progress;
+  const { goal, checklist, changes } = progress;
+  const hasGoal = goal !== undefined;
   const hasChecklist = checklist !== undefined;
   const hasChanges = changes !== undefined && changes.files.length > 0;
-  const visible = progress.status !== "complete" && (hasChecklist || hasChanges);
+  const visible = progress.status !== "complete" && (hasGoal || hasChecklist || hasChanges);
 
   useEffect(() => {
     if (!visible) setOpenPanel(null);
@@ -57,10 +67,26 @@ export function GoalProgressBar({
         : "goal.progress.blocked";
   const toggle = (panel: Exclude<OpenPanel, null>) =>
     setOpenPanel((current) => (current === panel ? null : panel));
+  const runGoalAction = (action: GoalMenuAction) => {
+    setOpenPanel(null);
+    onRunGoalAction?.(action);
+  };
 
   return (
     <div className="goal-progress" data-testid="goal-progress" ref={containerRef}>
       <div className="goal-progress__chips">
+        {goal ? (
+          <button
+            type="button"
+            className="goal-progress__chip"
+            data-testid="goal-menu-chip"
+            aria-expanded={openPanel === "goal"}
+            onClick={() => toggle("goal")}
+          >
+            <span className="codicon codicon-target goal-progress__chip-icon" aria-hidden="true" />
+            <span>{t("goal.title")}</span>
+          </button>
+        ) : null}
         {checklist ? (
           <button
             type="button"
@@ -96,6 +122,46 @@ export function GoalProgressBar({
           </button>
         ) : null}
       </div>
+      {openPanel === "goal" && goal ? (
+        <div className="goal-progress__popover" data-testid="goal-popover">
+          <div className="goal-goal-menu" data-testid="goal-menu">
+            <div className="goal-goal-menu__details">
+              <div className="goal-goal-menu__objective">{goal.objective || t("goal.title")}</div>
+              <div className="goal-goal-menu__status">{t(GOAL_STATUS_KEYS[progress.status])}</div>
+              {goal.reason ? <div className="goal-goal-menu__reason">{goal.reason}</div> : null}
+            </div>
+            <div className="goal-goal-menu__actions">
+              <button
+                type="button"
+                className="goal-goal-menu__action"
+                data-testid="goal-action-pause"
+                disabled={!onRunGoalAction || progress.status !== "active"}
+                onClick={() => runGoalAction("pause")}
+              >
+                {t("goal.menu.pause")}
+              </button>
+              <button
+                type="button"
+                className="goal-goal-menu__action"
+                data-testid="goal-action-resume"
+                disabled={!onRunGoalAction || progress.status === "active"}
+                onClick={() => runGoalAction("resume")}
+              >
+                {t("goal.menu.resume")}
+              </button>
+              <button
+                type="button"
+                className="goal-goal-menu__action"
+                data-testid="goal-action-complete"
+                disabled={!onRunGoalAction}
+                onClick={() => runGoalAction("complete")}
+              >
+                {t("goal.menu.complete")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {openPanel === "tasks" && checklist ? (
         <div className="goal-progress__popover" data-testid="goal-popover">
           <GoalTaskList checklist={checklist} />

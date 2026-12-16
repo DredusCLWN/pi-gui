@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { ExtensionCard, ExtensionCardRow } from "@pi-gui/session-driver";
+import type { ExtensionAction, ExtensionCard, ExtensionCardRow } from "@pi-gui/session-driver";
 import type { TimelineTranscriptItem } from "../../../contracts/timeline-types";
 import type { TurnChangeSummary } from "../../../contracts/review";
 
@@ -37,8 +37,16 @@ export interface GoalChanges {
   readonly removed: number;
 }
 
+export interface GoalDetails {
+  readonly objective: string;
+  readonly reason?: string;
+}
+
+export type GoalMenuAction = "pause" | "resume" | "complete";
+
 export interface GoalProgress {
   readonly status: GoalStatus;
+  readonly goal?: GoalDetails;
   readonly checklist?: GoalChecklist;
   readonly changes?: GoalChanges;
 }
@@ -67,6 +75,16 @@ function splitTaskValue(value: string): { status?: GoalTaskStatus; rest: string 
   const status = normalizeTaskStatus(value.slice(0, separator));
   const rest = value.slice(separator + 3);
   return status ? { status, rest } : { rest: value };
+}
+
+function goalDetailsOf(card: ExtensionCard): GoalDetails {
+  const valueOf = (label: string) =>
+    card.rows.find((row) => row.label.trim().toLowerCase() === label)?.value.trim();
+  const reason = valueOf("reason");
+  return {
+    objective: valueOf("objective") ?? "",
+    ...(reason ? { reason } : {}),
+  };
 }
 
 function goalStatusOf(card: ExtensionCard): GoalStatus | undefined {
@@ -232,6 +250,7 @@ export function deriveGoalProgress(
   const changes = deriveChanges(timeline, found?.index, turns);
   return {
     status: status ?? "active",
+    ...(found ? { goal: goalDetailsOf(found.item.card) } : {}),
     ...(checklist ? { checklist } : {}),
     ...(changes ? { changes } : {}),
   };
@@ -240,6 +259,7 @@ export function deriveGoalProgress(
 export interface GoalComposerProps {
   readonly goalProgress: GoalProgress | undefined;
   readonly onOpenGoalChangedFile: (file: GoalChangedFile) => void;
+  readonly onRunGoalAction: (action: GoalMenuAction) => void;
 }
 
 interface GoalTurnChanges {
@@ -248,16 +268,23 @@ interface GoalTurnChanges {
 }
 
 /** Stable composer props for goal progress; derived from the latest timeline and turn captures. */
-export function useGoalComposerProps(
+export function useGoalProps(
   timeline: readonly TimelineTranscriptItem[],
   turnChanges: GoalTurnChanges,
+  runExtensionAction?: (action: ExtensionAction) => void,
 ): GoalComposerProps {
   return useMemo(
     () => ({
       goalProgress: deriveGoalProgress(timeline, turnChanges.turns),
       onOpenGoalChangedFile: (file: GoalChangedFile) =>
         turnChanges.openTurnChange(file.turn, file.path),
+      onRunGoalAction: (action: GoalMenuAction) =>
+        runExtensionAction?.({
+          type: "command",
+          label: `/goal ${action}`,
+          command: `/goal ${action}`,
+        }),
     }),
-    [timeline, turnChanges.turns, turnChanges.openTurnChange],
+    [timeline, turnChanges.turns, turnChanges.openTurnChange, runExtensionAction],
   );
 }

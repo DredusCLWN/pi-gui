@@ -137,6 +137,34 @@ export default function goalProgressFixture(pi) {
       });
     },
   });
+  pi.registerCommand("goal-live", {
+    description: "Append a real goal entry and cards for menu tests",
+    handler: async () => {
+      pi.appendEntry("pi-gui.goal.v1", {
+        version: 1,
+        id: "live-goal-demo",
+        objective: "Ship the goal progress UI",
+        status: "active",
+      });
+      pi.appendEntry("pi-gui.card", {
+        key: "pi-gui.goal",
+        title: "Goal",
+        subtitle: "active",
+        tone: "neutral",
+        rows: [{ label: "Objective", value: "Ship the goal progress UI" }],
+      });
+      pi.appendEntry("pi-gui.card", {
+        key: "readiness-goal-live",
+        title: "Task checks",
+        subtitle: "1/2 verified",
+        tone: "neutral",
+        rows: [
+          { kind: "criterion", label: "Проверить окружение", value: "verified" },
+          { kind: "criterion", label: "Написать программу", value: "pending" },
+        ],
+      });
+    },
+  });
 }
 `;
 
@@ -370,6 +398,111 @@ test("readiness cards stay out of the transcript and task progress renders above
     await expect(taskList).toContainText("Проверить окружение");
     await expect(taskList.locator(".goal-task-list__item")).toHaveCount(2);
     await window.screenshot({ path: test.info().outputPath("task-only-composer.png") });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("goal chip opens the active goal menu without shifting chat and manual slash goal runs", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("goal-menu-live");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "goal-progress-test",
+      defaultModel: "scripted",
+      enabledModels: ["goal-progress-test/scripted"],
+      packages: [],
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  await mkdir(join(workspacePath, "src"), { recursive: true });
+  await initGitRepo(workspacePath);
+  await writeProjectExtension(workspacePath, "goal-progress-fixture.ts", providerExtension);
+  await commitAllInGitRepo(workspacePath, "Before goal menu test");
+
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Goal menu");
+    await chooseAgentPermissionMode(window, "Approve for me");
+    const composer = window.getByTestId("composer");
+    const surfaceBefore = await window.locator(".composer__surface").boundingBox();
+    await sendComposer(window, "/goal-live ");
+
+    const goalChip = window.getByTestId("goal-menu-chip");
+    const tasksChip = window.getByTestId("goal-tasks-chip");
+    await expect(goalChip).toBeVisible();
+    await expect(tasksChip).toBeVisible();
+    const goalBox = await goalChip.boundingBox();
+    const tasksBox = await tasksChip.boundingBox();
+    expect(goalBox && tasksBox && goalBox.x + goalBox.width <= tasksBox.x).toBe(true);
+    const surfaceAfter = await window.locator(".composer__surface").boundingBox();
+    expect(surfaceBefore && surfaceAfter && Math.abs(surfaceBefore.y - surfaceAfter.y) < 0.5).toBe(
+      true,
+    );
+
+    // Applied /goal pill has a background and overlays without shifting the composer.
+    await composer.fill("/goal Ship the release");
+    const badge = window.getByTestId("applied-slash-command");
+    await expect(badge).toHaveText("/goal");
+    const badgeBackground = await badge.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    );
+    expect(badgeBackground).not.toBe("rgba(0, 0, 0, 0)");
+    const surfaceWithBadge = await window.locator(".composer__surface").boundingBox();
+    expect(
+      surfaceBefore && surfaceWithBadge && Math.abs(surfaceBefore.y - surfaceWithBadge.y) < 0.5,
+    ).toBe(true);
+    await composer.fill("");
+
+    await goalChip.click();
+    const menu = window.getByTestId("goal-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu).toContainText("Ship the goal progress UI");
+    await expect(menu).toContainText(/active|активна/i);
+    await expect(window.getByTestId("goal-action-pause")).toBeEnabled();
+    await expect(window.getByTestId("goal-action-resume")).toBeDisabled();
+    await expect(window.getByTestId("goal-action-complete")).toBeEnabled();
+    const surfaceWithMenu = await window.locator(".composer__surface").boundingBox();
+    expect(
+      surfaceBefore && surfaceWithMenu && Math.abs(surfaceBefore.y - surfaceWithMenu.y) < 0.5,
+    ).toBe(true);
+    await window.keyboard.press("Escape");
+
+    // Enter on exact /goal executes the extension command instead of only prefilling the menu.
+    await composer.fill("/goal");
+    await expect(window.getByTestId("slash-menu")).toBeVisible();
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(window.getByTestId("goal-menu-chip")).toBeVisible();
+
+    // A newline after /goal is normalized and still runs the pause subcommand.
+    await composer.fill("/goal\npause");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(
+      window.locator('[data-card-key="pi-gui.goal"] .extension-card__subtitle'),
+    ).toHaveText("paused");
+
+    await goalChip.click();
+    await expect(window.getByTestId("goal-action-pause")).toBeDisabled();
+    await expect(window.getByTestId("goal-action-resume")).toBeEnabled();
+    await window.getByTestId("goal-action-complete").click();
+    await expect(window.getByTestId("goal-progress")).toHaveCount(0);
+    await expect(
+      window.locator('[data-card-key="pi-gui.goal"] .extension-card__subtitle'),
+    ).toHaveText("complete");
   } finally {
     await harness.close();
   }

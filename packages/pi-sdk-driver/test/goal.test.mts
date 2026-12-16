@@ -465,6 +465,16 @@ await test("goal completes when criteria were recorded after the goal despite a 
   assert.equal(h.state()?.status, "complete");
 });
 
+await test("a user can complete a goal explicitly through /goal complete", async () => {
+  const h = await setup();
+  await h.commands.get("goal")!.handler("Fix it", h.ctx);
+  await h.commands.get("goal")!.handler("complete", h.ctx);
+  assert.equal(h.state()?.status, "complete");
+  assert.match(h.state()?.reason ?? "", /Completed by user/);
+  await h.commands.get("goal")!.handler("complete", h.ctx);
+  assert.match(h.notices.at(-1) ?? "", /no unfinished goal/i);
+});
+
 await test("an interrupted goal resumes on the next user turn while an explicit pause stays paused", async () => {
   const h = await setup();
   await h.commands.get("goal")!.handler("Fix it", h.ctx);

@@ -115,7 +115,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
     });
   };
   pi.registerCommand("goal", {
-    description: "Work toward a verified goal. /goal <task>, resume, pause, or status",
+    description: "Work toward a verified goal. /goal <task>, resume, pause, complete, or status",
     async handler(args, ctx) {
       const input = args.trim();
       if (input.length > 8000) {
@@ -134,6 +134,21 @@ export const goalExtension: ExtensionFactory = (pi) => {
       if (input === "pause" || input === "stop") {
         if (prior)
           save({ ...prior, status: "paused", reason: "Paused by user", pauseKind: "user" });
+        ctx.abort();
+        return;
+      }
+      if (input === "complete") {
+        if (!prior || prior.status === "complete") {
+          ctx.ui.notify("There is no unfinished goal to complete.", "info");
+          return;
+        }
+        save({
+          version: 1,
+          id: prior.id,
+          objective: prior.objective,
+          status: "complete",
+          reason: "Completed by user",
+        });
         ctx.abort();
         return;
       }

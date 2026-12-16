@@ -74,6 +74,7 @@ test("goal progress derives status, checklist, next-step order and goal file tot
   ];
   const progress = deriveGoalProgress(timeline, turnChanges);
   expect(progress?.status).toBe("active");
+  expect(progress?.goal?.objective).toBe("Ship the goal progress UI");
   expect(progress?.checklist).toMatchObject({ verified: 4, total: 6 });
   expect(progress?.checklist?.items.map((item) => item.kind)).toEqual([
     "verified",
@@ -128,5 +129,6 @@ test("readiness-only task checklist yields active composer progress without a go
   expect(progress?.status).toBe("active");
   expect(progress?.checklist).toMatchObject({ verified: 4, total: 6 });
   expect(progress?.checklist?.items).toHaveLength(7);
+  expect(progress?.goal).toBeUndefined();
   expect(progress?.changes).toBeUndefined();
 });
