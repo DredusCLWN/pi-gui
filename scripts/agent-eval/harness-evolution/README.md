@@ -24,6 +24,13 @@ never imports it.
    truncated, and the serialized UTF-8 bundle never exceeds `--max-bytes` (default 65536);
    trailing rows are omitted and counted in `omittedRows` when needed.
 
+   - **Harness selection.** Append-ordered results default to the latest harness
+     (`harnessSelection.mode="latest"`, `harnessSelection.omittedRows` counts older-harness
+     rows). Use `--harness <hash>` to pick one explicit version or `--harness all` to keep
+     several; contrasts include the harness in their pair key, so different harness versions
+     are never averaged into one contrast. `runner.mjs` and `ab-cost.mjs` summaries also use
+     the latest harness and report how many older-harness rows were ignored.
+
    - **Deny patterns and paths (leak tripwire).** `bundle` accepts repeatable
      `--deny-pattern` (literal, case-insensitive substring, or RegExp in the library API) and
      `--deny-path` (glob; a bare filename also matches its basename). Before writing anything it
@@ -74,7 +81,8 @@ never imports it.
    `cacheWeightedTokens` fails the full-cost accounting check. The result always carries
    `coverage` (`expectedCells`, `baselineCells`, `candidateCells`, `duplicates`, `missing`,
    `armMismatches`). Exit code 0 means approved; JSON reports paired deltas and raw/cache-weighted
-   token cost.
+   token cost. Add `--record --library-dir <dir>` plus the namespace flags to store an approved
+   decision in the dev-only library.
 
 6. Prompt changes go through the cross-model gate (`crossModelPromptGate` /
    `cli.mjs prompt-gate --profiles <profiles.json>`): at least 2 distinct models/profiles must
@@ -84,6 +92,17 @@ never imports it.
    returns `enabled: true` only for an explicit opt-in experiment after the held-out gate passes
    and cache-weighted overhead stays within `maxCacheWeightedOverhead` (0.5 by default); full
    cost on every row is mandatory.
+
+## Dev-only decision library (P3)
+
+`cli.mjs gate ... --record [--library-dir <dir>]` records **approved** gate decisions under
+`.artifacts/agent-eval/harness-evolution/` (or the given directory): `library.json` holds the
+entry (deterministic id from namespace + input hash, namespace, bundle hash, metric, paired
+statistics, cost, thresholds, redacted reason) and `INDEX.md` is regenerated grouped by
+benchmark/executor. Repeating the same namespace + input hash updates the existing entry;
+rejected gates are never written; namespace and reason are redacted and no raw result rows or
+secrets are stored. This is a dev-only history for review, not a runtime memory store (runtime
+notes remain `project-notes`/`lesson-facts`/`recipe-facts`).
 
 ## Why deny-patterns and provenance matter
 
@@ -99,4 +118,5 @@ after redaction.
 - `bundle.mjs`: `redactText`, `buildEvalBundle`, `proposerPrompt`.
 - `gates.mjs`: `evidenceViolations`, `evolutionGate`, `crossModelPromptGate`, `decompositionGate`.
 - `surface.mjs`: `normalizeRelPath`, `createSurface`, `defaultPatchSurface`, `validateProposal`.
+- `library.mjs`: `loadLibrary`, `recordDecision`, `libraryEntryId`, `hashDecisionInputs`.
 - Unit and CLI tests: `node --test scripts/agent-eval/harness-evolution/evolution.test.mjs`.

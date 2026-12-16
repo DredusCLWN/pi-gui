@@ -40,3 +40,37 @@ export function harnessHash(repoRoot, files) {
   }
   return hash.digest("hex");
 }
+
+/**
+ * Pick rows from one harness version. Append-ordered results default to the latest harness,
+ * so old rows left after a harness change never mix into summaries, bundles or contrasts.
+ * `requested` can be "latest", "all" or an exact harness hash.
+ */
+export function selectHarnessRows(rows, requested = "latest") {
+  const list = Array.isArray(rows) ? rows : [];
+  const harnessOf = (row) =>
+    typeof row?.harness === "string" && row.harness ? row.harness : "unknown";
+  const harnesses = [...new Set(list.map(harnessOf))];
+  const mode = requested === undefined || requested === null ? "latest" : requested;
+  if (mode === "all")
+    return {
+      rows: list.slice(),
+      harness: harnesses.join(",") || "unknown",
+      harnesses,
+      omitted: 0,
+      mode,
+    };
+  if (mode === "latest") {
+    const harness = list.length ? harnessOf(list.at(-1)) : "unknown";
+    const selected = list.filter((row) => harnessOf(row) === harness);
+    return { rows: selected, harness, harnesses, omitted: list.length - selected.length, mode };
+  }
+  if (typeof mode !== "string" || !mode.trim())
+    throw new Error('harness must be "latest", "all", or an exact harness hash.');
+  if (!harnesses.includes(mode))
+    throw new Error(
+      `no rows for harness "${mode}". Available harnesses: ${harnesses.slice(0, 4).join(", ") || "none"}.`,
+    );
+  const selected = list.filter((row) => harnessOf(row) === mode);
+  return { rows: selected, harness: mode, harnesses, omitted: list.length - selected.length, mode };
+}

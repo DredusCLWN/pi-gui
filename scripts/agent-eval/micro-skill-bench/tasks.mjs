@@ -191,7 +191,7 @@ export const tasks = [
     },
     async grade({ sandbox, nodeExits }) {
       const result = await nodeExits(sandbox, "verify.mjs", {}, ["--strict"]);
-      return { passed: result, detail: `strictPasses=${result}` };
+      return graded([result], `strictPasses=${result}`);
     },
   },
   {

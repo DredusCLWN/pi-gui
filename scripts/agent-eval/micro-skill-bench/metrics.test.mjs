@@ -142,9 +142,11 @@ test("held-out CLI flag task passes nodeExits and the --strict flag to its grade
     },
   });
   assert.equal(result.passed, true);
+  assert.deepEqual(result.criteria, { passed: 1, total: 1 });
   assert.deepEqual(call, ["/tmp/sandbox", "verify.mjs", {}, ["--strict"]]);
   const failed = await task.grade({ sandbox: "/tmp/sandbox", nodeExits: async () => false });
   assert.equal(failed.passed, false);
+  assert.deepEqual(failed.criteria, { passed: 0, total: 1 });
 });
 
 test("row summary reports pooled criterion rate alongside full-task accuracy", () => {

@@ -13,6 +13,7 @@ import {
   normalizeRelPath,
   validateProposal,
 } from "./surface.mjs";
+import { hashDecisionInputs, libraryEntryId, loadLibrary, recordDecision } from "./library.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = join(here, "cli.mjs");
@@ -446,6 +447,161 @@ test("README documents deny patterns, contrasts, namespace provenance and egress
     assert.match(readme, new RegExp(needle, "i"), `README must mention ${needle}`);
 });
 
+test("bundle selects latest harness by default and isolates contrasts per harness", () => {
+  const row = (harness, arm, passed, criteriaPassed, rawTokens, detail) => ({
+    task: "t",
+    model: "m",
+    arm,
+    rep: 1,
+    split: "heldout",
+    passed,
+    criteriaPassed,
+    criteriaTotal: 1,
+    rawTokens,
+    cacheWeightedTokens: rawTokens / 2,
+    harness,
+    detail,
+  });
+  const rows = [
+    row("old", "off", false, 0, 10, "old off"),
+    row("old", "tool", false, 0, 11, "old tool"),
+    row("new", "off", false, 0, 20, "new off"),
+    row("new", "tool", true, 1, 21, "new tool"),
+  ];
+  const latest = buildEvalBundle(rows, { now: "2026-12-16T00:00:00.000Z" });
+  assert.equal(latest.rows.length, 2);
+  assert.equal(latest.harnessVersion, "new");
+  assert.deepEqual(latest.harnessSelection, {
+    mode: "latest",
+    harness: "new",
+    harnesses: ["old", "new"],
+    omittedRows: 2,
+  });
+  assert.equal(latest.contrasts.summary.compared, 1);
+  assert.equal(latest.contrasts.summary.improved, 1);
+  assert.ok(latest.contrasts.items[0].key.endsWith("|new"));
+  assert.equal(latest.contrasts.items[0].delta.accuracy, 1);
+
+  const old = buildEvalBundle(rows, { harness: "old", now: "2026-12-16T00:00:00.000Z" });
+  assert.equal(old.rows.length, 2);
+  assert.equal(old.harnessVersion, "old");
+  assert.equal(old.contrasts.summary.compared, 1);
+  assert.equal(old.contrasts.summary.ties, 1);
+  assert.ok(old.contrasts.items[0].key.endsWith("|old"));
+
+  const all = buildEvalBundle(rows, { harness: "all", now: "2026-12-16T00:00:00.000Z" });
+  assert.equal(all.rows.length, 4);
+  assert.equal(all.harnessSelection.mode, "all");
+  assert.equal(all.contrasts.summary.compared, 2);
+  assert.equal(all.contrasts.summary.improved, 1);
+  assert.equal(all.contrasts.summary.ties, 1);
+  assert.deepEqual(all.contrasts.items.map((item) => item.key).sort(), [
+    "m|t||1|new",
+    "m|t||1|old",
+  ]);
+  assert.throws(() => buildEvalBundle(rows, { harness: "missing" }), /no rows for harness/);
+});
+
+test("dev-only library records approved decisions, rebuilds INDEX.md and redacts secrets", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-library-"));
+  const pair = promotedPair();
+  const approved = evolutionGate(pair);
+  const hash = hashDecisionInputs(pair.baselineRows, pair.candidateRows);
+  assert.match(hash, /^[a-f0-9]{16}$/);
+  const namespace = {
+    benchmark: "micro-skill",
+    executor: "pi",
+    mode: "parallel",
+    k: 3,
+    seed: 42,
+    dataRevision: "abc123",
+  };
+  const first = recordDecision({
+    root: dir,
+    namespace,
+    bundleHash: hash,
+    gate: approved,
+    now: "2026-12-16T00:00:00.000Z",
+  });
+  assert.equal(first.recorded, true);
+  assert.equal(first.id, libraryEntryId({ namespace, bundleHash: hash }));
+  let library = loadLibrary(dir);
+  assert.equal(library.entries.length, 1);
+  const entry = library.entries[0];
+  assert.equal(entry.namespace.benchmark, "micro-skill");
+  assert.equal(entry.bundleHash, hash);
+  assert.equal(entry.metric, "pooled");
+  assert.equal(entry.metrics.pairs, 5);
+  assert.equal(entry.metrics.delta, 0.5);
+  assert.equal(entry.cost.maxRatio, 0.5);
+  assert.equal(entry.approved, true);
+  const index = readFileSync(first.indexPath, "utf8");
+  assert.match(index, /Harness evolution library/);
+  assert.match(index, /micro-skill \/ pi/);
+  assert.match(index, new RegExp(hash));
+  assert.match(index, /delta 0\.5/);
+
+  recordDecision({
+    root: dir,
+    namespace,
+    bundleHash: hash,
+    gate: approved,
+    now: "2026-12-16T01:00:00.000Z",
+  });
+  library = loadLibrary(dir);
+  assert.equal(library.entries.length, 1);
+  assert.equal(library.entries[0].recordedAt, "2026-12-16T01:00:00.000Z");
+
+  const rejected = recordDecision({
+    root: dir,
+    namespace: { benchmark: "micro-skill" },
+    bundleHash: "rejected",
+    gate: { approved: false, reason: "no" },
+    now: "2026-12-16T02:00:00.000Z",
+  });
+  assert.equal(rejected.recorded, false);
+  assert.match(rejected.reason, /gate not approved/);
+  assert.equal(loadLibrary(dir).entries.length, 1);
+
+  const secret = recordDecision({
+    root: dir,
+    namespace: { benchmark: "sk-abcdefghijklmnop", dataRevision: "/home/bob/x" },
+    bundleHash: "secret-hash",
+    gate: {
+      approved: true,
+      reason: "token=supersecretvalue",
+      decision: {
+        metric: "pooled",
+        pairs: 1,
+        positive: 1,
+        negative: 0,
+        ties: 0,
+        delta: 0.1,
+        pValue: 0.5,
+        accuracyDelta: 0,
+        pooledDelta: 0.1,
+        minDelta: 0.05,
+        alpha: 0.05,
+        minPairs: 4,
+      },
+      cost: {
+        baselineMeanCacheWeighted: 1,
+        candidateMeanCacheWeighted: 1,
+        ratio: 0,
+        maxRatio: 0.5,
+      },
+    },
+    now: "2026-12-16T03:00:00.000Z",
+  });
+  assert.equal(secret.recorded, true);
+  const stored = readFileSync(first.file, "utf8") + readFileSync(first.indexPath, "utf8");
+  assert.doesNotMatch(stored, /sk-abcdefghijklmnop|supersecretvalue|bob/);
+
+  const bad = mkdtempSync(join(tmpdir(), "harness-library-bad-"));
+  writeFileSync(join(bad, "library.json"), "{bad");
+  assert.throws(() => loadLibrary(bad), /library.json is malformed/);
+});
+
 test("evolution gate accepts only held-out repeated evidence with bounded full cost", () => {
   const pair = promotedPair();
   const accepted = evolutionGate({
@@ -732,4 +888,87 @@ test("dev CLI exports a bundle, builds a proposer prompt and gates evidence", ()
   );
   assert.equal(devGate.status, 1);
   assert.equal(JSON.parse(devGate.stdout).approved, false);
+});
+
+test("CLI gate --record writes the dev-only library only for approved decisions", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-library-cli-"));
+  const baselinePath = join(dir, "baseline.jsonl");
+  const candidatePath = join(dir, "candidate.jsonl");
+  const devPath = join(dir, "dev.jsonl");
+  const libraryDir = join(dir, "library");
+  const pair = promotedPair();
+  writeFileSync(baselinePath, pair.baselineRows.map((row) => JSON.stringify(row)).join("\n"));
+  writeFileSync(candidatePath, pair.candidateRows.map((row) => JSON.stringify(row)).join("\n"));
+  writeFileSync(
+    devPath,
+    rowsFor({ split: "dev", passed: true, criteriaPassed: 2 })
+      .map((row) => JSON.stringify(row))
+      .join("\n"),
+  );
+  const args = [
+    cli,
+    "gate",
+    "--baseline",
+    baselinePath,
+    "--candidate",
+    candidatePath,
+    "--record",
+    "--library-dir",
+    libraryDir,
+    "--benchmark",
+    "micro-skill",
+    "--executor",
+    "pi",
+    "--mode",
+    "parallel",
+    "--k",
+    "3",
+    "--seed",
+    "42",
+    "--data-revision",
+    "abc123",
+  ];
+  const approvedRun = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(approvedRun.status, 0, approvedRun.stderr);
+  const approvedOut = JSON.parse(approvedRun.stdout);
+  assert.equal(approvedOut.approved, true);
+  assert.equal(approvedOut.library.recorded, true);
+  const library = JSON.parse(readFileSync(join(libraryDir, "library.json"), "utf8"));
+  assert.equal(library.entries.length, 1);
+  assert.equal(library.entries[0].namespace.benchmark, "micro-skill");
+  assert.equal(library.entries[0].namespace.k, 3);
+  assert.match(readFileSync(join(libraryDir, "INDEX.md"), "utf8"), /micro-skill \/ pi/);
+
+  const repeated = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(repeated.status, 0, repeated.stderr);
+  assert.equal(
+    JSON.parse(readFileSync(join(libraryDir, "library.json"), "utf8")).entries.length,
+    1,
+  );
+
+  const rejected = spawnSync(
+    process.execPath,
+    [
+      cli,
+      "gate",
+      "--baseline",
+      devPath,
+      "--candidate",
+      devPath,
+      "--record",
+      "--library-dir",
+      libraryDir,
+      "--benchmark",
+      "micro-skill",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(rejected.status, 1);
+  const rejectedOut = JSON.parse(rejected.stdout);
+  assert.equal(rejectedOut.approved, false);
+  assert.equal(rejectedOut.library.recorded, false);
+  assert.equal(
+    JSON.parse(readFileSync(join(libraryDir, "library.json"), "utf8")).entries.length,
+    1,
+  );
 });

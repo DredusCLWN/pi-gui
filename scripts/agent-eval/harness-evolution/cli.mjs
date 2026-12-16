@@ -11,18 +11,21 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { buildEvalBundle, proposerPrompt } from "./bundle.mjs";
 import { crossModelPromptGate, decompositionGate, evolutionGate } from "./gates.mjs";
+import { DEFAULT_LIBRARY_DIR, hashDecisionInputs, recordDecision } from "./library.mjs";
 import { defaultPatchSurface, validateProposal } from "./surface.mjs";
 
 const USAGE = `Usage (dev-only, runs outside user sessions):
-  cli.mjs bundle --results <results.jsonl> --out <bundle.json> [--max-bytes N] [--detail-chars N] [--max-contrast-items N] [--prompt <file>] [--deny-pattern S ...] [--deny-path G ...] [--benchmark S] [--executor S] [--mode S] [--k N] [--seed N] [--data-revision S]
-  cli.mjs gate --baseline <base.jsonl> --candidate <candidate.jsonl> [--min-reps N] [--min-delta N] [--alpha N] [--min-pairs N] [--max-cost-ratio N] [--allow-dev]
+  cli.mjs bundle --results <results.jsonl> --out <bundle.json> [--max-bytes N] [--detail-chars N] [--max-contrast-items N] [--harness <hash|latest|all>] [--prompt <file>] [--deny-pattern S ...] [--deny-path G ...] [--benchmark S] [--executor S] [--mode S] [--k N] [--seed N] [--data-revision S]
+  cli.mjs gate --baseline <base.jsonl> --candidate <candidate.jsonl> [--min-reps N] [--min-delta N] [--alpha N] [--min-pairs N] [--max-cost-ratio N] [--allow-dev] [--record] [--library-dir <dir>] [--benchmark S] [--executor S] [--mode S] [--k N] [--seed N] [--data-revision S]
   cli.mjs prompt-gate --profiles <profiles.json> [--min-models N] [--min-reps N] [--min-delta N] [--alpha N] [--allow-dev]
   cli.mjs decomposition-gate --baseline <base.jsonl> --candidate <candidate.jsonl> [--max-overhead N] [--min-reps N] [--min-delta N] [--alpha N] [--allow-dev]
   cli.mjs validate-proposal --manifest <proposal.json> [--allow G ...] [--deny G ...] [--max-files N] [--max-file-bytes N] [--max-total-bytes N]
   cli.mjs help
 A harness rule is promoted only after held-out runs, >=3 reps and a significant paired delta;
 full cost (raw + cache-weighted tokens) is always reported. Bundle export refuses denied
-rubric/verdict patterns and paths before writing.`;
+rubric/verdict patterns and paths before writing and selects one harness version by default
+(latest, explicit hash, or all). Approved gates can be recorded in the dev-only decision library
+with --record (library.json + INDEX.md, no raw rows).`;
 
 const REPEATABLE = new Set(["deny-pattern", "deny-path", "allow", "deny"]);
 
@@ -35,6 +38,10 @@ function parseArgs(argv) {
     const key = raw.slice(2);
     if (key === "allow-dev") {
       options.allowDev = true;
+      continue;
+    }
+    if (key === "record") {
+      options.record = true;
       continue;
     }
     const next = rest[index + 1];
@@ -82,6 +89,17 @@ function printJson(value) {
   console.log(JSON.stringify(value, null, 2));
 }
 
+function namespaceFromOptions(options) {
+  const namespace = {};
+  if (options.benchmark !== undefined) namespace.benchmark = options.benchmark;
+  if (options.executor !== undefined) namespace.executor = options.executor;
+  if (options.mode !== undefined) namespace.mode = options.mode;
+  if (options.k !== undefined) namespace.k = numberOption(options, "k");
+  if (options.seed !== undefined) namespace.seed = numberOption(options, "seed");
+  if (options["data-revision"] !== undefined) namespace.dataRevision = options["data-revision"];
+  return namespace;
+}
+
 function fail(message) {
   console.error(`error: ${message}`);
   process.exitCode = 1;
@@ -98,26 +116,20 @@ function main() {
     const maxBytes = numberOption(options, "max-bytes");
     const detailChars = numberOption(options, "detail-chars");
     const maxContrastItems = numberOption(options, "max-contrast-items");
-    const namespace = {};
-    if (options.benchmark !== undefined) namespace.benchmark = options.benchmark;
-    if (options.executor !== undefined) namespace.executor = options.executor;
-    if (options.mode !== undefined) namespace.mode = options.mode;
-    if (options.k !== undefined) namespace.k = numberOption(options, "k");
-    if (options.seed !== undefined) namespace.seed = numberOption(options, "seed");
-    if (options["data-revision"] !== undefined) namespace.dataRevision = options["data-revision"];
     const bundle = buildEvalBundle(rows, {
       ...(maxBytes !== undefined ? { maxBytes } : {}),
       ...(detailChars !== undefined ? { detailChars } : {}),
       ...(maxContrastItems !== undefined ? { maxContrastItems } : {}),
+      ...(options.harness !== undefined ? { harness: options.harness } : {}),
       denyPatterns: options["deny-pattern"] ?? [],
       denyPaths: options["deny-path"] ?? [],
-      namespace,
+      namespace: namespaceFromOptions(options),
     });
     if (!options.out) return fail("bundle needs --out <bundle.json>");
     writeFileSync(resolve(options.out), JSON.stringify(bundle));
     if (options.prompt) writeFileSync(resolve(options.prompt), proposerPrompt(bundle));
     console.log(
-      `bundle written to ${options.out}: rows=${bundle.rows.length} omitted=${bundle.omittedRows} redactions=${bundle.redactions} trimmed=${bundle.trimmed}`,
+      `bundle written to ${options.out}: rows=${bundle.rows.length} omitted=${bundle.omittedRows} harnessOmitted=${bundle.harnessSelection.omittedRows} harness=${bundle.harnessVersion} redactions=${bundle.redactions} trimmed=${bundle.trimmed}`,
     );
     return;
   }
@@ -140,11 +152,21 @@ function main() {
     return;
   }
   if (command === "gate") {
+    const baselineRows = readRows(options.baseline);
+    const candidateRows = readRows(options.candidate);
     const result = evolutionGate({
       ...gateOptions(options),
-      baselineRows: readRows(options.baseline),
-      candidateRows: readRows(options.candidate),
+      baselineRows,
+      candidateRows,
     });
+    if (options.record) {
+      result.library = recordDecision({
+        root: options["library-dir"] ?? DEFAULT_LIBRARY_DIR,
+        namespace: namespaceFromOptions(options),
+        bundleHash: hashDecisionInputs(baselineRows, candidateRows),
+        gate: result,
+      });
+    }
     printJson(result);
     if (!result.approved) process.exitCode = 1;
     return;

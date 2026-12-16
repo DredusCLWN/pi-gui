@@ -31,7 +31,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { harnessHash } from "../status.mjs";
+import { harnessHash, selectHarnessRows } from "../status.mjs";
 import {
   DEFAULT_CACHE_WEIGHTS,
   formatAccumulationSummary,
@@ -409,11 +409,17 @@ async function main() {
       }
     }
   }
-  const rows = readFileSync(resultsFile, "utf8")
+  const selectedRows = readFileSync(resultsFile, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line))
     .filter((row) => models.includes(row.model));
+  const selection = selectHarnessRows(selectedRows, "latest");
+  if (selection.omitted > 0)
+    console.log(
+      `ignored ${selection.omitted} row(s) from other harness versions (using ${selection.harness})`,
+    );
+  const rows = selection.rows;
   console.log(`\n${formatAccumulationSummary(summarizeAccumulation(rows, weights))}`);
   const decisionOptions = {};
   if (config.minDelta !== undefined) decisionOptions.minDelta = Number(config.minDelta);

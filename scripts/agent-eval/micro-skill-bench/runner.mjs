@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cellStatus, harnessHash } from "../status.mjs";
+import { cellStatus, harnessHash, selectHarnessRows } from "../status.mjs";
 import { tasks } from "./tasks.mjs";
 import {
   summarizeCalls,
@@ -428,7 +428,7 @@ for (const model of models) {
   }
 }
 
-const rows = readFileSync(resultsFile, "utf8")
+const selectedRows = readFileSync(resultsFile, "utf8")
   .split("\n")
   .filter(Boolean)
   .map((line) => JSON.parse(line))
@@ -438,4 +438,9 @@ const rows = readFileSync(resultsFile, "utf8")
       arms.includes(row.arm) &&
       models.includes(row.model),
   );
-summarize(rows, config);
+const selection = selectHarnessRows(selectedRows, "latest");
+if (selection.omitted > 0)
+  console.log(
+    `ignored ${selection.omitted} row(s) from other harness versions (using ${selection.harness})`,
+  );
+summarize(selection.rows, config);

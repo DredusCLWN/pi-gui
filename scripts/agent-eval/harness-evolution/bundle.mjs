@@ -4,6 +4,7 @@
  * long text truncated, and the serialized bundle is bounded by maxBytes.
  */
 import { Buffer } from "node:buffer";
+import { selectHarnessRows } from "../status.mjs";
 
 const ROW_FIELDS = [
   "task",
@@ -173,7 +174,13 @@ function meanValue(values) {
 }
 
 function contrastKey(row) {
-  return [row.model ?? "", row.task ?? row.stepId ?? "", row.stepId ?? "", row.rep ?? ""].join("|");
+  return [
+    row.model ?? "",
+    row.task ?? row.stepId ?? "",
+    row.stepId ?? "",
+    row.rep ?? "",
+    row.harness ?? "",
+  ].join("|");
 }
 
 function clipDetail(value, limit) {
@@ -386,9 +393,11 @@ export function buildEvalBundle(rows, options = {}) {
     throw new Error("denyPatterns and denyPaths must be arrays.");
   for (const pattern of denyPatterns) compileDenyPattern(pattern);
   for (const pattern of denyPaths) globToRegExp(pattern);
+  const selection = selectHarnessRows(rows, options.harness ?? "latest");
+  const selectedRows = selection.rows;
   const state = { redactions: 0, truncated: 0 };
   const compactRows = [];
-  for (const row of rows) {
+  for (const row of selectedRows) {
     if (!row || typeof row !== "object") continue;
     compactRows.push(compactRow(row, detailLimit, state));
   }
@@ -403,21 +412,25 @@ export function buildEvalBundle(rows, options = {}) {
   const bundle = {
     version: 1,
     generatedAt: options.now ?? new Date().toISOString(),
-    namespace: namespaceMetadata(options, rows),
+    namespace: namespaceMetadata(options, selectedRows),
     harnessVersion:
       typeof options.harnessVersion === "string"
         ? options.harnessVersion
-        : [...new Set(rows.map((row) => row.harness).filter((value) => typeof value === "string"))]
-            .slice(0, 4)
-            .join(",") || "unknown",
-    models: [...new Set(rows.map((row) => row.model).filter(Boolean))],
-    arms: [...new Set(rows.map((row) => row.arm).filter(Boolean))],
-    splits: rows.reduce((counts, row) => {
+        : selection.harness || "unknown",
+    harnessSelection: {
+      mode: selection.mode,
+      harness: selection.harness,
+      harnesses: selection.harnesses.slice(0, 8),
+      omittedRows: selection.omitted,
+    },
+    models: [...new Set(selectedRows.map((row) => row.model).filter(Boolean))],
+    arms: [...new Set(selectedRows.map((row) => row.arm).filter(Boolean))],
+    splits: selectedRows.reduce((counts, row) => {
       const split = row.split ?? "unknown";
       counts[split] = (counts[split] ?? 0) + 1;
       return counts;
     }, {}),
-    totals: summarize(rows),
+    totals: summarize(selectedRows),
     rows: compactRows,
     contrasts,
     redactions: 0,
@@ -428,6 +441,7 @@ export function buildEvalBundle(rows, options = {}) {
   scanDenied(bundle.rows, "rows", denyPatterns, denyPaths);
   scanDenied(bundle.contrasts, "contrasts", denyPatterns, denyPaths);
   scanDenied(bundle.namespace, "namespace", denyPatterns, denyPaths);
+  scanDenied(bundle.harnessSelection, "harnessSelection", denyPatterns, denyPaths);
   const size = () => Buffer.byteLength(JSON.stringify(bundle), "utf8");
   for (const field of ["trace", "stdoutTail", "detail"]) {
     if (size() <= maxBytes) break;
