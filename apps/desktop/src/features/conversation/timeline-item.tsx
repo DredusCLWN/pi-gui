@@ -52,6 +52,7 @@ import {
   RefreshIcon,
   SkillIcon,
   SparkIcon,
+  TargetIcon,
   TerminalIcon,
   TrashIcon,
 } from "../../ui/icons";
@@ -174,8 +175,44 @@ function unhandledTimelineItem(item: never): null {
   return null;
 }
 
+const GOAL_CONTINUATION_CUSTOM_TYPE = "pi-gui.goal-continuation";
+
 /** An extension message, drawn like terminal pi: its customType labels the markdown. */
 function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCustomMessage }) {
+  const { t } = useTranslation();
+  if (item.customType === GOAL_CONTINUATION_CUSTOM_TYPE) {
+    return (
+      <article
+        className="timeline-item timeline-item--custom timeline-item--goal-continuation"
+        data-custom-type={item.customType}
+        data-testid="timeline-custom-message"
+        title={item.customType}
+      >
+        <div className="timeline-item__goal-continuation-head">
+          <span className="timeline-item__goal-continuation-chip">
+            <TargetIcon />
+            <span>{t("goal.continuation.label")}</span>
+          </span>
+          <span className="timeline-item__goal-continuation-summary">
+            {t("goal.continuation.summary")}
+          </span>
+        </div>
+        <details className="timeline-item__goal-continuation-details">
+          <summary>
+            <span className="timeline-item__goal-continuation-summary-closed">
+              {t("goal.continuation.showDetails")}
+            </span>
+            <span className="timeline-item__goal-continuation-summary-open">
+              {t("goal.continuation.hideDetails")}
+            </span>
+          </summary>
+          <div className="timeline-item__goal-continuation-body">
+            <MessageMarkdown text={item.text} />
+          </div>
+        </details>
+      </article>
+    );
+  }
   return (
     <article className="timeline-item timeline-item--custom" data-testid="timeline-custom-message">
       <div className="timeline-item__custom-type">{item.customType}</div>
