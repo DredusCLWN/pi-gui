@@ -198,6 +198,8 @@ Download the **installer** or **portable executable** from [this fork's Releases
 3. Add a project folder, create a thread and choose a model and permission mode.
 4. Describe the task, inspect its tool results and review the diff.
 
+**Settings → About** (О программе in Russian) shows the app version, links to the GitHub repository, releases and issues, the MIT license and credits.
+
 Model downloads and server setup are separate from pi-gui. Model quality, image support and resource use depend on the selected backend. The optional image helper may download its pinned assets on first use and releases its own process after idle time.
 
 Native sandbox, built-in computer use and the bundled OCR/vision helper described here target Windows. See the [desktop guide](./apps/desktop/README.md) for platform and packaging details.

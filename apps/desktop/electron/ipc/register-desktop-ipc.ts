@@ -279,6 +279,7 @@ export interface DesktopIpcCapabilities {
     options: { readonly sourcePath?: string },
   ) => Promise<void>;
   readonly relaunchApplication: () => void;
+  readonly readAppVersion: () => string;
   readonly readAgentDiagnostics: () => Promise<AgentDiagnostics>;
   readonly openAgentDiagnosticsFolder: () => Promise<void>;
   readonly appUpdate: {
@@ -393,6 +394,11 @@ export function registerDesktopIpc({
     desktopIpc.openAgentDiagnosticsFolder,
     () => undefined,
     () => capabilities.openAgentDiagnosticsFolder(),
+  );
+  handleMainFrame(
+    desktopIpc.getAppVersion,
+    () => undefined,
+    () => capabilities.readAppVersion(),
   );
   registerReviewRequests(handleMainFrame, owners.review);
   registerExtensionViewRequests(handleMainFrame, windows, owners.extensionViews);

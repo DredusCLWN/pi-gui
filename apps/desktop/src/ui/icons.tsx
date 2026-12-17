@@ -884,3 +884,13 @@ export function ChartIcon() {
     </Icon>
   );
 }
+
+export function InfoIcon() {
+  return (
+    <Icon>
+      <circle cx="10" cy="10" r="6.4" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10 9v4.2" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" />
+      <circle cx="10" cy="6.7" r="0.9" fill="currentColor" />
+    </Icon>
+  );
+}

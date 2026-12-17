@@ -1306,6 +1306,7 @@ app
           devReloadMarkersEnabled
             ? `pi desktop ready:${MAIN_DEV_RELOAD_MARKER}`
             : "pi desktop ready",
+        readAppVersion: () => app.getVersion(),
         theme: themeManager,
         editors: editorService,
         openExternal: openExternalLink,

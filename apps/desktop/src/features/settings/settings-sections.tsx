@@ -6,6 +6,7 @@ import {
   ChartIcon,
   CheckIcon,
   ExtensionIcon,
+  InfoIcon,
   KeyboardIcon,
   ModelIcon,
   PlugIcon,
@@ -92,6 +93,15 @@ export const SETTINGS_SECTIONS = [
     icon: <ChartIcon />,
     keywords: ["tokens", "statistics", "history", "streak", "usage"],
     descriptionKey: "settings.section.usage.description",
+    needsWorkspace: false,
+  },
+  {
+    id: "about",
+    titleKey: "settings.nav.about",
+    groupKey: "settings.group.app",
+    icon: <InfoIcon />,
+    keywords: ["about", "version", "license", "github", "releases", "issues", "credits"],
+    descriptionKey: "settings.section.about.description",
     needsWorkspace: false,
   },
   {

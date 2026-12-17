@@ -141,6 +141,7 @@ contextBridge.exposeInMainWorld("piApp", {
   devDiagnostics: process.argv.includes(devDiagnosticsArgument),
   drawsWindowControls: process.argv.includes(drawWindowControlsArgument),
   versions: process.versions,
+  getAppVersion: () => ipcRenderer.invoke(desktopIpc.getAppVersion) as Promise<string>,
   getModelRamLimits: () =>
     ipcRenderer.invoke(desktopIpc.getModelRamLimits) as Promise<Record<string, number>>,
   setModelRamLimit: (modelId, limit) =>

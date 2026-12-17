@@ -295,6 +295,7 @@ export const desktopIpc = {
   themeChanged: "pi-gui:theme-changed",
   windowFocused: "pi-gui:window-focused",
   ping: "app:ping",
+  getAppVersion: "pi-gui:get-app-version",
   readMemoryUsage: "app:read-memory-usage",
   browserSetBounds: "pi-gui:browser-set-bounds",
   browserNavigate: "pi-gui:browser-navigate",
@@ -835,6 +836,7 @@ export interface PiDesktopApi {
   /** True when the window has no native title bar and the app draws its own. */
   drawsWindowControls: boolean;
   versions: NodeJS.ProcessVersions;
+  getAppVersion(): Promise<string>;
   ping(): Promise<string>;
   readMemoryUsage(): Promise<DesktopMemoryUsage>;
   browserSetBounds(bounds: BrowserBounds | null): Promise<void>;

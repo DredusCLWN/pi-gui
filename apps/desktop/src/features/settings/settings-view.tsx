@@ -12,6 +12,7 @@ import type {
 } from "../../../contracts/desktop-state";
 import type { CustomProviderConfig } from "../../../contracts/ipc";
 import { useTranslation } from "../../i18n";
+import { SettingsAboutSection } from "./settings-about-section";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsAdaptationSection } from "./settings-adaptation-section";
 import { SettingsBehaviorSection } from "./settings-behavior-section";
@@ -187,6 +188,8 @@ export function SettingsView({
           {section === "shortcuts" ? <SettingsShortcutsSection platform={platform} /> : null}
 
           {section === "usage" ? <UsageStatsView /> : null}
+
+          {section === "about" ? <SettingsAboutSection /> : null}
 
           {section === "providers" ? (
             <SettingsProvidersSection
