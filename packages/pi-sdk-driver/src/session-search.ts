@@ -12,6 +12,10 @@ const MAX_TEXT_CHARS = 2_000;
 const MAX_RESULTS = 5;
 const WINDOW_RADIUS = 3;
 const SYNC_THROTTLE_MS = 60_000;
+/** Files per slice before an async reindex yields to the event loop. */
+const SYNC_SLICE_FILES = 4;
+/** Time budget per slice before an async reindex yields to the event loop. */
+const SYNC_SLICE_MS = 4;
 const SNIPPET_CHARS = 280;
 
 export interface SessionSearchHit {
@@ -50,6 +54,8 @@ function sanitizeQuery(query: string): string {
     .filter((token) => token.length > 1);
   return [...new Set(tokens)].map((token) => `"${token.replaceAll('"', "")}"`).join(" OR ");
 }
+
+type KnownFileRow = { readonly mtime_ms?: unknown; readonly size?: unknown };
 
 export class SessionSearchIndex {
   private readonly databasePath: string;
@@ -128,54 +134,92 @@ export class SessionSearchIndex {
 
   /** Reindexes changed files only; a missing index is rebuilt from scratch on first use. */
   sync(force = false): void {
-    if (!force && Date.now() - this.lastSyncMs < SYNC_THROTTLE_MS) return;
-    const database = this.db();
-    const files = this.sessionFiles();
-    const known = new Map(
-      database
-        .prepare("SELECT path, mtime_ms, size FROM files")
-        .all()
-        .map((row) => [String(row.path), row] as const),
-    );
+    const plan = this.syncPlan(force);
+    if (!plan) return;
+    for (const path of plan.pending) this.applySessionFile(plan.database, path);
+    this.dropMissingFiles(plan.database, plan.known);
+    this.lastSyncMs = Date.now();
+  }
 
-    for (const path of files) {
+  /**
+   * Same reindex for async callers: yields to the event loop between small
+   * slices so a cold index does not block the Electron main process.
+   */
+  async syncAsync(force = false): Promise<void> {
+    const plan = this.syncPlan(force);
+    if (!plan) return;
+    let sliceStartedAt = Date.now();
+    let processed = 0;
+    for (const path of plan.pending) {
+      this.applySessionFile(plan.database, path);
+      processed += 1;
+      if (processed % SYNC_SLICE_FILES === 0 || Date.now() - sliceStartedAt >= SYNC_SLICE_MS) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        sliceStartedAt = Date.now();
+      }
+    }
+    this.dropMissingFiles(plan.database, plan.known);
+    this.lastSyncMs = Date.now();
+  }
+
+  private syncPlan(force: boolean):
+    | {
+        database: DatabaseSync;
+        known: Map<string, KnownFileRow>;
+        pending: string[];
+      }
+    | undefined {
+    if (!force && Date.now() - this.lastSyncMs < SYNC_THROTTLE_MS) return undefined;
+    const database = this.db();
+    const known = new Map<string, KnownFileRow>();
+    for (const row of database.prepare("SELECT path, mtime_ms, size FROM files").all())
+      known.set(String(row.path), row as KnownFileRow);
+    const pending: string[] = [];
+    for (const path of this.sessionFiles()) {
       const stat = statSync(path);
       const previous = known.get(path);
+      // Present on disk: only files missing from this listing are stale.
+      known.delete(path);
       if (
         previous &&
         Number(previous.mtime_ms) === stat.mtimeMs &&
         Number(previous.size) === stat.size
-      ) {
-        known.delete(path);
+      )
         continue;
-      }
-      const { sessionId, entries } = this.parseSession(path);
-      const rowids = database
-        .prepare("SELECT rowid FROM messages WHERE session_id = ?")
-        .all(sessionId);
-      const remove = database.prepare("DELETE FROM messages WHERE rowid = ?");
-      database.exec("BEGIN");
-      try {
-        for (const row of rowids) remove.run(Number(row.rowid));
-        const insert = database.prepare(
-          "INSERT INTO messages (session_id, msg_index, role, ts, text) VALUES (?, ?, ?, ?, ?)",
-        );
-        for (const [messageIndex, role, timestamp, text] of entries) {
-          insert.run(sessionId, messageIndex, role, timestamp, text);
-        }
-        database
-          .prepare(
-            "INSERT INTO files (path, session_id, mtime_ms, size) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET session_id = excluded.session_id, mtime_ms = excluded.mtime_ms, size = excluded.size",
-          )
-          .run(path, sessionId, stat.mtimeMs, stat.size);
-        database.exec("COMMIT");
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
-      known.delete(path);
+      pending.push(path);
     }
+    return { database, known, pending };
+  }
 
+  private applySessionFile(database: DatabaseSync, path: string): void {
+    const stat = statSync(path);
+    const { sessionId, entries } = this.parseSession(path);
+    const rowids = database
+      .prepare("SELECT rowid FROM messages WHERE session_id = ?")
+      .all(sessionId);
+    const remove = database.prepare("DELETE FROM messages WHERE rowid = ?");
+    database.exec("BEGIN");
+    try {
+      for (const row of rowids) remove.run(Number(row.rowid));
+      const insert = database.prepare(
+        "INSERT INTO messages (session_id, msg_index, role, ts, text) VALUES (?, ?, ?, ?, ?)",
+      );
+      for (const [messageIndex, role, timestamp, text] of entries) {
+        insert.run(sessionId, messageIndex, role, timestamp, text);
+      }
+      database
+        .prepare(
+          "INSERT INTO files (path, session_id, mtime_ms, size) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET session_id = excluded.session_id, mtime_ms = excluded.mtime_ms, size = excluded.size",
+        )
+        .run(path, sessionId, stat.mtimeMs, stat.size);
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  private dropMissingFiles(database: DatabaseSync, known: Map<string, KnownFileRow>): void {
     // Files that disappeared must not answer queries from a stale index.
     for (const path of known.keys()) {
       const rows = database.prepare("SELECT session_id FROM files WHERE path = ?").get(path);
@@ -185,7 +229,6 @@ export class SessionSearchIndex {
       }
       database.prepare("DELETE FROM files WHERE path = ?").run(path);
     }
-    this.lastSyncMs = Date.now();
   }
 
   search(query: string, sessionId?: string, limit = MAX_RESULTS): SessionSearchHit[] {
@@ -322,6 +365,7 @@ export function sessionSearchTool(
         };
       }
       if (!query && sessionId) {
+        await index.syncAsync();
         const entries =
           around !== undefined ? index.window(sessionId, around) : index.recent(sessionId);
         if (entries.length === 0) {
@@ -335,6 +379,7 @@ export function sessionSearchTool(
           details: { entries: entries.length },
         };
       }
+      await index.syncAsync();
       const hits = index.search(query, sessionId || undefined, limit);
       if (hits.length === 0) {
         return {

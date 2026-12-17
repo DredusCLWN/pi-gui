@@ -117,6 +117,33 @@ await test("reindex picks up appended messages and drops deleted sessions", () =
   }
 });
 
+await test("async reindex yields to the event loop between session files", async () => {
+  const { root, sessions } = makeAgentDir();
+  const index = new SessionSearchIndex(root);
+  try {
+    for (let i = 0; i < 12; i++) {
+      writeSession(sessions, `bulk-${i}`, [
+        ["user", `Question ${i} about the async reindex marker.`],
+        ["assistant", `Answer ${i} with the marker token.`],
+      ]);
+    }
+    let ticks = 0;
+    let done = false;
+    const tick = () => {
+      ticks += 1;
+      if (!done) setImmediate(tick);
+    };
+    setImmediate(tick);
+    await index.syncAsync(true);
+    done = true;
+    assert.ok(ticks > 0, "the async reindex must yield between slices");
+    assert.ok(index.search("marker").length > 0);
+  } finally {
+    index.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 await test("the deferred tool returns text and marks missing input", async () => {
   const { root, sessions } = makeAgentDir();
   const index = new SessionSearchIndex(root);
