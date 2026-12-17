@@ -27,7 +27,7 @@ pi-gui brings conversations, code, tests, diffs, files and terminals into one de
 
 Use a local OpenAI-compatible backend or connect a supported cloud provider. Choose the model and thinking level per thread, work in your checkout or an optional Git worktree, and inspect what the agent actually did.
 
-> **Release 1.3.0:** deterministic deliverable checks in `project_verify`, explicit user scope/fidelity guards that survive compaction, goal composer menu and slash commands, provider reconnect status, cache-weighted usage statistics and diffable browser outlines, plus a dev-only offline harness-evolution toolkit. See the [1.3.0 release notes](./docs/release-notes-1.3.0.md).
+> **Release 1.3.1:** active-time `/goal HH.MM` timer with a final wrap-up turn, localized goal continuation cards, stronger project lessons/recipes with usage stats in Settings → Adaptation, Settings → About, sidebar search/filters, loading skeletons and code-block controls. See the [1.3.1 release notes](./docs/release-notes-1.3.1.md).
 
 <a id="features"></a>
 
@@ -44,9 +44,10 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 - **Native Pi history:** persistent sessions, fork, rewind, session-tree navigation and deferred transcript search.
 - **A complete workbench:** file tree and editor, terminal tabs, Review, extension views, and a full Browser panel where the user and the agent share one page (any http(s) URL, batched `browser` runs, compact snapshots and diffable `outline` output).
 - **Code navigation without LSP:** the deferred `code` tool maps a repository and answers outline/def/refs/related queries using on-demand ripgrep or a bounded Node fallback, with compact output and no persistent index.
-- **A practical composer:** file mentions, image paste/drop, screenshot annotation, queued follow-ups and steering.
-- **Readable answers:** Markdown, syntax-highlighted code and mathematical formulas.
-- **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, lessons/recipes for every model, skills and MCP tools; a no-egress switch disables automatic non-loopback injection while keeping cloud models available.
+- **A practical composer:** file mentions, image paste/drop, screenshot annotation, queued follow-ups and steering; the sidebar has thread search and All/Active/Pinned filters.
+- **Readable answers:** Markdown, syntax-highlighted code with language labels and wrapping, and mathematical formulas.
+- **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, deduplicated lessons/recipes with manifest-aware freshness and helped-usage stats for every model, skills and MCP tools; a no-egress switch disables automatic non-loopback injection while keeping cloud models available.
+- **Goals on active time:** `/goal HH.MM <task>` keeps a live countdown on the Goal chip, popover and card, freezes when the run pauses or the app closes, and gives the model one final wrap-up turn at `00:00`; continuation and time-up service messages render as localized collapsible cards.
 - **Background workflows:** scheduled tasks while the app is running, notifications, deferred transcript search and optional local activity history.
 - **Provider reconnects:** transient network, timeout, rate-limit, overload, server and interrupted-stream failures show `Reconnecting 1/5` (`Подключение 1/5`) with the reason and countdown, with five bounded attempts by default; credential, quota, context-limit and missing-model errors fail fast with actionable guidance.
 - **Honest usage statistics:** persistent per-chat usage shows cache-weighted tokens (`input 1× · cache read 0.2× · cache write 1× · output 4×`) and the cache-read share, so prompt-cache savings stay visible instead of counting cache reads as fresh input.
@@ -191,7 +192,7 @@ In this particular run, pi-gui recorded **55.9% fewer tokens** and **73.3% less 
 
 ### Windows x64
 
-Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). See the [1.3.0 release notes](./docs/release-notes-1.3.0.md) for the features included in this build; this README also describes development-tree changes.
+Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). See the [1.3.1 release notes](./docs/release-notes-1.3.1.md) for the features included in this build; this README also describes development-tree changes.
 
 1. Start your chosen local model server, or prepare a supported provider connection.
 2. Open **Settings → Providers** and configure the endpoint or provider. For a local OpenAI-compatible server, use its actual base URL, such as `http://127.0.0.1:<port>/v1`.
