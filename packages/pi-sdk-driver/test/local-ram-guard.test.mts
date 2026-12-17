@@ -7,6 +7,94 @@ await test("memory recovery reduces context and keeps the reply budget practical
   assert.equal(recoveryWindow(8192, 4096), undefined);
 });
 
+await test("an impossible recovery window does not unload the running model", async () => {
+  const { withLocalRamGuard } = await import("../dist/local-ram-guard.js");
+  const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai");
+  const { createServer } = await import("node:http");
+  const gib = 1024 ** 3;
+  const lifecycle: string[] = [];
+  const server = createServer((request, response) => {
+    lifecycle.push(request.url ?? "");
+    request.resume().on("end", () => {
+      response.setHeader("Content-Type", "application/json");
+      if (request.url?.endsWith("/models")) {
+        response.end(
+          JSON.stringify({
+            models: [
+              {
+                key: "mock",
+                loaded_instances: [{ id: "mock", config: { context_length: 8192, parallel: 1 } }],
+              },
+            ],
+          }),
+        );
+      } else {
+        response.end("{}");
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr === "object");
+    const model = {
+      id: "mock",
+      name: "mock",
+      provider: "lmstudio",
+      api: "openai-completions",
+      baseUrl: `http://127.0.0.1:${addr.port}/v1`,
+      input: ["text"],
+      reasoning: false,
+      contextWindow: 8192,
+      maxTokens: 4096,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    } as const;
+    const guard = withLocalRamGuard(
+      () => {
+        const stream = createAssistantMessageEventStream();
+        stream.end({
+          role: "assistant",
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          timestamp: Date.now(),
+          stopReason: "stop",
+          content: [{ type: "text", text: "partial" }],
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+        });
+        return stream;
+      },
+      {
+        limitGiB: () => 1,
+        sample: () => ({
+          processBytes: 2 * gib,
+          availableBytes: 16 * gib,
+          totalBytes: 32 * gib,
+        }),
+      },
+      () => undefined,
+      () => undefined,
+    );
+    const stream = await guard(
+      { ...model, input: [...model.input] },
+      { messages: [{ role: "user", content: "go", timestamp: 1 }] },
+    );
+    const answer = await stream.result();
+    assert.equal(answer.stopReason, "error");
+    assert.match(answer.errorMessage ?? "", /no smaller usable context window/);
+    assert.deepEqual(lifecycle, ["/api/v1/models"]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 await test("RAM recovery discards the interrupted provider response and retries only that request", async () => {
   const { withLocalRamGuard } = await import("../dist/local-ram-guard.js");
   const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai");

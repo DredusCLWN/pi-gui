@@ -162,8 +162,8 @@ export function withLocalRamGuard(
             "automatic unloading requires exactly one loaded instance of this model and parallelism set to 1",
           );
         }
-        status("Unloading the model to free RAM…");
-        await request("/api/v1/models/unload", { instance_id: instance.id });
+        // Validate the recovery before unloading: an impossible recovery must not
+        // leave LM Studio with no model loaded.
         const window = recoveryWindow(
           Math.min(instance.config.context_length, model.contextWindow),
           model.maxTokens,
@@ -173,6 +173,8 @@ export function withLocalRamGuard(
             "the limit was reached again or there is no smaller usable context window",
           );
         }
+        status("Unloading the model to free RAM…");
+        await request("/api/v1/models/unload", { instance_id: instance.id });
         lastRecovery = turn;
         const enoughToLoad = () => {
           const sample = guard.sample();
