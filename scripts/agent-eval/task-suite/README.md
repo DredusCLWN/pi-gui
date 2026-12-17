@@ -20,7 +20,10 @@ Options: `--tasks all|<ids>`, `--reps N` (1–10), `--model provider/id`
 
 - The agent gets the tool layer only (`read,bash,powershell,edit,write`) with extensions,
   context files and skills off, which matches the trap battery and keeps the two suites
-  comparable. Browser tasks are graded by Playwright; the model itself gets no browser tool.
+  comparable. Since suite version 4 the `pi -p` arm also receives the checked-in
+  `agent-guidance.md` via `--append-system-prompt` (documentation examples, path
+  containment, ambiguity/conflict handling, tool arguments, targeted checks).
+  Browser tasks are graded by Playwright; the model itself gets no browser tool.
 - Usage, tool calls and tool errors come from the session JSONL, not from stdout.
 - Pass/fail comes from the grader's exit code. A cell whose agent timed out with no output is
   recorded as `infraError` and stays in the denominator as a failure.
@@ -61,10 +64,10 @@ fixture itself:
 ## Comparability
 
 The cell key is `task|model|harness|rep`, and the row repeats both. Changing `runner.mjs`,
-`tasks.mjs`, any grader under `scripts/agent-eval/checks/` or any fixture under
-`scripts/agent-eval/fixtures/` changes the harness hash (the hash covers those files since
-suite version 2), so old cells stop matching and are measured again instead of being
-silently reused. A run on another quantization cannot share cells with this one.
+`tasks.mjs`, `agent-guidance.md`, any grader under `scripts/agent-eval/checks/` or any
+fixture under `scripts/agent-eval/fixtures/` changes the harness hash (the hash covers those
+files since suite version 2), so old cells stop matching and are measured again instead of
+being silently reused. A run on another quantization cannot share cells with this one.
 
 Single repetitions are a smoke, not a trend: `T16` failed once and passed on the next run,
 and `huge_listing` in the trap battery took 54 s once and 4 s on the next run. Extend the

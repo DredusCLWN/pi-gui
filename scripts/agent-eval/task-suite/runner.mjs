@@ -94,6 +94,7 @@ const harness = harnessHash(repoRoot, [
   join(here, "tasks.mjs"),
   join(repoRoot, "scripts", "agent-eval", "status.mjs"),
   join(repoRoot, "scripts", "agent-eval", "flake.mjs"),
+  join(here, "agent-guidance.md"),
   ...suiteSourceFiles(),
 ]);
 
@@ -209,6 +210,8 @@ async function runCell(task, rep, config) {
       "--no-extensions",
       "--no-context-files",
       "--no-skills",
+      "--append-system-prompt",
+      join(here, "agent-guidance.md"),
       "--session-dir",
       join(sandbox, "sessions"),
       "--tools",
