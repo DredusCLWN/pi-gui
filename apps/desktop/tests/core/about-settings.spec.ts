@@ -10,6 +10,7 @@ import {
 } from "../helpers/electron-app";
 
 const en = translatorFor("en");
+const ru = translatorFor("ru");
 const repositoryUrl = "https://github.com/DredusCLWN/pi-gui";
 const packageVersion = (
   JSON.parse(readFileSync(resolve(__dirname, "../../package.json"), "utf8")) as {
@@ -17,7 +18,7 @@ const packageVersion = (
   }
 ).version;
 
-test("About settings shows version, project links, license and credits", async () => {
+test("About settings shows appVersion, GitHub/Releases/Issues openExternal links, MIT license and credits in en/ru", async () => {
   test.setTimeout(60_000);
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("about-settings");
@@ -62,6 +63,18 @@ test("About settings shows version, project links, license and credits", async (
     await expect
       .poll(openedExternalUrls)
       .toEqual([repositoryUrl, `${repositoryUrl}/releases`, `${repositoryUrl}/issues`]);
+
+    await surface.getByRole("button", { name: en("settings.nav.general"), exact: true }).click();
+    await window.getByRole("combobox", { name: /^(Language|Язык)$/ }).selectOption("ru");
+    await expect(window.locator("html")).toHaveAttribute("lang", "ru");
+    await surface.getByRole("button", { name: ru("settings.nav.about"), exact: true }).click();
+    await expect(
+      surface.getByRole("heading", { name: ru("settings.nav.about"), exact: true }),
+    ).toBeVisible();
+    await expect(surface.getByText(packageVersion, { exact: true })).toBeVisible();
+    await expect(surface).toContainText(ru("settings.about.links.github"));
+    await expect(surface).toContainText(ru("settings.about.license.value"));
+    await expect(surface).toContainText(ru("settings.about.credits.name"));
   } finally {
     await harness.close();
   }
