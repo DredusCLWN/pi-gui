@@ -3,6 +3,7 @@ import { useTranslation } from "../../i18n";
 import type { GoalChangedFile, GoalMenuAction, GoalProgress } from "./goal-progress";
 import { GoalTaskList } from "./goal-task-list";
 import { GoalChangesList } from "./goal-changes-list";
+import { useGoalTimerText } from "./goal-timer";
 
 type OpenPanel = "goal" | "tasks" | "changes" | null;
 
@@ -36,6 +37,7 @@ export function GoalProgressBar({
   const hasChecklist = checklist !== undefined;
   const hasChanges = changes !== undefined && changes.files.length > 0;
   const visible = progress.status !== "complete" && (hasGoal || hasChecklist || hasChanges);
+  const timerText = useGoalTimerText(goal?.timer);
 
   useEffect(() => {
     if (!visible) setOpenPanel(null);
@@ -85,6 +87,14 @@ export function GoalProgressBar({
           >
             <span className="codicon codicon-target goal-progress__chip-icon" aria-hidden="true" />
             <span>{t("goal.title")}</span>
+            {timerText ? (
+              <span
+                className={`goal-progress__timer${timerText === "00:00" ? " goal-progress__timer--expired" : ""}`}
+                data-testid="goal-timer-chip"
+              >
+                {timerText}
+              </span>
+            ) : null}
           </button>
         ) : null}
         {checklist ? (
@@ -128,6 +138,13 @@ export function GoalProgressBar({
             <div className="goal-goal-menu__details">
               <div className="goal-goal-menu__objective">{goal.objective || t("goal.title")}</div>
               <div className="goal-goal-menu__status">{t(GOAL_STATUS_KEYS[progress.status])}</div>
+              {timerText ? (
+                <div className="goal-goal-menu__timer" data-testid="goal-timer-popover">
+                  <span className="codicon codicon-clock" aria-hidden="true" />
+                  <span>{t("goal.timer.label")}</span>
+                  <strong>{timerText}</strong>
+                </div>
+              ) : null}
               {goal.reason ? <div className="goal-goal-menu__reason">{goal.reason}</div> : null}
             </div>
             <div className="goal-goal-menu__actions">

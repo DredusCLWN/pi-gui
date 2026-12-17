@@ -11,7 +11,12 @@ const READINESS_ENTRY = "pi-gui.readiness.v1";
 const NO_PROGRESS_LIMIT = 3;
 /** Finished turns one goal may be continued on its own; /goal resume starts a fresh count. */
 const MAX_CONTINUATIONS = 10;
-type PauseKind = "user" | "interrupted" | "reopened";
+const MAX_GOAL_TIME_MINUTES = 24 * 60;
+const TIMER_ROW = "Timer remaining";
+const GOAL_TIME_UP_CUSTOM_TYPE = "pi-gui.goal-time-up";
+const GOAL_TIME_UP_MESSAGE =
+  "Time is up. Stop working now: do not start new steps or tools. Summarize what is done, what remains, and any blockers for the user.";
+type PauseKind = "user" | "interrupted" | "reopened" | "timeout";
 interface Goal {
   id: string;
   version: 1;
@@ -20,8 +25,34 @@ interface Goal {
   reason?: string;
   pauseKind?: PauseKind;
   waitingForAnswer?: boolean;
+  timeLimitMs?: number;
+  timeRemainingMs?: number;
+  timerFinalTurn?: boolean;
 }
-const PAUSE_KINDS = ["user", "interrupted", "reopened"] as const;
+const PAUSE_KINDS = ["user", "interrupted", "reopened", "timeout"] as const;
+
+type ParsedGoalTime = { readonly budgetMs: number } | { readonly error: string };
+
+/** Parse a leading numeric `/goal` token as HH.MM; `.5` means 50 minutes, `.05` means 5. */
+function parseGoalTimeToken(token: string): ParsedGoalTime | undefined {
+  if (!/^\d+(?:\.\d+)?$/.test(token)) return undefined;
+  const match = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(token);
+  if (!match) {
+    return {
+      error: "Use the time format HH.MM from 0.01 to 24.00, for example /goal 24 <task>.",
+    };
+  }
+  const hours = Number(match[1] ?? 0);
+  const minutes = match[2] === undefined ? 0 : Number(match[2].padEnd(2, "0"));
+  const totalMinutes = hours * 60 + minutes;
+  if (minutes >= 60 || totalMinutes < 1 || totalMinutes > MAX_GOAL_TIME_MINUTES) {
+    return {
+      error:
+        "Use a goal time from 0.01 to 24.00 in HH.MM format (minutes 00–59, minimum 1 minute), for example /goal 0.5 <task>.",
+    };
+  }
+  return { budgetMs: totalMinutes * 60_000 };
+}
 const INTERRUPTED_PAUSE = /^Run (?:interrupted|stopped or failed)/i;
 function isInterruptedPause(goal: Goal): boolean {
   return (
@@ -42,7 +73,19 @@ function currentGoal(ctx: ExtensionContext): Goal | undefined {
         data.status === "paused" ||
         data.status === "blocked" ||
         data.status === "complete")
-    )
+    ) {
+      const timeLimitMs =
+        typeof data.timeLimitMs === "number" &&
+        Number.isFinite(data.timeLimitMs) &&
+        data.timeLimitMs > 0
+          ? Math.min(data.timeLimitMs, MAX_GOAL_TIME_MINUTES * 60_000)
+          : undefined;
+      const timeRemainingMs =
+        timeLimitMs === undefined
+          ? undefined
+          : typeof data.timeRemainingMs === "number" && Number.isFinite(data.timeRemainingMs)
+            ? Math.min(Math.max(0, data.timeRemainingMs), timeLimitMs)
+            : timeLimitMs;
       return {
         version: 1,
         id: data.id,
@@ -54,7 +97,12 @@ function currentGoal(ctx: ExtensionContext): Goal | undefined {
           ? { pauseKind: data.pauseKind as PauseKind }
           : {}),
         ...(data.waitingForAnswer === true ? { waitingForAnswer: true } : {}),
+        ...(timeLimitMs !== undefined && timeRemainingMs !== undefined
+          ? { timeLimitMs, timeRemainingMs }
+          : {}),
+        ...(data.timerFinalTurn === true ? { timerFinalTurn: true } : {}),
       };
+    }
   }
   return undefined;
 }
@@ -81,6 +129,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
   let noProgress = 0;
   let continuations = 0;
   let addedChecklist = false;
+  let timerSegment: { goalId: string; startedAt: number } | undefined;
   const configureTools = (active: boolean) => {
     const tools = pi.getActiveTools();
     const apply = (next: string[]) => {
@@ -99,7 +148,24 @@ export const goalExtension: ExtensionFactory = (pi) => {
       addedChecklist = false;
     }
   };
-  const save = (goal: Goal) => {
+  const timerRemaining = (goal: Goal): number | undefined => {
+    if (goal.timeLimitMs === undefined) return undefined;
+    const base = goal.timeRemainingMs ?? goal.timeLimitMs;
+    if (!timerSegment || timerSegment.goalId !== goal.id) return Math.max(0, base);
+    return Math.max(0, base - Math.max(0, Date.now() - timerSegment.startedAt));
+  };
+  const settleTimer = (goal: Goal): Goal => {
+    if (goal.timeLimitMs === undefined) return goal;
+    const remainingMs = timerRemaining(goal) ?? goal.timeLimitMs;
+    if (goal.status === "active") {
+      timerSegment = { goalId: goal.id, startedAt: Date.now() };
+    } else if (timerSegment?.goalId === goal.id) {
+      timerSegment = undefined;
+    }
+    return { ...goal, timeRemainingMs: remainingMs };
+  };
+  const save = (input: Goal) => {
+    const goal = settleTimer(input);
     configureTools(goal.status === "active");
     pi.appendEntry(ENTRY, goal);
     pi.appendEntry("pi-gui.card", {
@@ -111,11 +177,20 @@ export const goalExtension: ExtensionFactory = (pi) => {
       rows: [
         { label: "Objective", value: goal.objective },
         ...(goal.reason ? [{ label: "Reason", value: goal.reason }] : []),
+        ...(goal.timeLimitMs !== undefined
+          ? [
+              {
+                label: TIMER_ROW,
+                value: String(Math.max(0, goal.timeRemainingMs ?? goal.timeLimitMs)),
+              },
+            ]
+          : []),
       ],
     });
   };
   pi.registerCommand("goal", {
-    description: "Work toward a verified goal. /goal <task>, resume, pause, complete, or status",
+    description:
+      "Work toward a verified goal. /goal <task>, /goal <HH.MM> <task>, resume, pause, complete, or status",
     async handler(args, ctx) {
       const input = args.trim();
       if (input.length > 8000) {
@@ -156,7 +231,47 @@ export const goalExtension: ExtensionFactory = (pi) => {
         ctx.ui.notify("There is no unfinished goal to resume.", "info");
         return;
       }
-      const objective = input === "resume" ? prior!.objective : input;
+      if (
+        input === "resume" &&
+        prior?.timeLimitMs !== undefined &&
+        (prior.timeRemainingMs ?? 0) <= 0
+      ) {
+        ctx.ui.notify(
+          "Goal time limit is exhausted. Start a new /goal <hours> <task> to set a new timer.",
+          "info",
+        );
+        return;
+      }
+      let objective: string;
+      let timer: { timeLimitMs: number; timeRemainingMs: number } | undefined;
+      if (input === "resume") {
+        objective = prior!.objective;
+        if (prior!.timeLimitMs !== undefined) {
+          timer = {
+            timeLimitMs: prior!.timeLimitMs,
+            timeRemainingMs: prior!.timeRemainingMs ?? prior!.timeLimitMs,
+          };
+        }
+      } else {
+        const space = input.search(/\s/);
+        const first = space === -1 ? input : input.slice(0, space);
+        const rest = space === -1 ? "" : input.slice(space + 1).trim();
+        const parsed = parseGoalTimeToken(first);
+        if (parsed && "error" in parsed) {
+          ctx.ui.notify(parsed.error, "error");
+          return;
+        }
+        if (parsed) {
+          if (!rest) {
+            ctx.ui.notify("Add a task after the hours, for example /goal 24 <task>.", "error");
+            return;
+          }
+          objective = rest;
+          timer = { timeLimitMs: parsed.budgetMs, timeRemainingMs: parsed.budgetMs };
+        } else {
+          objective = input;
+        }
+      }
       noProgress = 0;
       continuations = 0;
       save({
@@ -164,6 +279,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
         id: input === "resume" ? prior!.id : randomUUID(),
         objective,
         status: "active",
+        ...(timer ? timer : {}),
       });
       pi.sendUserMessage(
         `Goal: ${objective}\nContinue until the requested result is verified. Record all acceptance criteria with task_checklist; use goal_status to complete or report a concrete external blocker. Preserve the user's restrictions.`,
@@ -274,6 +390,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
     },
   });
   pi.on("session_start", (_event, ctx) => {
+    timerSegment = undefined;
     const goal = currentGoal(ctx);
     // A blocked goal is already waiting on a concrete user decision. Keep that
     // status (and its reason) instead of rewriting it to paused on reopen; a
@@ -338,6 +455,30 @@ export const goalExtension: ExtensionFactory = (pi) => {
       });
       return;
     }
+    const remainingMs = timerRemaining(goal);
+    if (goal.timeLimitMs !== undefined && (remainingMs ?? 0) <= 0) {
+      if (goal.timerFinalTurn || !ctx.model) {
+        save({
+          ...goal,
+          status: "paused",
+          pauseKind: "timeout",
+          reason: "Time limit reached",
+        });
+        return;
+      }
+      save({ ...goal, status: "active", timeRemainingMs: 0, timerFinalTurn: true });
+      return {
+        continue: true,
+        entries: [
+          {
+            type: "custom_message" as const,
+            customType: GOAL_TIME_UP_CUSTOM_TYPE,
+            display: true,
+            content: GOAL_TIME_UP_MESSAGE,
+          },
+        ],
+      };
+    }
     if (!ctx.model) return;
     noProgress++;
     if (noProgress >= NO_PROGRESS_LIMIT) {
@@ -348,7 +489,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
       });
       return;
     }
-    if (continuations >= MAX_CONTINUATIONS) {
+    if (goal.timeLimitMs === undefined && continuations >= MAX_CONTINUATIONS) {
       save({
         ...goal,
         status: "blocked",
@@ -378,5 +519,12 @@ export const goalExtension: ExtensionFactory = (pi) => {
         pauseKind: "interrupted",
         reason: "Run interrupted; use /goal resume",
       });
+  });
+  pi.on("session_shutdown", (_event, ctx) => {
+    const goal = currentGoal(ctx);
+    if (goal?.status === "active") {
+      save(goal);
+      timerSegment = undefined;
+    }
   });
 };

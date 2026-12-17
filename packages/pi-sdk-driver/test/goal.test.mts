@@ -14,6 +14,12 @@ interface Entry {
 interface Result {
   continue?: boolean;
   isError?: boolean;
+  entries?: {
+    type?: string;
+    customType?: string;
+    content?: string;
+    display?: boolean;
+  }[];
 }
 type Context = {
   sessionManager: { getBranch(): Entry[] };
@@ -72,12 +78,182 @@ async function setup(branch: Entry[] = [], model: unknown = localModel) {
     branch,
     state: () =>
       branch.filter((entry) => entry.customType === "pi-gui.goal.v1").at(-1)?.data as
-        { status?: string; reason?: string } | undefined,
+        | {
+            status?: string;
+            reason?: string;
+            pauseKind?: string;
+            objective?: string;
+            timeLimitMs?: number;
+            timeRemainingMs?: number;
+            timerFinalTurn?: boolean;
+          }
+        | undefined,
   };
 }
 /** One finished turn; returns whether the goal continued it. */
 const settle = (h: Awaited<ReturnType<typeof setup>>) =>
   h.hooks.get("agent_before_settle")!({ outcome: "completed" }, h.ctx) as Promise<Result | void>;
+
+async function withClock<T>(
+  startMs: number,
+  action: (advance: (ms: number) => void) => Promise<T>,
+): Promise<T> {
+  const original = Date.now;
+  let now = startMs;
+  Date.now = () => now;
+  try {
+    return await action((ms) => {
+      now += ms;
+    });
+  } finally {
+    Date.now = original;
+  }
+}
+
+await test("goal parses optional HH.MM time limits and rejects invalid values", async () => {
+  const valid: [string, string, number | undefined][] = [
+    ["24 Ship it", "Ship it", 1440],
+    ["0.5 Polish it", "Polish it", 50],
+    ["0.1 Fix bugs", "Fix bugs", 10],
+    ["0.05 Quick check", "Quick check", 5],
+    ["1.05 Review", "Review", 65],
+    ["1.5 Big task", "Big task", 110],
+    ["24.00 Wrap up", "Wrap up", 1440],
+    ["Polish the project", "Polish the project", undefined],
+  ];
+  for (const [input, objective, minutes] of valid) {
+    const h = await setup();
+    await h.commands.get("goal")!.handler(input, h.ctx);
+    assert.equal(h.state()?.status, "active", input);
+    assert.equal(h.state()?.objective, objective, input);
+    assert.equal(h.prompts.length, 1, input);
+    if (minutes === undefined) {
+      assert.equal(h.state()?.timeLimitMs, undefined, input);
+    } else {
+      assert.equal(h.state()?.timeLimitMs, minutes * 60_000, input);
+      assert.equal(h.state()?.timeRemainingMs, minutes * 60_000, input);
+      const card = h.branch.filter((entry) => entry.customType === "pi-gui.card").at(-1)?.data as
+        { rows?: { label: string; value: string }[] } | undefined;
+      assert.equal(
+        card?.rows?.find((row) => row.label === "Timer remaining")?.value,
+        String(minutes * 60_000),
+        input,
+      );
+    }
+  }
+  for (const input of [
+    "0 task",
+    "0.00 task",
+    "0.6 task",
+    "0.60 task",
+    "24.01 task",
+    "25 task",
+    "1.234 task",
+    "24",
+  ]) {
+    const h = await setup();
+    await h.commands.get("goal")!.handler(input, h.ctx);
+    assert.equal(h.state(), undefined, input);
+    assert.equal(h.prompts.length, 0, input);
+    assert.equal(h.notices.length, 1, input);
+  }
+});
+
+await test("goal timer counts active time only and freezes on every pause", async () => {
+  await withClock(10_000_000, async (advance) => {
+    const h = await setup();
+    await h.commands.get("goal")!.handler("0.05 Polish project", h.ctx);
+    assert.equal(h.state()?.timeRemainingMs, 300_000);
+    advance(60_000);
+    await h.commands.get("goal")!.handler("pause", h.ctx);
+    assert.equal(h.state()?.status, "paused");
+    assert.equal(h.state()?.timeRemainingMs, 240_000);
+    advance(600_000);
+    await h.commands.get("goal")!.handler("status", h.ctx);
+    assert.equal(h.state()?.timeRemainingMs, 240_000);
+    await h.commands.get("goal")!.handler("resume", h.ctx);
+    assert.equal(h.state()?.status, "active");
+    assert.equal(h.state()?.timeRemainingMs, 240_000);
+    advance(30_000);
+    await h.commands.get("goal")!.handler("pause", h.ctx);
+    assert.equal(h.state()?.timeRemainingMs, 210_000);
+
+    const h2 = await setup();
+    await h2.commands.get("goal")!.handler("0.05 Task two", h2.ctx);
+    advance(30_000);
+    await h2.hooks.get("agent_settled")!({ aborted: true }, h2.ctx);
+    assert.equal(h2.state()?.status, "paused");
+    assert.equal(h2.state()?.timeRemainingMs, 270_000);
+    advance(60_000);
+    const continued = {
+      messageType: "user",
+      prompt: "continue",
+      systemPromptOptions: { appendSystemPrompt: "" },
+    };
+    await h2.hooks.get("before_agent_start")!(continued, h2.ctx);
+    assert.equal(h2.state()?.status, "active");
+    assert.equal(h2.state()?.timeRemainingMs, 270_000);
+    advance(15_000);
+    await h2.hooks.get("tool_result")!({ toolName: "ask_user", isError: false }, h2.ctx);
+    assert.equal(h2.state()?.status, "blocked");
+    assert.equal(h2.state()?.timeRemainingMs, 255_000);
+    advance(60_000);
+    await h2.hooks.get("before_agent_start")!(
+      { messageType: "user", prompt: "Blue", systemPromptOptions: { appendSystemPrompt: "" } },
+      h2.ctx,
+    );
+    assert.equal(h2.state()?.status, "active");
+    assert.equal(h2.state()?.timeRemainingMs, 255_000);
+    advance(10_000);
+    await h2.hooks.get("session_shutdown")!({ reason: "quit" }, h2.ctx);
+    assert.equal(h2.state()?.timeRemainingMs, 245_000);
+
+    const h3 = await setup(h2.branch);
+    await h3.hooks.get("session_start")!({}, h3.ctx);
+    assert.equal(h3.state()?.status, "paused");
+    assert.equal(h3.state()?.timeRemainingMs, 245_000);
+  });
+});
+
+await test("goal timer removes the continuation limit but sends one final time-up turn", async () => {
+  await withClock(20_000_000, async (advance) => {
+    const h = await setup();
+    await h.commands.get("goal")!.handler("0.01 Polish project", h.ctx);
+    const edit = { toolName: "edit", isError: false, input: { path: "src/app.ts" } };
+    for (let i = 0; i < 15; i += 1) {
+      await h.hooks.get("tool_result")!(edit, h.ctx);
+      assert.equal((await settle(h))?.continue, true, `continuation ${i + 1}`);
+    }
+    assert.equal(h.state()?.status, "active");
+    advance(61_000);
+    const final = await settle(h);
+    assert.equal(final?.continue, true);
+    assert.equal(final?.entries?.[0]?.customType, "pi-gui.goal-time-up");
+    assert.match(final?.entries?.[0]?.content ?? "", /Time is up/);
+    assert.match(final?.entries?.[0]?.content ?? "", /Stop working now/);
+    assert.equal(h.state()?.status, "active");
+    assert.equal(h.state()?.timerFinalTurn, true);
+    assert.equal(h.state()?.timeRemainingMs, 0);
+    assert.equal(await settle(h), undefined);
+    assert.equal(h.state()?.status, "paused");
+    assert.equal(h.state()?.pauseKind, "timeout");
+    assert.match(h.state()?.reason ?? "", /Time limit/);
+    assert.equal(await settle(h), undefined);
+    await h.commands.get("goal")!.handler("resume", h.ctx);
+    assert.equal(h.state()?.status, "paused");
+    assert.match(h.notices.at(-1) ?? "", /time limit is exhausted/i);
+
+    const h2 = await setup();
+    await h2.commands.get("goal")!.handler("0.5 Polish project", h2.ctx);
+    const read = { toolName: "read", isError: false, input: { path: "src/app.ts" } };
+    for (let i = 0; i < 3; i += 1) {
+      await h2.hooks.get("tool_result")!(read, h2.ctx);
+      await settle(h2);
+    }
+    assert.equal(h2.state()?.status, "blocked");
+    assert.match(h2.state()?.reason ?? "", /No change or check/);
+  });
+});
 
 await test("goal is a native command and a model control tool", async () => {
   const h = await setup();

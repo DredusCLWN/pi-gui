@@ -62,6 +62,44 @@
   color: var(--text-strong);
 }
 
+.goal-progress__timer {
+  margin-left: 1px;
+  padding-left: 7px;
+  border-left: 1px solid var(--border-default);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.goal-progress__timer--expired {
+  color: var(--status-warning);
+}
+
+.goal-goal-menu__timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-goal-menu__timer .codicon {
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.goal-goal-menu__timer strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.extension-card__row--timer .extension-card__value {
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
 .goal-progress__added,
 .goal-changes-list__added {
   color: var(--success);

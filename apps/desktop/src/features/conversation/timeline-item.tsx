@@ -164,7 +164,13 @@ export function TimelineItem({
     case "custom":
       return <TimelineCustomMessage item={item} />;
     case "card":
-      return <ExtensionCardItem card={item.card} onAction={onExtensionAction} />;
+      return (
+        <ExtensionCardItem
+          card={item.card}
+          createdAt={item.createdAt}
+          onAction={onExtensionAction}
+        />
+      );
     default:
       return unhandledTimelineItem(item);
   }
@@ -176,14 +182,19 @@ function unhandledTimelineItem(item: never): null {
 }
 
 const GOAL_CONTINUATION_CUSTOM_TYPE = "pi-gui.goal-continuation";
+const GOAL_TIME_UP_CUSTOM_TYPE = "pi-gui.goal-time-up";
 
 /** An extension message, drawn like terminal pi: its customType labels the markdown. */
 function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCustomMessage }) {
   const { t } = useTranslation();
-  if (item.customType === GOAL_CONTINUATION_CUSTOM_TYPE) {
+  if (
+    item.customType === GOAL_CONTINUATION_CUSTOM_TYPE ||
+    item.customType === GOAL_TIME_UP_CUSTOM_TYPE
+  ) {
+    const timeUp = item.customType === GOAL_TIME_UP_CUSTOM_TYPE;
     return (
       <article
-        className="timeline-item timeline-item--custom timeline-item--goal-continuation"
+        className={`timeline-item timeline-item--custom ${timeUp ? "timeline-item--goal-time-up" : "timeline-item--goal-continuation"}`}
         data-custom-type={item.customType}
         data-testid="timeline-custom-message"
         title={item.customType}
@@ -191,10 +202,10 @@ function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCusto
         <div className="timeline-item__goal-continuation-head">
           <span className="timeline-item__goal-continuation-chip">
             <TargetIcon />
-            <span>{t("goal.continuation.label")}</span>
+            <span>{t(timeUp ? "goal.timeUp.label" : "goal.continuation.label")}</span>
           </span>
           <span className="timeline-item__goal-continuation-summary">
-            {t("goal.continuation.summary")}
+            {t(timeUp ? "goal.timeUp.summary" : "goal.continuation.summary")}
           </span>
         </div>
         <details className="timeline-item__goal-continuation-details">

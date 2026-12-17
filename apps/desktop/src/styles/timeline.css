@@ -163,13 +163,23 @@
   overflow-wrap: anywhere;
 }
 
-.timeline-item--goal-continuation {
+.timeline-item--goal-continuation,
+.timeline-item--goal-time-up {
   display: grid;
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+
+.timeline-item--goal-time-up .timeline-item__goal-continuation-chip {
+  border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
+  background: color-mix(in srgb, var(--status-warning) 12%, transparent);
+}
+
+.timeline-item--goal-time-up .timeline-item__goal-continuation-chip svg {
+  color: var(--status-warning);
 }
 
 .timeline-item__goal-continuation-head {

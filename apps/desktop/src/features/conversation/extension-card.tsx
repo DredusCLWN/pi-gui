@@ -7,6 +7,7 @@ import type {
 } from "@pi-gui/session-driver";
 import { ChevronDownIcon, ExtensionIcon } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import { goalTimerFromCard, useGoalTimerText } from "./goal-timer";
 
 type QuestionAction = Extract<ExtensionAction, { type: "question" }>;
 
@@ -58,17 +59,22 @@ export type RunExtensionAction = (action: ExtensionAction) => void;
  */
 export function ExtensionCardItem({
   card,
+  createdAt,
   onAction,
   controls,
   collapsed = false,
 }: {
   readonly card: ExtensionCard;
+  readonly createdAt?: string;
   readonly onAction?: RunExtensionAction;
   readonly controls?: ReactNode;
   readonly collapsed?: boolean;
 }) {
   const { t } = useTranslation();
   const goal = card.key === "pi-gui.goal";
+  const goalTimer =
+    goal && createdAt ? goalTimerFromCard(card, createdAt, card.subtitle) : undefined;
+  const goalTimerText = useGoalTimerText(goalTimer);
   const isChecklistCard = card.key?.startsWith("readiness-") === true;
   const isProblemRow = (row: ExtensionCardRow) => {
     const parsed = splitChecklistValue(row.value);
@@ -156,7 +162,7 @@ export function ExtensionCardItem({
             const checklist = splitChecklistValue(row.value);
             return (
               <li
-                className={`extension-card__row${checklist.status ? ` extension-card__row--checklist extension-card__row--${checklist.status.replaceAll(" ", "-")}` : ""}`}
+                className={`extension-card__row${checklist.status ? ` extension-card__row--checklist extension-card__row--${checklist.status.replaceAll(" ", "-")}` : ""}${goal && row.label === "Timer remaining" ? " extension-card__row--timer" : ""}`}
                 key={`row:${index}`}
               >
                 <span className="extension-card__label">
@@ -164,11 +170,13 @@ export function ExtensionCardItem({
                     ? t("goal.objective")
                     : goal && row.label === "Reason"
                       ? t("goal.reason")
-                      : row.kind === "next"
-                        ? t("checks.next")
-                        : row.kind === "stage"
-                          ? t("checks.stage")
-                          : row.label}
+                      : goal && row.label === "Timer remaining"
+                        ? t("goal.timer.label")
+                        : row.kind === "next"
+                          ? t("checks.next")
+                          : row.kind === "stage"
+                            ? t("checks.stage")
+                            : row.label}
                 </span>
                 <span className="extension-card__value">
                   {checklist.status ? (
@@ -183,6 +191,8 @@ export function ExtensionCardItem({
                         role="img"
                       />
                     </>
+                  ) : goal && row.label === "Timer remaining" && goalTimerText ? (
+                    goalTimerText
                   ) : (
                     row.value
                   )}

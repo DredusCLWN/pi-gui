@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { ExtensionAction, ExtensionCard, ExtensionCardRow } from "@pi-gui/session-driver";
 import type { TimelineTranscriptItem } from "../../../contracts/timeline-types";
 import type { TurnChangeSummary } from "../../../contracts/review";
+import { goalTimerFromCard, type GoalTimerInfo } from "./goal-timer";
 
 export const GOAL_CARD_KEY = "pi-gui.goal";
 const READINESS_PREFIX = "readiness-";
@@ -40,6 +41,7 @@ export interface GoalChanges {
 export interface GoalDetails {
   readonly objective: string;
   readonly reason?: string;
+  readonly timer?: GoalTimerInfo;
 }
 
 export type GoalMenuAction = "pause" | "resume" | "complete";
@@ -77,13 +79,15 @@ function splitTaskValue(value: string): { status?: GoalTaskStatus; rest: string 
   return status ? { status, rest } : { rest: value };
 }
 
-function goalDetailsOf(card: ExtensionCard): GoalDetails {
+function goalDetailsOf(card: ExtensionCard, createdAt: string, status: GoalStatus): GoalDetails {
   const valueOf = (label: string) =>
     card.rows.find((row) => row.label.trim().toLowerCase() === label)?.value.trim();
   const reason = valueOf("reason");
+  const timer = goalTimerFromCard(card, createdAt, status);
   return {
     objective: valueOf("objective") ?? "",
     ...(reason ? { reason } : {}),
+    ...(timer ? { timer } : {}),
   };
 }
 
@@ -250,7 +254,9 @@ export function deriveGoalProgress(
   const changes = deriveChanges(timeline, found?.index, turns);
   return {
     status: status ?? "active",
-    ...(found ? { goal: goalDetailsOf(found.item.card) } : {}),
+    ...(found
+      ? { goal: goalDetailsOf(found.item.card, found.item.createdAt, status ?? "active") }
+      : {}),
     ...(checklist ? { checklist } : {}),
     ...(changes ? { changes } : {}),
   };

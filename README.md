@@ -200,6 +200,8 @@ Download the **installer** or **portable executable** from [this fork's Releases
 
 **Settings → About** (О программе in Russian) shows the app version, links to the GitHub repository, releases and issues, the MIT license and credits.
 
+Start a goal with `/goal <task>` or set an active-time budget with `/goal 24 <task>`. Timed goals use `HH.MM` (`0.01`–`24.00`): `0.5` means 50 minutes, `0.05` means 5 minutes, and `0.6` is invalid because minutes must be 00–59. The remaining `HH:MM` is shown on the Goal chip, in its popover and on the goal card. The timer counts active time only, freezes on pause, Stop, errors, user questions and while the app is closed, and `/goal resume` continues from the same remainder. At `00:00` the model gets one final wrap-up turn and the goal pauses; while a timer is active the 10-continuation limit is lifted, but the three-no-progress guard remains.
+
 Model downloads and server setup are separate from pi-gui. Model quality, image support and resource use depend on the selected backend. The optional image helper may download its pinned assets on first use and releases its own process after idle time.
 
 Native sandbox, built-in computer use and the bundled OCR/vision helper described here target Windows. See the [desktop guide](./apps/desktop/README.md) for platform and packaging details.
