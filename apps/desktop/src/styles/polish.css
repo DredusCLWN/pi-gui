@@ -24,7 +24,7 @@
 .sidebar-search__field:focus-within {
   border-color: var(--focus-ring-border);
   background: var(--surface);
-  box-shadow: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring-border);
 }
 
 .sidebar-search__field > svg {
@@ -44,6 +44,12 @@
   color: var(--text-strong);
   font: inherit;
   font-size: 12px;
+}
+
+.sidebar-search__input:focus,
+.sidebar-search__input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .sidebar-search__input::placeholder {

@@ -43,6 +43,15 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       const search = page.getByRole("searchbox", { name: "Search threads", exact: true });
       await search.fill("Motion sample");
       await expect(searchRow).toBeVisible();
+      await expect(search).toBeFocused();
+      const searchFocus = await search.evaluate((element) => ({
+        inputOutline: getComputedStyle(element).outlineStyle,
+        inputShadow: getComputedStyle(element).boxShadow,
+        fieldShadow: getComputedStyle(element.parentElement!).boxShadow,
+      }));
+      expect(searchFocus.inputOutline).toBe("none");
+      expect(searchFocus.inputShadow).toBe("none");
+      expect(searchFocus.fieldShadow).not.toBe("none");
       await search.fill("no-such-thread");
       await expect(page.getByTestId("sidebar-thread-search-empty")).toBeVisible();
       await page.getByRole("button", { name: "Reset search", exact: true }).click();
