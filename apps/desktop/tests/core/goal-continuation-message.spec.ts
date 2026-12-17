@@ -13,7 +13,7 @@ import { sessionFilePathFromCatalog } from "../helpers/session-file";
 const CONTENT =
   "Goal remains active: finish the release. Continue the next unfinished requirement, verify the result, then call goal_status complete.";
 
-test("goal continuation custom message renders as a localized collapsible chip", async () => {
+test("pi-gui.goal-continuation customType renders as a localized collapsible chip", async () => {
   test.setTimeout(120_000);
   const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const profile = await makeUserDataDir();
