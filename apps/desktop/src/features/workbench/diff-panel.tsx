@@ -31,6 +31,7 @@ import {
   RestoreIcon,
   SidePanelIcon,
 } from "../../ui/icons";
+import { LoadingSkeleton } from "../../ui/loading-skeleton";
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 import { formatPathForDisplay, ReviewFileTree, reviewTreeOrder } from "./review-file-tree";
 import { ReviewMenu } from "./review-menu";
@@ -909,10 +910,7 @@ export function DiffPanel({
       <div className={`review-panel__body${treeVisible ? "" : " review-panel__body--no-tree"}`}>
         <div className="diff-panel__viewer review-panel__viewer">
           {loading || !viewerResult ? (
-            <div className="diff-panel__empty" role="status">
-              <RefreshIcon />
-              Loading comparison…
-            </div>
+            <LoadingSkeleton className="diff-panel__empty" label="Loading comparison…" lines={5} />
           ) : viewerResult.state !== "available" ? (
             <div
               className="diff-panel__empty diff-panel__unavailable"
@@ -999,7 +997,7 @@ export function DiffPanel({
               ) : null}
               <div className="review-panel__patches">
                 {fileLoading ? (
-                  <div className="diff-panel__empty">Loading diff…</div>
+                  <LoadingSkeleton className="diff-panel__empty" label="Loading diff…" lines={4} />
                 ) : displayedFileResult?.state === "available" ? (
                   <>
                     <CoverageNotice coverage={displayedFileResult.coverage} />
@@ -1039,7 +1037,7 @@ export function DiffPanel({
                 ) : displayedFileResult ? (
                   <ReviewIssueBanner issue={displayedFileResult} onRefresh={refresh} />
                 ) : (
-                  <div className="diff-panel__empty">Loading diff…</div>
+                  <LoadingSkeleton className="diff-panel__empty" label="Loading diff…" lines={4} />
                 )}
               </div>
             </>

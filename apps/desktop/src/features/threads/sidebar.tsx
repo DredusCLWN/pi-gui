@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -44,11 +45,13 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CloseIcon,
   CustomizeSidebarIcon,
   FolderIcon,
   PinIcon,
   PlusIcon,
   RestoreIcon,
+  SearchIcon,
   SettingsIcon,
   ClockIcon,
   WorktreeIcon,
@@ -76,9 +79,11 @@ import type { WorkspaceMenuState } from "./hooks/use-workspace-menu";
 import type { ThreadMenuState } from "./hooks/use-thread-actions";
 import { archiveThreadShortcut, ThreadActionsMenu } from "./thread-actions";
 import {
+  filterThreadSearchResults,
   recencyHistoryExpansionKey,
   flattenThreadTrees,
   sessionThreadKey,
+  type ThreadSearchFilter,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
@@ -193,6 +198,17 @@ export function Sidebar(props: SidebarProps) {
     sidebarWidth === undefined ? undefined : { "--sidebar-width": `${sidebarWidth}px` };
   const [activeId, setActiveId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [threadQuery, setThreadQuery] = useState("");
+  const [threadFilter, setThreadFilter] = useState<ThreadSearchFilter>("all");
+  const threadSearchActive = threadQuery.trim().length > 0 || threadFilter !== "all";
+  const threadSearchResults = useMemo(
+    () => filterThreadSearchResults(threadSidebarModel, threadQuery, threadFilter),
+    [threadSidebarModel, threadQuery, threadFilter],
+  );
+  const resetThreadSearch = () => {
+    setThreadQuery("");
+    setThreadFilter("all");
+  };
   // Expansion lives in App so a Sidebar unmount (view switches) keeps groups open.
   const expandedHistory = expandedHistoryProp ?? new Set<string>();
   const setExpandedHistory = setExpandedHistoryProp ?? (() => {});
@@ -586,6 +602,63 @@ export function Sidebar(props: SidebarProps) {
           </div>
         </div>
 
+        {visibleWorkspaces.length > 0 ? (
+          <div className="sidebar-search" data-testid="sidebar-thread-search">
+            <div className="sidebar-search__field">
+              <SearchIcon />
+              <input
+                aria-label={t("shell.threadSearch.label")}
+                className="sidebar-search__input"
+                placeholder={t("shell.threadSearch.placeholder")}
+                spellCheck={false}
+                type="search"
+                value={threadQuery}
+                onChange={(event) => setThreadQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && threadQuery) {
+                    event.preventDefault();
+                    setThreadQuery("");
+                  }
+                }}
+              />
+              {threadQuery ? (
+                <button
+                  aria-label={t("shell.threadSearch.clear")}
+                  className="icon-button sidebar-search__clear"
+                  type="button"
+                  onClick={() => setThreadQuery("")}
+                >
+                  <CloseIcon />
+                </button>
+              ) : null}
+            </div>
+            <div
+              aria-label={t("shell.threadSearch.filters")}
+              className="sidebar-search__filters"
+              role="group"
+            >
+              {(["all", "active", "pinned"] as const).map((filter) => (
+                <button
+                  aria-pressed={threadFilter === filter}
+                  className={`sidebar-search__filter${threadFilter === filter ? " sidebar-search__filter--active" : ""}`}
+                  data-testid={`sidebar-filter-${filter}`}
+                  key={filter}
+                  type="button"
+                  onClick={() => setThreadFilter(filter)}
+                >
+                  {t(
+                    filter === "all"
+                      ? "shell.threadSearch.filterAll"
+                      : filter === "active"
+                        ? "shell.threadSearch.filterActive"
+                        : "shell.threadSearch.filterPinned",
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         {visibleWorkspaces.length === 0 ? (
           <div className="empty-state" data-testid="empty-state">
             <FolderIcon />
@@ -604,6 +677,43 @@ export function Sidebar(props: SidebarProps) {
             >
               {t("shell.open.first.folder")}
             </button>
+          </div>
+        ) : threadSearchActive ? (
+          <div className="sidebar-search-results" data-testid="sidebar-thread-search-results">
+            {threadSearchResults.length === 0 ? (
+              <div
+                className="empty-state empty-state--compact"
+                data-testid="sidebar-thread-search-empty"
+              >
+                <SearchIcon />
+                <h2>{t("shell.threadSearch.emptyTitle")}</h2>
+                <p>{t("shell.threadSearch.emptyDescription")}</p>
+                <button className="button button--ghost" type="button" onClick={resetThreadSearch}>
+                  {t("shell.threadSearch.reset")}
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="sidebar-search-results__count" role="status">
+                  {t("shell.threadSearch.count", { count: String(threadSearchResults.length) })}
+                </div>
+                <div className="session-list">
+                  {threadSearchResults.map((thread) => (
+                    <HistoryThreadRow
+                      key={`${thread.workspaceId}:${thread.session.id}`}
+                      showContext
+                      thread={thread}
+                      selectedWorkspace={selectedWorkspace}
+                      selectedSession={selectedSession}
+                      threadMenu={threadMenu}
+                      onArchiveSession={onArchiveSession}
+                      onSelectSession={onSelectSession}
+                      onSetSessionPinned={onSetSessionPinned}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <DndContext

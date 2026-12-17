@@ -85,6 +85,27 @@ export interface ThreadSidebarModel {
   readonly recencyOrder: readonly ThreadListEntry[];
 }
 
+export type ThreadSearchFilter = "all" | "active" | "pinned";
+
+/** Flat recency-ordered results for the sidebar search field and quick filters. */
+export function filterThreadSearchResults(
+  model: ThreadSidebarModel,
+  query: string,
+  filter: ThreadSearchFilter,
+): readonly ThreadListEntry[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0 && filter === "all") return [];
+  return flattenThreadTrees(model.recencyOrder).filter((entry) => {
+    if (filter === "pinned" && !entry.session.pinnedAt) return false;
+    if (filter === "active" && entry.session.status === "idle") return false;
+    if (terms.length === 0) return true;
+    const haystack = [entry.session.title, entry.session.preview, entry.contextLabel]
+      .join("\n")
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+}
+
 export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),

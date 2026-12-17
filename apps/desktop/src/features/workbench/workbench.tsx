@@ -14,6 +14,7 @@ import {
 import { toolRefId, type TaskWorkbenchTemplate, type ToolRef } from "../../../contracts/workbench";
 import type { DesktopExtensionViewInfo } from "../../../contracts/extension-views";
 import { CloseIcon, ExtensionIcon, PlusIcon, SidePanelIcon } from "../../ui/icons";
+import { LoadingSkeleton } from "../../ui/loading-skeleton";
 import { BUILTIN_TOOL_ENTRIES, BUILTIN_TOOLS } from "./builtin-tools";
 import { WorkbenchResizeHandle } from "./workbench-resize-handle";
 import type { PaneResizePreview } from "../../ui/pane-resize-handle";
@@ -257,11 +258,15 @@ export function Workbench({
         role={activeTool ? "tabpanel" : undefined}
       >
         {loading ? (
-          <p className="workbench__loading" role="status">
-            {error
-              ? "Saved tabs are unavailable until restoration succeeds."
-              : "Restoring tool tabs…"}
-          </p>
+          <LoadingSkeleton
+            className="workbench__loading"
+            label={
+              error
+                ? "Saved tabs are unavailable until restoration succeeds."
+                : "Restoring tool tabs…"
+            }
+            lines={4}
+          />
         ) : view.selection.kind === "chooser" ? (
           <div className="workbench__chooser" data-testid="workbench-chooser">
             <h2>Open a tool</h2>

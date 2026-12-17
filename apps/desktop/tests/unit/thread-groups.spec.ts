@@ -10,6 +10,7 @@ import {
 import {
   buildThreadSidebarModel,
   countRunningThreads,
+  filterThreadSearchResults,
   flattenThreadTrees,
   projectHistoryExpansionKey,
   projectHistoryFullKey,
@@ -70,6 +71,43 @@ function state(
     ...extra,
   };
 }
+
+test("sidebar search matches titles and previews with active and pinned filters", () => {
+  const model = buildThreadSidebarModel(
+    state([
+      workspace("ws", "Main", [
+        session("bug", "Fix login bug", {
+          updatedAt: isoDaysAgo(0),
+          preview: "auth token refresh",
+        }),
+        session("pin", "Pinned task", {
+          updatedAt: isoDaysAgo(1),
+          pinnedAt: isoDaysAgo(1),
+        }),
+        session("run", "Running task", {
+          updatedAt: isoDaysAgo(2),
+          status: "running",
+        }),
+      ]),
+    ]),
+    nowMs,
+  );
+
+  expect(filterThreadSearchResults(model, "", "all")).toEqual([]);
+  expect(filterThreadSearchResults(model, "login", "all").map((entry) => entry.session.id)).toEqual(
+    ["bug"],
+  );
+  expect(filterThreadSearchResults(model, "token", "all").map((entry) => entry.session.id)).toEqual(
+    ["bug"],
+  );
+  expect(filterThreadSearchResults(model, "", "pinned").map((entry) => entry.session.id)).toEqual([
+    "pin",
+  ]);
+  expect(filterThreadSearchResults(model, "", "active").map((entry) => entry.session.id)).toEqual([
+    "run",
+  ]);
+  expect(filterThreadSearchResults(model, "missing", "all")).toEqual([]);
+});
 
 test("countRunningThreads counts only chats with a run in flight", () => {
   const model = buildThreadSidebarModel(
