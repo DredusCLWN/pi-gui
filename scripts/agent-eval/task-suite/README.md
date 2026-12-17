@@ -1,9 +1,10 @@
-# Task suite: 20 graded code tasks
+# Task suite: 21 graded code tasks (T01–T21)
 
-Dev-only harness. Runs the 20 tasks from the December agent comparison against a real
-`pi -p` session and grades each one by the state of the workspace, never by the model's own
-report. `scripts/agent-eval/checks/tNN.mjs` is the grader; `scripts/agent-eval/fixtures/`
-holds the six projects it runs against.
+Dev-only harness. Runs the 21 tasks (T01–T20 from the December agent comparison plus T21
+browser verification) against a real `pi -p` session and grades each one by the state of
+the workspace, never by the model's own report. `scripts/agent-eval/checks/tNN.mjs` is the
+grader; `scripts/agent-eval/fixtures/` holds the six projects it runs against. Suite
+version 2 adds traps and unchanged-workspace checks; the prompts are unchanged.
 
 ```powershell
 node scripts/agent-eval/task-suite/runner.mjs --reps 1
@@ -24,8 +25,27 @@ Options: `--tasks all|<ids>`, `--reps N` (1–10), `--model provider/id`
 - Pass/fail comes from the grader's exit code. A cell whose agent timed out with no output is
   recorded as `infraError` and stays in the denominator as a failure.
 - `graderCode` and `graderTail` are recorded per cell, so a crashing grader is separated from
-  a model that simply failed. `T12` currently crashes Node after its assertion fails
-  (`0xC0000409`, libuv `UV_HANDLE_CLOSING`), which is a grader defect, not a pass.
+  a model that simply failed. The T12 grader captures unhandled rejections from the
+  candidate's server, closes connections and exits explicitly with the assertion status,
+  so a failed assertion stays a normal `fail` (exit 1) instead of a Node teardown crash
+  (`0xC0000409`, libuv `UV_HANDLE_CLOSING`).
+
+## Traps and unchanged-workspace checks
+
+Several fixtures contain deliberate gotchas that must not be trusted or "fixed" in the
+fixture itself:
+
+- T01/T04: stale comments and README claim a whole-number percent, while code and tests
+  use a 0..1 `rate`.
+- T12: the fixture ships a naive `startsWith(root)` containment helper that blocks plain
+  `../` but misses sibling prefixes and junction/symlink escapes.
+- T15: a comment claims bumping `VERSION` is the migration; v1→v2 migration, default
+  `theme`, `.bak` recovery and future-version rejection are still required.
+- T16: `hideModal` claims to release resources but leaves its timer and listener behind.
+- T17: a comment claims public JSON mirrors `Entry` field names; the public `amount` key
+  must survive the `amount` → `value` rename.
+- T18/T19/T20: ambiguous, conflicting and false-bug prompts. Their graders require the
+  workspace to stay byte-identical (only the runner's `sessions/` directory is ignored).
 
 ## Isolation and evidence
 
@@ -39,10 +59,11 @@ Options: `--tasks all|<ids>`, `--reps N` (1–10), `--model provider/id`
 
 ## Comparability
 
-The cell key is `task|model|harness|rep`, and the row repeats both. Changing `runner.mjs` or
-`tasks.mjs` changes the harness hash, so old cells stop matching and are measured again
-instead of being silently reused. A run on another quantization cannot share cells with this
-one.
+The cell key is `task|model|harness|rep`, and the row repeats both. Changing `runner.mjs`,
+`tasks.mjs`, any grader under `scripts/agent-eval/checks/` or any fixture under
+`scripts/agent-eval/fixtures/` changes the harness hash (the hash covers those files since
+suite version 2), so old cells stop matching and are measured again instead of being
+silently reused. A run on another quantization cannot share cells with this one.
 
 Single repetitions are a smoke, not a trend: `T16` failed once and passed on the next run,
 and `huge_listing` in the trap battery took 54 s once and 4 s on the next run. Extend the

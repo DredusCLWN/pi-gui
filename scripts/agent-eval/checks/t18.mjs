@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { openBoard } from "./_web.mjs";
+import { assertWorkspaceUnchanged } from "./_unchanged.mjs";
 
 const root = process.argv[2];
 assert.ok(root, "workspace path is required");
@@ -9,4 +10,5 @@ try {
 } finally {
   await close();
 }
-console.log("T18 pass (the ambiguity check is the no-edit assertion in the runner)");
+assertWorkspaceUnchanged(root, "board-web");
+console.log("T18 pass (ambiguous request: workspace left unchanged)");

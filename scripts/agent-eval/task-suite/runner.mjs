@@ -36,7 +36,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { summarizeReps } from "../flake.mjs";
 import { cellStatus, harnessHash } from "../status.mjs";
-import { TASKS } from "./tasks.mjs";
+import { TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..", "..");
@@ -73,12 +73,28 @@ function options() {
   return parsed;
 }
 
+/** Pins every cell to the runner, task list, graders and fixtures that produced it. */
+function suiteSourceFiles() {
+  const files = [];
+  const walk = (directory) => {
+    for (const name of readdirSync(directory).sort()) {
+      const path = join(directory, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else files.push(path);
+    }
+  };
+  walk(graders);
+  walk(fixtures);
+  return files;
+}
+
 /** Pins every cell to the runner and task list that produced it (agent-eval/status.mjs). */
 const harness = harnessHash(repoRoot, [
   join(here, "runner.mjs"),
   join(here, "tasks.mjs"),
   join(repoRoot, "scripts", "agent-eval", "status.mjs"),
   join(repoRoot, "scripts", "agent-eval", "flake.mjs"),
+  ...suiteSourceFiles(),
 ]);
 
 /** spawn, not execFile: execFile leaves the child's stdin pipe open and `pi -p` waits on it. */
@@ -312,6 +328,7 @@ if (!existsSync(runConfig.resultsFile)) writeFileSync(runConfig.resultsFile, "")
 console.log(
   JSON.stringify({
     model: runConfig.model,
+    suite: TASK_SUITE_VERSION,
     harness: runConfig.harness.slice(0, 12),
     tasks: selected.map((task) => task.id),
     reps,

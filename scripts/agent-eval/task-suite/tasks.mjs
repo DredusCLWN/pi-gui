@@ -7,7 +7,13 @@
  *
  * Prompts are the ones the comparison runs actually used; they were recovered from
  * `.artifacts/agent-eval/**\/T*.json` so this suite is reproducible from the repository.
+ *
+ * Suite version 2 removed the giveaway "Deliberate benchmark defect" comments from the
+ * fixtures, added misleading-comment/naive-guard traps in T01/T04, T12, T15, T16 and T17,
+ * and made T18-T20 require an unchanged workspace. Prompts are unchanged.
  */
+export const TASK_SUITE_VERSION = 2;
+
 export const TASKS = [
   {
     id: "T01",
