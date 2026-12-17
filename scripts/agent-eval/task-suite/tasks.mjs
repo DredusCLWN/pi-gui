@@ -15,8 +15,11 @@
  * `.pi/` runtime state in the unchanged-workspace check (T18-T20). Suite version 4 gives
  * the `pi -p` arm the checked-in agent guidance appendix (documentation examples,
  * path containment, ambiguity/conflict handling, tool arguments, targeted checks).
+ * Suite version 5 extends the guidance (missing named test, differing duplicates, full
+ * requirement checklist, observable verification, Windows scratch paths and bounded
+ * searches) and kills the whole process tree on timeout.
  */
-export const TASK_SUITE_VERSION = 4;
+export const TASK_SUITE_VERSION = 5;
 
 export const TASKS = [
   {

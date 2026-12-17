@@ -18,7 +18,7 @@
  * comparable. Browser tasks are graded by Playwright from `checks/_web.mjs`; the model
  * itself never receives a browser tool here.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -98,6 +98,23 @@ const harness = harnessHash(repoRoot, [
   ...suiteSourceFiles(),
 ]);
 
+/** Kills the whole process tree; a timed-out shell child (e.g. `find /`) must not survive. */
+function killProcessTree(child) {
+  if (!child?.pid) return;
+  try {
+    if (process.platform === "win32")
+      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+    else child.kill("SIGKILL");
+  } catch {
+    // Best effort: the direct child is also killed by the fallback below.
+    try {
+      child.kill();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 /** spawn, not execFile: execFile leaves the child's stdin pipe open and `pi -p` waits on it. */
 function spawnRun(command, argv, runOptions) {
   return new Promise((resolveRun) => {
@@ -118,6 +135,7 @@ function spawnRun(command, argv, runOptions) {
     });
     const timer = setTimeout(() => {
       timedOut = true;
+      killProcessTree(child);
       child.kill();
     }, runOptions.timeoutMs);
     child.on("error", (error) => {

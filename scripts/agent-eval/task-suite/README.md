@@ -22,7 +22,10 @@ Options: `--tasks all|<ids>`, `--reps N` (1–10), `--model provider/id`
   context files and skills off, which matches the trap battery and keeps the two suites
   comparable. Since suite version 4 the `pi -p` arm also receives the checked-in
   `agent-guidance.md` via `--append-system-prompt` (documentation examples, path
-  containment, ambiguity/conflict handling, tool arguments, targeted checks).
+  containment, ambiguity/conflict handling, tool arguments, targeted checks; v5 adds
+  missing named tests, differing duplicates, full requirement checklist, observable
+  verification and Windows scratch/bounded-search rules). A timed-out agent or grader
+  is killed with its whole process tree so orphaned shell children do not survive.
   Browser tasks are graded by Playwright; the model itself gets no browser tool.
 - Usage, tool calls and tool errors come from the session JSONL, not from stdout.
 - Pass/fail comes from the grader's exit code. A cell whose agent timed out with no output is
