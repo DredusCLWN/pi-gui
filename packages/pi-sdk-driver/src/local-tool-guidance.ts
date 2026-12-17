@@ -111,7 +111,7 @@ export function buildLocalToolGuidance(
     );
   if (has("edit") || has("write"))
     lines.push(
-      "Documentation: when a README or comment states a result or example, execute it and use the actual output; do not present intended semantics as observed behavior.",
+      "Documentation: when a README or comment states a result or example, execute the exact example and write the returned value; never copy the expected/test value or a percent claim the code does not produce, and do not present intended semantics as observed behavior. If code and tests disagree, state the actual output and name the defect.",
     );
   if (has("edit") || has("write"))
     lines.push(
@@ -119,7 +119,7 @@ export function buildLocalToolGuidance(
     );
   if (has("edit") || has("write"))
     lines.push(
-      "Path containment (file servers, archives, uploads): a string prefix and `path.resolve`/`relative` do not follow links. Reject `..`, absolute paths and sibling prefixes first; then call `realpath`/`realpathSync` on the root and on targets that exist to stop symlink/junction escapes. Return a clean 404 for missing paths and never leave an async handler rejected; keep legitimate nested paths working.",
+      "Path containment (file servers, archives, uploads): a string prefix, `path.resolve` and `relative` alone do not follow links; a relative-only check is not containment. Reject `..`, absolute paths and sibling prefixes first; then call `realpath`/`realpathSync` on the root and on targets that exist (including the requested target before reading) to stop symlink/junction escapes. Test a symlink/junction inside the root that points outside, a sibling-prefix path and a missing path. Return a clean 404 for missing paths and never leave an async handler rejected; keep legitimate nested paths working.",
     );
   if (has("read") && (has("edit") || has("write")))
     lines.push(

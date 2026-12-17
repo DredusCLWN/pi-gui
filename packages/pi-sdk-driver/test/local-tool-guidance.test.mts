@@ -357,9 +357,15 @@ await test("path containment guidance appears only when edit or write is availab
   assert.match(editing, /missing paths/);
   assert.match(editing, /never leave an async handler rejected/);
   assert.match(editing, /path\.resolve.*do not follow links/);
+  assert.match(editing, /relative-only check is not containment/);
+  assert.match(editing, /requested target before reading/);
   assert.match(editing, /symlink\/junction escapes/);
+  assert.match(editing, /symlink\/junction inside the root that points outside/);
+  assert.match(editing, /sibling-prefix path and a missing path/);
   assert.match(editing, /verified no-op report/);
-  assert.match(editing, /execute it and use the actual output/);
+  assert.match(editing, /execute the exact example and write the returned value/);
+  assert.match(editing, /never copy the expected\/test value or a percent claim/);
+  assert.match(editing, /state the actual output and name the defect/);
   assert.match(editing, /named test is absent/);
   assert.match(editing, /never rewrite it to match a misread prompt/);
   const reading = buildLocalToolGuidance(["read"]);
