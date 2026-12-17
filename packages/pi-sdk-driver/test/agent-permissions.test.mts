@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +10,36 @@ import {
   installPermissionShellTools,
 } from "../dist/agent-permissions.js";
 import { createLocalOperationSafetyExtension } from "../dist/local-operation-safety.js";
+
+await test("search scope validation names a hard-linked file and caches the scope until a shell runs", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-search-scope-"));
+  await mkdir(join(root, "src"), { recursive: true });
+  await writeFile(join(root, "src", "a.txt"), "hello");
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "ask" });
+  const ctx = { hasUI: false } as never;
+  await policy.authorizeSearch(ctx, ".", root);
+  await link(join(root, "src", "a.txt"), join(root, "src", "b.txt"));
+  await policy.authorizeSearch(ctx, ".", root);
+  policy.captureMode();
+  await assert.rejects(
+    () => policy.authorizeSearch(ctx, ".", root),
+    /hard-linked files.*Offending file: src[\\/](?:a|b)\.txt/,
+  );
+  await assert.rejects(
+    () => policy.authorizeSearch(ctx, "src", root),
+    /hard-linked files.*Offending file: src[\\/](?:a|b)\.txt/,
+  );
+});
+
+await test("search scope validation allows a plain tree without hard links", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-search-plain-"));
+  await mkdir(join(root, "src"), { recursive: true });
+  await writeFile(join(root, "src", "a.txt"), "hello");
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "auto" });
+  const ctx = { hasUI: false } as never;
+  await policy.authorizeSearch(ctx, ".", root);
+  await policy.authorizeSearch(ctx, "src", root);
+});
 
 await test("a declined operation blocks GUI mutation across tool names but leaves observation available", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-denial-"));

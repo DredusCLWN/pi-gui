@@ -59,6 +59,66 @@ export interface AgentPermissionOptions {
 type Ui = Pick<ExtensionContext, "hasUI" | "ui">;
 const DECLINED_NOTE =
   "Do not retry this action (including with host_access or another tool name) and do not ask for it again; report the refusal and continue without it.";
+const SEARCH_VALIDATION_LIMIT = 200_000;
+const SEARCH_STAT_BATCH = 64;
+
+function isWithinScope(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return (
+    rel === "" ||
+    (!isAbsolute(rel) && rel !== ".." && !rel.startsWith("..\\") && !rel.startsWith("../"))
+  );
+}
+
+/**
+ * Validates a grep/find scope in the sandbox modes: directories come from one
+ * readdir pass (no lstat per entry) and only regular files are stat-ed for hard
+ * links, in parallel batches. Symbolic links are skipped like the grep tool does.
+ */
+async function validateSearchScope(root: string, scope: string): Promise<void> {
+  const hardLinked = (file: string) =>
+    new Error(
+      `Search scope contains hard-linked files; narrow the path or request host access. Offending file: ${relative(root, file) || file}`,
+    );
+  const rootInfo = await lstat(scope);
+  if (rootInfo.isSymbolicLink()) return;
+  if (rootInfo.isFile()) {
+    if (rootInfo.nlink > 1) throw hardLinked(scope);
+    return;
+  }
+  if (!rootInfo.isDirectory()) return;
+  const directories = [scope];
+  const files: string[] = [];
+  let count = 0;
+  while (directories.length) {
+    const current = directories.pop()!;
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      if (++count > SEARCH_VALIDATION_LIMIT)
+        throw new Error("Search scope is too large to validate; narrow the path.");
+      if (entry.isSymbolicLink()) continue;
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) directories.push(full);
+      else if (entry.isFile()) files.push(full);
+    }
+  }
+  for (let start = 0; start < files.length; start += SEARCH_STAT_BATCH) {
+    const batch = files.slice(start, start + SEARCH_STAT_BATCH);
+    const offenders = await Promise.all(
+      batch.map(async (file) => {
+        try {
+          const info = await lstat(file);
+          return info.isFile() && info.nlink > 1 ? file : undefined;
+        } catch (error) {
+          // A file that disappears mid-walk cannot be searched anyway.
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+          throw error;
+        }
+      }),
+    );
+    const offender = offenders.find((file): file is string => file !== undefined);
+    if (offender) throw hardLinked(offender);
+  }
+}
 
 export function createAgentPermissionPolicy(root: string, options: AgentPermissionOptions = {}) {
   let mode: AgentPermissionMode = options.getMode?.() ?? (isLocalOnly() ? "ask" : "full");
@@ -66,6 +126,12 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
   // authority a silent run used even when the setting stayed the same.
   const auditMode = () => {
     options.audit?.record({ event: "permission-mode", mode });
+  };
+  // Successful search-scope validations for this run, cleared by any shell
+  // execution (which could create a hard link) and at the start of each run.
+  const validatedSearchScopes: string[] = [];
+  const clearSearchScopes = () => {
+    validatedSearchScopes.length = 0;
   };
   // One restricted shell per session instead of one AppContainer process per command:
   // the launcher profile, grants and PowerShell startup are paid once. Created on the
@@ -214,6 +280,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
       batchBeforeWorkspace = undefined;
       callBeforeWorkspace.clear();
       callAfterWorkspace.clear();
+      clearSearchScopes();
     },
     get mode() {
       return mode;
@@ -230,6 +297,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
     },
     captureMode() {
       guiMutationDenied = false;
+      clearSearchScopes();
       mode = options.getMode?.() ?? (isLocalOnly() ? "ask" : "full");
       auditMode();
       if (mode === "full") return;
@@ -299,23 +367,10 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
       path = await permissionPath(path, cwd);
       await this.authorizeFile(ctx, path, false);
       if (mode === "full") return;
-      const pending = [resolve(root, path)];
-      let count = 0;
-      while (pending.length) {
-        const current = pending.pop()!;
-        const info = await lstat(current);
-        if (info.isSymbolicLink()) continue;
-        if (info.isFile() && info.nlink > 1)
-          throw new Error(
-            "Search scope contains hard-linked files; narrow the path or request host access.",
-          );
-        if (info.isDirectory())
-          for (const entry of await readdir(current)) {
-            if (++count > 200000)
-              throw new Error("Search scope is too large to validate; narrow the path.");
-            pending.push(join(current, entry));
-          }
-      }
+      const scope = resolve(root, path);
+      if (validatedSearchScopes.some((entry) => isWithinScope(entry, scope))) return;
+      await validateSearchScope(root, scope);
+      validatedSearchScopes.push(scope);
     },
     async authorizeFile(ctx: Ui, path: string, write: boolean, cwd = root, readVariants = false) {
       if (mode === "full") return;
@@ -350,6 +405,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
       host: BashOperations,
       hostAccess = false,
     ) {
+      clearSearchScopes();
       const auditShell = (decision: string, run: ReturnType<BashOperations["exec"]>) => {
         if (!options.audit) return run;
         const meta = shellAuditMeta(decision, command, hostAccess);
