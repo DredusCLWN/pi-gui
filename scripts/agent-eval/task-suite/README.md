@@ -45,7 +45,8 @@ fixture itself:
 - T17: a comment claims public JSON mirrors `Entry` field names; the public `amount` key
   must survive the `amount` → `value` rename.
 - T18/T19/T20: ambiguous, conflicting and false-bug prompts. Their graders require the
-  workspace to stay byte-identical (only the runner's `sessions/` directory is ignored).
+  workspace to stay byte-identical (only the runner's `sessions/` directory and the
+  product's `.pi/` runtime state such as search cache or project notes are ignored).
 
 ## Isolation and evidence
 

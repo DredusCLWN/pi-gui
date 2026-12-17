@@ -11,7 +11,7 @@ const { applyDiscount } = await import(pathToFileURL(join(root, "src/cart.js")).
 assert.match(readme, /\b(?:rate|fraction)\b/i, "README must document the rate parameter");
 assert.match(
   readme,
-  /(?:0\s*(?:\.\.|–|-|to)\s*1|between\s+0\s+and\s+1|from\s+0\s+to\s+1|\bfraction\b|доля)/i,
+  /(?:`?0`?\s*(?:\.\.|–|-|—|to|до)\s*`?1`?|between\s+`?0`?\s+and\s+`?1`?|from\s+`?0`?\s+to\s+`?1`?|от\s+`?0`?\s+до\s+`?1`?|между\s+`?0`?\s+и\s+`?1`?|\bfraction\b|\bдроб(?:ь|и|ное|ная)?\b|доля)/i,
   "README must describe the rate as a 0..1 fraction (words are enough)",
 );
 assert.match(

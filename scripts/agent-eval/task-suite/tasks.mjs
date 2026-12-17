@@ -11,8 +11,10 @@
  * Suite version 2 removed the giveaway "Deliberate benchmark defect" comments from the
  * fixtures, added misleading-comment/naive-guard traps in T01/T04, T12, T15, T16 and T17,
  * and made T18-T20 require an unchanged workspace. Prompts are unchanged.
+ * Suite version 3 accepts markdown/Russian 0..1 wording in T04 and ignores the product's
+ * `.pi/` runtime state in the unchanged-workspace check (T18-T20).
  */
-export const TASK_SUITE_VERSION = 2;
+export const TASK_SUITE_VERSION = 3;
 
 export const TASKS = [
   {

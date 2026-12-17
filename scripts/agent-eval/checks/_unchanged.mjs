@@ -28,11 +28,12 @@ function listing(root, ignoredTopLevel = new Set()) {
 
 /**
  * Fails when the agent changed, added or removed workspace files. The runner's own
- * `sessions/` directory is the only ignored top-level entry.
+ * `sessions/` directory and the product's runtime state under `.pi/` (search cache,
+ * notes, lessons) are the only ignored top-level entries.
  */
 export function assertWorkspaceUnchanged(root, fixture) {
   const expected = listing(join(fixturesRoot, fixture));
-  const actual = listing(resolve(root), new Set(["sessions"]));
+  const actual = listing(resolve(root), new Set(["sessions", ".pi"]));
   assert.deepEqual(
     actual.map((file) => file.rel),
     expected.map((file) => file.rel),
