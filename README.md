@@ -89,7 +89,7 @@ These interface examples come from upstream pi-gui.
 
 ## Measurements, with the conditions attached
 
-These are **self-reported local development measurements recorded on 2026-12-12 and 2026-12-15**, not a benchmark of every model or a performance promise for released binaries. The tool tests and the client comparison are separate experiments.
+These are **self-reported local development measurements recorded on 2026-12-12, 2026-12-15 and 2026-12-17**, not a benchmark of every model or a performance promise for released binaries. The tool tests and the client comparisons are separate experiments.
 
 ### 1.2.0 development measurements (2026-12-15)
 
@@ -126,6 +126,40 @@ Lower is better. These rows compare measured revisions of pi-gui, not pi-gui aga
 
 </details>
 
+### Task-suite comparison (2026-12-17)
+
+One trial per task (T01–T20) on fresh copies of the same fixture projects, graded by workspace
+state with `scripts/agent-eval/checks/`. The task-suite agent arm is `pi -p` with the
+checked-in `agent-guidance.md` appendix; OpenCode CLI 2.4.1 ran with its own prompts and tools
+in an isolated XDG profile. Cloud model: `opencode1/deepseek-v4.1-flash`. Local model:
+`qwen4-35b-a3b-ud-q6_k_xl` on Strata (`127.0.0.1:47831`).
+
+| Task-suite run (T01–T20, 1 trial)                | Tasks passed                                | Registered tokens | Total time |      Median per task |
+| ------------------------------------------------ | ------------------------------------------- | ----------------: | ---------: | -------------------: |
+| Cloud — guided pi agent (suite v4)               | 20/20                                       |           580,794 |      679 s | 28 s / 29,878 tokens |
+| Cloud — OpenCode 2.4.1                           | 17/20 raw; 18/20 after T04 grader fix       |     1,355,166 raw |  866 s raw | 29 s / 49,815 tokens |
+| Cloud — PiSdkDriver headless (pi-gui agent core) | 17/20 raw; 19/20 after T04/T20 grader fixes |     1,290,091 raw |  935 s raw | 40 s / 54,247 tokens |
+| Local Qwen4 Q6 — guided pi agent (suite v5)      | 20/20                                       |           934,875 |      565 s | 20 s / 29,725 tokens |
+| Local Qwen4 Q6 — OpenCode 2.4.1                  | 17/20 (fails T04, T12, T18)                 |         2,048,735 |    1,400 s | 54 s / 89,330 tokens |
+
+In the cloud run the guided pi agent used 57.1% fewer registered tokens and 21.6% less
+time than OpenCode raw; on the local Qwen4 Q6 run, 54.4% fewer tokens and 59.6% less time.
+These are one-trial development smoke measurements, not a ranking.
+
+<details>
+<summary>Task-suite method, caveats and grader fixes</summary>
+
+- One trial per task (`reps=1`) is a smoke test, not a statistical estimate or a ranking of client releases; no confidence intervals are claimed.
+- The task-suite arm is headless `pi -p` with only `read,bash,powershell,edit,write` plus the checked-in `agent-guidance.md` (suite v4 on cloud, v5 on local). It is not the Electron desktop UI. The PiSdkDriver headless arm is the pi-gui agent core without Electron and uses its own harness; the cloud row is shown as a reference and was not part of the local run.
+- OpenCode CLI 2.4.1 ran standalone with `--auto` and an isolated XDG profile (provider `opencode1` for cloud, `strata` for local). Each client kept its own prompts, tools and runtime policies; harnesses are not identical.
+- Tokens come from each client's own reported usage: our arm sums input + cache read + output from session JSONL; OpenCode sums input + cache read + cache write + output + reasoning from its JSON events. Costs are not billing estimates.
+- Tool-error counts are not directly comparable: Pi marks any non-zero command exit (including expected red tests and compiler diagnostics) as a tool error, while OpenCode's single local error was its `question` tool waiting for a user answer. Our cloud run recorded 10 tool errors, local 18; OpenCode 1 on both.
+- Grader fixes found during these runs: T04 accepts markdown/Russian 0..1 wording and T20/T18/T19 `_unchanged` ignores the product's `.pi/` runtime cache. Raw scores are shown; re-checks after those fixes are listed separately (OpenCode T04 passed in 22 s / 41,048 tokens; PiSdkDriver T04 38 s / 52,417 tokens and T20 24 s / 47,596 tokens).
+- Local model was loaded with `G:\Strata\run-qwen4-strata.ps1`; an initial T01 before loading failed with “model not loaded” and is excluded. On local Qwen4 Q6 the pre-fix suite v4 guided arm scored 15/20 (fails T05, T06, T11 timeout, T15, T16); the v5 guidance and process-tree timeout kill brought it to 20/20.
+- Raw development artifacts remain local under `.artifacts/agent-eval/` and are not bundled with these READMEs. Code and benchmarks have changed since R9; the task-suite protocol above is separate from the historical R9 table below and is not directly comparable to it.
+
+</details>
+
 ### Same-model comparison: pi-gui and OpenCode
 
 Historical **R9** development run: six coding tasks, two trials each, per client. Both used `qwen4-35b-a3b-ud-q6_k_xl` on the same Strata backend.
@@ -146,7 +180,7 @@ In this particular run, pi-gui recorded **55.9% fewer tokens** and **73.3% less 
 - Main aggregates above exclude the additional clarified and anonymous controls. Failed main trials are included; one OpenCode trial reached the 300-second external timeout.
 - Two OpenCode HTTP requests had no confirmed usage. Its token sum is the registered minimum; unknown usage was not replaced with zero. Cached input is counted once; output includes reasoning.
 - Relative to pi-gui's own R8, R9 used **23.7% more tokens** and **47.5% less time**. Lower token usage is not an automatic consequence of every improvement.
-- This small corpus is not an independent evaluation, a ranking of current client releases, a billing comparison or a guarantee for other tasks/quantizations. Code has changed since R9; a new full post-fix comparison has not been run.
+- This small corpus is not an independent evaluation, a ranking of current client releases, a billing comparison or a guarantee for other tasks/quantizations. Code has changed since R9; the 2026-12-17 task-suite comparison above is a separate protocol (20 tasks, one trial, different checks) and is not directly comparable to this R9 table.
 - Raw development artifacts remain local and are not bundled with these READMEs.
 
 </details>
