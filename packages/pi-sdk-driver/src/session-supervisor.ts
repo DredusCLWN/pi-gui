@@ -37,6 +37,7 @@ import { executeAgentSelfCheck } from "./agent-self-check.js";
 import { projectVerificationExtension } from "./project-verification.js";
 import { localToolGuidanceExtension } from "./local-tool-guidance.js";
 import { adaptiveThinkingExtension } from "./adaptive-thinking.js";
+import { outputLimitContinuationExtension } from "./output-limit-continuation.js";
 import { sessionHandoffExtension } from "./session-handoff.js";
 import { createLocalWorkflowCheckpointExtension } from "./local-workflow-checkpoint.js";
 import { RecoveryTracker } from "./recovery-state.js";
@@ -604,6 +605,11 @@ export class SessionSupervisor {
           },
           { name: "pi-gui-local-tool-guidance", hidden: true, factory: localToolGuidanceExtension },
           { name: "pi-gui-adaptive-thinking", hidden: true, factory: adaptiveThinkingExtension },
+          {
+            name: "pi-gui-output-limit-continuation",
+            hidden: true,
+            factory: outputLimitContinuationExtension,
+          },
           { name: "pi-gui-session-handoff", hidden: true, factory: sessionHandoffExtension },
           {
             name: "pi-gui-local-workflow-checkpoint",
