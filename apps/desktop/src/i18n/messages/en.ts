@@ -256,6 +256,7 @@ export const en = {
   "timeline.status.compacted": "Context compacted",
   "microSkill.applying": "Suggesting a micro-skill…",
   "microSkill.recording": "Recording a micro-skill…",
+  "microSkill.helped": "Micro-skill helped…",
   "settings.models.ram.recovery": "RAM recovery",
   "settings.models.ram.off": "Off",
   "settings.models.ram.enabled": "Enabled",
@@ -535,6 +536,16 @@ export const en = {
   "settings.adaptation.learned.title": "Learned in this project",
   "settings.adaptation.learned.description":
     "Lessons are hints, not rules: they stop loading as soon as the project source changes.",
+  "settings.adaptation.lessons.title": "Lessons from failed commands",
+  "settings.adaptation.lessons.description":
+    "A shell command failed and a working variant fixed the same target. Freshness follows the files the command names.",
+  "settings.adaptation.lessons.stats": "{count} total · applied {applied} · helped {helped}",
+  "settings.adaptation.recipes.title": "Recipes from verified requests",
+  "settings.adaptation.recipes.description":
+    "Checks that closed a request. A newer recipe for the same kind of verification replaces the old one, and manifests or referenced files invalidate it.",
+  "settings.adaptation.recipes.stats": "{count} total · applied {applied} · helped {helped}",
+  "settings.adaptation.emptyLessons": "No lessons learned yet.",
+  "settings.adaptation.emptyRecipes": "No recipes learned yet.",
   "settings.adaptation.loading": "Reading project notes…",
   "settings.adaptation.failed": "Project notes could not be read.",
   "settings.adaptation.empty": "Nothing learned yet.",

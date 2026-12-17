@@ -1,35 +1,45 @@
-/* Goal status chips above the composer and their floating lists. The chip row is an
-   overlay above the composer surface so showing/hiding it never changes the chat height. */
+/* Goal status chips in the right side of the composer footer and their floating lists.
+   They share the footer row height and scroll horizontally when the composer is narrow,
+   so showing/hiding them never shifts the chat or covers the timeline status line. */
 .goal-progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 10px);
+  position: static;
+  flex: 1 1 0;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
   z-index: 30;
-  margin-bottom: 0;
   pointer-events: none;
 }
 
 .goal-progress__chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   pointer-events: auto;
+}
+
+.goal-progress__chips::-webkit-scrollbar {
+  display: none;
 }
 
 .goal-progress__chip {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted-strong);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;

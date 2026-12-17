@@ -281,10 +281,22 @@ test("goal chips above the composer show task-chip (Выполняется X/Y f
     await expect(changesChip).toContainText("2");
     await expect(changesChip).toContainText("+138");
     await expect(changesChip).toContainText("−0");
-    // Chips sit above the composer input.
-    const chipsBox = await progress.boundingBox();
+    // Chips sit inside the composer footer, right-aligned before the action buttons.
+    const chipsBox = await window.locator(".goal-progress__chips").boundingBox();
     const surfaceBox = await window.locator(".composer__surface").boundingBox();
-    expect(chipsBox && surfaceBox && chipsBox.y + chipsBox.height <= surfaceBox.y).toBe(true);
+    const actionsBox = await window.locator(".composer__actions").boundingBox();
+    expect(
+      chipsBox &&
+        surfaceBox &&
+        chipsBox.y >= surfaceBox.y &&
+        chipsBox.y + chipsBox.height <= surfaceBox.y + surfaceBox.height,
+    ).toBe(true);
+    expect(
+      chipsBox &&
+        actionsBox &&
+        actionsBox.x - (chipsBox.x + chipsBox.width) >= 0 &&
+        actionsBox.x - (chipsBox.x + chipsBox.width) < 24,
+    ).toBe(true);
 
     // Clicking the tasks chip opens the checklist in the reference order and styling.
     const activeSurfaceBefore = await window.locator(".composer__surface").boundingBox();
@@ -389,9 +401,19 @@ test("readiness cards stay out of the transcript and task progress renders above
 
     const progressBox = await window.getByTestId("goal-progress").boundingBox();
     const surfaceBox = await window.locator(".composer__surface").boundingBox();
-    expect(progressBox && surfaceBox && progressBox.y + progressBox.height <= surfaceBox.y).toBe(
-      true,
-    );
+    const footerBox = await window.locator(".composer__footer-row").boundingBox();
+    expect(
+      progressBox &&
+        surfaceBox &&
+        progressBox.y >= surfaceBox.y &&
+        progressBox.y + progressBox.height <= surfaceBox.y + surfaceBox.height,
+    ).toBe(true);
+    expect(
+      progressBox &&
+        footerBox &&
+        progressBox.y >= footerBox.y &&
+        progressBox.y + progressBox.height <= footerBox.y + footerBox.height,
+    ).toBe(true);
 
     await chip.click();
     const taskList = window.getByTestId("goal-task-list");

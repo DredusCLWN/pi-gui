@@ -15,10 +15,10 @@ const GOAL_STATUS_KEYS = {
 } as const;
 
 /**
- * Compact goal status chips above the composer. The goal chip opens the active goal's
- * details and pause/continue/complete menu; the tasks chip reports the checked acceptance
- * criteria; the changes chip reports captured file changes. The panels overlay the timeline
- * instead of changing the composer's height, so opening one never shifts the chat.
+ * Compact goal status chips in the right side of the composer footer. The goal chip opens the
+ * active goal's details and pause/continue/complete menu; the tasks chip reports the checked
+ * acceptance criteria; the changes chip reports captured file changes. The panels overlay the
+ * timeline instead of changing the composer's height, so opening one never shifts the chat.
  */
 export function GoalProgressBar({
   progress,

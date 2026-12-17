@@ -10,6 +10,7 @@ release-*/
 .cache/
 # Local verification evidence, app backups, and package-manager cache.
 /.artifacts/
+**/.artifacts/
 /.pnpm-store/
 playwright-report/
 test-results/
@@ -41,5 +42,5 @@ index.html
 /data/
 /apps/native/target/
 
-# Pull request diffs fetched for local review
-.pi/pr-review/
+# Local pi runtime state and pulled PR diffs
+/.pi/

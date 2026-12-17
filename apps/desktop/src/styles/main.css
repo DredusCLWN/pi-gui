@@ -1022,110 +1022,6 @@
   background: var(--main);
 }
 
-/* Self-learning activity: purple, pulsing book. Hidden rows keep their space collapsed. */
-.micro-skill-status {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(920px, 100%);
-  max-height: 0;
-  margin: 0 auto;
-  padding: 0 13px;
-  overflow: hidden;
-  opacity: 0;
-  transform: translateY(4px);
-  color: #b794f6;
-  font-size: 12px;
-  letter-spacing: 0.01em;
-  transition:
-    opacity 0.22s ease,
-    transform 0.22s ease,
-    max-height 0.22s ease,
-    margin 0.22s ease,
-    color 0.26s ease;
-}
-
-.micro-skill-status[data-visible="true"] {
-  max-height: 30px;
-  margin-bottom: 8px;
-  opacity: 1;
-  transform: none;
-}
-
-.micro-skill-status[data-phase="recording"] {
-  color: #c084fc;
-}
-
-.micro-skill-status__icon {
-  display: inline-flex;
-  flex: none;
-  animation: micro-skill-pulse 1.6s ease-in-out infinite;
-  filter: drop-shadow(0 0 4px rgb(167 139 250 / 55%));
-}
-
-.micro-skill-status__text {
-  display: inline-flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.micro-skill-status__label {
-  font-weight: 500;
-  animation: micro-skill-swap 0.2s ease;
-}
-
-.micro-skill-status__note {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 60ch;
-  overflow: hidden;
-  color: color-mix(in srgb, currentcolor 58%, transparent);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.micro-skill-status__note::before {
-  content: "·";
-  margin-right: 6px;
-  opacity: 0.7;
-}
-
-@keyframes micro-skill-pulse {
-  0%,
-  100% {
-    opacity: 0.85;
-    transform: scale(1);
-  }
-
-  50% {
-    opacity: 1;
-    transform: scale(1.12);
-  }
-}
-
-@keyframes micro-skill-swap {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .micro-skill-status,
-  .micro-skill-status__icon,
-  .micro-skill-status__label {
-    animation: none;
-    transition: none;
-  }
-}
-
 .composer__surface {
   position: relative;
   border-radius: var(--radius-composer);
@@ -4209,6 +4105,23 @@ mark.thread-find-active {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.status-pill__label--transition {
+  display: inline-grid;
+  overflow: visible;
+}
+.status-pill__label-layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-pill__label-layer--out {
+  animation: status-label-out 180ms ease forwards;
+}
+.status-pill__label-layer--in {
+  animation: status-label-in 180ms ease;
+}
 .status-pill--neutral .status-pill__label {
   color: var(--muted-soft);
 }
@@ -4235,6 +4148,34 @@ mark.thread-find-active {
 }
 .status-pill--error .status-pill__label {
   color: var(--status-error);
+}
+/* Micro-skill phases share the working/thinking status line, tinted purple. */
+.timeline-working.timeline-working--micro-skill .status-pill--running .status-pill__label,
+.timeline-working.timeline-working--micro-skill .status-pill--running .status-mark,
+.timeline-working.timeline-working--micro-skill .status-pill--running .agent-status-icon {
+  color: #b794f6;
+}
+.timeline-working.timeline-working--micro-skill[data-micro-skill-phase="recording"]
+  .status-pill--running
+  .status-pill__label,
+.timeline-working.timeline-working--micro-skill[data-micro-skill-phase="recording"]
+  .status-pill--running
+  .status-mark,
+.timeline-working.timeline-working--micro-skill[data-micro-skill-phase="recording"]
+  .status-pill--running
+  .agent-status-icon {
+  color: #c084fc;
+}
+.timeline-working.timeline-working--micro-skill[data-micro-skill-phase="helped"]
+  .status-pill--running
+  .status-pill__label,
+.timeline-working.timeline-working--micro-skill[data-micro-skill-phase="helped"]
+  .status-pill--running
+  .status-mark,
+.timeline-working.timeline-working--micro-skill[data-micro-skill-phase="helped"]
+  .status-pill--running
+  .agent-status-icon {
+  color: #a78bfa;
 }
 
 /* Status marks: one mono glyph per state, crossfading on change. */
@@ -4305,13 +4246,37 @@ mark.thread-find-active {
     transform: rotate(360deg);
   }
 }
+@keyframes status-label-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes status-label-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .status-mark__layer--out {
     display: none;
   }
   .status-mark__layer--in,
-  .status-mark__spin {
+  .status-mark__spin,
+  .status-pill__label-layer--in {
     animation: none;
+  }
+  .status-pill__label-layer--out {
+    display: none;
   }
 }
 

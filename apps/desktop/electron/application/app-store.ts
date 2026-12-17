@@ -101,7 +101,11 @@ import { ProjectStore } from "../projects/project-store";
 import { AttachmentStore } from "../persistence/attachment-store";
 import { UsageStatsStore } from "../usage-store";
 import type { UsageStatsSnapshot } from "../../contracts/usage-stats";
-import type { AdaptationNote, AdaptationSnapshot } from "../../contracts/adaptation";
+import type {
+  AdaptationNote,
+  AdaptationSnapshot,
+  AdaptationStats,
+} from "../../contracts/adaptation";
 import {
   type PendingRuntimeCommandExecution,
   getLearnedCommandCompatibility,
@@ -2098,17 +2102,12 @@ export class DesktopAppStore {
   }
 
   /**
-   * Settings → Adaptation. Facts live in the workspace's project notes; the page only lists the
-   * learned ones (tag "lesson") and lets the user forget a single fact.
+   * Settings → Adaptation. Facts live in the workspace's project notes; the page lists learned
+   * lessons and recipes with usage stats and lets the user forget a single fact.
    */
   async readAdaptation(workspaceId: string): Promise<AdaptationSnapshot> {
     await this.initialize();
-    const notes = await this.readLessonNotes(workspaceId);
-    return {
-      enabled: this.state.adaptationEnabled,
-      noEgress: this.state.noEgressEnabled,
-      notes,
-    };
+    return this.buildAdaptationSnapshot(workspaceId);
   }
 
   async setAdaptationEnabled(enabled: boolean): Promise<AdaptationSnapshot> {
@@ -2121,12 +2120,7 @@ export class DesktopAppStore {
     };
     await this.persistUiState();
     this.emit();
-    const workspaceId = this.state.selectedWorkspaceId;
-    return {
-      enabled,
-      noEgress: this.state.noEgressEnabled,
-      notes: workspaceId ? await this.readLessonNotes(workspaceId) : [],
-    };
+    return this.buildAdaptationSnapshot(this.state.selectedWorkspaceId);
   }
 
   async setNoEgressEnabled(enabled: boolean): Promise<AdaptationSnapshot> {
@@ -2139,12 +2133,7 @@ export class DesktopAppStore {
     };
     await this.persistUiState();
     this.emit();
-    const workspaceId = this.state.selectedWorkspaceId;
-    return {
-      enabled: this.state.adaptationEnabled,
-      noEgress: enabled,
-      notes: workspaceId ? await this.readLessonNotes(workspaceId) : [],
-    };
+    return this.buildAdaptationSnapshot(this.state.selectedWorkspaceId);
   }
 
   async forgetAdaptationNote(workspaceId: string, noteId: string): Promise<AdaptationSnapshot> {
@@ -2153,15 +2142,31 @@ export class DesktopAppStore {
     if (!ws) throw new Error(`Unknown workspace: ${workspaceId}`);
     if (!/^[a-zA-Z0-9_-]{1,40}$/.test(noteId)) throw new Error("Invalid project note id.");
     await new ProjectNoteStore(ws.path).remove(noteId);
+    return this.buildAdaptationSnapshot(workspaceId);
+  }
+
+  private async buildAdaptationSnapshot(
+    workspaceId: string | undefined,
+  ): Promise<AdaptationSnapshot> {
+    const notes = await this.readAdaptationNotes(workspaceId);
+    const stats = (kind: AdaptationNote["kind"]): AdaptationStats => {
+      const matching = notes.filter((note) => note.kind === kind);
+      return {
+        count: matching.length,
+        applied: matching.reduce((sum, note) => sum + (note.usage?.applied ?? 0), 0),
+        helped: matching.reduce((sum, note) => sum + (note.usage?.helped ?? 0), 0),
+      };
+    };
     return {
       enabled: this.state.adaptationEnabled,
       noEgress: this.state.noEgressEnabled,
-      notes: await this.readLessonNotes(workspaceId),
+      notes,
+      stats: { lessons: stats("lesson"), recipes: stats("recipe") },
     };
   }
 
-  private async readLessonNotes(workspaceId: string): Promise<AdaptationNote[]> {
-    const ws = this.workspaceRefFromState(workspaceId);
+  private async readAdaptationNotes(workspaceId: string | undefined): Promise<AdaptationNote[]> {
+    const ws = workspaceId ? this.workspaceRefFromState(workspaceId) : undefined;
     if (!ws) return [];
     let notes: readonly ProjectNote[];
     try {
@@ -2171,13 +2176,14 @@ export class DesktopAppStore {
       return [];
     }
     return notes
-      .filter((note) => note.tags.includes("lesson"))
-      .slice(-32)
+      .filter((note) => note.tags.includes("lesson") || note.tags.includes("recipe"))
+      .slice(-64)
       .reverse()
       .map((note) => ({
         id: note.id,
         text: note.text,
         tags: [...note.tags],
+        kind: note.tags.includes("recipe") ? ("recipe" as const) : ("lesson" as const),
         checkedAt: note.checkedAt,
         ...(note.source.toolName ? { toolName: note.source.toolName } : {}),
         ...(note.usage ? { usage: { ...note.usage } } : {}),

@@ -254,6 +254,7 @@ export const ru = {
   "timeline.status.compacted": "Контекст сжат",
   "microSkill.applying": "Подсказывает микроскилл…",
   "microSkill.recording": "Записывает микроскилл…",
+  "microSkill.helped": "Микроскилл помог…",
   "settings.models.ram.recovery": "Восстановление при нехватке ОЗУ",
   "settings.models.ram.off": "Выключено",
   "settings.models.ram.enabled": "Включено",
@@ -531,6 +532,16 @@ export const ru = {
   "settings.adaptation.learned.title": "Выучено в этом проекте",
   "settings.adaptation.learned.description":
     "Уроки — подсказки, а не правила: они перестают подгружаться, как только меняются исходники проекта.",
+  "settings.adaptation.lessons.title": "Уроки из упавших команд",
+  "settings.adaptation.lessons.description":
+    "Шелл-команда упала, а её вариант исправил ту же цель. Свежесть привязана к файлам, которые называет команда.",
+  "settings.adaptation.lessons.stats": "всего {count} · применён {applied} · помог {helped}",
+  "settings.adaptation.recipes.title": "Рецепты проверок",
+  "settings.adaptation.recipes.description":
+    "Проверки, которыми завершился запрос. Новый рецепт того же вида заменяет старый, а изменение манифестов или указанных файлов снимает его свежесть.",
+  "settings.adaptation.recipes.stats": "всего {count} · применён {applied} · помог {helped}",
+  "settings.adaptation.emptyLessons": "Уроков пока нет.",
+  "settings.adaptation.emptyRecipes": "Рецептов пока нет.",
   "settings.adaptation.loading": "Читаю заметки проекта…",
   "settings.adaptation.failed": "Не удалось прочитать заметки проекта.",
   "settings.adaptation.empty": "Пока ничего не выучено.",

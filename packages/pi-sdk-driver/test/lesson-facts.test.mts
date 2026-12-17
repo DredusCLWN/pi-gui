@@ -310,3 +310,82 @@ await test("a run that reused a lesson's working command is counted as helped", 
   assert.equal(saved.usage?.applied, 2, "the help also counts as an application");
   assert.equal(saved.usage?.helped, 1);
 });
+
+await test("a shell result with a non-zero exit code and isError=false is still a failure", () => {
+  const branch = [
+    call("a", "node verify.mjs"),
+    {
+      type: "message",
+      id: "result-a",
+      message: {
+        role: "toolResult",
+        toolName: "bash",
+        toolCallId: "a",
+        isError: false,
+        details: { piGuiShell: { exitCode: 1 } },
+        content: [{ type: "text", text: "(no output)" }],
+      },
+    },
+    call("b", "ALLOW=1 node verify.mjs"),
+    result("b", "checks passed", false),
+  ];
+  const lessons = extractLessonFacts(branch);
+  assert.equal(lessons.length, 1);
+  assert.match(lessons[0]!.text, /ALLOW=1/);
+});
+
+await test("the same tool running a different script is not a lesson", () => {
+  const branch = [
+    call("a", "npm run build"),
+    result("a", "build failed", true),
+    call("b", "npm run test"),
+    result("b", "tests passed", false),
+  ];
+  assert.deepEqual(extractLessonFacts(branch), []);
+});
+
+await test("one failed command consumes one success and does not spawn two lessons", () => {
+  const branch = [
+    call("a", "npm run build"),
+    result("a", "build failed", true),
+    call("b", 'cmd /c "npm run build"'),
+    result("b", "ok", false),
+    call("c", "pnpm run build"),
+    result("c", "ok", false),
+  ];
+  const lessons = extractLessonFacts(branch);
+  assert.equal(lessons.length, 1);
+  assert.equal(lessons[0]?.evidenceCallId, "b");
+});
+
+await test("a newer fix for the same failed command replaces the conflicting lesson", async () => {
+  const { lessonFactsExtension } = await import("../dist/lesson-facts.js");
+  const { ProjectNoteStore } = await import("../dist/project-notes.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-lessons-conflict-"));
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  await lessonFactsExtension(root)({
+    on(name: string, handler: (event: unknown, ctx: unknown) => unknown) {
+      handlers.set(name, handler);
+    },
+  } as never);
+  const branchFor = (worked: string) => [
+    call("a", "node verify.mjs"),
+    result("a", "guard failed", true),
+    call("b", worked),
+    result("b", "checks passed", false),
+  ];
+  const ctx = (worked: string) => ({
+    model: { baseUrl: "http://127.0.0.1:47831/v1" },
+    sessionManager: { getBranch: () => branchFor(worked) },
+    ui: { notify() {} },
+  });
+  await handlers.get("agent_end")!({ messages: [] }, ctx("ALLOW=1 node verify.mjs"));
+  await handlers.get("agent_end")!({ messages: [] }, ctx("ALLOW=2 node verify.mjs"));
+  const lessons = (await new ProjectNoteStore(root).read()).filter((note) =>
+    note.tags.includes("lesson"),
+  );
+  assert.equal(lessons.length, 1);
+  assert.match(lessons[0]!.text, /ALLOW=2/);
+  assert.match(lessons[0]!.source.intentKey ?? "", /^lesson:bash:[a-f0-9]{12}$/);
+  assert.deepEqual(lessons[0]!.source.workingCommands, ["ALLOW=2 node verify.mjs"]);
+});

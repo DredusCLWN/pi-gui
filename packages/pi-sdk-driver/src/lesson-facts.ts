@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
   ProjectNoteStore,
+  conflictKeyOf,
+  normalizedCommand,
+  recordHelpedUsage,
   referencedProjectPaths,
-  selectProjectNotes,
+  toolResultFailed,
   type ProjectNote,
 } from "./project-notes.js";
 import { messageText } from "./session-supervisor-utils.js";
@@ -22,6 +25,22 @@ const SHELL_TOOLS = new Set(["bash", "powershell"]);
 const MAX_LESSONS_PER_RUN = 2;
 const MAX_TEXT = 300;
 const MIN_SIMILARITY = 0.5;
+const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+const WRAPPER_TOKENS = new Set([
+  "cmd",
+  "/c",
+  "/d",
+  "/s",
+  "powershell",
+  "powershell.exe",
+  "pwsh",
+  "pwsh.exe",
+  "-command",
+  "-noprofile",
+  "-noninteractive",
+  "set-location",
+  "cd",
+]);
 /** Credentials must never be copied into a durable note. */
 const SECRET_PATTERN =
   /\b(?:sk-[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\s+\S{12,}|api[_-]?key\s*=\s*\S{8,}|password\s*=\s*\S{6,})/i;
@@ -35,6 +54,8 @@ export interface LessonFact {
   readonly toolName: string;
   readonly checkedAt: string;
   readonly excerpt: string;
+  /** Stable key for the failed command, so a newer fix replaces an older one. */
+  readonly intentKey: string;
   /** The failed and working commands; scopes the note's freshness. */
   readonly commands: readonly string[];
 }
@@ -86,6 +107,53 @@ function lessonId(toolName: string, failed: string, worked: string): string {
   return `lesson-${digest.slice(0, 12)}`;
 }
 
+function lessonIntentKey(toolName: string, failed: string): string {
+  const digest = createHash("sha256")
+    .update(`${toolName}\n${normalizedCommand(failed)}`)
+    .digest("hex");
+  return `lesson:${toolName}:${digest.slice(0, 12)}`;
+}
+
+/** Words after dropping env assignments, shell wrappers and option flags. */
+function coreTokens(command: string): string[] {
+  return command
+    .toLowerCase()
+    .replace(/["'`]/g, " ")
+    .split(/[^a-z0-9_.\-/=]+/)
+    .filter(Boolean)
+    .filter((token) => !/^[a-z_][a-z0-9_]*=/.test(token))
+    .filter((token) => !/^\d+$/.test(token))
+    .filter((token) => !WRAPPER_TOKENS.has(token))
+    .filter((token) => !token.startsWith("-"));
+}
+
+/**
+ * The part of a command that names what is being fixed: a script after `run`, an existing
+ * file-like argument, or the last meaningful verb (`typecheck`, `exit`). Two commands with
+ * different targets are a different attempt (npm run build vs npm run test), not a fix.
+ */
+function commandTarget(command: string): string {
+  const tokens = coreTokens(command);
+  const runIndex = tokens.findIndex(
+    (token, index) => index > 0 && PACKAGE_MANAGERS.has(tokens[index - 1]!) && token === "run",
+  );
+  if (runIndex >= 0 && tokens[runIndex + 1]) return tokens[runIndex + 1]!;
+  const fileLike = tokens.find((token) => /\.[a-z0-9]{1,8}$/i.test(token));
+  if (fileLike) return fileLike;
+  const meaningful = tokens.filter((token) => !token.startsWith("@") && !token.includes("/"));
+  return meaningful[meaningful.length - 1] ?? tokens[tokens.length - 1] ?? "";
+}
+
+function isFixOfSameProblem(failure: ShellResult, success: ShellResult): boolean {
+  if (failure.toolName !== success.toolName) return false;
+  if (normalizedCommand(failure.command) === normalizedCommand(success.command)) return false;
+  if (SECRET_PATTERN.test(failure.command) || SECRET_PATTERN.test(success.command)) return false;
+  const failureTarget = commandTarget(failure.command);
+  const successTarget = commandTarget(success.command);
+  if (!failureTarget || failureTarget !== successTarget) return false;
+  return similarity(intentTokens(failure.command), intentTokens(success.command)) >= MIN_SIMILARITY;
+}
+
 function firstLine(text: string, limit: number): string {
   const line = text.split(/\r?\n/).find((row) => row.trim()) ?? text;
   return line.replace(/\s+/g, " ").trim().slice(0, limit);
@@ -123,7 +191,7 @@ export function extractLessonFacts(branch: readonly unknown[]): LessonFact[] {
       callId: call.id,
       toolName: call.toolName,
       command: call.command,
-      isError: message.isError === true,
+      isError: toolResultFailed(message as unknown as Record<string, unknown>),
       text: messageText(message as unknown as Record<string, unknown>).slice(0, 600),
       checkedAt:
         typeof entry?.timestamp === "string" && Number.isFinite(Date.parse(entry.timestamp))
@@ -139,40 +207,40 @@ export function extractLessonFacts(branch: readonly unknown[]): LessonFact[] {
       failures.push(current);
       continue;
     }
-    for (const failure of failures) {
-      if (failure.toolName !== current.toolName) continue;
-      if (failure.command === current.command) continue;
-      const similarityScore = similarity(
-        intentTokens(failure.command),
-        intentTokens(current.command),
-      );
-      if (similarityScore < MIN_SIMILARITY) continue;
-      if (SECRET_PATTERN.test(failure.command) || SECRET_PATTERN.test(current.command)) continue;
-      if (failures.some((later) => later !== failure && later.callId === current.callId)) continue;
-      const failed = firstLine(failure.command, 120);
-      const worked = firstLine(current.command, 120);
-      const reason = firstLine(failure.text, 80);
-      const id = lessonId(current.toolName, failure.command, current.command);
-      if (lessons.has(id)) continue;
-      lessons.set(id, {
-        id,
-        text: `"${failed}" failed (${reason}); "${worked}" worked on this machine. Recheck before reuse.`.slice(
+    // Pair the latest still-unused failure that describes the same target. A later identical
+    // failure supersedes an earlier one, and one failure cannot spawn several conflicting fixes.
+    let matchedIndex = -1;
+    for (let index = failures.length - 1; index >= 0; index -= 1) {
+      if (isFixOfSameProblem(failures[index]!, current)) {
+        matchedIndex = index;
+        break;
+      }
+    }
+    if (matchedIndex === -1) continue;
+    const failure = failures.splice(matchedIndex, 1)[0]!;
+    const failed = firstLine(failure.command, 120);
+    const worked = firstLine(current.command, 120);
+    const reason = firstLine(failure.text, 80);
+    const id = lessonId(current.toolName, failure.command, current.command);
+    if (lessons.has(id)) continue;
+    lessons.set(id, {
+      id,
+      text: `"${failed}" failed (${reason}); "${worked}" worked on this machine. Recheck before reuse.`.slice(
+        0,
+        MAX_TEXT,
+      ),
+      tags: ["lesson", current.toolName],
+      evidenceCallId: current.callId,
+      toolName: current.toolName,
+      checkedAt: current.checkedAt,
+      excerpt:
+        `Failed: ${firstLine(failure.command, 100)} → Worked: ${firstLine(current.command, 100)}`.slice(
           0,
           MAX_TEXT,
         ),
-        tags: ["lesson", current.toolName],
-        evidenceCallId: current.callId,
-        toolName: current.toolName,
-        checkedAt: current.checkedAt,
-        excerpt:
-          `Failed: ${firstLine(failure.command, 100)} → Worked: ${firstLine(current.command, 100)}`.slice(
-            0,
-            MAX_TEXT,
-          ),
-        commands: [failure.command, current.command],
-      });
-      break;
-    }
+      intentKey: lessonIntentKey(current.toolName, failure.command),
+      commands: [failure.command, current.command],
+    });
   }
   return [...lessons.values()];
 }
@@ -181,6 +249,7 @@ export function lessonFactsExtension(
   root: string,
   isEnabled: () => boolean = () => true,
   onSaved?: (sessionId: string, note: string) => void,
+  onHelped?: (sessionId: string, note: string) => void,
 ): ExtensionFactory {
   return (pi) => {
     const store = new ProjectNoteStore(root);
@@ -191,12 +260,23 @@ export function lessonFactsExtension(
       if (!ctx.model) return;
       try {
         const branch = ctx.sessionManager.getBranch();
+        const sessionId =
+          typeof ctx.sessionManager.getSessionId === "function"
+            ? ctx.sessionManager.getSessionId()
+            : "";
         const facts = extractLessonFacts(branch).slice(0, MAX_LESSONS_PER_RUN);
         const existing = facts.length > 0 ? await store.read() : [];
         let savedAny = false;
+        const savedIds: string[] = [];
         for (const fact of facts) {
           const saved = existing.find((note) => note.id === fact.id);
           if (saved?.text === fact.text) continue;
+          // A newer fix for the same failed command replaces the contradiction.
+          for (const old of existing) {
+            if (old.id === fact.id || !old.tags.includes("lesson")) continue;
+            if (conflictKeyOf(old) !== fact.intentKey) continue;
+            await store.remove(old.id);
+          }
           const paths = await referencedProjectPaths(root, fact.commands);
           const note: ProjectNote = {
             id: fact.id,
@@ -208,57 +288,25 @@ export function lessonFactsExtension(
               id: fact.evidenceCallId,
               toolName: fact.toolName,
               excerpt: fact.excerpt,
-              ...(fact.commands[1] ? { workingCommand: fact.commands[1] } : {}),
+              intentKey: fact.intentKey,
+              ...(fact.commands[1]
+                ? {
+                    workingCommand: fact.commands[1],
+                    workingCommands: [fact.commands[1]],
+                  }
+                : {}),
               fingerprintKind: paths.length > 0 ? "paths" : "none",
               ...(paths.length > 0 ? { paths } : {}),
             },
           };
           await store.put(note);
+          savedIds.push(note.id);
           savedAny = true;
         }
-        if (savedAny) onSaved?.(ctx.sessionManager.getSessionId(), facts[0]?.text ?? "lesson");
-        const prompt = [...branch]
-          .reverse()
-          .find(
-            (entry) =>
-              entry.type === "message" && (entry.message as { role?: string }).role === "user",
-          );
-        const promptText =
-          prompt && prompt.type === "message"
-            ? messageText(prompt.message as Record<string, unknown>)
-            : "";
-        if (promptText) {
-          const current = await store.readCurrent();
-          const selected = selectProjectNotes(current, promptText, 512);
-          const commands = new Set(
-            branch
-              .filter((entry) => entry.type === "message")
-              .flatMap((entry) => {
-                const message = (entry as { message?: { content?: unknown } }).message;
-                return Array.isArray(message?.content)
-                  ? message.content
-                      .filter((part) => part && typeof part === "object")
-                      .map((part) => part as { type?: string; arguments?: { command?: unknown } })
-                      .filter((part) => part.type === "toolCall")
-                      .map((part) =>
-                        typeof part.arguments?.command === "string"
-                          ? part.arguments.command.replace(/\s+/g, " ").trim()
-                          : "",
-                      )
-                  : [];
-              })
-              .filter(Boolean),
-          );
-          const helped = selected
-            .filter(
-              (note) =>
-                note.source.kind === "tool" &&
-                note.source.workingCommand !== undefined &&
-                commands.has(note.source.workingCommand.replace(/\s+/g, " ").trim()),
-            )
-            .map((note) => note.id);
-          if (helped.length > 0) await store.recordUsage([], helped, new Date().toISOString());
-        }
+        if (savedAny) onSaved?.(sessionId, facts[0]?.text ?? "lesson");
+        // A lesson generated by this very run was not injected, so it cannot have helped it.
+        const helped = await recordHelpedUsage(store, branch, "lesson", savedIds);
+        if (helped.length > 0) onHelped?.(sessionId, helped[0]!.text);
       } catch {
         // Learning must never break a run; a skipped lesson is re-derived from the next branch.
       }

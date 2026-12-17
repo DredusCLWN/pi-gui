@@ -1,4 +1,5 @@
 import type {
+  MicroSkillStatus,
   SessionRetryStatus,
   SessionTranscriptCard,
   SessionTranscriptCustomMessage,
@@ -86,7 +87,8 @@ export interface TimelineTurnChanges {
  * it stays under the latest tool row or reply text. `startedAt` is when the run began.
  */
 /** App-known run phase for the working indicator (design.md #7). */
-export type TimelineWorkingPhase = "waiting" | "responding" | "compacting" | "retrying" | "tool";
+export type TimelineWorkingPhase =
+  "waiting" | "thinking" | "responding" | "compacting" | "retrying" | "tool";
 
 export interface TimelineWorkingIndicator {
   readonly kind: "working";
@@ -94,6 +96,7 @@ export interface TimelineWorkingIndicator {
   readonly startedAt?: string;
   readonly phase?: TimelineWorkingPhase;
   readonly retry?: SessionRetryStatus;
+  readonly microSkill?: MicroSkillStatus;
 }
 
 /** Consecutive completed tools, grouped only for display; original calls stay intact. */

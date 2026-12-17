@@ -39,6 +39,23 @@ test("adaptation settings list learned lessons, toggle learning and forget one",
           ]),
           usage: { applied: 2, helped: 1, lastAppliedAt: "2026-12-13T11:00:00.000Z" },
         },
+        {
+          ...note(
+            "recipe-build",
+            'For "Собери проект" these checks worked: project_verify build; project_verify files',
+            ["recipe", "verification"],
+          ),
+          source: {
+            kind: "tool",
+            id: "call-2",
+            toolName: "project_verify",
+            excerpt: "project_verify build; project_verify files",
+            intentKey: "recipe:pv:build,pv:files",
+            workingCommands: ["project_verify build", "project_verify files"],
+            fingerprintKind: "none",
+          },
+          usage: { applied: 3, helped: 2, lastAppliedAt: "2026-12-13T12:00:00.000Z" },
+        },
       ],
     }),
   );
@@ -61,6 +78,18 @@ test("adaptation settings list learned lessons, toggle learning and forget one",
     // A hand-written note is not a lesson and stays out of this page.
     await expect(notes).not.toContainText("typecheck");
 
+    const recipes = window.getByTestId("adaptation-recipes");
+    await expect(recipes).toBeVisible();
+    await expect(recipes.locator(".adaptation-note")).toHaveCount(1);
+    await expect(recipes).toContainText("project_verify build");
+    await expect(recipes).toContainText("applied 3 · helped 2");
+    await expect(window.getByTestId("adaptation-lessons-stats")).toContainText(
+      "1 total · applied 2 · helped 1",
+    );
+    await expect(window.getByTestId("adaptation-recipes-stats")).toContainText(
+      "1 total · applied 3 · helped 2",
+    );
+
     const toggle = window.getByRole("switch", { name: "Learn from repeated mistakes" });
     await expect(toggle).toBeChecked();
     await toggle.click();
@@ -71,6 +100,16 @@ test("adaptation settings list learned lessons, toggle learning and forget one",
     await noEgress.click();
     await expect.poll(async () => (await getDesktopState(window)).noEgressEnabled).toBe(true);
     await expect(window.getByText(/Adaptation follows the model capabilities/)).toBeVisible();
+
+    await recipes.getByRole("button", { name: "Forget" }).click();
+    await expect(recipes).toBeHidden();
+    const afterRecipeForget = JSON.parse(await readFile(notesPath, "utf8")) as {
+      notes: { id: string }[];
+    };
+    expect(afterRecipeForget.notes.map((entry) => entry.id).sort()).toEqual([
+      "build-check",
+      "lesson-cmd",
+    ]);
 
     await notes.getByRole("button", { name: "Forget" }).click();
     await expect(notes).toBeHidden();

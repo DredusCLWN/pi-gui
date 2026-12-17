@@ -680,6 +680,7 @@ export class SessionSupervisor {
               workspace.path,
               () => this.isLessonFactsEnabled(),
               (sessionId, note) => this.reportMicroSkill(workspace, sessionId, "recording", note),
+              (sessionId, note) => this.reportMicroSkill(workspace, sessionId, "helped", note),
             ),
           },
           {
@@ -690,6 +691,7 @@ export class SessionSupervisor {
               workspace.path,
               () => this.isLessonFactsEnabled(),
               (sessionId, note) => this.reportMicroSkill(workspace, sessionId, "recording", note),
+              (sessionId, note) => this.reportMicroSkill(workspace, sessionId, "helped", note),
             ),
           },
           {
@@ -3820,7 +3822,7 @@ export class SessionSupervisor {
         delete record.microSkill;
         void this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
       },
-      phase === "applying" ? 4_000 : 3_500,
+      phase === "recording" ? 3_500 : 4_000,
     );
     void this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
   }

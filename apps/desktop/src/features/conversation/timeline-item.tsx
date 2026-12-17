@@ -14,7 +14,8 @@ import type {
   TimelineRunStatus,
   TimelineToolGroup,
 } from "../../../contracts/timeline-types";
-import { StatusPill } from "../../ui/status-pill";
+import { StatusPill, StatusText } from "../../ui/status-pill";
+import { microSkillLabelKey } from "./micro-skill-status";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel, toolUsageLabel } from "../../../contracts/tool-labels";
@@ -563,7 +564,7 @@ function TimelineActivityItem({ item }: { readonly item: TimelineActivity }) {
     return (
       <div className="timeline-working" role="status" data-testid="assistant-thinking">
         <StatusPill tone="running" mark="working" testId="timeline-working-pill">
-          {t("timeline.status.thinking")}
+          <StatusText text={t("timeline.status.thinking")} />
         </StatusPill>
       </div>
     );
@@ -1066,24 +1067,32 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
   const elapsed = useRunningLabel(item.startedAt);
   const retry = item.phase === "retrying" ? item.retry : undefined;
   const retrySeconds = useRetryCountdown(retry);
-  const phaseLabel = retry
-    ? t("timeline.status.reconnecting", {
-        attempt: retry.attempt,
-        maxAttempts: retry.maxAttempts,
-      })
-    : t(
-        item.phase === "responding"
-          ? "timeline.status.responding"
-          : item.phase === "compacting"
-            ? "timeline.status.compacting"
-            : item.phase === "retrying"
-              ? "timeline.status.retrying"
-              : item.phase === "tool"
-                ? "timeline.status.tool"
-                : item.phase === "waiting"
-                  ? "timeline.status.waiting"
-                  : "timeline.status.working",
-      );
+  const microSkill =
+    item.microSkill && item.phase !== "compacting" && item.phase !== "retrying"
+      ? item.microSkill
+      : undefined;
+  const phaseLabel = microSkill
+    ? t(microSkillLabelKey(microSkill.phase))
+    : retry
+      ? t("timeline.status.reconnecting", {
+          attempt: retry.attempt,
+          maxAttempts: retry.maxAttempts,
+        })
+      : t(
+          item.phase === "thinking"
+            ? "timeline.status.thinking"
+            : item.phase === "responding"
+              ? "timeline.status.responding"
+              : item.phase === "compacting"
+                ? "timeline.status.compacting"
+                : item.phase === "retrying"
+                  ? "timeline.status.retrying"
+                  : item.phase === "tool"
+                    ? "timeline.status.tool"
+                    : item.phase === "waiting"
+                      ? "timeline.status.waiting"
+                      : "timeline.status.working",
+        );
   const retryDetail = retry
     ? `${t(retryReasonKey(retry.reason))} · ${
         retrySeconds !== undefined && retrySeconds > 0
@@ -1093,9 +1102,10 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
     : undefined;
   return (
     <div
-      className="timeline-working"
+      className={`timeline-working${microSkill ? " timeline-working--micro-skill" : ""}`}
       data-testid="timeline-working"
       data-phase={item.phase}
+      data-micro-skill-phase={microSkill?.phase}
       data-retry-attempt={retry?.attempt}
       data-retry-max={retry?.maxAttempts}
       role="status"
@@ -1105,7 +1115,7 @@ function TimelineWorkingItem({ item }: { readonly item: TimelineWorkingIndicator
         mark={item.phase === "compacting" ? "compaction" : "working"}
         testId="timeline-working-pill"
       >
-        {phaseLabel}
+        <StatusText text={phaseLabel} />
       </StatusPill>
       {retryDetail ? (
         <span className="timeline-working__detail" data-testid="timeline-working-detail">

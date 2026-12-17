@@ -280,3 +280,47 @@ test("the working line follows the running turn's newest row and carries the run
   expect(grown.map((item) => item.id)).toEqual(["u1", "a1", "t1", "working-indicator"]);
   expect(ids(transcript)).not.toContain("working-indicator");
 });
+
+test("live thinking and micro-skill activity share one working status row", () => {
+  const microSkill = { phase: "recording" as const, note: "verify.mjs", at: 123 };
+  const thinking = {
+    kind: "activity" as const,
+    id: "assistant-thinking",
+    label: "Thinking…",
+    createdAt: at(0),
+  };
+  const rows = buildDisplayTimelineItems([message("u1", "user", 0), thinking], {
+    lastTurnRunning: true,
+    runningSince: at(1),
+    microSkill,
+  });
+  expect(rows.filter((item) => item.id === "assistant-thinking")).toHaveLength(0);
+  expect(rows.at(-1)).toEqual({
+    kind: "working",
+    id: "working-indicator",
+    startedAt: at(1),
+    phase: "thinking",
+    microSkill,
+  });
+
+  const waiting = buildDisplayTimelineItems([message("u1", "user", 0), tool("t1", 5)], {
+    lastTurnRunning: true,
+    microSkill,
+  });
+  expect(waiting.at(-1)).toMatchObject({
+    kind: "working",
+    id: "working-indicator",
+    phase: "waiting",
+    microSkill,
+  });
+
+  const completed = buildDisplayTimelineItems(
+    [message("u1", "user", 0), message("a1", "assistant", 2)],
+    { lastTurnRunning: false, microSkill },
+  );
+  expect(completed.at(-1)).toMatchObject({
+    kind: "working",
+    id: "working-indicator",
+    microSkill,
+  });
+});

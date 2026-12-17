@@ -1,4 +1,4 @@
-import type { SessionRetryStatus } from "@pi-gui/session-driver";
+import type { MicroSkillStatus, SessionRetryStatus } from "@pi-gui/session-driver";
 import { toolFilePath } from "./tool-file-path";
 import { groupCompletedTools } from "./timeline-tool-groups";
 import type { TurnChangeSummary } from "../../../contracts/review";
@@ -45,6 +45,7 @@ export function buildDisplayTimelineItems(
     readonly lastTurnRunning?: boolean;
     readonly activityPhase?: "compacting" | "retrying";
     readonly retry?: SessionRetryStatus;
+    readonly microSkill?: MicroSkillStatus;
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
@@ -147,6 +148,7 @@ export function buildDisplayTimelineItems(
     cardsAfter.size === 0 &&
     toolEditsBefore.size === 0 &&
     !options.lastTurnRunning &&
+    !options.microSkill &&
     !runStatus
   ) {
     return groupCompletedTools(visibleTranscript);
@@ -162,26 +164,27 @@ export function buildDisplayTimelineItems(
     }
     const item = visibleTranscript[index];
     if (item) {
-      if (!(options.activityPhase && item.id === "assistant-thinking")) result.push(item);
+      if (!(options.lastTurnRunning && item.id === "assistant-thinking")) result.push(item);
     }
     for (const turn of cardsAfter.get(index) ?? []) {
       result.push({ kind: "turn-changes", id: `turn-changes:${turn.checkpointId}`, turn });
     }
   }
-  if (
-    options.lastTurnRunning &&
-    (options.activityPhase || visibleTranscript.at(-1)?.id !== "assistant-thinking")
-  ) {
+  if (options.lastTurnRunning || options.microSkill) {
+    const thinking = visibleTranscript.at(-1)?.id === "assistant-thinking";
     result.push({
       kind: "working",
       id: "working-indicator",
-      startedAt: options.runningSince,
+      startedAt: options.lastTurnRunning ? options.runningSince : undefined,
       phase:
         options.activityPhase ??
-        (visibleTranscript.some((item) => item.kind === "tool" && item.status === "running")
-          ? "tool"
-          : workingPhase(visibleTranscript)),
+        (thinking
+          ? "thinking"
+          : visibleTranscript.some((item) => item.kind === "tool" && item.status === "running")
+            ? "tool"
+            : workingPhase(visibleTranscript)),
       ...(options.retry ? { retry: options.retry } : {}),
+      ...(options.microSkill ? { microSkill: options.microSkill } : {}),
     });
   }
   if (runStatus) {

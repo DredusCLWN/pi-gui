@@ -150,7 +150,6 @@ export default function App() {
   }, []);
 
   useAppearanceEffects(snapshot, resolvedTheme);
-
   const activeTheme = useActiveTheme();
   const extensionViewTheme = useMemo<ExtensionViewTheme>(
     () => ({
@@ -161,7 +160,6 @@ export default function App() {
     }),
     [activeTheme],
   );
-
   const {
     activeWorktrees,
     linkedWorktreeByWorkspaceId,
@@ -295,6 +293,7 @@ export default function App() {
         lastTurnRunning: selectedSessionRunning,
         activityPhase: selectedSession?.activityPhase,
         retry: selectedSession?.retry,
+        microSkill: selectedSession?.microSkill,
         runningSince: selectedSessionRunning ? selectedSession?.runningSince : undefined,
         lastRunOutcome: selectedSessionRunning ? undefined : selectedSession?.lastRunOutcome,
         turnChanges: turnChanges.turns,
@@ -304,6 +303,7 @@ export default function App() {
       selectedSessionRunning,
       selectedSession?.activityPhase,
       selectedSession?.retry,
+      selectedSession?.microSkill,
       selectedSession?.runningSince,
       selectedSession?.lastRunOutcome,
       turnChanges.turns,

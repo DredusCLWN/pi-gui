@@ -28,13 +28,18 @@ test("a failed command followed by a working one becomes a project lesson", asyn
   let replies = 0;
   const server = await startScriptedOpenAiServer(() => {
     replies += 1;
-    if (replies === 1) return { tool: "bash", args: { command: "exit 1" } };
-    if (replies === 2) return { tool: "bash", args: { command: "exit 0" } };
+    if (replies === 1) return { tool: "bash", args: { command: "node verify.mjs" } };
+    if (replies === 2)
+      return { tool: "bash", args: { command: "$env:ALLOW='1'; node verify.mjs" } };
     return { text: "Готово." };
   });
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
   const workspace = await makeWorkspace("lesson-facts");
+  await writeFile(
+    join(workspace, "verify.mjs"),
+    'if (process.env.ALLOW !== "1") { console.error("guard: set ALLOW=1"); process.exit(1); }\nconsole.log("checks passed");\n',
+  );
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
   await writeFile(
     join(agentDir, "models.json"),
@@ -96,8 +101,8 @@ test("a failed command followed by a working one becomes a project lesson", asyn
     const saved = JSON.parse(await readFile(notesPath, "utf8")) as { notes: Note[] };
     const lesson = saved.notes.find((note) => note.tags.includes("lesson"))!;
     expect(lesson.id).toMatch(/^lesson-[a-z0-9]{6,16}$/);
-    expect(lesson.text).toContain("exit 1");
-    expect(lesson.text).toContain("exit 0");
+    expect(lesson.text).toContain("node verify.mjs");
+    expect(lesson.text).toContain("ALLOW");
     expect(lesson.tags).toContain("bash");
     expect(lesson.source).toMatchObject({ kind: "tool", toolName: "bash" });
   } finally {

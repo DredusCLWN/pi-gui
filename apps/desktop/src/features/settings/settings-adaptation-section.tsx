@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AdaptationSnapshot } from "../../../contracts/adaptation";
+import type { AdaptationNote, AdaptationSnapshot } from "../../../contracts/adaptation";
 import { useTranslation } from "../../i18n";
+import { CheckIcon, InfoIcon, SparkIcon } from "../../ui/icons";
+import { LoadingSkeleton } from "../../ui/loading-skeleton";
 import { SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
 /**
  * Settings → Adaptation. The agent saves deterministic lessons ("this command failed, that
- * variant worked") into this project's notes; this page lists what it learned and lets the user
- * forget a single fact or turn learning off. Nothing here needs the workspace to be running.
+ * variant worked") and recipes ("these checks closed this kind of request") into this project's
+ * notes; this page lists both with usage counters, and lets the user forget one or stop learning.
  */
 export function SettingsAdaptationSection({ workspaceId }: { readonly workspaceId: string }) {
   const { t } = useTranslation();
@@ -39,83 +41,158 @@ export function SettingsAdaptationSection({ workspaceId }: { readonly workspaceI
     );
   };
 
-  return (
-    <SettingsGroup title={t("settings.adaptation.groupTitle")} icon="book">
-      <SettingsRow
-        title={t("settings.adaptation.enabled.title")}
-        description={t("settings.adaptation.enabled.description")}
-      >
-        <SettingsSwitch
-          label={t("settings.adaptation.enabled.title")}
-          checked={snapshot?.enabled ?? true}
-          disabled={busy || !snapshot}
-          onChange={(enabled) => apply(window.piApp!.setAdaptationEnabled(enabled))}
+  const renderNoteList = (
+    kind: AdaptationNote["kind"],
+    testId: string,
+    emptyKey: "settings.adaptation.emptyLessons" | "settings.adaptation.emptyRecipes",
+  ) => {
+    if (!snapshot) {
+      return (
+        <LoadingSkeleton
+          className="adaptation-loading"
+          label={t("settings.adaptation.loading")}
+          lines={2}
         />
-      </SettingsRow>
-
-      <SettingsRow
-        title={t("settings.adaptation.noEgress.title")}
-        description={t("settings.adaptation.noEgress.description")}
-      >
-        <SettingsSwitch
-          label={t("settings.adaptation.noEgress.title")}
-          checked={snapshot?.noEgress ?? false}
-          disabled={busy || !snapshot}
-          onChange={(enabled) => apply(window.piApp!.setNoEgressEnabled(enabled))}
-        />
-      </SettingsRow>
-
-      <div className="settings-row settings-row--stacked">
-        <div className="settings-row__label">
-          <div className="settings-row__title">{t("settings.adaptation.learned.title")}</div>
-          <div className="settings-row__description">
-            {t("settings.adaptation.learned.description")}
-          </div>
+      );
+    }
+    const notes = snapshot.notes.filter((note) => note.kind === kind);
+    if (notes.length === 0) {
+      const EmptyIcon = kind === "lesson" ? SparkIcon : CheckIcon;
+      return (
+        <div className="adaptation-empty">
+          <span aria-hidden="true" className="adaptation-empty__icon">
+            <EmptyIcon />
+          </span>
+          <p>{t(emptyKey)}</p>
         </div>
-        <p className="settings-row__description">{t("settings.adaptation.policy")}</p>
-        {failed ? (
-          <p className="settings-row__description" role="alert">
-            {t("settings.adaptation.failed")}
-          </p>
-        ) : !snapshot ? (
-          <p className="settings-row__description">{t("settings.adaptation.loading")}</p>
-        ) : snapshot.notes.length === 0 ? (
-          <p className="settings-row__description">{t("settings.adaptation.empty")}</p>
-        ) : (
-          <ul className="adaptation-notes" data-testid="adaptation-notes">
-            {snapshot.notes.map((note) => (
-              <li className="adaptation-note" key={note.id} data-note-id={note.id}>
-                <div className="adaptation-note__text">{note.text}</div>
-                <div className="adaptation-note__meta">
-                  <span>
-                    {note.usage ? (
-                      <>
-                        {t("settings.adaptation.note.usage", {
-                          applied: note.usage.applied,
-                          helped: note.usage.helped,
-                        })}
-                        {" · "}
-                      </>
-                    ) : null}
-                    {t("settings.adaptation.note.meta", {
-                      tool: note.toolName ?? "tool",
-                      date: note.checkedAt.slice(0, 10),
+      );
+    }
+    return (
+      <ul className="adaptation-notes" data-testid={testId}>
+        {notes.map((note) => (
+          <li className="adaptation-note" key={note.id} data-note-id={note.id}>
+            <p className="adaptation-note__text">{note.text}</p>
+            <div className="adaptation-note__meta">
+              <div className="adaptation-note__meta-main">
+                {note.usage ? (
+                  <span className="adaptation-note__usage">
+                    {t("settings.adaptation.note.usage", {
+                      applied: note.usage.applied,
+                      helped: note.usage.helped,
                     })}
                   </span>
-                  <button
-                    className="button button--secondary"
-                    disabled={busy}
-                    type="button"
-                    onClick={() => apply(window.piApp!.forgetAdaptationNote(workspaceId, note.id))}
-                  >
-                    {t("settings.adaptation.forget")}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+                ) : null}
+                <span className="adaptation-note__source">
+                  {t("settings.adaptation.note.meta", {
+                    tool: note.toolName ?? "tool",
+                    date: note.checkedAt.slice(0, 10),
+                  })}
+                </span>
+              </div>
+              <button
+                className="button button--ghost adaptation-note__forget"
+                disabled={busy}
+                type="button"
+                onClick={() => apply(window.piApp!.forgetAdaptationNote(workspaceId, note.id))}
+              >
+                {t("settings.adaptation.forget")}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  };
+
+  const stats = (kind: AdaptationNote["kind"]) => {
+    const entry = kind === "recipe" ? snapshot?.stats.recipes : snapshot?.stats.lessons;
+    if (!entry) return null;
+    return (
+      <p
+        className="adaptation-stats"
+        data-testid={kind === "recipe" ? "adaptation-recipes-stats" : "adaptation-lessons-stats"}
+      >
+        {t(
+          kind === "recipe"
+            ? "settings.adaptation.recipes.stats"
+            : "settings.adaptation.lessons.stats",
+          {
+            count: entry.count,
+            applied: entry.applied,
+            helped: entry.helped,
+          },
         )}
+      </p>
+    );
+  };
+
+  return (
+    <>
+      <SettingsGroup>
+        <SettingsRow
+          title={t("settings.adaptation.enabled.title")}
+          description={t("settings.adaptation.enabled.description")}
+        >
+          <SettingsSwitch
+            label={t("settings.adaptation.enabled.title")}
+            checked={snapshot?.enabled ?? true}
+            disabled={busy || !snapshot}
+            onChange={(enabled) => apply(window.piApp!.setAdaptationEnabled(enabled))}
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          title={t("settings.adaptation.noEgress.title")}
+          description={t("settings.adaptation.noEgress.description")}
+        >
+          <SettingsSwitch
+            label={t("settings.adaptation.noEgress.title")}
+            checked={snapshot?.noEgress ?? false}
+            disabled={busy || !snapshot}
+            onChange={(enabled) => apply(window.piApp!.setNoEgressEnabled(enabled))}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+
+      {failed ? (
+        <div className="adaptation-alert" role="alert">
+          <InfoIcon />
+          <span>{t("settings.adaptation.failed")}</span>
+        </div>
+      ) : null}
+
+      {!failed || snapshot ? (
+        <>
+          <SettingsGroup
+            title={t("settings.adaptation.lessons.title")}
+            description={t("settings.adaptation.lessons.description")}
+            icon="sparkle"
+          >
+            <div className="adaptation-panel">
+              {stats("lesson")}
+              {renderNoteList("lesson", "adaptation-notes", "settings.adaptation.emptyLessons")}
+            </div>
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={t("settings.adaptation.recipes.title")}
+            description={t("settings.adaptation.recipes.description")}
+            icon="star-full"
+          >
+            <div className="adaptation-panel">
+              {stats("recipe")}
+              {renderNoteList("recipe", "adaptation-recipes", "settings.adaptation.emptyRecipes")}
+            </div>
+          </SettingsGroup>
+        </>
+      ) : null}
+
+      <div className="adaptation-policy" role="note">
+        <span aria-hidden="true" className="adaptation-policy__icon">
+          <InfoIcon />
+        </span>
+        <p>{t("settings.adaptation.policy")}</p>
       </div>
-    </SettingsGroup>
+    </>
   );
 }

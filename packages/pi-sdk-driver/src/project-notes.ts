@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -14,6 +14,7 @@ import {
   defaultIsPidAlive,
   releaseLeaseFile,
 } from "./session-lease.js";
+import { messageText } from "./session-supervisor-utils.js";
 
 export interface ProjectNote {
   readonly id: string;
@@ -32,6 +33,10 @@ export interface ProjectNote {
     readonly workspaceFingerprint?: string;
     /** For lessons: the command that worked, so a run can be checked for reuse. */
     readonly workingCommand?: string;
+    /** For recipes and multi-command lessons: every verification that closed the task. */
+    readonly workingCommands?: readonly string[];
+    /** Stable identity of the lesson/recipe intent; a newer fact replaces the old one. */
+    readonly intentKey?: string;
   };
   /** How often the note was injected and matched a command in the run. */
   readonly usage?: {
@@ -79,6 +84,16 @@ function validateNote(value: unknown): ProjectNote {
     (note.source.workingCommand !== undefined &&
       (typeof note.source.workingCommand !== "string" ||
         note.source.workingCommand.length > 300)) ||
+    (note.source.workingCommands !== undefined &&
+      (!Array.isArray(note.source.workingCommands) ||
+        note.source.workingCommands.length > 4 ||
+        !note.source.workingCommands.every(
+          (command) =>
+            typeof command === "string" && command.trim().length > 0 && command.length <= 300,
+        ))) ||
+    (note.source.intentKey !== undefined &&
+      (typeof note.source.intentKey !== "string" ||
+        !/^[a-z0-9:_+,-]{1,120}$/.test(note.source.intentKey))) ||
     (note.usage !== undefined &&
       (!Number.isSafeInteger(note.usage.applied) ||
         note.usage.applied < 0 ||
@@ -118,6 +133,14 @@ export class ProjectNoteStore {
         current.push(note);
         continue;
       }
+      // Legacy recipes predate intent keys and manifest fingerprints: there is no way to
+      // tell whether their commands still apply, so they stay in history but stop auto-loading.
+      if (
+        note.tags.includes("recipe") &&
+        note.source.intentKey === undefined &&
+        note.source.workingCommands === undefined
+      )
+        continue;
       const kind = note.source.fingerprintKind ?? "workspace";
       if (kind === "none") {
         current.push(note);
@@ -281,6 +304,151 @@ export function renderProjectNote(note: ProjectNote): string {
   return `${note.id} [recorded ${note.checkedAt.slice(0, 10)}, ${note.source.toolName ?? "user decision"}; reference, recheck before use]: ${note.text}`;
 }
 
+/** Shell/verify commands are compared after collapsing whitespace only. */
+export function normalizedCommand(command: string): string {
+  return command.replace(/\s+/g, " ").trim();
+}
+
+/** Shell tools may report a non-zero exit code with isError=false; both mean failure. */
+export function toolResultFailed(message: Record<string, unknown>): boolean {
+  if (message.isError === true) return true;
+  const details =
+    message.details && typeof message.details === "object"
+      ? (message.details as Record<string, unknown>)
+      : undefined;
+  const shell =
+    details?.piGuiShell && typeof details.piGuiShell === "object"
+      ? (details.piGuiShell as Record<string, unknown>)
+      : undefined;
+  const exitCode =
+    typeof shell?.exitCode === "number"
+      ? shell.exitCode
+      : typeof details?.exitCode === "number"
+        ? details.exitCode
+        : undefined;
+  return exitCode !== undefined && exitCode !== 0;
+}
+
+/** Every command a note proved, including legacy single-command lessons. */
+export function noteWorkingCommands(note: ProjectNote): string[] {
+  const commands = [
+    ...(note.source.workingCommands ?? []),
+    ...(note.source.workingCommand ? [note.source.workingCommand] : []),
+  ];
+  return [...new Set(commands.map(normalizedCommand).filter(Boolean))];
+}
+
+/**
+ * Identity of a fact's intent, so newer facts replace older conflicting ones and two versions
+ * are never injected into the same turn. Legacy lessons derive the key from their excerpt.
+ */
+export function conflictKeyOf(note: ProjectNote): string | undefined {
+  if (note.source.intentKey) return note.source.intentKey;
+  if (note.tags.includes("lesson")) {
+    const failed = /^Failed:\s*(.*?)\s*→/.exec(note.source.excerpt)?.[1];
+    if (!failed) return undefined;
+    const tool = note.source.toolName ?? "";
+    const digest = createHash("sha256")
+      .update(`${tool}\n${normalizedCommand(failed)}`)
+      .digest("hex");
+    // Matches lessonIntentKey in lesson-facts.ts so a new fix replaces a legacy lesson too.
+    return `lesson:${tool}:${digest.slice(0, 12)}`;
+  }
+  if (note.tags.includes("recipe")) {
+    // Derive the same verification profile as recipeIntentKey for recipes written before
+    // intentKey existed, so a new recipe replaces the stale legacy one.
+    const kinds = new Set<string>();
+    for (const raw of note.source.excerpt.split(";")) {
+      const command = raw.trim();
+      if (!command) continue;
+      const verify = /^project_verify\s+(.+)$/i.exec(command);
+      if (verify) {
+        const check = verify[1]!
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-");
+        kinds.add(`pv:${check.slice(0, 48)}`);
+        continue;
+      }
+      const matched = ["typecheck", "lint", "build", "test", "e2e", "check", "files"].filter(
+        (kind) => new RegExp(`\\b${kind}\\b`, "i").test(command),
+      );
+      if (matched.length > 0) kinds.add(`sh:${matched.sort().join("+")}`);
+    }
+    if (kinds.size === 0) return undefined;
+    return `recipe:${[...kinds].sort().join(",")}`.slice(0, 120);
+  }
+  return undefined;
+}
+
+/** Verification commands a finished run actually executed (shell commands and project_verify). */
+export function executedVerifications(branch: readonly unknown[]): Set<string> {
+  const executed = new Set<string>();
+  for (const raw of branch) {
+    const entry = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : undefined;
+    if (entry?.type !== "message") continue;
+    const message =
+      entry.message && typeof entry.message === "object"
+        ? (entry.message as Record<string, unknown>)
+        : undefined;
+    if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (!part || typeof part !== "object") continue;
+      const call = part as { type?: unknown; name?: unknown; arguments?: unknown };
+      if (call.type !== "toolCall") continue;
+      const args =
+        call.arguments && typeof call.arguments === "object"
+          ? (call.arguments as Record<string, unknown>)
+          : undefined;
+      if ((call.name === "bash" || call.name === "powershell") && typeof args?.command === "string")
+        executed.add(normalizedCommand(args.command));
+      if (call.name === "project_verify" && typeof args?.check === "string")
+        executed.add(normalizedCommand(`project_verify ${args.check}`));
+    }
+  }
+  return executed;
+}
+
+/**
+ * Counts usage.helped when a run that matched a note actually executed one of its working
+ * commands. Scoped by tag so lesson and recipe extensions never double-count the same note.
+ */
+export async function recordHelpedUsage(
+  store: ProjectNoteStore,
+  branch: readonly unknown[],
+  tag: string,
+  excludeIds: readonly string[] = [],
+  at = new Date().toISOString(),
+): Promise<ProjectNote[]> {
+  const prompt = [...branch]
+    .reverse()
+    .find(
+      (raw) =>
+        (raw as { type?: unknown })?.type === "message" &&
+        (raw as { message?: { role?: unknown } })?.message?.role === "user",
+    ) as { message: Record<string, unknown> } | undefined;
+  const promptText = prompt ? messageText(prompt.message) : "";
+  if (!promptText) return [];
+  const executed = executedVerifications(branch);
+  if (executed.size === 0) return [];
+  const current = await store.readCurrent();
+  const selected = selectProjectNotes(current, promptText, 512);
+  const excluded = new Set(excludeIds);
+  const helped = selected.filter(
+    (note) =>
+      !excluded.has(note.id) &&
+      note.tags.includes(tag) &&
+      noteWorkingCommands(note).some((command) => executed.has(command)),
+  );
+  if (helped.length === 0) return [];
+  await store.recordUsage(
+    [],
+    helped.map((note) => note.id),
+    at,
+  );
+  return helped;
+}
+
 /**
  * Bilingual development-term clusters. Russian prompts rarely repeat the English command name
  * ("проверка" vs "verify"), so each query term is expanded to its cluster before matching.
@@ -324,22 +492,75 @@ const SYNONYM_CLUSTERS: readonly (readonly string[])[] = [
   ["delete", "удал"],
 ];
 
+const STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "this",
+  "with",
+  "please",
+  "that",
+  "from",
+  "into",
+  "это",
+  "для",
+  "как",
+  "нужно",
+  "надо",
+  "мне",
+  "про",
+  "или",
+  "при",
+  "под",
+  "над",
+  "все",
+  "всё",
+  "ещё",
+  "уже",
+  "что",
+  "чтобы",
+  "если",
+  "так",
+]);
+
+function sharedPrefix(left: string, right: string): number {
+  let length = 0;
+  while (length < left.length && length < right.length && left[length] === right[length])
+    length += 1;
+  return length;
+}
+
+/** Words plus the parts of dotted/underscored identifiers (verify.mjs -> verify, mjs). */
+function tokenize(text: string): string[] {
+  const tokens: string[] = [];
+  for (const raw of text.toLowerCase().match(/[\p{L}\p{N}_][\p{L}\p{N}_.-]*/gu) ?? []) {
+    const token = raw.replace(/^[._-]+|[._-]+$/g, "");
+    if (token.length < 2) continue;
+    tokens.push(token);
+    if (/[._-]/.test(token))
+      for (const part of token.split(/[._-]+/)) if (part.length >= 2) tokens.push(part);
+  }
+  return tokens;
+}
+
 function termAliases(term: string): readonly string[] {
   const aliases = new Set<string>([term]);
   for (const cluster of SYNONYM_CLUSTERS) {
     const related = cluster.some(
       (member) =>
         member === term ||
-        (term.length >= 5 &&
-          member.length >= 4 &&
-          (term.startsWith(member.slice(0, 4)) || member.startsWith(term.slice(0, 4)))),
+        (term.length >= 4 && member.length >= 4 && sharedPrefix(term, member) >= 4),
     );
     if (related) for (const member of cluster) aliases.add(member);
   }
   return [...aliases];
 }
 
-/** The budget uses UTF-8 / 3 as an estimate; actual tokenization depends on the model. */
+/**
+ * The budget uses UTF-8 / 3 as an estimate; actual tokenization depends on the model. Matching
+ * is token-based (not raw substring) so short words inside unrelated identifiers do not pull
+ * notes in. Empty/noise queries select nothing instead of dumping every note.
+ */
 export function selectProjectNotes(
   notes: readonly ProjectNote[],
   query: string,
@@ -348,46 +569,47 @@ export function selectProjectNotes(
 ): ProjectNote[] {
   if (!Number.isSafeInteger(budgetTokens) || budgetTokens < 64 || budgetTokens > 2048)
     throw new Error("budget_tokens must be an integer from 64 to 2048.");
-  const ignored = new Set([
-    "the",
-    "and",
-    "for",
-    "this",
-    "with",
-    "please",
-    "это",
-    "для",
-    "как",
-    "нужно",
-  ]);
-  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) ?? [])].filter(
-    (term) => !ignored.has(term),
+  const terms = [...new Set(tokenize(query))].filter(
+    (term) => term.length >= 2 && !STOP_WORDS.has(term),
   );
+  if (terms.length === 0) return [];
   const ranked = notes
     .map((note) => {
-      const haystack = `${note.id} ${note.tags.join(" ")} ${note.text}`.toLowerCase();
-      // Russian inflections change the ending ("сайдбар" vs "сайдбаре"): a shared five-character
-      // stem keeps the query useful without matching unrelated notes.
-      const matches = (term: string) => {
-        if (haystack.includes(term)) return true;
-        for (const alias of termAliases(term)) {
-          if (alias.length < 3) continue;
-          if (haystack.includes(alias)) return true;
-          if (alias.length >= 6 && haystack.includes(alias.slice(0, 5))) return true;
+      const tokens = new Set(tokenize(`${note.id} ${note.tags.join(" ")} ${note.text}`));
+      const score = terms.reduce((sum, term) => {
+        let best = 0;
+        for (const token of tokens) {
+          if (token === term) best = Math.max(best, 3);
+          // Russian inflections: "сайдбар" vs "сайдбаре" share the first five characters.
+          else if (term.length >= 5 && token.length >= 5 && sharedPrefix(term, token) >= 5)
+            best = Math.max(best, 2);
         }
-        return false;
-      };
-      return { note, score: terms.filter(matches).length };
+        if (best > 0) return sum + best;
+        for (const alias of termAliases(term)) {
+          if (alias === term || alias.length < 3) continue;
+          for (const token of tokens) {
+            if (token === alias) best = Math.max(best, 1);
+            else if (alias.length >= 5 && token.length >= 5 && sharedPrefix(alias, token) >= 5)
+              best = Math.max(best, 1);
+          }
+        }
+        return sum + best;
+      }, 0);
+      return { note, score };
     })
-    .filter((item) => !query.trim() || item.score > 0)
+    .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score || b.note.checkedAt.localeCompare(a.note.checkedAt));
   const selected: ProjectNote[] = [];
+  const seenConflicts = new Set<string>();
   let bytes = 0;
   for (const { note } of ranked) {
+    const conflictKey = conflictKeyOf(note);
+    if (conflictKey !== undefined && seenConflicts.has(conflictKey)) continue;
     const size =
       Buffer.byteLength(detailed ? JSON.stringify(note) : renderProjectNote(note), "utf8") + 1;
     if (bytes + size > budgetTokens * 3) continue;
     selected.push(note);
+    if (conflictKey !== undefined) seenConflicts.add(conflictKey);
     bytes += size;
     if (selected.length === 4) break;
   }

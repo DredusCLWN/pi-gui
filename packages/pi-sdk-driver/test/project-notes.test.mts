@@ -3,7 +3,12 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ProjectNoteStore, selectProjectNotes, renderProjectNote } from "../dist/project-notes.js";
+import {
+  ProjectNoteStore,
+  noteWorkingCommands,
+  selectProjectNotes,
+  renderProjectNote,
+} from "../dist/project-notes.js";
 
 const note = (id: string, text: string) => ({
   id,
@@ -231,4 +236,79 @@ await test("paraphrase coverage is measured, not assumed", () => {
     source: { ...note("audio", "").source, fingerprintKind: "none" as const },
   };
   assert.equal(selectProjectNotes([audio], "проверь проект и почини", 512).length, 0);
+});
+
+await test("empty and noise queries never dump all notes, and matching is token-bounded", () => {
+  const notes = [
+    { ...note("latest", "Audio uses WAV and the latest converter"), tags: ["audio"] },
+    note("build", "Build with npm run build"),
+  ];
+  assert.deepEqual(selectProjectNotes(notes, "", 512), []);
+  assert.deepEqual(selectProjectNotes(notes, "   ", 512), []);
+  assert.deepEqual(selectProjectNotes(notes, "the and please", 512), []);
+  // "test" is a cluster term, but must not match inside "latest" as a raw substring.
+  assert.deepEqual(selectProjectNotes([notes[0]!], "test", 512), []);
+  assert.deepEqual(selectProjectNotes(notes, "покажи файл", 512), []);
+  assert.deepEqual(
+    selectProjectNotes(notes, "build", 512).map((item) => item.id),
+    ["build"],
+  );
+});
+
+await test("conflicting versions of one intent are never injected together", () => {
+  const older = {
+    ...note("recipe-old", 'For "build" these checks worked: npm run build'),
+    tags: ["recipe", "verification"],
+    checkedAt: "2026-12-01T00:00:00.000Z",
+    source: {
+      ...note("recipe-old", "").source,
+      toolName: "project_verify",
+      intentKey: "recipe:sh:build",
+      fingerprintKind: "none" as const,
+    },
+  };
+  const newer = {
+    ...older,
+    id: "recipe-new",
+    text: 'For "build" these checks worked: pnpm run build',
+    checkedAt: "2026-12-13T00:00:00.000Z",
+  };
+  assert.deepEqual(
+    selectProjectNotes([older, newer, note("build", "Build notes")], "build", 512).map(
+      (item) => item.id,
+    ),
+    ["recipe-new", "build"].filter((id) => id === "recipe-new" || id === "build"),
+  );
+  assert.ok(
+    !selectProjectNotes([older, newer], "build", 512).some((item) => item.id === "recipe-old"),
+  );
+});
+
+await test("legacy recipes without intent metadata stop auto-loading but stay in history", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-notes-legacy-recipe-"));
+  const store = new ProjectNoteStore(root);
+  await store.put({
+    ...note("recipe-legacy", 'For "build" these checks worked: project_verify build'),
+    tags: ["recipe", "verification"],
+    source: {
+      ...note("recipe-legacy", "").source,
+      toolName: "project_verify",
+      excerpt: "project_verify build",
+      fingerprintKind: "none" as const,
+    },
+  });
+  assert.deepEqual(await store.readCurrent(), []);
+  assert.equal((await store.read()).length, 1);
+});
+
+await test("working commands combine new arrays and legacy single commands", () => {
+  const combined = {
+    ...note("combo", "Build with pnpm"),
+    source: {
+      ...note("combo", "").source,
+      workingCommand: "legacy run",
+      workingCommands: ["verify.mjs", "pnpm build"],
+    },
+  };
+  assert.deepEqual(noteWorkingCommands(combined), ["verify.mjs", "pnpm build", "legacy run"]);
 });

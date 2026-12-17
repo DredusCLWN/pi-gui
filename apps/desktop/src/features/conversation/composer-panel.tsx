@@ -18,7 +18,6 @@ import type {
   SessionRecord,
 } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
-import { MicroSkillStatusRow } from "./micro-skill-status";
 import { ArrowUpIcon, PlusIcon, ScreenCaptureIcon, StopSquareIcon } from "../../ui/icons";
 import type {
   ComposerSlashCommand,
@@ -199,7 +198,6 @@ export function ComposerPanel({
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
-      <MicroSkillStatusRow activity={selectedSession.microSkill} />
       <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         {diagnostics ? (
           <TaskDiagnostics
@@ -208,13 +206,6 @@ export function ComposerPanel({
             sessionId={selectedSession.id}
             title={selectedSession.title}
             usage={usage}
-          />
-        ) : null}
-        {goalProgress ? (
-          <GoalProgressBar
-            progress={goalProgress}
-            onOpenChangedFile={onOpenGoalChangedFile}
-            onRunGoalAction={onRunGoalAction}
           />
         ) : null}
         <ExtensionNotices notices={extensionNotices} />
@@ -293,6 +284,13 @@ export function ComposerPanel({
                   <ContextMeter usage={usage} local={selectedModelLocal} />
                   <UsageLimits usage={usage} local={selectedModelLocal} />
                 </div>
+                {goalProgress ? (
+                  <GoalProgressBar
+                    progress={goalProgress}
+                    onOpenChangedFile={onOpenGoalChangedFile}
+                    onRunGoalAction={onRunGoalAction}
+                  />
+                ) : null}
                 <div className="composer__actions">
                   {onCaptureScreen ? (
                     <button

@@ -83,7 +83,7 @@ export interface SessionSnapshot {
   readonly lastRunOutcome?: SessionRunOutcome;
 }
 
-export type MicroSkillPhase = "applying" | "recording";
+export type MicroSkillPhase = "applying" | "recording" | "helped";
 
 export interface MicroSkillStatus {
   readonly phase: MicroSkillPhase;

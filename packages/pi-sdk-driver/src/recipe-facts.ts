@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { ProjectNoteStore, type ProjectNote } from "./project-notes.js";
+import {
+  ProjectNoteStore,
+  conflictKeyOf,
+  normalizedCommand,
+  recordHelpedUsage,
+  referencedProjectPaths,
+  toolResultFailed,
+  type ProjectNote,
+} from "./project-notes.js";
 import { messageText } from "./session-supervisor-utils.js";
 
 /**
@@ -23,6 +33,21 @@ const SECRET_PATTERN =
 /** Commands whose success means "this checks the project": they are worth repeating. */
 const VERIFICATION_COMMAND =
   /\b(?:pnpm|npm|yarn|bun|cargo|go|dotnet|pytest|vitest|jest|playwright)\b[^\n]*\b(?:test|build|check|typecheck|lint|e2e)\b/i;
+const VERIFICATION_KINDS = ["typecheck", "lint", "build", "test", "e2e", "check", "files"];
+/** Project manifests that define how checks run; changing one invalidates its recipes. */
+const ROOT_MANIFESTS = [
+  "package.json",
+  "pnpm-workspace.yaml",
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "yarn.lock",
+  "bun.lockb",
+  "tsconfig.json",
+  "Cargo.toml",
+  "Cargo.lock",
+  "pyproject.toml",
+  "go.mod",
+];
 
 export interface RecipeFact {
   readonly id: string;
@@ -31,6 +56,66 @@ export interface RecipeFact {
   readonly evidenceCallId: string;
   readonly checkedAt: string;
   readonly excerpt: string;
+  /** Stable key for the verification intent; replaces older recipes of the same kind. */
+  readonly intentKey: string;
+  /** Verification commands that closed the request; used for helped accounting. */
+  readonly commands: readonly string[];
+}
+
+function verificationKind(command: string): string {
+  const verify = /^project_verify\s+(.+)$/i.exec(command.trim());
+  if (verify) {
+    const check = verify[1]!
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-");
+    return `pv:${check.slice(0, 48)}`;
+  }
+  const kinds = VERIFICATION_KINDS.filter((kind) =>
+    new RegExp(`\\b${kind}\\b`, "i").test(command),
+  ).sort();
+  return kinds.length > 0
+    ? `sh:${kinds.join("+")}`
+    : `sh:${createHash("sha256").update(command).digest("hex").slice(0, 8)}`;
+}
+
+/**
+ * Dedupe key based on what kind of verification was run, not the exact package manager or
+ * command text. `npm run build` and `pnpm run build` are one intent, so switching managers
+ * replaces the stale recipe instead of leaving both.
+ */
+export function recipeIntentKey(commands: readonly string[]): string {
+  const profile = [...new Set(commands.map(verificationKind))].sort().join(",");
+  return `recipe:${profile}`.slice(0, 120);
+}
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Files a recipe's freshness depends on: files named in its commands plus root and ancestor
+ * manifests (package manager, scripts, tsconfig). Bounded to the note schema's 8 paths.
+ */
+async function recipePaths(root: string, commands: readonly string[]): Promise<string[]> {
+  const referenced = await referencedProjectPaths(root, commands);
+  const paths = new Set(referenced);
+  for (const path of referenced) {
+    const parts = path.split("/");
+    for (let depth = 1; depth < parts.length; depth += 1) {
+      const manifest = `${parts.slice(0, depth).join("/")}/package.json`;
+      if (await isFile(join(root, manifest))) paths.add(manifest);
+    }
+  }
+  for (const manifest of ROOT_MANIFESTS) {
+    if (paths.size >= 8) break;
+    if (await isFile(join(root, manifest))) paths.add(manifest);
+  }
+  return [...paths].slice(0, 8);
 }
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -91,7 +176,7 @@ export function extractRecipeFacts(branch: readonly unknown[]): RecipeFact[] {
       continue;
     }
     if (message.role !== "toolResult" || typeof message.toolCallId !== "string") continue;
-    if (index <= lastUserIndex || message.isError) continue;
+    if (index <= lastUserIndex || toolResultFailed(message as Record<string, unknown>)) continue;
     const call = calls.get(message.toolCallId);
     if (!call) continue;
     const verification =
@@ -115,10 +200,9 @@ export function extractRecipeFacts(branch: readonly unknown[]): RecipeFact[] {
     unique.push(check);
   }
   const chosen = unique.slice(-MAX_COMMANDS);
-  const digest = createHash("sha256")
-    .update(chosen.map((check) => check.command).join("\n"))
-    .digest("hex");
-  const sequence = chosen.map((check) => check.command).join("; ");
+  const commands = chosen.map((check) => normalizedCommand(check.command));
+  const digest = createHash("sha256").update(commands.join("\n")).digest("hex");
+  const sequence = commands.join("; ");
   return [
     {
       id: `recipe-${digest.slice(0, 12)}`,
@@ -127,6 +211,8 @@ export function extractRecipeFacts(branch: readonly unknown[]): RecipeFact[] {
       evidenceCallId: chosen[chosen.length - 1]!.callId,
       checkedAt: chosen[chosen.length - 1]!.checkedAt,
       excerpt: sequence.slice(0, MAX_TEXT),
+      intentKey: recipeIntentKey(commands),
+      commands,
     },
   ];
 }
@@ -135,6 +221,7 @@ export function recipeFactsExtension(
   root: string,
   isEnabled: () => boolean = () => true,
   onSaved?: (sessionId: string, note: string) => void,
+  onHelped?: (sessionId: string, note: string) => void,
 ): ExtensionFactory {
   return (pi) => {
     const store = new ProjectNoteStore(root);
@@ -143,33 +230,58 @@ export function recipeFactsExtension(
       if (process.env.PI_GUI_RECIPE_FACTS === "0") return;
       if (!ctx.model) return;
       try {
-        const fact = extractRecipeFacts(ctx.sessionManager.getBranch())[0];
-        if (!fact) return;
-        const existing = await store.read();
-        const same = existing.find((note) => note.id === fact.id);
-        if (same?.text === fact.text) return;
-        const note: ProjectNote = {
-          id: fact.id,
-          text: fact.text,
-          tags: [...fact.tags],
-          checkedAt: fact.checkedAt,
-          source: {
-            kind: "tool",
-            id: fact.evidenceCallId,
-            toolName: "project_verify",
-            excerpt: fact.excerpt,
-            // Recipes are command sequences; they do not name one file to fingerprint.
-            fingerprintKind: "none",
-          },
-        };
-        // Keep a bounded set: the oldest recipe leaves before the new one arrives.
-        const recipes = existing
-          .filter((entry) => entry.tags.includes(RECIPE_TAG) && entry.id !== fact.id)
-          .sort((left, right) => left.checkedAt.localeCompare(right.checkedAt));
-        for (const old of recipes.slice(0, Math.max(0, recipes.length - (MAX_RECIPES - 1))))
-          await store.remove(old.id);
-        await store.put(note);
-        onSaved?.(ctx.sessionManager.getSessionId(), note.text);
+        const branch = ctx.sessionManager.getBranch();
+        const sessionId =
+          typeof ctx.sessionManager.getSessionId === "function"
+            ? ctx.sessionManager.getSessionId()
+            : "";
+        const fact = extractRecipeFacts(branch)[0];
+        let savedId: string | undefined;
+        if (fact) {
+          const existing = await store.read();
+          const same = existing.find((note) => note.id === fact.id);
+          if (same?.text !== fact.text) {
+            const paths = await recipePaths(root, fact.commands);
+            const note: ProjectNote = {
+              id: fact.id,
+              text: fact.text,
+              tags: [...fact.tags],
+              checkedAt: fact.checkedAt,
+              source: {
+                kind: "tool",
+                id: fact.evidenceCallId,
+                toolName: "project_verify",
+                excerpt: fact.excerpt,
+                intentKey: fact.intentKey,
+                workingCommands: [...fact.commands],
+                fingerprintKind: paths.length > 0 ? "paths" : "none",
+                ...(paths.length > 0 ? { paths } : {}),
+              },
+            };
+            // Same verification intent with a different command or package manager: replace it.
+            for (const old of existing) {
+              if (old.id === fact.id || !old.tags.includes(RECIPE_TAG)) continue;
+              if (conflictKeyOf(old) !== fact.intentKey) continue;
+              await store.remove(old.id);
+            }
+            // Keep a bounded set: the oldest recipe leaves before the new one arrives.
+            const recipes = existing
+              .filter(
+                (entry) =>
+                  entry.tags.includes(RECIPE_TAG) &&
+                  entry.id !== fact.id &&
+                  conflictKeyOf(entry) !== fact.intentKey,
+              )
+              .sort((left, right) => left.checkedAt.localeCompare(right.checkedAt));
+            for (const old of recipes.slice(0, Math.max(0, recipes.length - (MAX_RECIPES - 1))))
+              await store.remove(old.id);
+            await store.put(note);
+            savedId = note.id;
+            onSaved?.(sessionId, note.text);
+          }
+        }
+        const helped = await recordHelpedUsage(store, branch, RECIPE_TAG, savedId ? [savedId] : []);
+        if (helped.length > 0) onHelped?.(sessionId, helped[0]!.text);
       } catch {
         // Learning must never break a run.
       }
