@@ -28,6 +28,23 @@ await test("only verification commands get a cache key and keys include cwd", ()
   );
 });
 
+await test("leading directory change shares a verification cache key", () => {
+  assert.equal(
+    verificationCacheKey(
+      "cd D:/Projects/SusukiGame; cargo test --release --manifest-path Games/bullet-and-blight/Cargo.toml",
+      "D:/Projects/SusukiGame",
+    ),
+    verificationCacheKey(
+      "cargo test --release --manifest-path Games/bullet-and-blight/Cargo.toml",
+      "D:/Projects/SusukiGame",
+    ),
+  );
+  assert.equal(
+    verificationCacheKey("Set-Location apps/desktop; pnpm run typecheck", "D:/work/apps/desktop"),
+    verificationCacheKey("pnpm run typecheck", "D:/work/apps/desktop"),
+  );
+});
+
 await test("cache hits require the same workspace fingerprint and clear resets entries", () => {
   const cache = new VerificationCheckCache();
   const key = verificationCacheKey("cargo test", "C:/work")!;

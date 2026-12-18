@@ -1,4 +1,4 @@
-import { runsVerificationCommand } from "./verification-command.js";
+import { normalizedVerificationCommand, runsVerificationCommand } from "./verification-command.js";
 
 export interface CachedVerificationCheck {
   readonly fingerprint: string;
@@ -16,7 +16,7 @@ const MAX_CACHED_OUTPUT_CHARS = 12_000;
 /** Identical normalized check + effective cwd only; non-verification commands are never cached. */
 export function verificationCacheKey(command: string, cwd: string): string | undefined {
   if (!runsVerificationCommand(command)) return undefined;
-  const normalized = command.trim().replace(/\s+/g, " ");
+  const normalized = normalizedVerificationCommand(command);
   return normalized ? `${cwd}\0${normalized}` : undefined;
 }
 

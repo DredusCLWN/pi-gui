@@ -33,6 +33,11 @@ function withoutWorkingDirectory(command: string): string {
   );
 }
 
+/** The check text without a leading cwd change, with whitespace collapsed for comparisons. */
+export function normalizedVerificationCommand(command: string): string {
+  return withoutWorkingDirectory(command.trim()).replace(/\s+/g, " ");
+}
+
 /** A standalone command that can be cited as evidence: no chaining or shell syntax. */
 export function isVerificationCommand(command: string): boolean {
   const standalone = withoutWorkingDirectory(command.trim()).replace(/\s+2>&1$/, "");

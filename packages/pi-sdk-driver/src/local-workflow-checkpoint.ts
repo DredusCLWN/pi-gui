@@ -5,7 +5,7 @@ import { isLoopbackModel } from "./local-only.js";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { successfulSourceCalls } from "./transcript-assets.js";
 import { RecoveryTracker } from "./recovery-state.js";
-import { runsVerificationCommand } from "./verification-command.js";
+import { normalizedVerificationCommand, runsVerificationCommand } from "./verification-command.js";
 
 /** Safe single-file PowerShell reads/searches route to active tracked tools on every provider. */
 function readLikeShellRedirect(command: string, active: readonly string[]): string | undefined {
@@ -56,6 +56,15 @@ const REPEATED_FAILURE_LIMIT = 2;
  * 48-request budget indefinitely, so a checklist rewrite alone must stop refilling it.
  */
 const CHECKLIST_REFILL_LIMIT = 3;
+
+/** Same successful verification repeated this many times without a source change is blocked. */
+const VERIFICATION_REPEAT_LIMIT = 2;
+
+/** Even changing successful checks stop being useful without a source change after this many. */
+const VERIFICATION_NO_PROGRESS_LIMIT = 24;
+
+/** Consecutive failed task_checklist calls are capped even when guessed evidence IDs change. */
+const CHECKLIST_FAILURE_LIMIT = 3;
 
 /** Canonical call signature so reordered keys still count as the same call. */
 function callSignature(toolName: string, input: Record<string, unknown>): string {
@@ -131,6 +140,10 @@ export function createLocalWorkflowCheckpointExtension(
     let lastStatusAt = 0;
     let toolCalls = 0;
     let lastAction = "";
+    let consecutiveChecklistFailures = 0;
+    let verificationSuccessTotal = 0;
+    const verificationSuccesses = new Map<string, number>();
+    const pendingVerificationKeys = new Map<string, string>();
     const deadEnds = new DeadEndTracker();
     const failures = new Map<string, { message: string; count: number }>();
     const pending = new Set<string>();
@@ -150,6 +163,10 @@ export function createLocalWorkflowCheckpointExtension(
       if (redirectedReads.size > 64) redirectedReads.delete(redirectedReads.values().next().value!);
       return { block: true, reason };
     };
+    const resetVerificationProgress = () => {
+      verificationSuccesses.clear();
+      verificationSuccessTotal = 0;
+    };
     const reset = () => {
       exploration = 0;
       pending.clear();
@@ -159,6 +176,9 @@ export function createLocalWorkflowCheckpointExtension(
     };
     pi.on("before_agent_start", () => {
       reset();
+      resetVerificationProgress();
+      consecutiveChecklistFailures = 0;
+      pendingVerificationKeys.clear();
       checkpoint = "";
       checklistRefills = 0;
       runStartedAt = Date.now();
@@ -172,8 +192,10 @@ export function createLocalWorkflowCheckpointExtension(
     });
     // Long silent runs (session 01a25608: 37 minutes without a user-visible update) get a
     // visible status card, so the user can see the run is alive and what it last touched.
-    pi.on("turn_end", (_event, ctx) => {
-      if (!ctx.model || !isLoopbackModel(ctx.model) || !runStartedAt) return;
+    // Session 01a28574 looped inside tool calls, where turn_end never fired; tool_result
+    // also checks the same throttle so the card appears during an active loop.
+    const maybeShowLongRunCard = (model: { readonly baseUrl: string } | null | undefined) => {
+      if (!model || !isLoopbackModel(model) || !runStartedAt) return;
       const now = Date.now();
       if (now - runStartedAt < 20 * 60_000 || now - lastStatusAt < 20 * 60_000) return;
       lastStatusAt = now;
@@ -185,27 +207,30 @@ export function createLocalWorkflowCheckpointExtension(
         rows: lastAction ? [{ label: "Last action", value: lastAction.slice(0, 200) }] : [],
         actions: [],
       });
+    };
+    pi.on("turn_end", (_event, ctx) => {
+      maybeShowLongRunCard(ctx.model);
     });
     pi.on("tool_call", (event, ctx) => {
-      if (!ctx.model || !isLoopbackModel(ctx.model)) {
-        if (!ctx.model || !["bash", "powershell"].includes(event.toolName)) return;
-        const cloudCommand = (event.input as { command?: unknown } | undefined)?.command;
-        if (typeof cloudCommand !== "string") return;
-        const reason = readLikeShellRedirect(cloudCommand, pi.getActiveTools());
-        if (!reason) return;
-        const key = cloudCommand.trim();
-        if (cloudRedirectedReads.has(key)) return;
-        cloudRedirectedReads.add(key);
-        if (cloudRedirectedReads.size > 64)
-          cloudRedirectedReads.delete(cloudRedirectedReads.values().next().value!);
-        return { block: true, reason };
+      const local = Boolean(ctx.model && isLoopbackModel(ctx.model));
+      if (!local) {
+        if (ctx.model && ["bash", "powershell"].includes(event.toolName)) {
+          const cloudCommand = (event.input as { command?: unknown } | undefined)?.command;
+          if (typeof cloudCommand === "string") {
+            const reason = readLikeShellRedirect(cloudCommand, pi.getActiveTools());
+            if (reason) {
+              const key = cloudCommand.trim();
+              if (!cloudRedirectedReads.has(key)) {
+                cloudRedirectedReads.add(key);
+                if (cloudRedirectedReads.size > 64)
+                  cloudRedirectedReads.delete(cloudRedirectedReads.values().next().value!);
+                return { block: true, reason };
+              }
+            }
+          }
+        }
       }
-      toolCalls += 1;
-      const runCommand = (event.input as { command?: unknown } | undefined)?.command;
-      lastAction =
-        typeof runCommand === "string"
-          ? `${event.toolName}: ${runCommand.replace(/\s+/g, " ").slice(0, 120)}`
-          : event.toolName;
+      if (!ctx.model) return;
       const deny = (reason: string) => {
         const verdict = recovery.block(
           ctx,
@@ -233,6 +258,50 @@ export function createLocalWorkflowCheckpointExtension(
           reason: text,
         };
       };
+      const command = "command" in event.input ? event.input.command : undefined;
+      const verification =
+        typeof command === "string" &&
+        ["bash", "powershell"].includes(event.toolName) &&
+        runsVerificationCommand(command);
+      const verificationKey =
+        verification && typeof command === "string"
+          ? normalizedVerificationCommand(command)
+          : undefined;
+      if (
+        event.toolName === "task_checklist" &&
+        consecutiveChecklistFailures >= CHECKLIST_FAILURE_LIMIT
+      ) {
+        if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
+        return deny(
+          `task_checklist failed ${consecutiveChecklistFailures} times in a row with different arguments, so another guessed evidence ID will not be accepted. Do not invent or guess evidence call IDs: copy one of the eligible call IDs listed in the last error, or mark a criterion that no command can prove not_applicable with a reason or remove it with remove:true (with a reason). If the remaining criteria are genuinely blocked, deliver a factual report or call ask_user instead of retrying task_checklist.`,
+        );
+      }
+      // Session 01a28574 repeated a successful cached verification hundreds of times with
+      // no source change; exploration/dead-end guards intentionally skip verification calls,
+      // so cap repeated successful checks separately for every provider.
+      if (verificationKey) {
+        const repeated = verificationSuccesses.get(verificationKey) ?? 0;
+        if (repeated >= VERIFICATION_REPEAT_LIMIT) {
+          if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
+          return deny(
+            `This verification command already succeeded ${repeated} times without any source change: "${verificationKey.slice(0, 180)}". Do not run it again; reuse the existing successful call ID as evidence, change the source files, or finalize the report.`,
+          );
+        }
+        if (verificationSuccessTotal >= VERIFICATION_NO_PROGRESS_LIMIT) {
+          if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
+          return deny(
+            `${verificationSuccessTotal} successful verification calls without any source change. Stop rerunning checks: reuse the collected evidence and call IDs, mark criteria that no command can prove not_applicable or remove them with a reason, or change the source files before running another check.`,
+          );
+        }
+        if (typeof event.toolCallId === "string")
+          pendingVerificationKeys.set(event.toolCallId, verificationKey);
+      }
+      if (!local) return;
+      toolCalls += 1;
+      lastAction =
+        typeof command === "string"
+          ? `${event.toolName}: ${command.replace(/\s+/g, " ").slice(0, 120)}`
+          : event.toolName;
       const copied = copiedOmissionNotice(event.toolName, event.input);
       if (copied) {
         recovery.ignore(typeof event.toolCallId === "string" ? event.toolCallId : undefined);
@@ -270,13 +339,8 @@ export function createLocalWorkflowCheckpointExtension(
         );
       }
       if (typeof event.toolCallId === "string") signatures.set(event.toolCallId, signature);
-      const command = "command" in event.input ? event.input.command : undefined;
       // A build/test/typecheck command is the evidence a checkpoint needs, so the
       // exploration gate must never block it: that would deadlock the checklist.
-      const verification =
-        typeof command === "string" &&
-        ["bash", "powershell"].includes(event.toolName) &&
-        runsVerificationCommand(command);
       if (verification && typeof event.toolCallId === "string")
         verificationCalls.add(event.toolCallId);
       // A lookup that "succeeds" with "not found" looks like progress to every result-based
@@ -358,12 +422,53 @@ export function createLocalWorkflowCheckpointExtension(
       if (readReason) return redirect(command, readReason, event.toolCallId);
     });
     pi.on("tool_result", (event, ctx) => {
-      if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+      const pendingVerificationKey =
+        typeof event.toolCallId === "string"
+          ? pendingVerificationKeys.get(event.toolCallId)
+          : undefined;
+      if (typeof event.toolCallId === "string") pendingVerificationKeys.delete(event.toolCallId);
+      if (typeof event.toolCallId === "string" && suppressed.delete(event.toolCallId)) {
+        signatures.delete(event.toolCallId);
+        pending.delete(event.toolCallId);
+        verificationCalls.delete(event.toolCallId);
+        return;
+      }
+      const local = Boolean(ctx.model && isLoopbackModel(ctx.model));
+      const sourceChanged =
+        !event.isError &&
+        (["edit", "write"].includes(event.toolName) || toolConfirmedSourceChange(event.details));
+      if (sourceChanged) {
+        resetVerificationProgress();
+        consecutiveChecklistFailures = 0;
+      }
+      if (event.toolName === "task_checklist") {
+        if (event.isError) consecutiveChecklistFailures += 1;
+        else consecutiveChecklistFailures = 0;
+      }
+      const inputCommand =
+        event.input && typeof event.input === "object" && "command" in event.input
+          ? (event.input as { command?: unknown }).command
+          : undefined;
+      const resultVerificationKey =
+        pendingVerificationKey ??
+        (typeof inputCommand === "string" &&
+        ["bash", "powershell"].includes(event.toolName) &&
+        runsVerificationCommand(inputCommand)
+          ? normalizedVerificationCommand(inputCommand)
+          : undefined);
+      if (resultVerificationKey && !event.isError) {
+        verificationSuccesses.set(
+          resultVerificationKey,
+          (verificationSuccesses.get(resultVerificationKey) ?? 0) + 1,
+        );
+        verificationSuccessTotal += 1;
+      }
+      maybeShowLongRunCard(ctx.model);
+      if (!ctx.model || !local) return;
       const signature =
         signatures.get(event.toolCallId) ??
         callSignature(event.toolName, (event.input ?? {}) as Record<string, unknown>);
       signatures.delete(event.toolCallId);
-      if (typeof event.toolCallId === "string" && suppressed.delete(event.toolCallId)) return;
       pending.delete(event.toolCallId);
       const verification = verificationCalls.delete(event.toolCallId);
       if (event.isError) {
@@ -382,10 +487,7 @@ export function createLocalWorkflowCheckpointExtension(
       } else {
         failures.delete(signature);
       }
-      if (
-        !event.isError &&
-        (["edit", "write"].includes(event.toolName) || toolConfirmedSourceChange(event.details))
-      ) {
+      if (sourceChanged) {
         reset();
         // A real source change is new evidence: earlier dead ends no longer bound the run.
         deadEnds.reset();

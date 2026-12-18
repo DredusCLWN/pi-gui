@@ -671,6 +671,169 @@ await test(
   },
 );
 
+await test("repeated cached verification without source changes is blocked for loopback and cloud models", async () => {
+  const command = "cargo test --release --manifest-path Games/bullet-and-blight/Cargo.toml";
+  const prefixed = `cd D:/Projects/SusukiGame; ${command}`;
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.invalid/v1"]) {
+    const h = await setup(baseUrl);
+    for (const [id, runCommand, cached] of [
+      ["v1", command, false],
+      ["v2", prefixed, true],
+    ] as const) {
+      assert.equal(
+        h.call({
+          toolCallId: id,
+          toolName: "bash",
+          input: { command: runCommand, timeout: 600 },
+        }),
+        undefined,
+      );
+      h.result({
+        toolCallId: id,
+        toolName: "bash",
+        isError: false,
+        input: { command: runCommand, timeout: 600 },
+        content: [
+          {
+            type: "text",
+            text: cached ? "[Cached verification result: 21 passed]" : "21 passed",
+          },
+        ],
+        details: cached ? { piGuiVerificationCache: { hit: true } } : {},
+      });
+    }
+    const blocked = h.call({
+      toolCallId: "v3",
+      toolName: "bash",
+      input: { command, timeout: 600 },
+    });
+    assert.equal(blocked?.block, true, baseUrl);
+    assert.match(blocked.reason, /already succeeded 2 times/i);
+    assert.match(blocked.reason, /without (?:any )?source change|unchanged workspace/i);
+    assert.match(blocked.reason, /existing call ID|reuse/i);
+    h.result({ toolName: "edit", isError: false, input: { path: "main.rs" }, content: [] });
+    assert.equal(
+      h.call({
+        toolCallId: "v4",
+        toolName: "bash",
+        input: { command, timeout: 600 },
+      }),
+      undefined,
+      `source edit must clear repeat guard (${baseUrl})`,
+    );
+  }
+});
+
+await test("distinct successful verification calls without source changes are capped", async () => {
+  const h = await setup();
+  for (let index = 0; index < 24; index += 1) {
+    const command = `cargo test --release --package p${index}`;
+    assert.equal(
+      h.call({ toolCallId: `distinct-${index}`, toolName: "bash", input: { command } }),
+      undefined,
+    );
+    h.result({
+      toolCallId: `distinct-${index}`,
+      toolName: "bash",
+      isError: false,
+      input: { command },
+      content: [{ type: "text", text: "ok" }],
+    });
+  }
+  const blocked = h.call({
+    toolCallId: "distinct-overflow",
+    toolName: "bash",
+    input: { command: "cargo test --release --package overflow" },
+  });
+  assert.equal(blocked?.block, true);
+  assert.match(blocked.reason, /24 successful verification calls/);
+  h.result({ toolName: "edit", isError: false, input: { path: "main.rs" }, content: [] });
+  assert.equal(
+    h.call({
+      toolCallId: "distinct-after",
+      toolName: "bash",
+      input: { command: "cargo test --release --package overflow" },
+    }),
+    undefined,
+  );
+});
+
+await test("varying rejected checklist calls are capped with evidence and not_applicable guidance", async () => {
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.invalid/v1"]) {
+    const h = await setup(baseUrl);
+    for (let index = 0; index < 3; index += 1) {
+      const input = {
+        criteria: [{ id: "bench", status: "verified", evidence: `call_guessed_${index}` }],
+      };
+      assert.equal(
+        h.call({ toolCallId: `check-${index}`, toolName: "task_checklist", input }),
+        undefined,
+      );
+      h.result({
+        toolCallId: `check-${index}`,
+        toolName: "task_checklist",
+        isError: true,
+        input,
+        content: [
+          {
+            type: "text",
+            text: `Criterion "bench": evidence "call_guessed_${index}" is not a tool call in this thread. Eligible checks after the last edit: call_real_0123456789abcdef ("cargo test").`,
+          },
+        ],
+      });
+    }
+    const blocked = h.call({
+      toolCallId: "check-blocked",
+      toolName: "task_checklist",
+      input: {
+        criteria: [{ id: "bench", status: "verified", evidence: "call_guessed_9" }],
+      },
+    });
+    assert.equal(blocked?.block, true, baseUrl);
+    assert.match(blocked.reason, /task_checklist failed 3 times/i);
+    assert.match(blocked.reason, /eligible call IDs/i);
+    assert.match(blocked.reason, /not_applicable/i);
+    assert.match(blocked.reason, /(?:invent|guess)/i);
+    h.result({
+      toolName: "task_checklist",
+      isError: false,
+      content: [],
+      details: {
+        stage: "Checklist corrected",
+        next: "Report the blocker",
+        criteria: [{ id: "bench", status: "not_applicable", reason: "manual visual check" }],
+      },
+    });
+    assert.equal(
+      h.call({ toolCallId: "check-after", toolName: "task_checklist", input: {} }),
+      undefined,
+      `accepted checklist update must clear failure guard (${baseUrl})`,
+    );
+  }
+});
+
+await test("a long silent run emits its status card during a tool loop", async () => {
+  mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  try {
+    const h = await setup();
+    h.reset();
+    h.call({ toolCallId: "read-1", toolName: "read", input: { path: "a.ts" } });
+    mock.timers.tick(21 * 60_000);
+    h.result({ ...readResult(0), toolCallId: "read-1" });
+    const cards = () => h.entries.filter((entry) => entry.type === "pi-gui.card");
+    assert.equal(cards().length, 1);
+    assert.match(JSON.stringify(cards()[0]), /Long run/);
+    h.turnEnd();
+    assert.equal(cards().length, 1, "turn_end must not duplicate the in-loop card");
+    mock.timers.tick(21 * 60_000);
+    h.call({ toolCallId: "read-2", toolName: "read", input: { path: "b.ts" } });
+    h.result({ ...readResult(1), toolCallId: "read-2" });
+    assert.equal(cards().length, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 await test("a long silent run shows a status card at most every twenty minutes", async () => {
   mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   try {
