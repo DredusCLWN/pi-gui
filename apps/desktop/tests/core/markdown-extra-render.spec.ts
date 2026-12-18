@@ -124,9 +124,16 @@ test("assistant markdown renders mermaid, diff, media, compare, charts and sorta
 
     // Mermaid
     const mermaid = messageRow.getByTestId("markdown-mermaid");
-    await expect(mermaid.getByTestId("markdown-mermaid-svg").locator("svg")).toBeVisible({
+    const mermaidSvg = mermaid.getByTestId("markdown-mermaid-svg").locator("svg");
+    await expect(mermaidSvg).toBeVisible({
       timeout: 20_000,
     });
+    await expect
+      .poll(async () => {
+        const box = await mermaidSvg.boundingBox();
+        return box?.width ?? 0;
+      })
+      .toBeGreaterThan(140);
     await mermaid.getByTestId("markdown-mermaid-toggle").click();
     await expect(mermaid.getByTestId("markdown-mermaid-source")).toContainText("flowchart LR");
     await mermaid.getByTestId("markdown-mermaid-toggle").click();
