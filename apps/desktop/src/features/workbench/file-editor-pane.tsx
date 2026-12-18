@@ -11,6 +11,11 @@ import { CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { WorkspaceFileIcon } from "./workspace-file-icon";
 import { isWorkspaceImagePath } from "../conversation/markdown-media";
+import {
+  isWorkspaceAudioPath,
+  isWorkspaceVideoPath,
+  workspaceMediaUrl,
+} from "../../../contracts/workspace-media";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
 import {
   breadcrumbSegments,
@@ -67,6 +72,13 @@ export function FileEditorPane({
   const [copyNotice, setCopyNotice] = useState("");
   const [viewerLoading, setViewerLoading] = useState(false);
   const markdown = activePath ? isMarkdownPath(activePath) : false;
+  const mediaKind = activePath
+    ? isWorkspaceVideoPath(activePath)
+      ? "video"
+      : isWorkspaceAudioPath(activePath)
+        ? "audio"
+        : null
+    : null;
   const worktreeLabel =
     workspace.kind === "worktree"
       ? (worktree?.name ?? workspace.branchName ?? workspace.name)
@@ -82,6 +94,14 @@ export function FileEditorPane({
       return;
     }
     setViewerLoading(true);
+    if (mediaKind) {
+      setPreview(null);
+      setImagePreview(null);
+      setViewerLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
     if (isWorkspaceImagePath(activePath)) {
       setPreview(null);
       setImagePreview(null);
@@ -125,7 +145,7 @@ export function FileEditorPane({
     return () => {
       cancelled = true;
     };
-  }, [activePath, api, workspace.id]);
+  }, [activePath, api, mediaKind, workspace.id]);
 
   const showSource = !markdown || lineMark !== null;
 
@@ -221,6 +241,8 @@ export function FileEditorPane({
         {renderEditorBody({
           activePath,
           imagePreview,
+          mediaKind,
+          mediaUrl: activePath && mediaKind ? workspaceMediaUrl(workspace.id, activePath) : null,
           lineMark: showSource ? lineMark : null,
           markdown,
           preview,
@@ -236,6 +258,8 @@ export function FileEditorPane({
 function renderEditorBody({
   activePath,
   imagePreview,
+  mediaKind,
+  mediaUrl,
   lineMark,
   markdown,
   preview,
@@ -245,6 +269,8 @@ function renderEditorBody({
 }: {
   readonly activePath: string | null;
   readonly imagePreview: WorkspaceImagePreview | null;
+  readonly mediaKind: "video" | "audio" | null;
+  readonly mediaUrl: string | null;
   readonly lineMark: FileLineMark | null;
   readonly markdown: boolean;
   readonly preview: WorkspaceFilePreview | null;
@@ -270,6 +296,17 @@ function renderEditorBody({
     return (
       <div className="file-editor__image-preview" data-testid="file-workbench-preview">
         <img alt={fileNameFromPath(activePath)} src={imagePreview.dataUrl} />
+      </div>
+    );
+  }
+  if (mediaKind && mediaUrl) {
+    return (
+      <div className="file-editor__media-preview" data-testid="file-workbench-preview">
+        {mediaKind === "video" ? (
+          <video controls preload="metadata" src={mediaUrl} />
+        ) : (
+          <audio controls preload="metadata" src={mediaUrl} />
+        )}
       </div>
     );
   }

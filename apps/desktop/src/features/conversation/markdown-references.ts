@@ -1,4 +1,4 @@
-import { isWorkspaceImagePath, parseWorkspaceImagePath } from "./markdown-media";
+import { isWorkspaceImagePath, parseWorkspaceMediaPath } from "./markdown-media";
 import { parseWorkspacePath } from "./workspace-file-line";
 
 export type MessageReference =
@@ -91,8 +91,12 @@ export function extractMessageReferences(
       return;
     }
     if (image) {
-      const imagePath = parseWorkspaceImagePath(raw, workspace);
-      if (imagePath) add({ kind: "image", path: imagePath, label: cleanLabel(label, imagePath) });
+      const media = parseWorkspaceMediaPath(raw, workspace);
+      if (media?.kind === "image") {
+        add({ kind: "image", path: media.path, label: cleanLabel(label, media.path) });
+      } else if (media) {
+        add({ kind: "file", path: media.path, label: cleanLabel(label, media.path) });
+      }
       return;
     }
     const file = parseWorkspacePath(destination, workspace, explicit ? "explicit" : "prose");

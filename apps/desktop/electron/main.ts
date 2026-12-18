@@ -32,6 +32,8 @@ import { DesktopAppStore } from "./application/app-store";
 import { ComputerUseDesktop } from "./computer-use/computer-use-desktop";
 import { createComputerUseExtension } from "./computer-use/computer-use-runtime";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
+import { WORKSPACE_MEDIA_SCHEME } from "../contracts/workspace-media";
+import { workspaceMediaResponse } from "./platform/files/workspace-media";
 import { WindowOwner } from "./windows/window-owner";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
@@ -109,6 +111,16 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
   { scheme: TOOL_IMAGE_SCHEME, privileges: { standard: true, secure: true } },
+  {
+    scheme: WORKSPACE_MEDIA_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
 ]);
 
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
@@ -1125,6 +1137,9 @@ app
         generateThreadTitleOverride?.(workspace, options),
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
+    protocol.handle(WORKSPACE_MEDIA_SCHEME, (request) =>
+      workspaceMediaResponse(request, (workspaceId) => store.getWorkspacePath(workspaceId)),
+    );
     windowOwner = new WindowOwner(store, {
       onActiveWindowChanged: (window) => {
         mainWindow = window;

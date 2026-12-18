@@ -38,6 +38,7 @@ import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { extractMessageReferences } from "./markdown-references";
 import { MessageMarkdown } from "./message-markdown";
 import { MessageReferences } from "./message-references";
+import { MessageDataTables } from "./workspace-data-table";
 import { AnimatedDisclosure } from "../../ui/animated-disclosure";
 import { useCopyFeedback } from "../../ui/use-copy-feedback";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
@@ -418,6 +419,11 @@ function TimelineMessage({
           references={references}
         />
       ) : null}
+      <MessageDataTables
+        onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+        references={references}
+        workspaceId={workspaceId}
+      />
       <div className="timeline-item__response-footer">
         <MessageActions
           showResponseDetails={showResponseDetails}

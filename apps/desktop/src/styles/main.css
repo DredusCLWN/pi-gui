@@ -567,6 +567,25 @@
   background: var(--surface-muted);
 }
 
+.file-editor__media-preview {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.file-editor__media-preview video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-md);
+  background: #000;
+}
+
+.file-editor__media-preview audio {
+  width: min(520px, 100%);
+}
+
 .file-explorer {
   display: flex;
   flex-direction: column;

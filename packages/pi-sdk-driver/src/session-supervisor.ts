@@ -36,6 +36,7 @@ import { taskRecoveryExtension } from "./task-recovery.js";
 import { executeAgentSelfCheck } from "./agent-self-check.js";
 import { projectVerificationExtension } from "./project-verification.js";
 import { localToolGuidanceExtension } from "./local-tool-guidance.js";
+import { richMarkdownGuidanceExtension } from "./rich-markdown-guidance.js";
 import { adaptiveThinkingExtension } from "./adaptive-thinking.js";
 import { outputLimitContinuationExtension } from "./output-limit-continuation.js";
 import { sessionHandoffExtension } from "./session-handoff.js";
@@ -604,6 +605,11 @@ export class SessionSupervisor {
             factory: shellOutputCapExtension,
           },
           { name: "pi-gui-local-tool-guidance", hidden: true, factory: localToolGuidanceExtension },
+          {
+            name: "pi-gui-rich-markdown-guidance",
+            hidden: true,
+            factory: richMarkdownGuidanceExtension,
+          },
           { name: "pi-gui-adaptive-thinking", hidden: true, factory: adaptiveThinkingExtension },
           {
             name: "pi-gui-output-limit-continuation",

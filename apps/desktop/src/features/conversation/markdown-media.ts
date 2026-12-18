@@ -1,6 +1,12 @@
+import { isWorkspaceAudioPath, isWorkspaceVideoPath } from "../../../contracts/workspace-media";
 import { parseWorkspacePath } from "./workspace-file-line";
 
 export type PreviewKind = "html" | "svg";
+export type WorkspaceMediaKind = "image" | "video" | "audio";
+export interface WorkspaceMediaReference {
+  readonly kind: WorkspaceMediaKind;
+  readonly path: string;
+}
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
 
@@ -11,8 +17,11 @@ export function isWorkspaceImagePath(filePath: string): boolean {
   return IMAGE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 }
 
-/** Resolves a markdown image src to a safe workspace-relative image path, or null. */
-export function parseWorkspaceImagePath(src: string, workspacePath: string | null): string | null {
+/** Resolves a markdown image/media src to a safe workspace-relative image, video or audio path. */
+export function parseWorkspaceMediaPath(
+  src: string,
+  workspacePath: string | null,
+): WorkspaceMediaReference | null {
   let value = src.trim();
   if (value.startsWith("<") && value.endsWith(">")) value = value.slice(1, -1);
   try {
@@ -22,8 +31,16 @@ export function parseWorkspaceImagePath(src: string, workspacePath: string | nul
   }
   if (!value || value.includes("://") || /^(?:data|file|mailto):/i.test(value)) return null;
   const target = parseWorkspacePath(value, workspacePath, "explicit");
-  if (!target || target.line !== undefined || !isWorkspaceImagePath(target.path)) return null;
-  return target.path;
+  if (!target || target.line !== undefined) return null;
+  if (isWorkspaceImagePath(target.path)) return { kind: "image", path: target.path };
+  if (isWorkspaceVideoPath(target.path)) return { kind: "video", path: target.path };
+  if (isWorkspaceAudioPath(target.path)) return { kind: "audio", path: target.path };
+  return null;
+}
+
+export function parseWorkspaceImagePath(src: string, workspacePath: string | null): string | null {
+  const media = parseWorkspaceMediaPath(src, workspacePath);
+  return media?.kind === "image" ? media.path : null;
 }
 
 const PREVIEW_CSP = [

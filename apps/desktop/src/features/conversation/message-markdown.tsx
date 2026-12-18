@@ -12,9 +12,13 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { CodeBlock } from "../../ui/code-block";
-import { MarkdownImage } from "./markdown-image";
+import { MarkdownChart } from "./markdown-chart";
+import { MarkdownCompare } from "./markdown-compare";
+import { MarkdownDiff } from "./markdown-diff";
+import { MarkdownImage, MarkdownMediaPlayer } from "./markdown-image";
+import { MarkdownMermaid } from "./markdown-mermaid";
+import { parseWorkspaceMediaPath, type PreviewKind } from "./markdown-media";
 import { MarkdownPreview } from "./markdown-preview";
-import type { PreviewKind } from "./markdown-media";
 import { rehypeStreamingWords } from "./streaming-words";
 import {
   remarkWorkspaceFileLines,
@@ -33,9 +37,11 @@ interface MarkdownComponentOptions {
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
 }
 
-function previewFence(
-  children: ReactNode,
-): { readonly kind: PreviewKind; readonly code: string } | null {
+function fencedBlock(children: ReactNode): {
+  readonly language?: string;
+  readonly meta: string;
+  readonly code: string;
+} | null {
   for (const child of Children.toArray(children)) {
     if (!isValidElement(child)) continue;
     const props = child.props as {
@@ -43,30 +49,77 @@ function previewFence(
       children?: ReactNode;
       node?: { data?: { meta?: unknown } };
     };
-    const meta = props.node?.data?.meta;
-    if (typeof meta !== "string" || !/\bpreview\b/i.test(meta)) continue;
     const language = /(?:^|\s)language-([\w+#.-]+)/.exec(props.className ?? "")?.[1]?.toLowerCase();
-    if (language === "html" || language === "svg") {
-      return { kind: language, code: String(props.children ?? "").replace(/\n$/, "") };
-    }
+    const meta = typeof props.node?.data?.meta === "string" ? props.node.data.meta : "";
+    return { language, meta, code: String(props.children ?? "").replace(/\n$/, "") };
   }
   return null;
+}
+
+function previewKind(fence: { language?: string; meta: string }): PreviewKind | null {
+  if (!/\bpreview\b/i.test(fence.meta)) return null;
+  return fence.language === "html" || fence.language === "svg" ? fence.language : null;
 }
 
 function markdownComponents(options: MarkdownComponentOptions = {}): Components {
   const { onOpenWorkspaceFileLine, workspaceId, workspacePath } = options;
   return {
     pre: ({ children }) => {
-      const preview = previewFence(children);
-      if (preview) {
-        return (
-          <MarkdownPreview
-            code={preview.code}
-            kind={preview.kind}
-            onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
-            workspacePath={workspacePath}
-          />
-        );
+      const fence = fencedBlock(children);
+      if (fence) {
+        const preview = previewKind(fence);
+        if (preview) {
+          return (
+            <MarkdownPreview
+              code={fence.code}
+              kind={preview}
+              onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+              workspacePath={workspacePath}
+            />
+          );
+        }
+        if (fence.language === "mermaid") return <MarkdownMermaid code={fence.code} />;
+        if (fence.language === "diff" || fence.language === "patch") {
+          return (
+            <MarkdownDiff
+              code={fence.code}
+              onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+              workspacePath={workspacePath}
+            />
+          );
+        }
+        if (fence.language === "chart") {
+          return (
+            <MarkdownChart
+              code={fence.code}
+              workspaceId={workspaceId}
+              workspacePath={workspacePath}
+            />
+          );
+        }
+        if (fence.language === "compare") {
+          return (
+            <MarkdownCompare
+              code={fence.code}
+              workspaceId={workspaceId}
+              workspacePath={workspacePath}
+            />
+          );
+        }
+        if (fence.language === "video" || fence.language === "audio") {
+          const [firstLine = "", ...rest] = fence.code.split(/\r?\n/);
+          const media = parseWorkspaceMediaPath(firstLine.trim(), workspacePath ?? null);
+          if (media && media.kind === fence.language) {
+            return (
+              <MarkdownMediaPlayer
+                kind={fence.language}
+                label={rest.join(" ").trim()}
+                path={media.path}
+                workspaceId={workspaceId}
+              />
+            );
+          }
+        }
       }
       return <CodeBlock>{children}</CodeBlock>;
     },

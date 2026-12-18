@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceImagePreview } from "../../../contracts/ipc";
+import { workspaceMediaUrl } from "../../../contracts/workspace-media";
 import { ImageViewer } from "./image-attachment-thumb";
-import { parseWorkspaceImagePath } from "./markdown-media";
+import { parseWorkspaceMediaPath, type WorkspaceMediaReference } from "./markdown-media";
 
 const CACHE_TTL_MS = 3_000;
 const CACHE_LIMIT = 24;
@@ -10,7 +11,10 @@ const imageCache = new Map<
   { readonly at: number; readonly promise: Promise<WorkspaceImagePreview> }
 >();
 
-function loadWorkspaceImage(workspaceId: string, filePath: string): Promise<WorkspaceImagePreview> {
+export function loadWorkspaceImage(
+  workspaceId: string,
+  filePath: string,
+): Promise<WorkspaceImagePreview> {
   const api = window.piApp;
   if (!api?.readWorkspaceImage) {
     return Promise.reject(new Error("Workspace images are unavailable."));
@@ -37,24 +41,86 @@ type ImageState =
   | { readonly status: "ready"; readonly preview: WorkspaceImagePreview }
   | { readonly status: "error"; readonly message: string };
 
-/**
- * Inline image from a markdown reply. Only workspace files are loaded, through the host's
- * contained readWorkspaceImage IPC; clicking the image opens the app's full-size viewer.
- */
-export function MarkdownImage({
+/** Workspace video/audio player served over the main process's Range-enabled media protocol. */
+export function MarkdownMediaPlayer({
+  kind,
+  path,
+  label,
+  workspaceId,
+}: {
+  readonly kind: "video" | "audio";
+  readonly path: string;
+  readonly label?: string;
+  readonly workspaceId?: string;
+}) {
+  const [error, setError] = useState<string>();
+  const name = label?.trim() || path.split("/").at(-1) || path;
+  if (!workspaceId) {
+    return (
+      <span className="message__image-unavailable" data-testid="markdown-media-error" role="status">
+        No workspace is selected.
+      </span>
+    );
+  }
+  if (error) {
+    return (
+      <span
+        className="message__image-unavailable"
+        data-testid="markdown-media-error"
+        role="status"
+        title={error}
+      >
+        {name} — media unavailable: {path}
+      </span>
+    );
+  }
+  const src = workspaceMediaUrl(workspaceId, path);
+  return (
+    <figure
+      className={`message__playable message__playable--${kind}`}
+      data-testid="markdown-playable"
+    >
+      {kind === "video" ? (
+        <video
+          aria-label={name}
+          controls
+          data-media-path={path}
+          data-testid="markdown-video"
+          preload="metadata"
+          src={src}
+          onError={() => setError("The browser could not load this video.")}
+        />
+      ) : (
+        <audio
+          aria-label={name}
+          controls
+          data-media-path={path}
+          data-testid="markdown-audio"
+          preload="metadata"
+          src={src}
+          onError={() => setError("The browser could not load this audio.")}
+        />
+      )}
+      {label?.trim() ? <figcaption>{label.trim()}</figcaption> : null}
+    </figure>
+  );
+}
+
+function MarkdownInlineImage({
   src,
   alt = "",
   title,
   workspaceId,
   workspacePath,
+  imagePath,
 }: {
   readonly src: string;
   readonly alt?: string;
   readonly title?: string;
   readonly workspaceId?: string;
   readonly workspacePath?: string;
+  readonly imagePath: string | null;
 }) {
-  const imagePath = parseWorkspaceImagePath(src, workspacePath ?? null);
   const [state, setState] = useState<ImageState>({ status: "loading" });
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -63,9 +129,7 @@ export function MarkdownImage({
     if (!imagePath || !workspaceId) {
       setState({
         status: "error",
-        message: imagePath
-          ? "No workspace is selected."
-          : "Only images inside this workspace load in chat.",
+        message: imagePath ? "No workspace is selected." : "Only workspace files load in chat.",
       });
       return undefined;
     }
@@ -150,5 +214,45 @@ export function MarkdownImage({
         />
       ) : null}
     </figure>
+  );
+}
+
+/**
+ * Inline media from a markdown reply: workspace images use the contained image IPC and open
+ * in the full-size viewer; workspace video/audio stream through pi-gui-media://.
+ */
+export function MarkdownImage({
+  src,
+  alt = "",
+  title,
+  workspaceId,
+  workspacePath,
+}: {
+  readonly src: string;
+  readonly alt?: string;
+  readonly title?: string;
+  readonly workspaceId?: string;
+  readonly workspacePath?: string;
+}) {
+  const media: WorkspaceMediaReference | null = parseWorkspaceMediaPath(src, workspacePath ?? null);
+  if (media && media.kind !== "image") {
+    return (
+      <MarkdownMediaPlayer
+        kind={media.kind}
+        label={title || alt}
+        path={media.path}
+        workspaceId={workspaceId}
+      />
+    );
+  }
+  return (
+    <MarkdownInlineImage
+      alt={alt}
+      imagePath={media?.kind === "image" ? media.path : null}
+      src={src}
+      title={title}
+      workspaceId={workspaceId}
+      workspacePath={workspacePath}
+    />
   );
 }
