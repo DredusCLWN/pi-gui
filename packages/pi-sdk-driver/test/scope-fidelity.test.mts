@@ -6,7 +6,7 @@ import {
   scopeViolation,
 } from "../dist/scope-fidelity.js";
 import { protectCompactionSummary } from "../dist/local-compaction-state.js";
-import { taskReadinessExtension } from "../dist/task-readiness.js";
+import { createTaskReadinessExtension, taskReadinessExtension } from "../dist/task-readiness.js";
 
 await test("scope constraints are extracted only from explicit user wording", () => {
   const mixed = extractScopeConstraints(
@@ -29,6 +29,117 @@ await test("scope constraints are extracted only from explicit user wording", ()
     allowed: [],
     forbidden: [],
   });
+});
+
+await test("additive permissions do not narrow scope and conversation approvals apply", () => {
+  const additive = extractScopeConstraints("Разрешено менять Games/*");
+  assert.deepEqual(additive.allowed, []);
+  assert.deepEqual(additive.forbidden, []);
+  assert.deepEqual(additive.approved, ["Games/"]);
+
+  const approval = extractScopeConstraints(
+    "Да, разрешить правку src/ui.rs, src/render.rs, src/app.rs",
+  );
+  assert.deepEqual(approval.allowed, []);
+  assert.deepEqual(approval.forbidden, []);
+  assert.deepEqual(approval.approved, ["src/ui.rs", "src/render.rs", "src/app.rs"]);
+
+  const option = extractScopeConstraints(
+    "Разрешить минимальное расширение движка (слот кастомного шрифта в src/ui.rs + render.rs)",
+  );
+  assert.ok(option.approved?.includes("src/ui.rs"));
+  assert.ok(option.approved?.includes("render.rs"));
+
+  const branch = [
+    {
+      type: "message",
+      message: { role: "user", content: "разрешено менять Games/*" },
+    },
+    {
+      type: "message",
+      message: {
+        role: "user",
+        content: "Да, разрешить правку src/ui.rs, src/render.rs, src/app.rs",
+      },
+    },
+  ];
+  const constraints = collectScopeConstraints(branch);
+  assert.deepEqual(constraints.allowed, []);
+  assert.equal(scopeViolation(constraints, "src/ui.rs", "/work"), undefined);
+  assert.equal(scopeViolation(constraints, "Games/a.rs", "/work"), undefined);
+
+  const exclusive = collectScopeConstraints([
+    { type: "message", message: { role: "user", content: "Only edit `src/a.ts`." } },
+    {
+      type: "message",
+      message: { role: "user", content: "Да, разрешить правку src/ui.rs" },
+    },
+  ]);
+  assert.deepEqual([...exclusive.allowed].sort(), ["src/a.ts", "src/ui.rs"]);
+  assert.equal(scopeViolation(exclusive, "src/ui.rs", "/work"), undefined);
+  assert.match(
+    scopeViolation(exclusive, "src/b.ts", "/work") ?? "",
+    /outside the explicit user scope/,
+  );
+});
+
+await test("full permission mode skips edit scope restrictions for loopback and cloud models", async () => {
+  const register = async (permissionMode?: () => "ask" | "auto" | "full") => {
+    const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    const factory = permissionMode
+      ? createTaskReadinessExtension({ permissionMode })
+      : taskReadinessExtension;
+    await factory({
+      on(name: string, handler: (event: unknown, ctx: unknown) => unknown) {
+        hooks.set(name, handler);
+      },
+      registerTool() {},
+      appendEntry() {},
+      sendMessage() {},
+      getActiveTools: () => [],
+      getFlag: () => undefined,
+    } as never);
+    return hooks.get("tool_call")!;
+  };
+  const branch = [
+    {
+      type: "message",
+      message: {
+        role: "user",
+        content: "Only edit `out/report.json`; do not touch `package.json`.",
+      },
+    },
+  ];
+  const models = [
+    { baseUrl: "http://127.0.0.1:1234/v1" },
+    { baseUrl: "https://api.example.com/v1" },
+  ];
+  const fullToolCall = await register(() => "full");
+  const autoToolCall = await register(() => "auto");
+  for (const model of models) {
+    const ctx = {
+      model,
+      cwd: "/work",
+      sessionManager: { getBranch: () => branch },
+      ui: { notify() {} },
+    };
+    const fullEdit = fullToolCall(
+      { toolName: "edit", input: { path: "out/other.txt", edits: [] } },
+      ctx,
+    ) as { block?: boolean } | undefined;
+    assert.equal(fullEdit?.block, undefined, `full mode edit (${model.baseUrl})`);
+    const fullForbidden = fullToolCall(
+      { toolName: "write", input: { path: "package.json", content: "x" } },
+      ctx,
+    ) as { block?: boolean } | undefined;
+    assert.equal(fullForbidden?.block, undefined, `full mode forbidden (${model.baseUrl})`);
+    const autoEdit = autoToolCall(
+      { toolName: "edit", input: { path: "out/other.txt", edits: [] } },
+      ctx,
+    ) as { block?: boolean; reason?: string } | undefined;
+    assert.equal(autoEdit?.block, true, `auto mode still blocks (${model.baseUrl})`);
+    assert.match(autoEdit?.reason ?? "", /outside the explicit user scope/);
+  }
 });
 
 await test("scope guard blocks out-of-scope edits for loopback and non-loopback models", async () => {

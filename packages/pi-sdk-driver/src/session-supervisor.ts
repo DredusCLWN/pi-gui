@@ -28,7 +28,7 @@ import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
 import { readResultMetadataExtension } from "./read-result-metadata.js";
 import { projectCodeExtension } from "./project-code.js";
 import { projectPointersExtension } from "./project-pointers.js";
-import { taskReadinessExtension } from "./task-readiness.js";
+import { createTaskReadinessExtension } from "./task-readiness.js";
 import { askUserExtension } from "./ask-user.js";
 import { verificationLedgerExtension } from "./verification-ledger.js";
 import { verificationSummaryExtension } from "./verification-summary.js";
@@ -622,7 +622,14 @@ export class SessionSupervisor {
             hidden: true,
             factory: readResultMetadataExtension,
           },
-          { name: "pi-gui-task-readiness", hidden: true, factory: taskReadinessExtension },
+          {
+            name: "pi-gui-task-readiness",
+            hidden: true,
+            factory: createTaskReadinessExtension({
+              permissionMode: () =>
+                this.permissionOptions.getMode?.() ?? (isLocalOnly() ? "ask" : "full"),
+            }),
+          },
           { name: "pi-gui-goal", hidden: true, factory: goalExtension },
           { name: "pi-gui-ask-user", hidden: true, factory: askUserExtension },
           {

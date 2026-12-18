@@ -845,7 +845,15 @@ function editedText(event: {
   };
 }
 
-export const taskReadinessExtension: ExtensionFactory = (pi) => {
+export interface TaskReadinessOptions {
+  /** Full access is the user's explicit host-level permission; scope restrictions do not override it. */
+  readonly permissionMode?: () => "ask" | "auto" | "full";
+}
+
+function installTaskReadinessExtension(
+  pi: Parameters<ExtensionFactory>[0],
+  options: TaskReadinessOptions = {},
+) {
   let awaitingUser = false;
   const setReference = installTurnReference(pi);
   const show = (state: Readiness) => {
@@ -1129,6 +1137,7 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
   pi.on("tool_call", (event, ctx) => {
     if (!ctx.model) return;
     if (event.toolName !== "edit" && event.toolName !== "write") return;
+    if (options.permissionMode?.() === "full") return;
     const input = event.input as { path?: unknown } | undefined;
     const path = typeof input?.path === "string" ? input.path : "";
     if (!path) return;
@@ -1274,4 +1283,11 @@ export const taskReadinessExtension: ExtensionFactory = (pi) => {
     if (!hint || text.includes(hint)) return;
     return withHint(hint);
   });
-};
+}
+
+export const taskReadinessExtension: ExtensionFactory = (pi) => installTaskReadinessExtension(pi);
+
+export const createTaskReadinessExtension =
+  (options: TaskReadinessOptions = {}): ExtensionFactory =>
+  (pi) =>
+    installTaskReadinessExtension(pi, options);
