@@ -170,6 +170,13 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
     },
     [apply],
   );
+
+  useEffect(() => {
+    const unsubscribe = api?.onBrowserToolUsed?.(() => {
+      dispatch({ type: "open-tool", tool: { kind: "browser" } });
+    });
+    return unsubscribe;
+  }, [api, dispatch]);
   const openTool = useCallback(
     (tool: ToolRef) => dispatch({ type: "open-tool", tool }),
     [dispatch],

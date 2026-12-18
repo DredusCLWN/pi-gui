@@ -305,6 +305,7 @@ export const desktopIpc = {
   browserPick: "pi-gui:browser-pick",
   browserState: "pi-gui:browser-state",
   browserGetState: "pi-gui:browser-get-state",
+  browserToolUsed: "pi-gui:browser-tool-used",
   readSystemTemperature: "app:read-system-temperature",
   readUsageStats: "app:read-usage-stats",
   saveDiagnosticReport: "app:save-diagnostic-report",
@@ -847,6 +848,8 @@ export interface PiDesktopApi {
   browserPick(): Promise<BrowserPickedElement | null>;
   browserGetState(): Promise<BrowserState>;
   onBrowserState(listener: (state: BrowserState) => void): () => void;
+  /** The agent executed the browser tool; the workbench opens its Browser tab. */
+  onBrowserToolUsed(listener: () => void): () => void;
   readSystemTemperature(): Promise<SystemTemperatureSample>;
   readUsageStats(): Promise<UsageStatsSnapshot>;
   saveDiagnosticReport(json: string): Promise<boolean>;

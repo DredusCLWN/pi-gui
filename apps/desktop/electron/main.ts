@@ -1084,7 +1084,14 @@ app
           displayName: "Browser",
           description:
             "Drive the workbench Browser page: DOM checks, navigation and console/network facts",
-          factory: createBrowserToolExtension(() => browserView),
+          factory: createBrowserToolExtension(
+            () => browserView,
+            () => {
+              if (browserWindow && !browserWindow.isDestroyed()) {
+                browserWindow.webContents.send(desktopIpc.browserToolUsed);
+              }
+            },
+          ),
         },
         {
           name: "pi-gui-thread-orchestration",

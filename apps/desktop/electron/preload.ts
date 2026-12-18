@@ -170,6 +170,7 @@ contextBridge.exposeInMainWorld("piApp", {
   browserGetState: () =>
     ipcRenderer.invoke(desktopIpc.browserGetState) as ReturnType<PiDesktopApi["browserGetState"]>,
   onBrowserState: (listener) => subscribeIpc(desktopIpc.browserState, listener),
+  onBrowserToolUsed: (listener) => subscribeIpc(desktopIpc.browserToolUsed, listener),
   readSystemTemperature: () =>
     ipcRenderer.invoke(desktopIpc.readSystemTemperature) as ReturnType<
       PiDesktopApi["readSystemTemperature"]

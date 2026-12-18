@@ -148,3 +148,103 @@ test("agent drives the shared Browser page through the browser tool", async () =
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
   }
 });
+
+for (const scenario of [
+  {
+    name: "agent browser tool opens the right side panel automatically for a loopback model",
+    host: "127.0.0.1",
+    localOnly: "1",
+  },
+  {
+    name: "agent browser tool opens the right side panel automatically for a non-loopback model",
+    host: "127.0.0.2",
+    localOnly: "0",
+  },
+] as const) {
+  test(scenario.name, async () => {
+    test.setTimeout(100_000);
+    const httpServer = createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(PAGE);
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const localUrl = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}/`;
+
+    let step = 0;
+    const server = await startScriptedOpenAiServer(
+      () => {
+        switch (++step) {
+          case 1:
+            return { tool: "tool_search", args: { query: "browser", limit: 1 } };
+          case 2:
+            return { tool: "browser", args: { action: "open", url: localUrl } };
+          default:
+            return { text: "Browser opened." };
+        }
+      },
+      undefined,
+      [],
+      scenario.host,
+    );
+
+    const profile = await makeUserDataDir();
+    const agentDir = join(profile, "agent");
+    const workspace = await makeWorkspace(`browser-auto-open-${scenario.localOnly}`);
+    await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+    await writeFile(
+      join(agentDir, "settings.json"),
+      JSON.stringify({
+        defaultProvider: "strata",
+        defaultModel: "scripted",
+        enabledModels: ["strata/scripted"],
+        retry: { enabled: true, maxRetries: 2, baseDelayMs: 20 },
+      }),
+    );
+    await writeFile(
+      join(agentDir, "models.json"),
+      JSON.stringify({
+        providers: {
+          strata: {
+            baseUrl: server.baseUrl,
+            api: "openai-completions",
+            apiKey: "unused",
+            models: [{ id: "scripted", contextWindow: 32768, maxTokens: 4096 }],
+          },
+        },
+      }),
+    );
+
+    const harness = await launchDesktop(profile, {
+      agentDir,
+      initialWorkspaces: [workspace],
+      scrubProviderEnv: true,
+      envOverrides: { PI_GUI_LOCAL_ONLY: scenario.localOnly },
+      testMode: "background",
+    });
+
+    try {
+      const window = await harness.firstWindow();
+      await createNamedThread(window, "Browser auto-open");
+      await expect(window.getByTestId("workbench")).toHaveCount(0);
+      const composer = window.getByTestId("composer");
+      await composer.fill("Open the local page in the browser.");
+      await composer.press("Enter");
+      await expect(window.getByTestId("transcript")).toContainText("Browser opened.", {
+        timeout: 60_000,
+      });
+
+      await expect(window.getByTestId("workbench")).toBeVisible();
+      await expect(
+        window
+          .getByRole("tablist", { name: "Workspace tools" })
+          .getByRole("tab", { name: "Browser", exact: true }),
+      ).toHaveAttribute("aria-selected", "true");
+      await expect(window.getByTestId("browser-panel")).toBeVisible();
+      await expect(window.getByTestId("browser-url")).toHaveValue(localUrl);
+    } finally {
+      await harness.close();
+      await server.close();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
+  });
+}

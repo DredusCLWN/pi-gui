@@ -283,6 +283,7 @@ async function runAction(
  */
 export function createBrowserToolExtension(
   getBrowser: () => BrowserViewManager | undefined,
+  onUse?: () => void,
 ): ExtensionFactory {
   return (pi) => {
     const outlineStates: OutlineStates = new WeakMap();
@@ -317,6 +318,7 @@ export function createBrowserToolExtension(
       async execute(_id, input: Record<string, unknown>) {
         const browser = getBrowser();
         if (!browser) throw new Error("The Browser panel is unavailable in this session.");
+        onUse?.();
         const reply = (payload: unknown) => ({
           content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           details: { action: "pi_gui_browser" as const },

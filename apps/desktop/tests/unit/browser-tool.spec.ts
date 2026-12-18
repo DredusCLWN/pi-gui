@@ -52,7 +52,7 @@ function fixtureManager() {
   };
 }
 
-async function toolFor(manager: BrowserViewManager) {
+async function toolFor(manager: BrowserViewManager | undefined, onUse?: () => void) {
   let tool:
     { execute: (id: string, input: Record<string, unknown>) => Promise<unknown> } | undefined;
   const pi = {
@@ -63,7 +63,7 @@ async function toolFor(manager: BrowserViewManager) {
     getFlag: () => undefined,
     sendUserMessage: () => undefined,
   };
-  await createBrowserToolExtension(() => manager)(pi as never);
+  await createBrowserToolExtension(() => manager, onUse)(pi as never);
   if (!tool) throw new Error("browser tool was not registered");
   return tool;
 }
@@ -209,4 +209,22 @@ test("browser tool: без селектора действие отклоняе�
   const { manager } = fixtureManager();
   const tool = await toolFor(manager);
   await expect(tool.execute("1", { action: "click" })).rejects.toThrow(/selector/);
+});
+
+test("browser tool: notifies the workbench on every use", async () => {
+  const { manager } = fixtureManager();
+  let notifications = 0;
+  const tool = await toolFor(manager, () => {
+    notifications += 1;
+  });
+  await tool.execute("1", { action: "snapshot" });
+  await tool.execute("2", { action: "run", steps: [{ action: "snapshot" }] });
+  expect(notifications).toBe(2);
+
+  let unavailableNotifications = 0;
+  const unavailable = await toolFor(undefined, () => {
+    unavailableNotifications += 1;
+  });
+  await expect(unavailable.execute("3", { action: "snapshot" })).rejects.toThrow(/unavailable/);
+  expect(unavailableNotifications).toBe(0);
 });
