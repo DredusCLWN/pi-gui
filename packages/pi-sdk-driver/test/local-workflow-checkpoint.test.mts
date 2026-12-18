@@ -724,6 +724,51 @@ await test("repeated cached verification without source changes is blocked for l
   }
 });
 
+await test("repeated project_verify calls without source changes are blocked for loopback and cloud models", async () => {
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.invalid/v1"]) {
+    const h = await setup(baseUrl);
+    for (const [id, timeout, cached] of [
+      ["pv1", 300, false],
+      ["pv2", 600, true],
+    ] as const) {
+      const input = { check: "test", timeout };
+      assert.equal(h.call({ toolCallId: id, toolName: "project_verify", input }), undefined);
+      h.result({
+        toolCallId: id,
+        toolName: "project_verify",
+        isError: false,
+        input,
+        content: [
+          {
+            type: "text",
+            text: cached
+              ? "Passed npm test\nCheck ID: pv2\n[Cached verification result: npm test]"
+              : "Passed npm test\nCheck ID: pv1",
+          },
+        ],
+        details: {
+          verification: { success: true, check: "test" },
+          ...(cached ? { piGuiVerificationCache: { hit: true } } : {}),
+        },
+      });
+    }
+    const blocked = h.call({
+      toolCallId: "pv3",
+      toolName: "project_verify",
+      input: { check: "test", timeout: 900 },
+    });
+    assert.equal(blocked?.block, true, baseUrl);
+    assert.match(blocked.reason, /already succeeded 2 times/i);
+    assert.match(blocked.reason, /project_verify/);
+    h.result({ toolName: "edit", isError: false, input: { path: "main.rs" }, content: [] });
+    assert.equal(
+      h.call({ toolCallId: "pv4", toolName: "project_verify", input: { check: "test" } }),
+      undefined,
+      `source edit must clear project_verify repeat guard (${baseUrl})`,
+    );
+  }
+});
+
 await test("distinct successful verification calls without source changes are capped", async () => {
   const h = await setup();
   for (let index = 0; index < 24; index += 1) {

@@ -81,6 +81,12 @@ function callSignature(toolName: string, input: Record<string, unknown>): string
   return `${toolName}\u0000${JSON.stringify(stable(input))}`;
 }
 
+/** Same project_verify request ignoring timeout; args order and files still matter. */
+function projectVerificationKey(input: Record<string, unknown>): string {
+  const { timeout: _timeout, ...rest } = input;
+  return callSignature("project_verify", rest);
+}
+
 /** Lessons describe an observed failure; they never execute a repaired command. */
 export function toolFailureLesson(text: string): string | undefined {
   if (/Get-Content/i.test(text) && /Offset/i.test(text) && /parameter|параметр/i.test(text))
@@ -258,13 +264,17 @@ export function createLocalWorkflowCheckpointExtension(
           reason: text,
         };
       };
+      const input = event.input as Record<string, unknown>;
       const command = "command" in event.input ? event.input.command : undefined;
-      const verification =
+      const shellVerification =
         typeof command === "string" &&
         ["bash", "powershell"].includes(event.toolName) &&
         runsVerificationCommand(command);
-      const verificationKey =
-        verification && typeof command === "string"
+      const projectVerification = event.toolName === "project_verify";
+      const verification = shellVerification || projectVerification;
+      const verificationKey = projectVerification
+        ? projectVerificationKey(input)
+        : shellVerification && typeof command === "string"
           ? normalizedVerificationCommand(command)
           : undefined;
       if (
@@ -445,17 +455,20 @@ export function createLocalWorkflowCheckpointExtension(
         if (event.isError) consecutiveChecklistFailures += 1;
         else consecutiveChecklistFailures = 0;
       }
-      const inputCommand =
-        event.input && typeof event.input === "object" && "command" in event.input
-          ? (event.input as { command?: unknown }).command
-          : undefined;
+      const resultInput =
+        event.input && typeof event.input === "object" && !Array.isArray(event.input)
+          ? (event.input as Record<string, unknown>)
+          : {};
+      const inputCommand = "command" in resultInput ? resultInput.command : undefined;
       const resultVerificationKey =
         pendingVerificationKey ??
-        (typeof inputCommand === "string" &&
-        ["bash", "powershell"].includes(event.toolName) &&
-        runsVerificationCommand(inputCommand)
-          ? normalizedVerificationCommand(inputCommand)
-          : undefined);
+        (event.toolName === "project_verify"
+          ? projectVerificationKey(resultInput)
+          : typeof inputCommand === "string" &&
+              ["bash", "powershell"].includes(event.toolName) &&
+              runsVerificationCommand(inputCommand)
+            ? normalizedVerificationCommand(inputCommand)
+            : undefined);
       if (resultVerificationKey && !event.isError) {
         verificationSuccesses.set(
           resultVerificationKey,

@@ -255,6 +255,83 @@ await test("goal timer removes the continuation limit but sends one final time-u
   });
 });
 
+await test("exhausted goal timer blocks tool calls during time-up", async () => {
+  await withClock(30_000_000, async (advance) => {
+    for (const model of [localModel, { baseUrl: "https://api.example.com/v1" }]) {
+      const h = await setup([], model);
+      assert.equal(typeof h.hooks.get("tool_call"), "function");
+      await h.commands.get("goal")!.handler("0.01 Polish project", h.ctx);
+      const call = () =>
+        h.hooks.get("tool_call")!(
+          {
+            toolName: "bash",
+            toolCallId: "goal-tool",
+            input: { command: "npm test" },
+          },
+          h.ctx,
+        ) as { block?: boolean; reason?: string } | void;
+      assert.equal(call(), undefined);
+      advance(61_000);
+      const blocked = call();
+      assert.equal(blocked && "block" in blocked ? blocked.block : undefined, true);
+      assert.match(blocked && "reason" in blocked ? (blocked.reason ?? "") : "", /time limit/i);
+      assert.match(blocked && "reason" in blocked ? (blocked.reason ?? "") : "", /summarize/i);
+      const final = await settle(h);
+      assert.equal(final?.continue, true);
+      const blockedFinal = call();
+      assert.equal(blockedFinal && "block" in blockedFinal ? blockedFinal.block : undefined, true);
+      assert.match(
+        blockedFinal && "reason" in blockedFinal ? (blockedFinal.reason ?? "") : "",
+        /Time is up/i,
+      );
+      assert.match(
+        blockedFinal && "reason" in blockedFinal ? (blockedFinal.reason ?? "") : "",
+        /Do not start new steps or tools/i,
+      );
+      assert.equal(await settle(h), undefined);
+      assert.equal(h.state()?.status, "paused");
+      assert.equal(call(), undefined, "paused goal no longer blocks normal tools");
+    }
+  });
+});
+
+await test("goal completion names blocked and pending criteria with recovery options", async () => {
+  const h = await setup();
+  await h.commands.get("goal")!.handler("Finish visual checks and tests", h.ctx);
+  h.branch.push(
+    { type: "message", id: "goal-request", message: { role: "user", content: "Goal" } },
+    {
+      type: "custom",
+      customType: "pi-gui.readiness.v1",
+      data: {
+        taskId: "goal-request",
+        requestId: "goal-request",
+        criteria: [
+          {
+            id: "bench",
+            check: "Bench screenshot looks right",
+            status: "blocked",
+            reason: "Manual visual review cannot be automated",
+          },
+          { id: "tests", check: "cargo test passes", status: "pending" },
+        ],
+      },
+    },
+  );
+  const result = (await h.tools
+    .get("goal_status")!
+    .execute("complete", { action: "complete" }, undefined, undefined, h.ctx)) as {
+    isError?: boolean;
+    content?: { type: string; text?: string }[];
+  };
+  assert.equal(result.isError, true);
+  const message = result.content?.[0]?.text ?? "";
+  assert.match(message, /not_applicable/i);
+  assert.match(message, /bench/);
+  assert.match(message, /tests/);
+  assert.match(message, /goal_status blocked/i);
+});
+
 await test("goal is a native command and a model control tool", async () => {
   const h = await setup();
   assert.equal(h.commands.has("goal"), true);

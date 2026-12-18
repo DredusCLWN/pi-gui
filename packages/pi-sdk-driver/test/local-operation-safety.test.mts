@@ -329,6 +329,42 @@ await test("parallel batches share one workspace snapshot and finish without a s
   }
 });
 
+await test("edit and write intents bump the verification cache generation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-mutation-generation-"));
+  const policy = createAgentPermissionPolicy(root, { getMode: () => "full" });
+  const hooks = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();
+  await createLocalOperationSafetyExtension(
+    policy,
+    new Set(),
+  )({
+    on(name: string, handler: unknown) {
+      hooks.set(name, handler as never);
+    },
+  } as never);
+  const ctx = {
+    cwd: root,
+    model: { baseUrl: "https://api.openai.com/v1" },
+    hasUI: false,
+    ui: { confirm: async () => false },
+  };
+  assert.equal(policy.sourceMutationGeneration, 0);
+  await hooks.get("tool_call")!(
+    { toolName: "read", toolCallId: "read-1", input: { path: "a.ts" } },
+    ctx,
+  );
+  assert.equal(policy.sourceMutationGeneration, 0);
+  await hooks.get("tool_call")!(
+    { toolName: "edit", toolCallId: "edit-1", input: { path: "a.ts", edits: [] } },
+    ctx,
+  );
+  assert.equal(policy.sourceMutationGeneration, 1);
+  await hooks.get("tool_call")!(
+    { toolName: "write", toolCallId: "write-1", input: { path: "b.ts", content: "x" } },
+    ctx,
+  );
+  assert.equal(policy.sourceMutationGeneration, 2);
+});
+
 await test("cached verification results keep the workspace unchanged without a second scan", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-cache-hit-"));
   const hooks = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();

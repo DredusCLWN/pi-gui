@@ -168,6 +168,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
   const declinedActions = new Set<string>();
   let guiMutationDenied = false;
   let batchBeforeWorkspace: { root: string; promise: Promise<string | undefined> } | undefined;
+  let sourceMutationGeneration = 0;
   const callBeforeWorkspace = new Map<string, string | undefined>();
   const callAfterWorkspace = new Map<string, string | undefined>();
   const trimWorkspaceCalls = (map: Map<string, string | undefined>) => {
@@ -252,6 +253,13 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
     },
     resetBatchBeforeWorkspace(): void {
       batchBeforeWorkspace = undefined;
+    },
+    /** A planned edit/write invalidates cached verification before a parallel shell can read it. */
+    bumpSourceMutationGeneration(): void {
+      sourceMutationGeneration += 1;
+    },
+    get sourceMutationGeneration(): number {
+      return sourceMutationGeneration;
     },
     rememberToolBeforeWorkspace(toolCallId: string, fingerprint: string | undefined): void {
       callBeforeWorkspace.set(toolCallId, fingerprint);
@@ -562,11 +570,14 @@ export function installPermissionShellTools(
         let commandCwd = policy.root;
         const baseCwdForKey = effectiveShellCwd(params.command, policy.root);
         const cacheKey = verificationCacheKey(params.command, baseCwdForKey);
+        const sourceGenerationBefore = policy.sourceMutationGeneration;
         if (cacheKey) {
           const fingerprint = policy.hasToolBeforeWorkspace(id)
             ? policy.takeToolBeforeWorkspace(id)
             : await workspaceSourceFingerprint(policy.root);
-          const cached = fingerprint ? verificationCache.get(cacheKey, fingerprint) : undefined;
+          const cached = fingerprint
+            ? verificationCache.get(cacheKey, fingerprint, sourceGenerationBefore)
+            : undefined;
           if (cached && fingerprint) {
             const cwd = effectiveShellCwd(params.command, policy.root);
             const background = shellBackgroundKind(params.command);
@@ -641,7 +652,7 @@ export function installPermissionShellTools(
               .map((part) => (part as { text?: unknown }).text)
               .filter((part): part is string => typeof part === "string")
               .join("\n");
-            if (fingerprint) {
+            if (fingerprint && policy.sourceMutationGeneration === sourceGenerationBefore) {
               const truncated = truncateCachedOutput(output);
               verificationCache.set(cacheKey, {
                 fingerprint,
@@ -649,6 +660,7 @@ export function installPermissionShellTools(
                 literalOutputLength: truncated.literalLength,
                 cachedAt: new Date().toISOString(),
                 exitCode: 0,
+                sourceGeneration: sourceGenerationBefore,
               });
             }
           } else {

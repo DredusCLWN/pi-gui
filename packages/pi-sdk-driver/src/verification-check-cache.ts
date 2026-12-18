@@ -8,6 +8,8 @@ export interface CachedVerificationCheck {
   readonly exitCode: number;
   /** Optional digest of the original output when the cache stores a bounded excerpt. */
   readonly digest?: string;
+  /** Source-mutation generation when this result was recorded; a newer mutation invalidates it. */
+  readonly sourceGeneration?: number;
 }
 
 const MAX_ENTRIES = 16;
@@ -23,10 +25,19 @@ export function verificationCacheKey(command: string, cwd: string): string | und
 export class VerificationCheckCache {
   private readonly entries = new Map<string, CachedVerificationCheck>();
 
-  get(key: string, fingerprint: string): CachedVerificationCheck | undefined {
+  get(
+    key: string,
+    fingerprint: string,
+    sourceGeneration?: number,
+  ): CachedVerificationCheck | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
-    if (entry.fingerprint !== fingerprint) {
+    if (
+      entry.fingerprint !== fingerprint ||
+      (sourceGeneration !== undefined &&
+        entry.sourceGeneration !== undefined &&
+        entry.sourceGeneration !== sourceGeneration)
+    ) {
       this.entries.delete(key);
       return undefined;
     }

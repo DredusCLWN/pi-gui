@@ -188,6 +188,8 @@ export function createLocalOperationSafetyExtension(
             const fingerprint = await captureBatchBefore(ctx.cwd);
             sourceBefore.set(event.toolCallId, fingerprint);
             policy?.rememberToolBeforeWorkspace(event.toolCallId, fingerprint);
+            if (policy && (event.toolName === "edit" || event.toolName === "write"))
+              policy.bumpSourceMutationGeneration();
           }
         } catch (error) {
           return { block: true, reason: error instanceof Error ? error.message : String(error) };

@@ -33,7 +33,7 @@ const PAUSE_KINDS = ["user", "interrupted", "reopened", "timeout"] as const;
 
 type ParsedGoalTime = { readonly budgetMs: number } | { readonly error: string };
 
-/** Parse a leading numeric `/goal` token as HH.MM; `.5` means 50 minutes, `.05` means 5. */
+/** Parse a leading numeric `/goal` token as HH.MM; `0.5` means 50 minutes, `0.05` means 5. */
 function parseGoalTimeToken(token: string): ParsedGoalTime | undefined {
   if (!/^\d+(?:\.\d+)?$/.test(token)) return undefined;
   const match = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(token);
@@ -346,10 +346,32 @@ export const goalExtension: ExtensionFactory = (pi) => {
             readiness.criteria.some(
               (row) => row.status !== "verified" && row.status !== "not_applicable",
             )
-          )
-            return failure(
-              "Goal is not verified: record every acceptance criterion and fresh check evidence with task_checklist first.",
+          ) {
+            if (!readiness.criteria.length)
+              return failure(
+                "Goal is not verified: record acceptance criteria and fresh check evidence with task_checklist first.",
+              );
+            const incomplete = readiness.criteria.filter(
+              (row) => row.status !== "verified" && row.status !== "not_applicable",
             );
+            const blocked = incomplete
+              .filter((row) => row.status === "blocked")
+              .map((row) => row.id);
+            const pending = incomplete
+              .filter((row) => row.status === "pending")
+              .map((row) => row.id);
+            return failure(
+              `Goal is not verified: every criterion must be verified or not_applicable.${
+                blocked.length
+                  ? ` Blocked criteria cannot close a goal (${blocked.join(", ")}): mark a criterion that no command can prove not_applicable with a reason, remove it with a reason, or call goal_status blocked with the concrete decision needed.`
+                  : ""
+              }${
+                pending.length
+                  ? ` Pending criteria: ${pending.join(", ")} — record fresh check evidence or update the checklist.`
+                  : ""
+              }`,
+            );
+          }
           const changed = branch
             .slice(start + 1)
             .some(
@@ -428,6 +450,22 @@ export const goalExtension: ExtensionFactory = (pi) => {
     configureTools(goal?.status === "active");
     if (goal?.status === "active")
       event.systemPromptOptions.appendSystemPrompt += `\nActive user goal: ${goal.objective}\nContinue the authorized work until verified. Keep task_checklist aligned with all user requirements. Use goal_status complete only with evidence, or blocked for a concrete user decision. Never bypass Stop, approvals, or denied tools.`;
+  });
+  pi.on("tool_call", (_event, ctx) => {
+    const goal = currentGoal(ctx);
+    if (goal?.status !== "active" || goal.timeLimitMs === undefined) return;
+    if ((timerRemaining(goal) ?? 0) > 0) return;
+    if (goal.timerFinalTurn)
+      return {
+        block: true,
+        reason:
+          "Time is up. Do not start new steps or tools; summarize what is done, what remains, and any blockers for the user.",
+      };
+    return {
+      block: true,
+      reason:
+        "Goal time limit reached. Do not start new steps or tools; finish the current step and summarize what is done, what remains, and any blockers for the user.",
+    };
   });
   pi.on("tool_result", (event, ctx) => {
     if (event.toolName === "ask_user" && !event.isError) {

@@ -690,6 +690,7 @@ export function projectVerificationExtension(
         const command = await planProjectCheck(root, params.check);
         signal?.throwIfAborted();
         const cacheKey = `project_verify\0${root}\0${params.check}\0${command}`;
+        const sourceGenerationBefore = policy?.sourceMutationGeneration;
         let fingerprintBefore: string | undefined;
         if (policy?.hasToolBeforeWorkspace(id)) {
           fingerprintBefore = policy.takeToolBeforeWorkspace(id);
@@ -697,7 +698,7 @@ export function projectVerificationExtension(
           fingerprintBefore = await workspaceSourceFingerprint(root);
         }
         if (fingerprintBefore) {
-          const cached = verificationCache.get(cacheKey, fingerprintBefore);
+          const cached = verificationCache.get(cacheKey, fingerprintBefore, sourceGenerationBefore);
           if (cached) {
             return {
               content: [
@@ -752,7 +753,11 @@ export function projectVerificationExtension(
           const fingerprintAfter = policy
             ? await policy.workspaceAfterFingerprint(id, root)
             : await workspaceSourceFingerprint(root);
-          if (fingerprintAfter && fingerprintBefore === fingerprintAfter) {
+          if (
+            fingerprintAfter &&
+            fingerprintBefore === fingerprintAfter &&
+            (!policy || policy.sourceMutationGeneration === sourceGenerationBefore)
+          ) {
             const truncated = truncateCachedOutput(output);
             verificationCache.set(cacheKey, {
               fingerprint: fingerprintBefore,
@@ -761,6 +766,9 @@ export function projectVerificationExtension(
               cachedAt: new Date().toISOString(),
               exitCode: 0,
               digest: verificationDigest(output),
+              ...(sourceGenerationBefore !== undefined
+                ? { sourceGeneration: sourceGenerationBefore }
+                : {}),
             });
           }
         } else {

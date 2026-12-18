@@ -69,6 +69,22 @@ await test("cache hits require the same workspace fingerprint and clear resets e
   assert.equal(cache.size, 0);
 });
 
+await test("cache hits are invalidated by a newer source mutation generation", () => {
+  const cache = new VerificationCheckCache();
+  const key = verificationCacheKey("cargo test", "C:/work")!;
+  cache.set(key, {
+    fingerprint: "fp-1",
+    output: "1 passed",
+    literalOutputLength: 8,
+    cachedAt: "2026-12-15T00:00:00.000Z",
+    exitCode: 0,
+    sourceGeneration: 1,
+  });
+  assert.equal(cache.get(key, "fp-1", 1)?.exitCode, 0);
+  assert.equal(cache.get(key, "fp-1", 2), undefined);
+  assert.equal(cache.size, 0, "generation mismatch evicts the stale entry");
+});
+
 await test("cached output is bounded and the message names the cached result", () => {
   const output = "x".repeat(20_000);
   const truncated = truncateCachedOutput(output);
@@ -139,6 +155,26 @@ await test("a repeated successful check does not rerun the shell until files cha
       true,
     );
     assert.equal((second.details as { piGuiShell?: { cwd?: string } }).piGuiShell?.cwd, root);
+
+    // A planned edit/write in the same batch bumps the mutation generation; the cached
+    // result from before the edit must not be served even when the fingerprint matched.
+    policy.bumpSourceMutationGeneration();
+    const afterMutation = await shell.execute(
+      "after-mutation",
+      { command, timeout: 20 },
+      undefined,
+      undefined,
+      ctx,
+    );
+    assert.doesNotMatch(JSON.stringify(afterMutation.content), /Cached verification result/);
+    const cachedAfterMutation = await shell.execute(
+      "after-mutation-cache",
+      { command, timeout: 20 },
+      undefined,
+      undefined,
+      ctx,
+    );
+    assert.match(JSON.stringify(cachedAfterMutation.content), /Cached verification result/);
 
     handlers.get("before_agent_start")?.({ messageType: "user" });
     const afterNewTurn = await shell.execute(
