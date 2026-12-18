@@ -276,6 +276,7 @@ export const desktopIpc = {
   appUpdateState: "pi-gui:app-update-state",
   listWorkspaceFiles: "pi-gui:list-workspace-files",
   readWorkspaceFile: "pi-gui:read-workspace-file",
+  readWorkspaceImage: "pi-gui:read-workspace-image",
   revealWorkspaceFile: "pi-gui:reveal-workspace-file",
   getChangedFiles: "pi-gui:get-changed-files",
   getFileDiff: "pi-gui:get-file-diff",
@@ -526,6 +527,13 @@ export interface WorkspaceFilePreview {
   readonly content: string;
   readonly truncated: boolean;
   readonly binary: boolean;
+  readonly sizeBytes: number;
+}
+
+export interface WorkspaceImagePreview {
+  readonly path: string;
+  readonly mimeType: string;
+  readonly dataUrl: string;
   readonly sizeBytes: number;
 }
 
@@ -1081,6 +1089,7 @@ export interface PiDesktopApi {
     options?: { readonly force?: boolean },
   ): Promise<string[]>;
   readWorkspaceFile(workspaceId: string, filePath: string): Promise<WorkspaceFilePreview>;
+  readWorkspaceImage(workspaceId: string, filePath: string): Promise<WorkspaceImagePreview>;
   revealWorkspaceFile(workspaceId: string, filePath: string): Promise<void>;
   getChangedFiles(workspaceId: string): Promise<ChangedFilesResult>;
   getFileDiff(workspaceId: string, filePath: string): Promise<string>;

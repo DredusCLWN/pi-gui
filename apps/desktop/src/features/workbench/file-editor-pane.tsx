@@ -1,11 +1,16 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkspaceRecord, WorktreeRecord } from "../../../contracts/desktop-state";
-import type { PiDesktopApi, WorkspaceFilePreview } from "../../../contracts/ipc";
+import type {
+  PiDesktopApi,
+  WorkspaceFilePreview,
+  WorkspaceImagePreview,
+} from "../../../contracts/ipc";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CloseIcon, CopyIcon, WorktreeIcon } from "../../ui/icons";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { WorkspaceFileIcon } from "./workspace-file-icon";
+import { isWorkspaceImagePath } from "../conversation/markdown-media";
 import { MAX_HIGHLIGHTED_LINES, extensionToLanguage } from "../../ui/syntax-highlight";
 import {
   breadcrumbSegments,
@@ -57,6 +62,7 @@ export function FileEditorPane({
   const activePath = tabs.active;
   const lineMark = tabs.line;
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
+  const [imagePreview, setImagePreview] = useState<WorkspaceImagePreview | null>(null);
   const [viewerError, setViewerError] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState("");
   const [viewerLoading, setViewerLoading] = useState(false);
@@ -68,14 +74,36 @@ export function FileEditorPane({
 
   useEffect(() => {
     let cancelled = false;
+    setViewerError(null);
     if (!activePath) {
       setPreview(null);
-      setViewerError(null);
+      setImagePreview(null);
       setViewerLoading(false);
       return;
     }
     setViewerLoading(true);
-    setViewerError(null);
+    if (isWorkspaceImagePath(activePath)) {
+      setPreview(null);
+      setImagePreview(null);
+      void api
+        .readWorkspaceImage(workspace.id, activePath)
+        .then((result) => {
+          if (!cancelled) setImagePreview(result);
+        })
+        .catch((error: unknown) => {
+          if (!cancelled) {
+            setImagePreview(null);
+            setViewerError(error instanceof Error ? error.message : String(error));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setViewerLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setImagePreview(null);
     void api
       .readWorkspaceFile(workspace.id, activePath)
       .then((result) => {
@@ -192,6 +220,7 @@ export function FileEditorPane({
       <div className="file-editor__body">
         {renderEditorBody({
           activePath,
+          imagePreview,
           lineMark: showSource ? lineMark : null,
           markdown,
           preview,
@@ -206,6 +235,7 @@ export function FileEditorPane({
 
 function renderEditorBody({
   activePath,
+  imagePreview,
   lineMark,
   markdown,
   preview,
@@ -214,6 +244,7 @@ function renderEditorBody({
   viewerLoading,
 }: {
   readonly activePath: string | null;
+  readonly imagePreview: WorkspaceImagePreview | null;
   readonly lineMark: FileLineMark | null;
   readonly markdown: boolean;
   readonly preview: WorkspaceFilePreview | null;
@@ -232,6 +263,13 @@ function renderEditorBody({
       <div className="diff-panel__empty file-editor__error-state" role="alert">
         <h3>Can't read this file</h3>
         <p>{viewerError}</p>
+      </div>
+    );
+  }
+  if (imagePreview) {
+    return (
+      <div className="file-editor__image-preview" data-testid="file-workbench-preview">
+        <img alt={fileNameFromPath(activePath)} src={imagePreview.dataUrl} />
       </div>
     );
   }

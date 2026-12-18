@@ -35,7 +35,9 @@ import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
 import { SentAnnotations } from "./annotations/sent-annotations";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
+import { extractMessageReferences } from "./markdown-references";
 import { MessageMarkdown } from "./message-markdown";
+import { MessageReferences } from "./message-references";
 import { AnimatedDisclosure } from "../../ui/animated-disclosure";
 import { useCopyFeedback } from "../../ui/use-copy-feedback";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
@@ -81,6 +83,7 @@ export function TimelineItem({
   onOpenTurnChange,
   onLoadTurnFileDiff,
   scheduledOrigin,
+  workspaceId,
   workspacePath,
   onOpenWorkspaceFileLine,
   onExtensionAction,
@@ -101,6 +104,7 @@ export function TimelineItem({
   readonly onOpenTurnChange?: OpenTurnChange;
   readonly onLoadTurnFileDiff?: LoadTurnFileDiff;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
+  readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
@@ -135,6 +139,7 @@ export function TimelineItem({
           replayUser={replayUser}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
           scheduledOrigin={scheduledOrigin}
+          workspaceId={workspaceId}
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
           onOpenAnnotation={onOpenAnnotation}
@@ -243,6 +248,7 @@ function TimelineMessage({
   onDeleteMessage,
   replayUser,
   scheduledOrigin,
+  workspaceId,
   workspacePath,
   onOpenWorkspaceFileLine,
   annotationMarkers,
@@ -257,6 +263,7 @@ function TimelineMessage({
   readonly replayUser?: ReplayMessage;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly scheduledOrigin?: ScheduledTaskOrigin;
+  readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly annotationMarkers?: readonly AnnotationMarker[];
@@ -264,6 +271,11 @@ function TimelineMessage({
 }) {
   const { t, locale } = useTranslation();
   const articleRef = useRef<HTMLElement | null>(null);
+  const references = useMemo(
+    () =>
+      item.role === "assistant" ? extractMessageReferences(item.text, workspacePath ?? null) : [],
+    [item.role, item.text, workspacePath],
+  );
   const crossProject = useMemo(
     () => (item.role === "user" ? parseCrossProjectMessage(item.text) : null),
     [item.role, item.text],
@@ -324,7 +336,14 @@ function TimelineMessage({
               </div>
             ) : null}
             {annotated ? <SentAnnotations annotations={annotated.annotations} /> : null}
-            {annotated && !body.trim() ? null : <MessageMarkdown annotationRoot text={body} />}
+            {annotated && !body.trim() ? null : (
+              <MessageMarkdown
+                annotationRoot
+                text={body}
+                workspaceId={workspaceId}
+                workspacePath={workspacePath}
+              />
+            )}
           </div>
           <MessageActions
             item={item}
@@ -390,8 +409,15 @@ function TimelineMessage({
         annotationRoot
         onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
         text={item.text}
+        workspaceId={workspaceId}
         workspacePath={workspacePath}
       />
+      {references.length > 0 ? (
+        <MessageReferences
+          onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+          references={references}
+        />
+      ) : null}
       <div className="timeline-item__response-footer">
         <MessageActions
           showResponseDetails={showResponseDetails}

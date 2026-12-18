@@ -1,9 +1,20 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  Children,
+  isValidElement,
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { CodeBlock } from "../../ui/code-block";
+import { MarkdownImage } from "./markdown-image";
+import { MarkdownPreview } from "./markdown-preview";
+import type { PreviewKind } from "./markdown-media";
 import { rehypeStreamingWords } from "./streaming-words";
 import {
   remarkWorkspaceFileLines,
@@ -16,11 +27,49 @@ const MATH_PLUGINS: Parameters<typeof ReactMarkdown>[0]["rehypePlugins"] = [
   [rehypeKatex, { trust: false, throwOnError: false, maxExpand: 1000, maxSize: 20 }],
 ];
 
-function markdownComponents(
-  onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void,
-): Components {
+interface MarkdownComponentOptions {
+  readonly workspaceId?: string;
+  readonly workspacePath?: string;
+  readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
+}
+
+function previewFence(
+  children: ReactNode,
+): { readonly kind: PreviewKind; readonly code: string } | null {
+  for (const child of Children.toArray(children)) {
+    if (!isValidElement(child)) continue;
+    const props = child.props as {
+      className?: string;
+      children?: ReactNode;
+      node?: { data?: { meta?: unknown } };
+    };
+    const meta = props.node?.data?.meta;
+    if (typeof meta !== "string" || !/\bpreview\b/i.test(meta)) continue;
+    const language = /(?:^|\s)language-([\w+#.-]+)/.exec(props.className ?? "")?.[1]?.toLowerCase();
+    if (language === "html" || language === "svg") {
+      return { kind: language, code: String(props.children ?? "").replace(/\n$/, "") };
+    }
+  }
+  return null;
+}
+
+function markdownComponents(options: MarkdownComponentOptions = {}): Components {
+  const { onOpenWorkspaceFileLine, workspaceId, workspacePath } = options;
   return {
-    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+    pre: ({ children }) => {
+      const preview = previewFence(children);
+      if (preview) {
+        return (
+          <MarkdownPreview
+            code={preview.code}
+            kind={preview.kind}
+            onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
+            workspacePath={workspacePath}
+          />
+        );
+      }
+      return <CodeBlock>{children}</CodeBlock>;
+    },
     code: ({ className, children }) => {
       const code = String(children).replace(/\n$/, "");
       return <code className={className}>{code}</code>;
@@ -53,10 +102,17 @@ function markdownComponents(
         <table>{children}</table>
       </div>
     ),
+    img: ({ src, alt, title }) => (
+      <MarkdownImage
+        alt={alt}
+        src={typeof src === "string" ? src : ""}
+        title={title}
+        workspaceId={workspaceId}
+        workspacePath={workspacePath}
+      />
+    ),
   };
 }
-
-const PLAIN_MARKDOWN_COMPONENTS = markdownComponents();
 
 // Memoized: remark parsing is the dominant render cost on long threads, and the
 // timeline re-renders on every streaming tick. `text` is a string, so shallow
@@ -64,6 +120,7 @@ const PLAIN_MARKDOWN_COMPONENTS = markdownComponents();
 export const MessageMarkdown = memo(function MessageMarkdown({
   text,
   workspacePath,
+  workspaceId,
   onOpenWorkspaceFileLine,
   annotationRoot = false,
   streaming = false,
@@ -72,6 +129,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   readonly streaming?: boolean;
   /** Marks this text as what transcript annotations anchor to. */
   readonly annotationRoot?: boolean;
+  readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
 }) {
@@ -88,11 +146,8 @@ export const MessageMarkdown = memo(function MessageMarkdown({
     [streaming, text, previousLength],
   );
   const components = useMemo(
-    () =>
-      onOpenWorkspaceFileLine
-        ? markdownComponents(onOpenWorkspaceFileLine)
-        : PLAIN_MARKDOWN_COMPONENTS,
-    [onOpenWorkspaceFileLine],
+    () => markdownComponents({ workspaceId, workspacePath, onOpenWorkspaceFileLine }),
+    [onOpenWorkspaceFileLine, workspaceId, workspacePath],
   );
   const remarkPlugins = useMemo(
     () =>

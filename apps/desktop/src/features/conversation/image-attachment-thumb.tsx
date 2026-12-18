@@ -79,7 +79,7 @@ export function ImageAttachmentThumb({
   );
 }
 
-function ImageViewer({
+export function ImageViewer({
   src,
   name,
   onCrop,

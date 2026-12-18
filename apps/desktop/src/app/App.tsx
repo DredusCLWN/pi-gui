@@ -1206,7 +1206,7 @@ export default function App() {
                     onOpenWorkspaceFileLine={handleOpenWorkspaceFileLine}
                     onExtensionAction={runExtensionCardAction}
                     extensionToolLabels={extensionToolLabels}
-                    workspacePath={selectedWorkspace.path}
+                    workspace={selectedWorkspace}
                     onForkFromMessage={
                       selectedSession.status === "running" ? undefined : openForkModal
                     }

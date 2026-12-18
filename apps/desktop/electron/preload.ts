@@ -28,6 +28,7 @@ import {
   type ChangedFilesResult,
   type DesktopNotificationPermissionStatus,
   type WorkspaceFilePreview,
+  type WorkspaceImagePreview,
   type PiDesktopCommand,
   type PiDesktopStateListener,
   type PiDesktopStatePush,
@@ -767,6 +768,12 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       filePath,
     ) as Promise<WorkspaceFilePreview>,
+  readWorkspaceImage: (workspaceId: string, filePath: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.readWorkspaceImage,
+      workspaceId,
+      filePath,
+    ) as Promise<WorkspaceImagePreview>,
   revealWorkspaceFile: (workspaceId: string, filePath: string) =>
     ipcRenderer.invoke(desktopIpc.revealWorkspaceFile, workspaceId, filePath) as Promise<void>,
   getChangedFiles: (workspaceId: string) =>
