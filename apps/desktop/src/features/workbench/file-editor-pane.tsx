@@ -69,6 +69,7 @@ export function FileEditorPane({
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
   const [imagePreview, setImagePreview] = useState<WorkspaceImagePreview | null>(null);
   const [viewerError, setViewerError] = useState<string | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState("");
   const [viewerLoading, setViewerLoading] = useState(false);
   const markdown = activePath ? isMarkdownPath(activePath) : false;
@@ -87,6 +88,7 @@ export function FileEditorPane({
   useEffect(() => {
     let cancelled = false;
     setViewerError(null);
+    setMediaError(null);
     if (!activePath) {
       setPreview(null);
       setImagePreview(null);
@@ -241,8 +243,10 @@ export function FileEditorPane({
         {renderEditorBody({
           activePath,
           imagePreview,
+          mediaError,
           mediaKind,
           mediaUrl: activePath && mediaKind ? workspaceMediaUrl(workspace.id, activePath) : null,
+          onMediaError: setMediaError,
           lineMark: showSource ? lineMark : null,
           markdown,
           preview,
@@ -258,8 +262,10 @@ export function FileEditorPane({
 function renderEditorBody({
   activePath,
   imagePreview,
+  mediaError,
   mediaKind,
   mediaUrl,
+  onMediaError,
   lineMark,
   markdown,
   preview,
@@ -269,8 +275,10 @@ function renderEditorBody({
 }: {
   readonly activePath: string | null;
   readonly imagePreview: WorkspaceImagePreview | null;
+  readonly mediaError: string | null;
   readonly mediaKind: "video" | "audio" | null;
   readonly mediaUrl: string | null;
+  readonly onMediaError: (message: string | null) => void;
   readonly lineMark: FileLineMark | null;
   readonly markdown: boolean;
   readonly preview: WorkspaceFilePreview | null;
@@ -300,12 +308,30 @@ function renderEditorBody({
     );
   }
   if (mediaKind && mediaUrl) {
+    if (mediaError) {
+      return (
+        <div className="diff-panel__empty file-editor__error-state" role="alert">
+          <h3>Can't play this file</h3>
+          <p>{mediaError}</p>
+        </div>
+      );
+    }
     return (
       <div className="file-editor__media-preview" data-testid="file-workbench-preview">
         {mediaKind === "video" ? (
-          <video controls preload="metadata" src={mediaUrl} />
+          <video
+            controls
+            preload="metadata"
+            src={mediaUrl}
+            onError={() => onMediaError("The browser could not load this video.")}
+          />
         ) : (
-          <audio controls preload="metadata" src={mediaUrl} />
+          <audio
+            controls
+            preload="metadata"
+            src={mediaUrl}
+            onError={() => onMediaError("The browser could not load this audio.")}
+          />
         )}
       </div>
     );

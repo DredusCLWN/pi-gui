@@ -46,7 +46,11 @@ const ASSISTANT_RESPONSE = [
   "data/results.csv",
   "```",
   "",
-  "See data/results.csv, data/items.json and src/app.ts:1.",
+  "```chart",
+  '{"type":"line","title":"Multi","labels":["a","b"],"series":[{"name":"s1","values":[1,2]},{"name":"s2","values":[2,3]},{"name":"s3","values":[3,2]},{"name":"s4","values":[4,1]},{"name":"s5","values":[5,2]},{"name":"s6","values":[6,3]}]}',
+  "```",
+  "",
+  "See data/results.csv, data/items.json, src/app.ts:1 and [video file](assets/hero.webm).",
 ].join("\n");
 
 function wavBytes(): Buffer {
@@ -177,14 +181,20 @@ test("assistant markdown renders mermaid, diff, media, compare, charts and sorta
     await expect(compare.getByTestId("compare-value")).toHaveText("51%");
     await expect(after).toHaveAttribute("style", /inset\(0px 0px 0px 51%\)|inset\(0 0 0 51%\)/);
 
-    // Charts: inline JSON + CSV-backed
+    // Charts: inline JSON + CSV-backed + wrapped multi-series legend
     const charts = messageRow.getByTestId("markdown-chart");
-    await expect(charts).toHaveCount(2);
-    await expect(messageRow.getByTestId("markdown-chart-svg")).toHaveCount(2);
+    await expect(charts).toHaveCount(3);
+    await expect(messageRow.getByTestId("markdown-chart-svg")).toHaveCount(3);
     const inlineChart = charts.nth(0);
     await expect(inlineChart.locator(".message-chart__bar")).toHaveCount(3);
     await expect(inlineChart.locator(".message-chart__title")).toHaveText("Tokens");
     await expect(charts.nth(1).locator(".message-chart__bar")).toHaveCount(4);
+    const multiChart = charts.nth(2);
+    await expect(multiChart.locator(".message-chart__legend")).toHaveCount(6);
+    await expect(multiChart.getByTestId("markdown-chart-svg")).toHaveAttribute(
+      "viewBox",
+      "0 0 560 274",
+    );
 
     // No REFERENCES block under replies; referenced data files still render as table cards
     await expect(messageRow.getByTestId("message-references")).toHaveCount(0);
@@ -213,6 +223,14 @@ test("assistant markdown renders mermaid, diff, media, compare, charts and sorta
     await expect(jsonCard).toBeVisible();
     await expect(jsonCard.getByTestId("workspace-table-row")).toHaveCount(2);
     await expect(jsonCard).toContainText("one");
+
+    // Media file link opens the Files panel media player
+    await messageRow.getByRole("button", { name: "video file" }).click();
+    await expect(window.getByTestId("file-workbench")).toBeVisible();
+    await expect(window.getByTestId("file-workbench-preview").locator("video")).toHaveAttribute(
+      "src",
+      /^pi-gui-media:\/\/media\//,
+    );
 
     // Diff "Open file" opens Files at the target path
     await diff.getByTestId("markdown-diff-open-file").click();

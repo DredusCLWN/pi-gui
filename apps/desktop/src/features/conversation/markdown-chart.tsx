@@ -11,6 +11,8 @@ import { parseWorkspacePath } from "./workspace-file-line";
 import { parseWorkspaceTable } from "./workspace-table";
 
 const SERIES_COLORS = ["#4c8dff", "#22c55e", "#f59e0b", "#a78bfa", "#f472b6", "#14b8a6"];
+const LEGEND_COLUMNS = 4;
+const LEGEND_ROW_HEIGHT = 14;
 
 function formatNumber(value: number, unit?: string): string {
   const compact =
@@ -39,14 +41,16 @@ export function ChartSvg({ spec }: { readonly spec: ChartSpec }) {
   const groupWidth = plotWidth / Math.max(1, spec.labels.length);
   const barWidth = Math.max(2, (groupWidth * 0.72) / spec.series.length);
   const legend = spec.series.length > 1;
-  const bottomMargin = legend && spec.type === "bar" ? margin.bottom + 4 : margin.bottom;
+  const legendColumns = Math.min(spec.series.length, LEGEND_COLUMNS);
+  const legendRows = legend ? Math.ceil(spec.series.length / LEGEND_COLUMNS) : 0;
+  const canvasHeight = height + Math.max(0, legendRows - 1) * LEGEND_ROW_HEIGHT;
   return (
     <svg
       aria-label={spec.title || "Chart"}
       className="message-chart__svg"
       data-testid="markdown-chart-svg"
       role="img"
-      viewBox={`0 0 ${width} ${height + (bottomMargin - margin.bottom)}`}
+      viewBox={`0 0 ${width} ${canvasHeight}`}
     >
       {spec.title ? (
         <text className="message-chart__title" x={width / 2} y={22} textAnchor="middle">
@@ -94,7 +98,7 @@ export function ChartSvg({ spec }: { readonly spec: ChartSpec }) {
                 margin.left + groupWidth * index + groupWidth * 0.14 + barWidth * seriesIndex;
               return (
                 <rect
-                  key={`${series.name}:${index}`}
+                  key={`${series.name}:${seriesIndex}:${index}`}
                   className="message-chart__bar"
                   fill={series.color || SERIES_COLORS[seriesIndex % SERIES_COLORS.length]}
                   height={heightValue}
@@ -113,7 +117,7 @@ export function ChartSvg({ spec }: { readonly spec: ChartSpec }) {
               .join(" ");
             const color = series.color || SERIES_COLORS[seriesIndex % SERIES_COLORS.length];
             return (
-              <g key={series.name}>
+              <g key={`${series.name}:${seriesIndex}`}>
                 {series.values.length > 1 ? (
                   <polyline
                     className="message-chart__line"
@@ -126,7 +130,7 @@ export function ChartSvg({ spec }: { readonly spec: ChartSpec }) {
                     className="message-chart__point"
                     cx={xCenter(index)}
                     cy={yAt(value)}
-                    key={`${series.name}:${index}`}
+                    key={`${series.name}:${seriesIndex}:${index}`}
                     r={3.5}
                     style={{ fill: color }}
                   >
@@ -137,21 +141,27 @@ export function ChartSvg({ spec }: { readonly spec: ChartSpec }) {
             );
           })}
       {legend ? (
-        <g transform={`translate(${margin.left}, ${height - 10})`}>
-          {spec.series.map((series, index) => (
-            <g key={series.name} transform={`translate(${index * 118}, 0)`}>
-              <rect
-                fill={series.color || SERIES_COLORS[index % SERIES_COLORS.length]}
-                height={8}
-                rx={2}
-                width={8}
-                y={-8}
-              />
-              <text className="message-chart__legend" x={12} y={0}>
-                {series.name.length > 13 ? `${series.name.slice(0, 12)}…` : series.name}
-              </text>
-            </g>
-          ))}
+        <g>
+          {spec.series.map((series, index) => {
+            const column = index % LEGEND_COLUMNS;
+            const row = Math.floor(index / LEGEND_COLUMNS);
+            const x = margin.left + column * (plotWidth / legendColumns);
+            const y = height - 10 + row * LEGEND_ROW_HEIGHT;
+            return (
+              <g key={`${series.name}:${index}`} transform={`translate(${x}, ${y})`}>
+                <rect
+                  fill={series.color || SERIES_COLORS[index % SERIES_COLORS.length]}
+                  height={8}
+                  rx={2}
+                  width={8}
+                  y={-8}
+                />
+                <text className="message-chart__legend" x={12} y={0}>
+                  {series.name.length > 13 ? `${series.name.slice(0, 12)}…` : series.name}
+                </text>
+              </g>
+            );
+          })}
         </g>
       ) : null}
     </svg>
@@ -180,17 +190,18 @@ export function MarkdownChart({
   const [state, setState] = useState<ChartState>({ status: "loading" });
   const copy = useCopyFeedback();
   const trimmed = code.trim();
+  const inline = trimmed.startsWith("{") ? trimmed : null;
   const filePath = useMemo(() => {
-    if (trimmed.startsWith("{") || !workspacePath) return null;
+    if (inline !== null || !workspacePath) return null;
     return parseWorkspaceTablePath(trimmed, workspacePath);
-  }, [trimmed, workspacePath]);
+  }, [inline, trimmed, workspacePath]);
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
-    if (trimmed.startsWith("{")) {
+    if (inline !== null) {
       try {
-        const spec = parseChartSpec(trimmed);
+        const spec = parseChartSpec(inline);
         setState({ status: "ready", spec });
       } catch (error) {
         setState({
@@ -235,7 +246,7 @@ export function MarkdownChart({
     return () => {
       cancelled = true;
     };
-  }, [filePath, trimmed, workspaceId]);
+  }, [filePath, inline, workspaceId]);
 
   return (
     <div className="message-preview message-chart" data-testid="markdown-chart">

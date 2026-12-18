@@ -22,6 +22,7 @@ export function parseWorkspaceMediaPath(
   src: string,
   workspacePath: string | null,
 ): WorkspaceMediaReference | null {
+  // Path syntax is shared with workspace links; callers only get contained relative media paths.
   let value = src.trim();
   if (value.startsWith("<") && value.endsWith(">")) value = value.slice(1, -1);
   try {

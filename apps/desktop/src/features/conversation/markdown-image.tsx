@@ -5,11 +5,29 @@ import { ImageViewer } from "./image-attachment-thumb";
 import { parseWorkspaceMediaPath, type WorkspaceMediaReference } from "./markdown-media";
 
 const CACHE_TTL_MS = 3_000;
-const CACHE_LIMIT = 24;
-const imageCache = new Map<
-  string,
-  { readonly at: number; readonly promise: Promise<WorkspaceImagePreview> }
->();
+const CACHE_LIMIT = 16;
+const CACHE_MAX_BYTES = 32 * 1024 * 1024;
+interface CachedImage {
+  at: number;
+  bytes: number;
+  promise: Promise<WorkspaceImagePreview>;
+}
+const imageCache = new Map<string, CachedImage>();
+
+function evictImageCache(now: number): void {
+  let total = 0;
+  for (const [key, entry] of imageCache) {
+    if (now - entry.at >= CACHE_TTL_MS) imageCache.delete(key);
+    else total += entry.bytes;
+  }
+  while (imageCache.size > 0 && (imageCache.size > CACHE_LIMIT || total > CACHE_MAX_BYTES)) {
+    const oldest = imageCache.keys().next().value;
+    if (oldest === undefined) break;
+    const removed = imageCache.get(oldest);
+    imageCache.delete(oldest);
+    total -= removed?.bytes ?? 0;
+  }
+}
 
 export function loadWorkspaceImage(
   workspaceId: string,
@@ -24,15 +42,24 @@ export function loadWorkspaceImage(
   const cached = imageCache.get(key);
   if (cached && now - cached.at < CACHE_TTL_MS) return cached.promise;
   if (cached) imageCache.delete(key);
-  const promise = api.readWorkspaceImage(workspaceId, filePath).catch((error: unknown) => {
-    imageCache.delete(key);
-    throw error;
-  });
-  imageCache.set(key, { at: now, promise });
-  if (imageCache.size > CACHE_LIMIT) {
-    const oldest = imageCache.keys().next().value;
-    if (oldest !== undefined) imageCache.delete(oldest);
-  }
+  const entry: CachedImage = { at: now, bytes: 0, promise: Promise.resolve(null as never) };
+  const promise = api.readWorkspaceImage(workspaceId, filePath).then(
+    (preview) => {
+      if (imageCache.get(key) === entry) {
+        entry.at = Date.now();
+        entry.bytes = preview.sizeBytes;
+        evictImageCache(entry.at);
+      }
+      return preview;
+    },
+    (error: unknown) => {
+      if (imageCache.get(key) === entry) imageCache.delete(key);
+      throw error;
+    },
+  );
+  entry.promise = promise;
+  imageCache.set(key, entry);
+  evictImageCache(now);
   return promise;
 }
 
@@ -53,7 +80,7 @@ export function MarkdownMediaPlayer({
   readonly label?: string;
   readonly workspaceId?: string;
 }) {
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const name = label?.trim() || path.split("/").at(-1) || path;
   if (!workspaceId) {
     return (
@@ -62,19 +89,21 @@ export function MarkdownMediaPlayer({
       </span>
     );
   }
-  if (error) {
+  const src = workspaceMediaUrl(workspaceId, path);
+  const mediaKey = `${kind}\u0000${workspaceId}\u0000${path}`;
+  const activeError = error?.key === mediaKey ? error.message : null;
+  if (activeError) {
     return (
       <span
         className="message__image-unavailable"
         data-testid="markdown-media-error"
         role="status"
-        title={error}
+        title={activeError}
       >
         {name} — media unavailable: {path}
       </span>
     );
   }
-  const src = workspaceMediaUrl(workspaceId, path);
   return (
     <figure
       className={`message__playable message__playable--${kind}`}
@@ -88,7 +117,9 @@ export function MarkdownMediaPlayer({
           data-testid="markdown-video"
           preload="metadata"
           src={src}
-          onError={() => setError("The browser could not load this video.")}
+          onError={() =>
+            setError({ key: mediaKey, message: "The browser could not load this video." })
+          }
         />
       ) : (
         <audio
@@ -98,7 +129,9 @@ export function MarkdownMediaPlayer({
           data-testid="markdown-audio"
           preload="metadata"
           src={src}
-          onError={() => setError("The browser could not load this audio.")}
+          onError={() =>
+            setError({ key: mediaKey, message: "The browser could not load this audio." })
+          }
         />
       )}
       {label?.trim() ? <figcaption>{label.trim()}</figcaption> : null}

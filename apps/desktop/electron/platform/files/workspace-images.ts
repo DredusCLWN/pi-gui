@@ -1,4 +1,4 @@
-import { open, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import path from "node:path";
 import type { WorkspaceImagePreview } from "../../../contracts/ipc";
 import { resolveExistingWorkspacePath } from "./workspace-paths";
@@ -74,18 +74,19 @@ export async function readWorkspaceImage(
     throw new Error("Unsupported image type. Use PNG, JPG, GIF, WEBP or SVG inside the workspace.");
   }
   const resolved = await resolveExistingWorkspacePath(workspacePath, filePath);
-  const info = await stat(resolved);
-  if (!info.isFile()) {
-    throw new Error("Image path is not a file.");
-  }
-  if (info.size > MAX_WORKSPACE_IMAGE_BYTES) {
-    throw new Error("Image is too large to display (maximum 12 MB).");
-  }
   const handle = await open(resolved, "r");
   try {
-    const buffer = Buffer.alloc(info.size);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const bytes = buffer.subarray(0, bytesRead);
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      throw new Error("Image path is not a file.");
+    }
+    if (info.size > MAX_WORKSPACE_IMAGE_BYTES) {
+      throw new Error("Image is too large to display (maximum 12 MB).");
+    }
+    const bytes = await handle.readFile();
+    if (bytes.length > MAX_WORKSPACE_IMAGE_BYTES) {
+      throw new Error("Image is too large to display (maximum 12 MB).");
+    }
     if (!validImageSignature(mimeType, bytes)) {
       throw new Error("File content is not a valid image.");
     }
@@ -93,7 +94,7 @@ export async function readWorkspaceImage(
       path: filePath,
       mimeType,
       dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}`,
-      sizeBytes: bytesRead,
+      sizeBytes: bytes.length,
     };
   } finally {
     await handle.close();

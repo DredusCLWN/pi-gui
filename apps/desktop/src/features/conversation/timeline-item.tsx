@@ -271,11 +271,11 @@ function TimelineMessage({
 }) {
   const { t, locale } = useTranslation();
   const articleRef = useRef<HTMLElement | null>(null);
-  const references = useMemo(
-    () =>
-      item.role === "assistant" ? extractMessageReferences(item.text, workspacePath ?? null) : [],
-    [item.role, item.text, workspacePath],
-  );
+  // Only CSV/TSV/JSON mentions can produce table cards; skip full extraction on every streaming token.
+  const references = useMemo(() => {
+    if (item.role !== "assistant" || !/\.(?:csv|tsv|json)\b/i.test(item.text)) return [];
+    return extractMessageReferences(item.text, workspacePath ?? null);
+  }, [item.role, item.text, workspacePath]);
   const crossProject = useMemo(
     () => (item.role === "user" ? parseCrossProjectMessage(item.text) : null),
     [item.role, item.text],

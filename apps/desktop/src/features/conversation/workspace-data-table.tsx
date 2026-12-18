@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { FileIcon } from "../../ui/icons";
 import type { MessageReference } from "./markdown-references";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -10,6 +10,7 @@ import {
 } from "./workspace-table";
 
 const MAX_VISIBLE_ROWS = 200;
+const MAX_TABLE_CARDS = 4;
 const TABLE_FILE_EXTENSION = /\.(?:csv|tsv|json)$/i;
 
 type TableState =
@@ -32,6 +33,7 @@ function TableCard({
 }) {
   const [state, setState] = useState<TableState>({ status: "loading" });
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [sort, setSort] = useState<TableSort | null>(null);
 
   useEffect(() => {
@@ -74,9 +76,9 @@ function TableCard({
 
   const visible = useMemo(() => {
     if (state.status !== "ready") return { rows: [], total: 0 };
-    const matched = filterAndSortTable(state.table, query, sort);
+    const matched = filterAndSortTable(state.table, deferredQuery, sort);
     return { rows: matched.slice(0, MAX_VISIBLE_ROWS), total: matched.length };
-  }, [query, sort, state]);
+  }, [deferredQuery, sort, state]);
   const visibleRows = visible.rows;
   const filteredCount = visible.total;
 
@@ -119,6 +121,10 @@ function TableCard({
       ) : state.status === "error" ? (
         <div className="workspace-table-card__status workspace-table-card__error" role="alert">
           {state.message}
+        </div>
+      ) : state.table.columns.length === 0 ? (
+        <div className="workspace-table-card__status" role="status">
+          Table is empty.
         </div>
       ) : (
         <>
@@ -219,6 +225,7 @@ export function MessageDataTables({
       if (seen.has(reference.path)) continue;
       seen.add(reference.path);
       result.push(reference.path);
+      if (result.length >= MAX_TABLE_CARDS) break;
     }
     return result;
   }, [references]);

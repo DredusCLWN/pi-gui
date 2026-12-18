@@ -24,12 +24,15 @@ export function MarkdownCompare({
     () => parseCompareSpec(code, workspacePath ?? null),
     [code, workspacePath],
   );
+  const beforePath = parsed.ok ? parsed.spec.before.path : null;
+  const afterPath = parsed.ok ? parsed.spec.after.path : null;
+  const parseError = parsed.ok ? null : parsed.error;
   const [position, setPosition] = useState(50);
   const [state, setState] = useState<CompareState>({ status: "loading" });
 
   useEffect(() => {
-    if (!parsed.ok) {
-      setState({ status: "error", message: parsed.error });
+    if (parseError !== null || !beforePath || !afterPath) {
+      setState({ status: "error", message: parseError ?? "compare needs two images." });
       return undefined;
     }
     if (!workspaceId) {
@@ -39,8 +42,8 @@ export function MarkdownCompare({
     let cancelled = false;
     setState({ status: "loading" });
     void Promise.all([
-      loadWorkspaceImage(workspaceId, parsed.spec.before.path),
-      loadWorkspaceImage(workspaceId, parsed.spec.after.path),
+      loadWorkspaceImage(workspaceId, beforePath),
+      loadWorkspaceImage(workspaceId, afterPath),
     ]).then(
       ([before, after]) => {
         if (!cancelled) {
@@ -59,7 +62,7 @@ export function MarkdownCompare({
     return () => {
       cancelled = true;
     };
-  }, [parsed, workspaceId]);
+  }, [afterPath, beforePath, parseError, workspaceId]);
 
   if (state.status === "error") {
     return (

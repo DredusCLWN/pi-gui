@@ -23,6 +23,7 @@ await test("rich markdown guidance is appended once for loopback and non-loopbac
       1,
     );
     assert.match(event.systemPromptOptions.appendSystemPrompt, /mermaid/);
+    assert.match(event.systemPromptOptions.appendSystemPrompt, /video/);
     assert.match(event.systemPromptOptions.appendSystemPrompt, /html preview/);
     assert.match(event.systemPromptOptions.appendSystemPrompt, /\.csv/);
   }

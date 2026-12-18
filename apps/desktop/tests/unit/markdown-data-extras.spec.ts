@@ -10,6 +10,7 @@ import {
 } from "../../src/features/conversation/markdown-diff-parse";
 import { parseWorkspaceMediaPath } from "../../src/features/conversation/markdown-media";
 import {
+  MAX_TABLE_COLUMNS,
   filterAndSortTable,
   parseWorkspaceTable,
 } from "../../src/features/conversation/workspace-table";
@@ -47,6 +48,28 @@ test("CSV and JSON tables parse, filter and sort rows", () => {
   expect(keyValues.columns).toEqual(["Key", "Value"]);
   expect(keyValues.rows[0]).toEqual({ Key: "answer", Value: "42" });
   expect(() => parseWorkspaceTable("name,value\nx,1", "notes.txt")).toThrow(/CSV/);
+
+  const wideCsv = parseWorkspaceTable(
+    `${Array.from({ length: 60 }, (_, index) => `col${index}`).join(",")}\n${Array.from(
+      { length: 60 },
+      (_, index) => index,
+    ).join(",")}`,
+    "wide.csv",
+  );
+  expect(wideCsv.columns).toHaveLength(MAX_TABLE_COLUMNS);
+  expect(wideCsv.rows[0]?.col39).toBe("39");
+  expect(wideCsv.rows[0]?.col40).toBeUndefined();
+  expect(wideCsv.truncated).toBe(true);
+
+  const wideJson = parseWorkspaceTable(
+    JSON.stringify([
+      Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`field${index}`, index])),
+    ]),
+    "wide.json",
+  );
+  expect(wideJson.columns).toHaveLength(MAX_TABLE_COLUMNS);
+  expect(wideJson.columns.at(-1)).toBe("field39");
+  expect(wideJson.truncated).toBe(true);
 });
 
 test("chart specs accept inline JSON and table-backed data and reject bad shapes", () => {
@@ -71,6 +94,29 @@ test("chart specs accept inline JSON and table-backed data and reject bad shapes
   expect(() => parseChartSpec('{"labels":["a"],"values":[1],"series":[{"values":[1,2]}]}')).toThrow(
     /labels/,
   );
+  expect(() =>
+    parseChartSpec(
+      JSON.stringify({
+        labels: ["a"],
+        series: Array.from({ length: 9 }, (_, index) => ({ name: `s${index}`, values: [1] })),
+      }),
+    ),
+  ).toThrow(/series/);
+  expect(() =>
+    parseChartSpec(
+      JSON.stringify({
+        labels: Array.from({ length: 201 }, (_, index) => `l${index}`),
+        values: [1],
+      }),
+    ),
+  ).toThrow(/labels/);
+  const unsafeColor = parseChartSpec(
+    JSON.stringify({
+      labels: ["a"],
+      series: [{ name: "x", values: [1], color: "url(https://example.com/paint)" }],
+    }),
+  );
+  expect(unsafeColor.series[0]?.color).toBeUndefined();
 
   const table = parseWorkspaceTable(
     "name,tokens,time\nalpha,100,5\nbeta,20,12\n",
@@ -81,6 +127,16 @@ test("chart specs accept inline JSON and table-backed data and reject bad shapes
   expect(fromTable.title).toBe("results.csv");
   expect(fromTable.labels).toEqual(["alpha", "beta"]);
   expect(fromTable.series.map((series) => series.name)).toEqual(["tokens", "time"]);
+
+  const lateRows = Array.from(
+    { length: 121 },
+    (_, index) => `row${index},${index},${index === 120 ? "not-a-number" : index}`,
+  );
+  const lateTable = parseWorkspaceTable(`name,score,late\n${lateRows.join("\n")}\n`, "late.csv");
+  expect(chartSpecFromTable(lateTable).series.map((series) => series.name)).toEqual([
+    "score",
+    "late",
+  ]);
 });
 
 test("compare blocks and diff helpers validate workspace paths and snippets", () => {

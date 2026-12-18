@@ -2,7 +2,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { workspaceMediaUrl, workspaceVideoMimeType } from "../../contracts/workspace-media";
+import {
+  workspaceAudioMimeType,
+  workspaceMediaUrl,
+  workspaceVideoMimeType,
+} from "../../contracts/workspace-media";
 import { workspaceMediaResponse } from "../../electron/platform/files/workspace-media";
 
 async function withWorkspace(run: (workspacePath: string) => Promise<void>): Promise<void> {
@@ -50,18 +54,49 @@ test("serves workspace media with MIME type and byte ranges", async () => {
     expect(suffix.headers.get("content-range")).toBe("bytes 7-9/10");
     expect(await suffix.text()).toBe("789");
 
+    const suffixAll = await workspaceMediaResponse(
+      { url, method: "GET", headers: new Headers({ range: "bytes=-50" }) } as Request,
+      getWorkspacePath,
+    );
+    expect(suffixAll.status).toBe(206);
+    expect(suffixAll.headers.get("content-range")).toBe("bytes 0-9/10");
+    expect(await suffixAll.text()).toBe("0123456789");
+
     const head = await workspaceMediaResponse(
       { url, method: "HEAD", headers: new Headers() } as Request,
       getWorkspacePath,
     );
     expect(head.status).toBe(200);
     expect(head.headers.get("content-length")).toBe("10");
+
+    const headRange = await workspaceMediaResponse(
+      { url, method: "HEAD", headers: new Headers({ range: "bytes=2-5" }) } as Request,
+      getWorkspacePath,
+    );
+    expect(headRange.status).toBe(206);
+    expect(headRange.headers.get("content-range")).toBe("bytes 2-5/10");
+    expect(headRange.headers.get("content-length")).toBe("4");
+    expect(await headRange.text()).toBe("");
+
+    await writeFile(join(workspacePath, "tone.wav"), "RIFF", "utf8");
+    expect(workspaceAudioMimeType("tone.wav")).toBe("audio/wav");
+    const audio = await workspaceMediaResponse(
+      {
+        url: workspaceMediaUrl("workspace-one", "tone.wav"),
+        method: "GET",
+        headers: new Headers(),
+      } as Request,
+      getWorkspacePath,
+    );
+    expect(audio.status).toBe(200);
+    expect(audio.headers.get("content-type")).toBe("audio/wav");
   });
 });
 
 test("rejects invalid ranges, unsupported types, escapes and unknown workspaces", async () => {
   await withWorkspace(async (workspacePath) => {
     await writeFile(join(workspacePath, "clip.webm"), "0123456789", "utf8");
+    await writeFile(join(workspacePath, "empty.mp4"), "", "utf8");
     await writeFile(join(workspacePath, "notes.txt"), "hello", "utf8");
     const getWorkspacePath = () => workspacePath;
     const request = (url: string, range?: string) =>
@@ -77,6 +112,44 @@ test("rejects invalid ranges, unsupported types, escapes and unknown workspaces"
     );
     expect(invalid.status).toBe(416);
     expect(invalid.headers.get("content-range")).toBe("bytes */10");
+
+    const multiRange = await workspaceMediaResponse(
+      request(workspaceMediaUrl("ws", "clip.webm"), "bytes=0-1,3-4"),
+      getWorkspacePath,
+    );
+    expect(multiRange.status).toBe(416);
+
+    const empty = await workspaceMediaResponse(
+      request(workspaceMediaUrl("ws", "empty.mp4")),
+      getWorkspacePath,
+    );
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get("content-length")).toBe("0");
+    expect(await empty.text()).toBe("");
+
+    const emptyRange = await workspaceMediaResponse(
+      request(workspaceMediaUrl("ws", "empty.mp4"), "bytes=-1"),
+      getWorkspacePath,
+    );
+    expect(emptyRange.status).toBe(416);
+    expect(emptyRange.headers.get("content-range")).toBe("bytes */0");
+
+    const method = await workspaceMediaResponse(
+      {
+        url: workspaceMediaUrl("ws", "clip.webm"),
+        method: "POST",
+        headers: new Headers(),
+      } as Request,
+      getWorkspacePath,
+    );
+    expect(method.status).toBe(405);
+    expect(method.headers.get("allow")).toBe("GET, HEAD");
+
+    const wrongHost = await workspaceMediaResponse(
+      request("pi-gui-media://other/ws/clip.webm"),
+      getWorkspacePath,
+    );
+    expect(wrongHost.status).toBe(404);
 
     const unsupported = await workspaceMediaResponse(
       request(workspaceMediaUrl("ws", "notes.txt")),

@@ -55,8 +55,9 @@ function cleanLabel(text: string, fallback: string): string {
 }
 
 /**
- * Collects the files, images and external links named by an assistant reply for reference
- * cards under the message. Fenced code blocks are ignored; inline code paths count as explicit.
+ * Collects workspace files and media mentioned by an assistant reply so data-table cards can
+ * load referenced CSV/TSV/JSON files. Fenced code blocks are ignored; inline code paths count
+ * as explicit.
  */
 export function extractMessageReferences(
   text: string,

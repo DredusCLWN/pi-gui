@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useActiveTheme } from "../../ui/active-theme";
 import { CheckIcon, CopyIcon } from "../../ui/icons";
 import { useCopyFeedback } from "../../ui/use-copy-feedback";
@@ -10,52 +10,61 @@ type RenderState =
   | { readonly status: "ready"; readonly svg: string }
   | { readonly status: "error"; readonly message: string };
 
+const RENDER_DEBOUNCE_MS = 150;
+
 /** Renders a fenced mermaid block to sanitized SVG using a lazily loaded local Mermaid bundle. */
 export function MarkdownMermaid({ code }: { readonly code: string }) {
   const [showSource, setShowSource] = useState(false);
   const [state, setState] = useState<RenderState>({ status: "loading" });
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const renderSeq = useRef(0);
   const copy = useCopyFeedback();
   const theme = useActiveTheme();
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
-    void (async () => {
-      try {
-        const mermaid: MermaidModule = (await import("mermaid")).default;
-        const tokens = theme.tokens;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          theme: "base",
-          themeVariables: {
-            darkMode: theme.variant === "dark",
-            background: tokens["--main"] || "#ffffff",
-            primaryColor: tokens["--surface-muted"] || "#eef2f7",
-            primaryTextColor: tokens["--text-strong"] || "#111827",
-            primaryBorderColor: tokens["--line"] || "#cbd5e1",
-            lineColor: tokens["--muted-strong"] || "#475569",
-            secondaryColor: tokens["--surface"] || "#f8fafc",
-            tertiaryColor: tokens["--main"] || "#ffffff",
-          },
-        });
-        const rendered = await mermaid.render(id, code);
-        if (!cancelled) setState({ status: "ready", svg: rendered.svg });
-      } catch (error) {
-        if (!cancelled) {
-          setState({
-            status: "error",
-            message: error instanceof Error ? error.message : String(error),
+    // Streamed replies update the fence on every token; wait until it settles before a heavy render.
+    const timer = window.setTimeout(() => {
+      const renderId = `${id}-${(renderSeq.current += 1)}`;
+      void (async () => {
+        try {
+          const mermaid: MermaidModule = (await import("mermaid")).default;
+          if (cancelled) return;
+          const tokens = theme.tokens;
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: "strict",
+            theme: "base",
+            themeVariables: {
+              darkMode: theme.variant === "dark",
+              background: tokens["--main"] || "#ffffff",
+              primaryColor: tokens["--surface-muted"] || "#eef2f7",
+              primaryTextColor: tokens["--text-strong"] || "#111827",
+              primaryBorderColor: tokens["--line"] || "#cbd5e1",
+              lineColor: tokens["--muted-strong"] || "#475569",
+              secondaryColor: tokens["--surface"] || "#f8fafc",
+              tertiaryColor: tokens["--main"] || "#ffffff",
+            },
           });
+          const rendered = await mermaid.render(renderId, code);
+          if (!cancelled) setState({ status: "ready", svg: rendered.svg });
+        } catch (error) {
+          if (!cancelled) {
+            setState({
+              status: "error",
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+        } finally {
+          document.getElementById(renderId)?.remove();
+          document.getElementById(`d${renderId}`)?.remove();
         }
-      } finally {
-        document.getElementById(id)?.remove();
-        document.getElementById(`d${id}`)?.remove();
-      }
-    })().catch(() => undefined);
+      })().catch(() => undefined);
+    }, RENDER_DEBOUNCE_MS);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [code, id, theme]);
 

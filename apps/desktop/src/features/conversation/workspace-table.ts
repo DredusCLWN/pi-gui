@@ -1,4 +1,5 @@
 export const MAX_TABLE_ROWS = 5000;
+export const MAX_TABLE_COLUMNS = 40;
 const MAX_CELL_CHARS = 1000;
 
 export interface WorkspaceTable {
@@ -103,11 +104,16 @@ function normalizeColumns(rawHeader: readonly string[], width: number): string[]
 function tableFromMatrix(matrix: readonly (readonly unknown[])[]): WorkspaceTable {
   const headerRow = matrix[0];
   if (!headerRow) return { columns: [], rows: [], totalRows: 0, truncated: false };
-  const header = headerRow.map(cellText);
-  const width = matrix.reduce((max, row) => Math.max(max, row.length), header.length);
+  let width = Math.min(headerRow.length, MAX_TABLE_COLUMNS);
+  let columnsTruncated = headerRow.length > MAX_TABLE_COLUMNS;
+  for (const row of matrix) {
+    if (row.length > MAX_TABLE_COLUMNS) columnsTruncated = true;
+    if (row.length > width) width = Math.min(row.length, MAX_TABLE_COLUMNS);
+  }
+  const header = headerRow.slice(0, width).map(cellText);
   const columns = normalizeColumns(header, width);
   const dataRows = matrix.slice(1);
-  const truncated = dataRows.length > MAX_TABLE_ROWS;
+  const truncated = dataRows.length > MAX_TABLE_ROWS || columnsTruncated;
   const rows = dataRows.slice(0, MAX_TABLE_ROWS).map((raw) => {
     const row: Record<string, string> = {};
     for (const [index, column] of columns.entries()) row[column] = cellText(raw[index]);
@@ -124,14 +130,19 @@ function tableFromArray(value: readonly unknown[]): WorkspaceTable {
   if (objects) {
     const columns: string[] = [];
     const seen = new Set<string>();
-    for (const entry of value) {
+    let columnsTruncated = false;
+    for (const entry of value.slice(0, MAX_TABLE_ROWS)) {
       for (const key of Object.keys(entry as Record<string, unknown>)) {
         if (seen.has(key)) continue;
         seen.add(key);
+        if (columns.length >= MAX_TABLE_COLUMNS) {
+          columnsTruncated = true;
+          continue;
+        }
         columns.push(key);
       }
     }
-    const truncated = value.length > MAX_TABLE_ROWS;
+    const truncated = value.length > MAX_TABLE_ROWS || columnsTruncated;
     const rows = value.slice(0, MAX_TABLE_ROWS).map((entry) => {
       const record = entry as Record<string, unknown>;
       const row: Record<string, string> = {};

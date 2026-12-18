@@ -16,6 +16,7 @@ function parseRange(
   total: number,
 ): { readonly start: number; readonly end: number } | "invalid" | null {
   if (!header) return null;
+  if (total <= 0) return "invalid";
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
   if (!match) return "invalid";
   const [, rawStart = "", rawEnd = ""] = match;
