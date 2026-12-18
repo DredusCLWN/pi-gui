@@ -37,7 +37,6 @@ import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { extractMessageReferences } from "./markdown-references";
 import { MessageMarkdown } from "./message-markdown";
-import { MessageReferences } from "./message-references";
 import { MessageDataTables } from "./workspace-data-table";
 import { AnimatedDisclosure } from "../../ui/animated-disclosure";
 import { useCopyFeedback } from "../../ui/use-copy-feedback";
@@ -413,12 +412,6 @@ function TimelineMessage({
         workspaceId={workspaceId}
         workspacePath={workspacePath}
       />
-      {references.length > 0 ? (
-        <MessageReferences
-          onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
-          references={references}
-        />
-      ) : null}
       <MessageDataTables
         onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
         references={references}

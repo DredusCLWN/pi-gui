@@ -21,7 +21,7 @@ const ASSISTANT_RESPONSE = [
   "![Missing](assets/missing.png)",
   "![Remote](https://example.com/remote.png)",
   "",
-  "See [app source](src/app.ts:2), [docs](https://example.com/docs), and `assets/ui.png`.",
+  "See [app source](src/app.ts:2), [image file](assets/ui.png), [docs](https://example.com/docs), and `assets/ui.png`.",
   "",
   "```html preview",
   "<!doctype html>",
@@ -69,7 +69,7 @@ async function captureOpenedExternalUrls(
     );
 }
 
-test("assistant markdown renders workspace images, references and sandboxed previews", async () => {
+test("assistant markdown renders workspace images and sandboxed previews without references", async () => {
   test.setTimeout(120_000);
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
@@ -122,21 +122,16 @@ test("assistant markdown renders workspace images, references and sandboxed prev
     await viewer.getByRole("button", { name: "Close image" }).click();
     await expect(viewer).toHaveCount(0);
 
-    const references = messageRow.getByTestId("message-references");
-    await expect(references).toContainText("src/app.ts:2");
-    await expect(references).toContainText("assets/ui.png");
-    await expect(
-      references.getByTestId("message-reference").filter({ hasText: "docs" }),
-    ).toHaveAttribute("data-reference-url", "https://example.com/docs");
+    await expect(messageRow.getByTestId("message-references")).toHaveCount(0);
 
-    await references.getByTestId("message-reference").filter({ hasText: "src/app.ts:2" }).click();
+    await messageRow.getByRole("button", { name: "app source" }).click();
     await expect(window.getByTestId("file-workbench")).toBeVisible();
     await expect(window.getByTestId("file-workbench-preview")).toContainText("marker second line");
     await expect(window.locator('[data-testid="file-line-mark"][data-line="2"]')).toContainText(
       "marker second line",
     );
 
-    await references.getByTestId("message-reference").filter({ hasText: "assets/ui.png" }).click();
+    await messageRow.getByRole("button", { name: "image file" }).click();
     await expect(window.locator(".file-editor__image-preview img")).toHaveAttribute(
       "src",
       /^data:image\/png;base64,/,

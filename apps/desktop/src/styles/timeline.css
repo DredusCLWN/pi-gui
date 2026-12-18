@@ -1285,7 +1285,6 @@
 }
 
 .message__image-button:focus-visible,
-.message-reference:focus-visible,
 .message-preview__toggle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1410,80 +1409,6 @@
 
 .message-preview__source code {
   white-space: inherit;
-}
-
-.message-references {
-  display: grid;
-  gap: 6px;
-  margin-top: 10px;
-  min-width: 0;
-}
-
-.message-references__title {
-  color: var(--muted-soft);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.message-references__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.message-reference {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  height: 26px;
-  padding: 0 9px 0 7px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--surface-muted);
-  color: var(--muted-strong);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.message-reference:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--overlay-subtle);
-  color: var(--text-strong);
-}
-
-.message-reference:disabled {
-  cursor: default;
-  opacity: 0.65;
-}
-
-.message-reference__glyph {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  color: var(--muted-soft);
-  font-size: 12px;
-}
-
-.message-reference__glyph svg {
-  width: 14px;
-  height: 14px;
-}
-
-.message-reference__label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ---- Mermaid, diff, chart, compare, media and data tables --------------- */

@@ -179,7 +179,8 @@ test("assistant markdown renders mermaid, diff, media, compare, charts and sorta
     await expect(inlineChart.locator(".message-chart__title")).toHaveText("Tokens");
     await expect(charts.nth(1).locator(".message-chart__bar")).toHaveCount(4);
 
-    // CSV/JSON tables under the reply
+    // No REFERENCES block under replies; referenced data files still render as table cards
+    await expect(messageRow.getByTestId("message-references")).toHaveCount(0);
     const csvCard = messageRow.locator(
       '[data-testid="workspace-data-table"][data-table-path="data/results.csv"]',
     );
