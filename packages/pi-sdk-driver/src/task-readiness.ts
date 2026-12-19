@@ -99,20 +99,24 @@ export function criterionTokens(check: string): string[] {
     const token = value
       .trim()
       .replace(/^["'`]|["'`]$/g, "")
-      .toLowerCase();
+      .toLowerCase()
+      .replace(/\\/g, "/");
     if (token.length < 4 || token.length > 80) return;
     if (GENERIC_TOKENS.has(token)) return;
     tokens.add(token);
   };
-  for (const match of check.matchAll(/"([^"]{2,80})"|'([^']{2,80})'|`([^`]{2,80})`/g))
+  // Expected JSON payloads such as {"error":"not found"} describe a test outcome;
+  // they must not become mandatory literal tokens that a passing test name may omit.
+  const lexical = check.replace(/\{[^{}]*\}/g, " ");
+  for (const match of lexical.matchAll(/"([^"]{2,80})"|'([^']{2,80})'|`([^`]{2,80})`/g))
     add(match[1] ?? match[2] ?? match[3]);
   // Dotted ids and file names: ProjectSettings.asset, com.unity.cinemachine, .anim, .controller.
-  for (const match of check.matchAll(/\b[\w-]+(?:\.[\w-]+){1,3}\b/g)) add(match[0]);
-  for (const match of check.matchAll(/\.[a-z0-9]{2,6}\b/gi)) add(match[0]);
+  for (const match of lexical.matchAll(/\b[\w-]+(?:\.[\w-]+){1,3}\b/g)) add(match[0]);
+  for (const match of lexical.matchAll(/\.[a-z0-9]{2,6}\b/gi)) add(match[0]);
   // Internal capitals: activeInputHandler, AudioClip, Texture2D, FirstPersonMovement.
-  for (const match of check.matchAll(/\b[a-z]+(?:[A-Z][\w]*){1,4}\b/g)) add(match[0]);
-  for (const match of check.matchAll(/[A-Za-z]:\\[^\s"']+|\b[\w.-]+[\\/][\w.\\/-]+\b/g))
-    add(match[0].replace(/\\/g, "/"));
+  for (const match of lexical.matchAll(/\b[a-z]+(?:[A-Z][\w]*){1,4}\b/g)) add(match[0]);
+  for (const match of lexical.matchAll(/[A-Za-z]:\\[^\s"']+|\b[\w.-]+[\\/][\w.\\/-]+\b/g))
+    add(match[0]);
   return [...tokens].slice(0, 6);
 }
 
@@ -123,6 +127,10 @@ const RUNTIME_TOOL =
 /** What proves runtime behavior: reading a console, play mode, or a real GUI/browser run. */
 const RUNTIME_EVIDENCE =
   /(?:read_console|console|playmode|play[ _-]?mode|\bplay\b|browser|computer_use|screenshot|isplaying)/i;
+
+/** Executable test/script commands exercise a flow even when their output omits runtime words. */
+const EXECUTABLE_FLOW =
+  /\b(?:node(?:\.exe)?\s+(?:--test\b|-e\b|[\w./\\-]+\.(?:[cm]?js|ts)\b)|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|pytest\b|python(?:3|\.exe)?\s+-m\s+(?:pytest|unittest)\b|cargo\s+test\b|go\s+test\b|dotnet\s+test\b)/i;
 
 /**
  * Behavior a user can see. A file assertion proves the source contains text; it cannot prove
@@ -212,6 +220,20 @@ const EVIDENCE_KEYWORD_STOPWORDS = new Set([
   "working",
   "fixed",
   "fixes",
+  "node",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "tsc",
+  "check",
+  "checks",
+  "exits",
+  "exit",
+  "run",
+  "runs",
+  "script",
+  "scripts",
   "bugs",
   "code",
   "change",
@@ -256,8 +278,16 @@ function evidenceMatchesCriterion(
 ): boolean {
   const tokens = criterionTokens(row.check);
   const haystack = `${command}\n${resultText}`.toLowerCase().replace(/\\/g, "/");
-  if (tokens.length) return tokens.some((token) => evidenceTokenMatches(token, haystack));
-  if (criterionKeywords(row.check).some((word) => haystack.includes(word))) return true;
+  if (tokens.length && tokens.some((token) => evidenceTokenMatches(token, haystack))) return true;
+  const keywords = criterionKeywords(row.check);
+  // A reason may explain an assertion for natural-language/code-identifier criteria,
+  // but it cannot override concrete file/path anchors such as ProjectSettings.asset.
+  const hasStructuredAnchor = tokens.some((token) => /[\\/.]/.test(token));
+  const keywordHaystack = hasStructuredAnchor
+    ? haystack
+    : `${haystack}\n${(row.reason ?? "").toLowerCase()}`;
+  if (keywords.some((word) => keywordHaystack.includes(word))) return true;
+  if (tokens.length) return false;
   return evidenceRelevance(row, check, command);
 }
 
@@ -351,7 +381,7 @@ function criterion(value: unknown, knownCheck?: unknown): Criterion {
     !STATES.includes(status)
   ) {
     throw new Error(
-      "Each criterion needs id (1–24 letters/digits), check (1–180 characters), and a valid status.",
+      "Each criterion needs id (1–24 letters/digits), check (1–180 characters), and a valid status. For a new criterion include check; after a rejected first update list each check again.",
     );
   }
   if (
@@ -560,15 +590,14 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const latestEvidence = eligibleChecks()[0]?.[0];
   const resolveLatestEvidence = (row: Criterion): string | undefined => {
     const candidates = eligibleChecks(row.reason);
-    const relevant = candidates.find(([id, result]) =>
+    return candidates.find(([id, result]) =>
       evidenceMatchesCriterion(
         row,
         evidenceTexts.get(id) ?? calls.get(id) ?? "",
         result.text ?? "",
         result.check,
       ),
-    );
-    return (relevant ?? candidates[0])?.[0];
+    )?.[0];
   };
   const evidenceHint = (() => {
     const eligible = eligibleChecks()
@@ -651,7 +680,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const resolved = resolveLatestEvidence(row);
         if (!resolved) {
           throw new Error(
-            `Criterion "${row.id}": evidence "${row.evidence}" needs a successful verification check after the last edit.${evidenceHint}`,
+            `Criterion "${row.id}": evidence "${row.evidence}" needs a successful verification check after the last edit matching this criterion.${evidenceHint}`,
           );
         }
         row.evidence = resolved;
@@ -739,14 +768,15 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           const ran = `${result.toolName ?? ""}\n${evidenceTexts.get(row.evidence) ?? ""}\n${
             result.text ?? ""
           }`;
-          if (!RUNTIME_EVIDENCE.test(ran))
+          const command = calls.get(row.evidence ?? "") ?? "";
+          if (!RUNTIME_EVIDENCE.test(ran) && !EXECUTABLE_FLOW.test(command))
             throw new Error(
-              `Criterion "${row.id}" is about runtime behavior; a build, typecheck or file check cannot verify it. Run the real flow (play mode, console after play, browser) and cite that call.`,
+              `Criterion "${row.id}" is about runtime behavior; a build, typecheck, node --check or file check cannot verify it. Run the real flow: an executable DOM/browser test (Playwright, jsdom, Node --test or a script), play mode, console after play, or computer_use, and cite that call.`,
             );
         }
         if (result.check === "files" && criterionNeedsRuntimeEvidence(row.check))
           throw new Error(
-            `Criterion "${row.id}" is about behavior the user can see; a file assertion proves text is present, not that the flow works. Run the desktop E2E or computer_use check for that flow and cite its call ID.`,
+            `Criterion "${row.id}" is about behavior the user can see; a file assertion proves text is present, not that the flow works. Run an executable DOM/browser test (Playwright, jsdom, or a Node --test/script), desktop E2E, or computer_use and cite its call ID.`,
           );
         if (
           !evidenceMatchesCriterion(
@@ -759,7 +789,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           const tokens = criterionTokens(row.check);
           throw new Error(
             tokens.length
-              ? `Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Run a check whose command or output names it, cite a call that does, or use evidence "latest" after that check.`
+              ? `Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Run a check whose command or output names it, cite a call that does, or use evidence "latest" after that check.${evidenceHint}`
               : `Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Explain in reason which part it proves, or run a check that does.`,
           );
         }
@@ -954,6 +984,52 @@ export interface TaskReadinessOptions {
   readonly permissionMode?: () => "ask" | "auto" | "full";
 }
 
+/**
+ * A rejected first update must not erase the accepted check text: a later id-only retry
+ * (the schema allows it for existing criteria) otherwise fails with "check is required".
+ * Salvage only when this request has no saved criteria yet; never overwrite saved state.
+ */
+function salvagePendingReadiness(
+  branch: readonly unknown[],
+  params: unknown,
+): Readiness | undefined {
+  const input = object(params);
+  if (!input || !Array.isArray(input.criteria)) return undefined;
+  try {
+    if (updateTaskReadiness(branch, {}).criteria.length > 0) return undefined;
+  } catch {
+    /* No saved criteria yet. */
+  }
+  const criteria: Criterion[] = [];
+  for (const value of input.criteria) {
+    const row = object(value);
+    if (!row || typeof row.id !== "string" || typeof row.check !== "string") continue;
+    const status: Status =
+      row.status === "blocked" || row.status === "not_applicable" ? row.status : "pending";
+    if (
+      (status === "blocked" || status === "not_applicable") &&
+      (typeof row.reason !== "string" || !row.reason.trim())
+    )
+      continue;
+    criteria.push({
+      id: row.id,
+      check: row.check,
+      status,
+      ...(typeof row.reason === "string" ? { reason: row.reason } : {}),
+    });
+  }
+  if (!criteria.length) return undefined;
+  try {
+    return updateTaskReadiness(branch, {
+      criteria,
+      ...(typeof input.stage === "string" ? { stage: input.stage } : {}),
+      ...(typeof input.next === "string" ? { next: input.next } : {}),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 function installTaskReadinessExtension(
   pi: Parameters<ExtensionFactory>[0],
   options: TaskReadinessOptions = {},
@@ -1039,7 +1115,7 @@ function installTaskReadinessExtension(
     label: "Task checks",
     exposure: "deferred",
     defaultActive: false,
-    description: `Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, file check, project_verify); never create criteria for clarification, questions or user answers - those are not verifiable. If the request names deliverable files, paths, names, formats or schemas, record them as criteria before work and prove them with project_verify {"check":"files"} (contains, format:"json", schema, minBytes/maxBytes, absent, only) instead of trusting a self-report. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {"id":"...","remove":true,"reason":"..."}; never mark it verified. Verified requires a successful standalone check after final edits; compound commands and listings do not count. Cite its tool-call ID, or use evidence "latest" to deterministically cite the latest eligible check after the last edit when an ID is hard to copy. If evidence is rejected, the error lists eligible check call IDs - cite one or use "latest". For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} or {"criteria":[{"id":"scroll","status":"verified","evidence":"latest","reason":"the test asserts jumpToLatest runs after submit"}]}.`,
+    description: `Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, typecheck/lint, node --check, or project_verify file check); never create criteria for clarification, questions or user answers - those are not verifiable. If the request names deliverable files, paths, names, formats or schemas, record them as criteria before work and prove them with project_verify {"check":"files"} (contains, format:"json", schema, minBytes/maxBytes, absent, only) instead of trusting a self-report. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {"id":"...","remove":true,"reason":"..."}; never mark it verified. Verified requires a successful standalone check after final edits; compound commands and listings do not count, and node --check <file> is valid syntax evidence. Cite its tool-call ID, or use evidence "latest" to deterministically cite the latest eligible check after the last edit that matches this criterion. If evidence is rejected, the error lists eligible check call IDs - cite one or use "latest". For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} or {"criteria":[{"id":"scroll","status":"verified","evidence":"latest","reason":"the test asserts jumpToLatest runs after submit"}]}.`,
     prepareArguments: (args) =>
       clampChecklistText(repairJsonStringFields(args, ["criteria"])) as never,
     parameters: {
@@ -1095,7 +1171,17 @@ function installTaskReadinessExtension(
       },
     },
     async execute(_id, params, _signal, _update, ctx) {
-      const state = updateTaskReadiness(ctx.sessionManager.getBranch(), params);
+      let state: Readiness;
+      try {
+        state = updateTaskReadiness(ctx.sessionManager.getBranch(), params);
+      } catch (error) {
+        const pending = salvagePendingReadiness(ctx.sessionManager.getBranch(), params);
+        if (pending) {
+          pi.appendEntry(ENTRY, pending);
+          show(pending);
+        }
+        throw error;
+      }
       pi.appendEntry(ENTRY, state);
       show(state);
       return {

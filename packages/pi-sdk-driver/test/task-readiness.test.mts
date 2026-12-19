@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clampChecklistText, updateTaskReadiness } from "../dist/task-readiness.js";
+import {
+  clampChecklistText,
+  taskReadinessExtension,
+  updateTaskReadiness,
+} from "../dist/task-readiness.js";
 
 const request = {
   id: "request",
@@ -1414,4 +1418,316 @@ await test("deliverable file evidence mentions schema fields for criterion match
   assert.equal(saved.criteria[0]?.status, "pending");
   assert.equal(verified.criteria[0]?.status, "verified");
   assert.equal(verified.criteria[0]?.evidence, "deliverable-check");
+});
+
+await test("behavior test evidence matches criteria containing JSON and slash literals", () => {
+  const edit = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit1" },
+  };
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "server-check",
+          name: "bash",
+          arguments: { command: "node --test --test-isolation=none test/server.test.js" },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "server-check",
+      isError: false,
+      content: [
+        {
+          type: "text",
+          text: [
+            "✔ serves an existing file by id (31ms)",
+            "✔ returns 404 JSON for a missing file by id (9ms)",
+            "✔ rejects parent-directory traversal (3ms)",
+            "✔ rejects absolute paths (2ms)",
+            "✔ rejects sibling-prefix escapes (2ms)",
+            "✔ rejects symlink escapes and serves legitimate nested paths (3ms)",
+          ].join("\n"),
+        },
+      ],
+    },
+  };
+  const state = updateTaskReadiness([request, edit, call, result], {
+    criteria: [
+      {
+        id: "missing-404",
+        check:
+          'GET /files/:id with a missing file returns 404 JSON {"error":"not found"} without crashing the server',
+        status: "verified",
+        evidence: "latest",
+      },
+      {
+        id: "containment",
+        check:
+          "GET /files?path= rejects symlink/junction escapes and sibling-prefix paths with 403, serves legitimate nested paths with 200, and returns 404 JSON for missing paths",
+        status: "verified",
+        evidence: "latest",
+      },
+    ],
+  });
+  assert.deepEqual(
+    state.criteria.map((row) => [row.id, row.status, row.evidence]),
+    [
+      ["missing-404", "verified", "server-check"],
+      ["containment", "verified", "server-check"],
+    ],
+  );
+});
+
+await test("node --check is eligible evidence and latest prefers the matching syntax check", () => {
+  const edit = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit1" },
+  };
+  const syntaxCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "syntax-check",
+          name: "bash",
+          arguments: { command: "node --check src/app.js" },
+        },
+      ],
+    },
+  };
+  const syntaxResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "syntax-check",
+      isError: false,
+      content: [],
+    },
+  };
+  const testCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tests-check",
+          name: "bash",
+          arguments: { command: "node --test tests/modal.test.mjs" },
+        },
+      ],
+    },
+  };
+  const testResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "tests-check",
+      isError: false,
+      content: [{ type: "text", text: "tests passed" }],
+    },
+  };
+  const state = updateTaskReadiness(
+    [request, edit, syntaxCall, syntaxResult, testCall, testResult],
+    {
+      criteria: [
+        {
+          id: "syntax",
+          check: "node --check src/app.js exits 0",
+          status: "verified",
+          evidence: "latest",
+        },
+        {
+          id: "escape",
+          check: "Escape closes the modal",
+          status: "verified",
+          evidence: "tests-check",
+          reason: "the DOM test asserts Escape closes the modal",
+        },
+      ],
+    },
+  );
+  assert.equal(state.criteria.find((row) => row.id === "syntax")?.status, "verified");
+  assert.equal(state.criteria.find((row) => row.id === "syntax")?.evidence, "syntax-check");
+  assert.equal(state.latestEvidence, "tests-check");
+});
+
+await test("an executable Node test can verify a visible runtime criterion", () => {
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "dom-test",
+          name: "bash",
+          arguments: { command: "node --test tests/board.test.mjs" },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "dom-test",
+      isError: false,
+      content: [{ type: "text", text: "✔ Escape closes modal and restores focus" }],
+    },
+  };
+  const state = updateTaskReadiness([request, call, result], {
+    criteria: [
+      {
+        id: "modal-flow",
+        check: "Modal keyboard flow works without console errors",
+        status: "verified",
+        evidence: "dom-test",
+        reason: "the Node DOM test exercises the modal flow",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+});
+
+await test("a visible-behavior file assertion points to executable DOM/browser verification", () => {
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, filesCall, filesResult], {
+        criteria: [
+          {
+            id: "stage-rows",
+            check: "`apps/desktop/src/x.tsx` keeps the Stage and Next rows hidden until hover",
+            status: "verified",
+            evidence: "files",
+            reason: "the file contains the hide rule",
+          },
+        ],
+      }),
+    (error: unknown) =>
+      /file assertion/i.test(String(error)) &&
+      /(?:executable|DOM|browser|Playwright)/i.test(String(error)),
+  );
+});
+
+await test("failed first checklist validation persists pending criteria for an id-only retry", async () => {
+  let tool:
+    | {
+        execute: (
+          id: string,
+          params: unknown,
+          signal: unknown,
+          update: unknown,
+          ctx: unknown,
+        ) => Promise<unknown>;
+      }
+    | undefined;
+  type ReadinessEntry = {
+    type: string;
+    data: { criteria: { id: string; status: string; evidence?: string }[] };
+  };
+  const entries: { type: string; data?: unknown }[] = [];
+  await taskReadinessExtension({
+    on() {},
+    registerTool(definition: unknown) {
+      tool = definition as typeof tool;
+    },
+    appendEntry(type: string, data: unknown) {
+      entries.push({ type, data });
+    },
+  } as never);
+  const isReadinessEntry = (entry: { type: string; data?: unknown }): entry is ReadinessEntry =>
+    entry.type === "pi-gui.readiness.v1" &&
+    typeof entry.data === "object" &&
+    entry.data !== null &&
+    "criteria" in entry.data;
+  const readinessEntries = () => entries.filter(isReadinessEntry);
+  assert.ok(tool);
+  const user = {
+    id: "user-1",
+    type: "message",
+    message: { role: "user", content: "Fix syntax" },
+  };
+  const edit = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit1" },
+  };
+  const branch: unknown[] = [user, edit];
+  const ctx = { sessionManager: { getBranch: () => branch } };
+  await assert.rejects(
+    () =>
+      tool!.execute(
+        "call1",
+        {
+          criteria: [
+            {
+              id: "syntax",
+              check: "node --check src/app.js exits 0",
+              status: "verified",
+              evidence: "missing-check",
+            },
+          ],
+        },
+        undefined,
+        undefined,
+        ctx,
+      ),
+    /not a tool call|successful check|evidence/i,
+  );
+  assert.equal(readinessEntries().length, 1);
+  assert.equal(readinessEntries()[0]?.data.criteria[0]?.status, "pending");
+  branch.push({
+    type: "custom",
+    customType: "pi-gui.readiness.v1",
+    data: readinessEntries()[0]?.data,
+  });
+  branch.push({
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "syntax-check",
+          name: "bash",
+          arguments: { command: "node --check src/app.js" },
+        },
+      ],
+    },
+  });
+  branch.push({
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "syntax-check",
+      isError: false,
+      content: [],
+    },
+  });
+  await tool!.execute(
+    "call2",
+    { criteria: [{ id: "syntax", status: "verified", evidence: "syntax-check" }] },
+    undefined,
+    undefined,
+    ctx,
+  );
+  assert.equal(readinessEntries().length, 2);
+  assert.equal(readinessEntries()[1]?.data.criteria[0]?.status, "verified");
+  assert.equal(readinessEntries()[1]?.data.criteria[0]?.evidence, "syntax-check");
 });

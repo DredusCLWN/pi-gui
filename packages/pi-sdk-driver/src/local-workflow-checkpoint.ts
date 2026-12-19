@@ -296,7 +296,7 @@ export function createLocalWorkflowCheckpointExtension(
       ) {
         if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
         return deny(
-          `task_checklist failed ${consecutiveChecklistFailures} times in a row with different arguments, so another guessed evidence ID will not be accepted. Do not invent or guess evidence call IDs: copy one of the eligible call IDs listed in the last error, or mark a criterion that no command can prove not_applicable with a reason or remove it with remove:true (with a reason). Reading the checklist, recording progress, and marking criteria not_applicable or removing them stay allowed. If the remaining criteria are genuinely blocked, deliver a factual report or call ask_user instead of retrying task_checklist.`,
+          `task_checklist failed ${consecutiveChecklistFailures} times in a row with different arguments, so another guessed evidence ID will not be accepted. Do not invent or guess evidence call IDs: copy one of the eligible call IDs listed in the last error, or mark a criterion that no command can prove not_applicable with a reason or remove it with remove:true (with a reason). Reading the checklist, recording progress, and marking criteria not_applicable or removing them stay allowed; a fresh successful standalone verification (including node --check) clears this lock. If the remaining criteria are genuinely blocked, deliver a factual report or call ask_user instead of retrying task_checklist.`,
         );
       }
       // Session 01a28574 repeated a successful cached verification hundreds of times with

@@ -48,6 +48,14 @@ await test("guidance keeps reads and verification targeted", () => {
   assert.match(compact, /full test\/lint suites after a group of edits/i);
 });
 
+await test("guidance bounds hang reproduction and avoids unrelated baseline failures", () => {
+  const text = buildLocalToolGuidance(["read", "write", "edit", "bash", "task_checklist"]);
+  assert.match(text, /reproducing a possible hang/i);
+  assert.match(text, /AbortSignal\.timeout|short explicit shell timeout/i);
+  assert.match(text, /specific failing test.*first|named failing test/i);
+  assert.match(text, /unrelated pre-existing/i);
+});
+
 await test("MCP via codemode guidance explains CallToolResult shape and schema/ID discipline", () => {
   const tools = ["read", "bash", "codemode", "mcp__sprite__preflight", "mcp__sprite__look"];
   const normal = buildLocalToolGuidance(tools);
@@ -408,6 +416,8 @@ await test("task_checklist guidance teaches the live-run contract (cap, evidence
   assert.match(withChecklist, /for a custom verification command add reason/);
   assert.match(withChecklist, /not runtime proof/);
   assert.match(withChecklist, /verified no-op report/);
+  assert.match(withChecklist, /node --check/);
+  assert.match(withChecklist, /executable DOM\/browser test|DOM test/);
 });
 
 await test("local guidance routes MCP integration and blocks risky project shortcuts", () => {

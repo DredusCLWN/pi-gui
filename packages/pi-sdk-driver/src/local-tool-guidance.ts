@@ -168,6 +168,14 @@ export function buildLocalToolGuidance(
     lines.push(
       "Time-box shell commands: pass a timeout (tests at most 120s, other checks at most 300s; an explicit timeout also disables the 90 s no-output idle guard) and diagnose a command that produces no output instead of rerunning it for many minutes; reading files belongs to read, writes to edit/write.",
     );
+  if (has("bash") || has("powershell"))
+    lines.push(
+      "When reproducing a possible hang or missing response, add a fast bound to the test/request first (AbortSignal.timeout(2000) or a short explicit shell timeout) instead of waiting through the full timeout.",
+    );
+  if (has("bash") || has("powershell"))
+    lines.push(
+      "For a task naming a specific failing test, run that test first; unrelated pre-existing failures in other tests are baseline noise—report them, do not fix them or rerun the whole suite.",
+    );
   if ((has("bash") || has("powershell")) && has("read") && (has("edit") || has("write")))
     lines.push(
       options.compact
@@ -198,7 +206,7 @@ export function buildLocalToolGuidance(
     );
   if (has("task_checklist"))
     lines.push(
-      'General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion\'s check as one concrete observable check, not prose. A criterion must be provable by a command or tool call; never add clarification, questions or user answers as criteria. An older criterion that no command can prove: mark not_applicable with a reason or remove it with remove:true, never verified. Correct an existing check text with revised:true, a reason and evidence from a successful check. Mark verified only with evidence set to the tool-call ID of a successful standalone check command, or use evidence "latest" (alias "last") to deterministically cite the latest eligible check after the last edit; run compound commands separately. If evidence is rejected, cite one of the eligible call IDs listed in the error; for a custom verification command add reason explaining what it verifies. When a recovery message says the budget is exhausted, follow its no-op or ask_user instruction instead of repeating the blocked action. A build, typecheck or clean editor console is not runtime proof: for a game, editor or UI criterion, run the real flow (play mode, console after play, browser) and cite that check before marking it verified.',
+      'General question: answer directly. Small fix: edit and check. Multi-step task: task_checklist with a few observable criteria and short stages; resume:true only for the same task. Keep the checklist to at most 8 criteria (merge related checks); write each criterion\'s check as one concrete observable check, not prose. A criterion must be provable by a command or tool call; never add clarification, questions or user answers as criteria. An older criterion that no command can prove: mark not_applicable with a reason or remove it with remove:true, never verified. Correct an existing check text with revised:true, a reason and evidence from a successful check. Mark verified only with evidence set to the tool-call ID of a successful standalone check command, or use evidence "latest" (alias "last") to deterministically cite the latest eligible check after the last edit matching that criterion; run compound commands separately. A standalone syntax check such as node --check <file> is valid evidence after the last edit. If evidence is rejected, cite one of the eligible call IDs listed in the error; for a custom verification command add reason explaining what it verifies. When a recovery message says the budget is exhausted, follow its no-op or ask_user instruction instead of repeating the blocked action. A build, typecheck or clean editor console is not runtime proof: for a game, editor or UI criterion, run the real flow (play mode, console after play, browser, or an executable DOM/browser test such as Playwright/jsdom/node --test) and cite that check before marking it verified.',
     );
   if (has("project_verify"))
     lines.push(
