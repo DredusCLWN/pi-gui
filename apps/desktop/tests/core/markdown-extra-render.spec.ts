@@ -50,7 +50,7 @@ const ASSISTANT_RESPONSE = [
   '{"type":"line","title":"Multi","labels":["a","b"],"series":[{"name":"s1","values":[1,2]},{"name":"s2","values":[2,3]},{"name":"s3","values":[3,2]},{"name":"s4","values":[4,1]},{"name":"s5","values":[5,2]},{"name":"s6","values":[6,3]}]}',
   "```",
   "",
-  "See data/results.csv, data/items.json, src/app.ts:1 and [video file](assets/hero.webm).",
+  "See data/results.csv, data/items.json, data/config.json, data/missing.csv, test/fixtures/missing.json, src/app.ts:1 and [video file](assets/hero.webm).",
 ].join("\n");
 
 function wavBytes(): Buffer {
@@ -101,6 +101,11 @@ test("assistant markdown renders mermaid, diff, media, compare, charts and sorta
       { name: "one", score: 2 },
       { name: "two", score: 10 },
     ]),
+    "utf8",
+  );
+  await writeFile(
+    join(workspacePath, "data", "config.json"),
+    JSON.stringify({ nested: { enabled: true }, count: 2 }),
     "utf8",
   );
   await writeFile(
@@ -223,6 +228,10 @@ test("assistant markdown renders mermaid, diff, media, compare, charts and sorta
     await expect(jsonCard).toBeVisible();
     await expect(jsonCard.getByTestId("workspace-table-row")).toHaveCount(2);
     await expect(jsonCard).toContainText("one");
+    // Missing files and non-tabular JSON mentions never render error cards or raw IPC errors.
+    await expect(messageRow.getByTestId("workspace-data-table")).toHaveCount(2);
+    await expect(messageRow).not.toContainText("Error invoking remote method");
+    await expect(messageRow).not.toContainText("ENOENT");
 
     // Media file link opens the Files panel media player
     await messageRow.getByRole("button", { name: "video file" }).click();

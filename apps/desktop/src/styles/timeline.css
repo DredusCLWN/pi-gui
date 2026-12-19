@@ -1657,6 +1657,10 @@
   min-width: 0;
 }
 
+.message-data-tables:empty {
+  display: none;
+}
+
 .workspace-table-card {
   display: grid;
   min-width: 0;
@@ -1805,10 +1809,6 @@
   padding: 14px 12px;
   color: var(--muted);
   font-size: 12px;
-}
-
-.workspace-table-card__error {
-  color: var(--error-ink);
 }
 
 .workspace-table-card__note {

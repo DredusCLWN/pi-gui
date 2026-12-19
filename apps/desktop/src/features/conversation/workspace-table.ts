@@ -1,6 +1,7 @@
 export const MAX_TABLE_ROWS = 5000;
 export const MAX_TABLE_COLUMNS = 40;
 const MAX_CELL_CHARS = 1000;
+const JSON_TABLE_ARRAY_KEYS = ["rows", "data", "items", "results"] as const;
 
 export interface WorkspaceTable {
   readonly columns: readonly string[];
@@ -174,10 +175,12 @@ function parseJsonTable(content: string): WorkspaceTable {
     const record = parsed as Record<string, unknown>;
     const keys = Object.keys(record);
     if (keys.length === 1) {
-      for (const key of ["rows", "data", "items", "results"]) {
-        if (key === keys[0] && Array.isArray(record[key])) {
-          return tableFromArray(record[key] as unknown[]);
-        }
+      const key = keys[0] ?? "";
+      if (
+        (JSON_TABLE_ARRAY_KEYS as readonly string[]).includes(key) &&
+        Array.isArray(record[key])
+      ) {
+        return tableFromArray(record[key] as unknown[]);
       }
     }
     const entries = Object.entries(record);
@@ -197,6 +200,31 @@ function parseJsonTable(content: string): WorkspaceTable {
     totalRows: 1,
     truncated: false,
   };
+}
+
+/**
+ * Whether JSON content is shaped like a data table (a non-empty array or a single
+ * rows/data/items/results array wrapper). Arbitrary config objects stay hidden from
+ * automatic chat table cards while parseWorkspaceTable still supports them explicitly.
+ */
+export function isTabularJson(content: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content.replace(/^\uFEFF/, ""));
+  } catch {
+    return false;
+  }
+  if (Array.isArray(parsed)) return parsed.length > 0;
+  if (!parsed || typeof parsed !== "object") return false;
+  const record = parsed as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length !== 1) return false;
+  const key = keys[0] ?? "";
+  return (
+    (JSON_TABLE_ARRAY_KEYS as readonly string[]).includes(key) &&
+    Array.isArray(record[key]) &&
+    (record[key] as unknown[]).length > 0
+  );
 }
 
 /** Builds a bounded table from a referenced CSV/TSV/JSON workspace file. */

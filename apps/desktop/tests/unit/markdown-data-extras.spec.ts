@@ -12,6 +12,7 @@ import { parseWorkspaceMediaPath } from "../../src/features/conversation/markdow
 import {
   MAX_TABLE_COLUMNS,
   filterAndSortTable,
+  isTabularJson,
   parseWorkspaceTable,
 } from "../../src/features/conversation/workspace-table";
 
@@ -70,6 +71,17 @@ test("CSV and JSON tables parse, filter and sort rows", () => {
   expect(wideJson.columns).toHaveLength(MAX_TABLE_COLUMNS);
   expect(wideJson.columns.at(-1)).toBe("field39");
   expect(wideJson.truncated).toBe(true);
+});
+
+test("tabular JSON detection accepts row arrays and rejects config objects", () => {
+  expect(isTabularJson('[{"name":"alpha"}]')).toBe(true);
+  expect(isTabularJson('{"items":[{"name":"alpha"}]}')).toBe(true);
+  expect(isTabularJson("[]")).toBe(false);
+  expect(isTabularJson('{"nested":{"enabled":true},"count":2}')).toBe(false);
+  expect(isTabularJson('{"answer":42,"items":[1,2]}')).toBe(false);
+  expect(isTabularJson("{not json")).toBe(false);
+  // Explicit table parsing still supports key/value JSON objects.
+  expect(parseWorkspaceTable('{"answer":42}', "config.json").columns).toEqual(["Key", "Value"]);
 });
 
 test("chart specs accept inline JSON and table-backed data and reject bad shapes", () => {

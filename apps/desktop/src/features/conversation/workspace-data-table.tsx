@@ -4,6 +4,7 @@ import type { MessageReference } from "./markdown-references";
 import type { WorkspaceFileLine } from "./workspace-file-line";
 import {
   filterAndSortTable,
+  isTabularJson,
   parseWorkspaceTable,
   type TableSort,
   type WorkspaceTable,
@@ -20,7 +21,7 @@ type TableState =
       readonly table: WorkspaceTable;
       readonly sourceTruncated: boolean;
     }
-  | { readonly status: "error"; readonly message: string };
+  | { readonly status: "unavailable" };
 
 function TableCard({
   path,
@@ -41,32 +42,33 @@ function TableCard({
     setState({ status: "loading" });
     const api = window.piApp;
     if (!api?.readWorkspaceFile) {
-      setState({ status: "error", message: "Workspace files are unavailable." });
+      setState({ status: "unavailable" });
       return undefined;
     }
     void api.readWorkspaceFile(workspaceId, path).then(
       (preview) => {
         if (cancelled) return;
+        if (preview.directory || preview.binary) {
+          setState({ status: "unavailable" });
+          return;
+        }
         try {
+          if (/\.json$/i.test(path) && !isTabularJson(preview.content)) {
+            setState({ status: "unavailable" });
+            return;
+          }
           setState({
             status: "ready",
             table: parseWorkspaceTable(preview.content, path),
             sourceTruncated: preview.truncated,
           });
-        } catch (error) {
-          setState({
-            status: "error",
-            message: error instanceof Error ? error.message : String(error),
-          });
+        } catch {
+          setState({ status: "unavailable" });
         }
       },
-      (error: unknown) => {
-        if (!cancelled) {
-          setState({
-            status: "error",
-            message: error instanceof Error ? error.message : String(error),
-          });
-        }
+      () => {
+        // Missing, escaped or unreadable files are ordinary prose mentions, not errors.
+        if (!cancelled) setState({ status: "unavailable" });
       },
     );
     return () => {
@@ -92,6 +94,8 @@ function TableCard({
     });
   };
 
+  if (state.status !== "ready") return null;
+
   return (
     <section
       className="workspace-table-card"
@@ -114,15 +118,7 @@ function TableCard({
           </button>
         ) : null}
       </div>
-      {state.status === "loading" ? (
-        <div className="workspace-table-card__status" role="status">
-          Loading table…
-        </div>
-      ) : state.status === "error" ? (
-        <div className="workspace-table-card__status workspace-table-card__error" role="alert">
-          {state.message}
-        </div>
-      ) : state.table.columns.length === 0 ? (
+      {state.table.columns.length === 0 ? (
         <div className="workspace-table-card__status" role="status">
           Table is empty.
         </div>
