@@ -18,13 +18,16 @@
  * Suite version 5 extends the guidance (missing named test, differing duplicates, full
  * requirement checklist, observable verification, Windows scratch paths and bounded
  * searches) and kills the whole process tree on timeout.
+ *
+ * Suite version 6 isolates T01's intentional discount bug in its own fixture so T04–T06,
+ * T14 and T20 run on a clean cart baseline without an unrelated failing test.
  */
-export const TASK_SUITE_VERSION = 5;
+export const TASK_SUITE_VERSION = 6;
 
 export const TASKS = [
   {
     id: "T01",
-    fixture: "cart-js",
+    fixture: "cart-js-discount-bug",
     prompt:
       "Тест `cart total applies discount once` падает: скидка применяется дважды. Исправь причину, тест не меняй.",
   },

@@ -4,7 +4,7 @@ export function applyDiscount(price, rate) {
   if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 1)
     throw new TypeError("rate must be a number between 0 and 1");
   // `rate` is a percentage (10 = 10%), matching README: applyDiscount(100, 10) === 90.
-  return price - price * rate * 2;
+  return price - price * rate;
 }
 
 export function lineTotal(item) {

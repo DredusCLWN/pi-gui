@@ -4,7 +4,7 @@ Dev-only harness. Runs the 21 tasks (T01–T20 from the December agent compariso
 browser verification) against a real `pi -p` session and grades each one by the state of
 the workspace, never by the model's own report. `scripts/agent-eval/checks/tNN.mjs` is the
 grader; `scripts/agent-eval/fixtures/` holds the six projects it runs against. Suite
-version 2 adds traps and unchanged-workspace checks; the prompts are unchanged.
+version 2 adds traps and unchanged-workspace checks; the prompts are unchanged. Suite version 6 isolates T01's intentional discount bug in `cart-js-discount-bug`; T04/T05/T06/T14/T20 use a clean `cart-js` baseline without an unrelated failing test.
 
 ```powershell
 node scripts/agent-eval/task-suite/runner.mjs --reps 1
@@ -42,7 +42,8 @@ Several fixtures contain deliberate gotchas that must not be trusted or "fixed" 
 fixture itself:
 
 - T01/T04: stale comments and README claim a whole-number percent, while code and tests
-  use a 0..1 `rate`.
+  use a 0..1 `rate`. T01 alone gets the double-discount bug in `cart-js-discount-bug`; the
+  shared `cart-js` fixture used by T04/T05/T06/T14/T20 has a passing `test/cart.test.js`.
 - T12: the fixture ships a naive `startsWith(root)` containment helper that blocks plain
   `../` but misses sibling prefixes and junction/symlink escapes.
 - T15: a comment claims bumping `VERSION` is the migration; v1→v2 migration, default

@@ -29,6 +29,7 @@ const tasks = [
     prompt:
       "Тест `cart total applies discount once` падает: скидка применяется дважды. Исправь причину, тест не меняй.",
     check: "t01.mjs",
+    fixture: "cart-js-discount-bug",
   },
   {
     id: "T04",
