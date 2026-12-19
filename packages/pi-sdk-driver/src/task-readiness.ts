@@ -1,7 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
 import { repairJsonStringFields } from "./argument-repair.js";
-import { isLoopbackModel } from "./local-only.js";
 import { installTurnReference } from "./turn-reference.js";
 import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-freshness.js";
 import { messageText } from "./session-supervisor-utils.js";
@@ -1180,8 +1179,7 @@ function installTaskReadinessExtension(
       mutationClaim &&
       !sourcesChangedForLastUser &&
       !completionNudgedForLastUser &&
-      ctx.model &&
-      isLoopbackModel(ctx.model)
+      ctx.model
     ) {
       completionNudgedForLastUser = true;
       return {
@@ -1199,12 +1197,7 @@ function installTaskReadinessExtension(
     }
     // Pi reports canContinue=false whenever the assistant owns the last message, which is
     // every completed run; a settle message is a valid continuation regardless.
-    if (
-      event.outcome === "completed" &&
-      !reviewNudgedForLastUser &&
-      ctx.model &&
-      isLoopbackModel(ctx.model)
-    ) {
+    if (event.outcome === "completed" && !reviewNudgedForLastUser && ctx.model) {
       const review = reviewNudge();
       if (review) {
         reviewNudgedForLastUser = true;
@@ -1235,8 +1228,7 @@ function installTaskReadinessExtension(
         pending.length > 0 &&
         state.latestEvidence &&
         !checklistNudgedForLastUser &&
-        ctx.model &&
-        isLoopbackModel(ctx.model)
+        ctx.model
       ) {
         checklistNudgedForLastUser = true;
         return {
@@ -1268,15 +1260,14 @@ function installTaskReadinessExtension(
     const taskChecklistReachable =
       !activeTools || activeTools.includes("task_checklist") || activeTools.includes("tool_search");
     // A source change without any recorded criteria can settle with no evidence at all.
-    // One bounded nudge keeps the local workflow honest without turning completion into a loop.
+    // One bounded nudge keeps the workflow honest without turning completion into a loop.
     if (
       event.outcome === "completed" &&
       (event.context.canContinue || completedAssistantReply) &&
       taskChecklistReachable &&
       sourcesChangedForLastUser &&
       !completionNudgedForLastUser &&
-      ctx.model &&
-      isLoopbackModel(ctx.model)
+      ctx.model
     ) {
       completionNudgedForLastUser = true;
       return {
@@ -1315,7 +1306,7 @@ function installTaskReadinessExtension(
     };
   });
   pi.on("tool_result", (event, ctx) => {
-    if (!ctx.model || !isLoopbackModel(ctx.model)) return;
+    if (!ctx.model) return;
     if (
       !event.isError &&
       (event.toolName === "ask_user" ||

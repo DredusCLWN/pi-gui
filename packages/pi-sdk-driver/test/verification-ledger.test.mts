@@ -93,13 +93,14 @@ await test("a failed check hidden behind a green unit run forces one more reques
   assert.match(settled?.entries?.[0]?.content ?? "", /chat-progress/);
 });
 
-await test("a cloud model gets at most one ledger nudge", async () => {
+await test("cloud and local share the same bounded ledger budget", async () => {
   const h = await setup(assistantText("All checks passed."));
   h.ctx.model = { baseUrl: "https://api.example.com/v1" };
   h.result(failedPlaywright);
   assert.equal(h.settle()?.continue, true);
   h.result(failedPlaywright);
-  assert.equal(h.settle(), undefined, "a second cloud nudge is not allowed");
+  assert.equal(h.settle()?.continue, true);
+  assert.equal(h.settle(), undefined, "a third nudge is not allowed");
 });
 
 await test("a final report that admits the failure needs no nudge", async () => {

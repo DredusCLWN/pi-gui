@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { isLoopbackModel } from "./local-only.js";
 import { messageText } from "./session-supervisor-utils.js";
 
 /** A command whose failure is a verification result, not an exploratory miss. */
@@ -262,11 +261,8 @@ function lastAssistantText(branch: readonly { type?: string; message?: unknown }
  */
 export const verificationLedgerExtension: ExtensionFactory = (pi) => {
   const failed = new Map<string, { label: string; shape: VerificationShape | undefined }>();
-  // One nudge can be ignored or answered with a superficial acknowledgement.
-  // A second one is cheap and bounded for local models; cloud models get one
-  // nudge so a failed check cannot silently disappear behind a green run.
-  const maxNudges = (ctx: { model?: unknown }) =>
-    ctx.model && !isLoopbackModel(ctx.model as never) ? 1 : 2;
+  // Allow one correction and one follow-up when the failed check is still unacknowledged.
+  const maxNudges = 2;
   let nudges = 0;
   let awaitingUser = false;
   pi.on("before_agent_start", (event) => {
@@ -298,7 +294,7 @@ export const verificationLedgerExtension: ExtensionFactory = (pi) => {
     }
   });
   pi.on("agent_before_settle", (event, ctx) => {
-    if (event.outcome !== "completed" || nudges >= maxNudges(ctx) || failed.size === 0) return;
+    if (event.outcome !== "completed" || nudges >= maxNudges || failed.size === 0) return;
     // The returned context entry makes continuation valid even after a final assistant reply.
     if (!ctx.model) return;
     const text = lastAssistantText(ctx.sessionManager.getBranch());

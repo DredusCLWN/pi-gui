@@ -139,18 +139,29 @@ await test("a source change without a checklist gets one bounded completion nudg
   );
 });
 
-await test("remote models and aborted runs are not nudged", async () => {
-  const { hooks } = await hooksFor();
-  const settle = hooks.get("agent_before_settle")!;
-
-  assert.equal(
-    settle(
-      { outcome: "completed", context: { canContinue: true } },
-      ctx("https://api.example.com/v1"),
-    ),
-    undefined,
-  );
-  assert.equal(settle({ outcome: "cancelled", context: { canContinue: true } }, ctx()), undefined);
+await test("completion is bounded and waits for user decisions on both provider profiles", async () => {
+  for (const url of ["http://127.0.0.1:1234/v1", "https://api.example.invalid/v1"]) {
+    const { hooks } = await hooksFor();
+    const settle = hooks.get("agent_before_settle")!;
+    const context = ctx(url);
+    const completed = { outcome: "completed", context: { canContinue: true } };
+    assert.equal(settle({ ...completed, outcome: "aborted" }, context), undefined);
+    const first = settle(completed, context) as { continue?: boolean } | undefined;
+    assert.equal(first?.continue, true, url);
+    assert.equal(settle(completed, context), undefined, url);
+    for (const [toolName, input] of [
+      ["ask_user", {}],
+      ["goal_status", { action: "blocked" }],
+    ] as const) {
+      const waiting = (await hooksFor()).hooks;
+      waiting.get("tool_result")!({ toolName, input, isError: false, content: [] }, context);
+      assert.equal(
+        waiting.get("agent_before_settle")!(completed, context),
+        undefined,
+        `${url} ${toolName}`,
+      );
+    }
+  }
 });
 
 await test("an active checklist is shown and does not trigger the completion nudge", async () => {
@@ -226,14 +237,12 @@ await test("a pending checklist with eligible evidence gets one bounded closing 
     undefined,
     "the checklist nudge is bounded to one per user request",
   );
-  assert.equal(
-    settle(
-      { outcome: "completed", context: { canContinue: true } },
-      ctx("https://api.example.com/v1", [user, write, checkCall, checkResult, checklist]),
-    ),
-    undefined,
-    "remote models do not get the local checklist nudge",
+  const cloud = (await hooksFor()).hooks.get("agent_before_settle")!;
+  const cloudResult = cloud(
+    { outcome: "completed", context: { canContinue: false } },
+    ctx("https://api.example.invalid/v1", [user, write, checkCall, checkResult, checklist]),
   );
+  assert.deepEqual(cloudResult, first);
 });
 
 await test("a new user request re-arms the completion nudge", async () => {
