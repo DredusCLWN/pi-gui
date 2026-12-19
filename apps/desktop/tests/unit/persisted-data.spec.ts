@@ -47,7 +47,7 @@ test("agent permission modes survive restart without silently accepting an unkno
   }
 });
 
-test("subagent settings round-trip and malformed values are rejected", async () => {
+test("subagent settings round-trip and malformed model, effort and maxParallel values are rejected", async () => {
   const path = join(await mkdtemp(join(tmpdir(), "ui-subagents-")), "ui-state.json");
   const settings = {
     modelMode: "model" as const,

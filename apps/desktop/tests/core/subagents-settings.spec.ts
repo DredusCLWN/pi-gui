@@ -142,7 +142,7 @@ test("Settings -> Subagents edits model, effort and parallel limit and persists 
   }
 });
 
-test("child threads start with the configured subagent model and effort and respect the parallel limit", async () => {
+test("child threads start with the configured subagent model and effort and respect maxParallel", async () => {
   test.setTimeout(120_000);
   let releaseChild: (() => void) | undefined;
   const heldRequest = new Promise<void>((resolve) => {
