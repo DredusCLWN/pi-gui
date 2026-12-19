@@ -101,7 +101,7 @@ export const transcriptOutputTool: ToolDefinition = {
   name: "transcript_output",
   label: "Saved tool output",
   description:
-    "Search this branch with query, or read saved text by id/offset. source: arguments reads original tool-call arguments; image returns one saved image (vision models). History can be stale or cancelled. No reruns.",
+    "Search/read this branch's saved history: query returns IDs, offsets and excerpts; id+offset reads saved text; source arguments reads original tool-call arguments; image returns one saved image (vision models). History may be stale or cancelled. No reruns.",
   exposure: "deferred",
   defaultActive: false,
   parameters: {
@@ -110,49 +110,45 @@ export const transcriptOutputTool: ToolDefinition = {
       source: {
         type: "string",
         enum: ["text", "arguments", "image"],
-        description:
-          "Default text. arguments: call id and optional field/offset (offset defaults to 0), image: call/user id and imageIndex.",
+        description: "text (default), arguments, or image",
       },
       field: {
         type: "string",
         maxLength: 300,
-        description:
-          "arguments only: JSON pointer to a string (/content, /edits/0/newText); omitted reads serialized arguments.",
+        description: "arguments: JSON pointer to string field (e.g. /content)",
       },
       imageIndex: {
         type: "integer",
         minimum: 0,
-        description:
-          "image only: zero-based image ordinal within saved content (default 0). One image per call.",
+        description: "image: zero-based image index (default 0)",
       },
       query: {
         type: "string",
         minLength: 1,
         maxLength: 300,
         description:
-          "Search text; optional id scopes search to one saved result. Returns IDs and excerpts (200 chars).",
+          "Search text; optional id scopes to one result; returns IDs and 200-char excerpts",
       },
       id: {
         type: "string",
-        description: "Tool call ID or user/assistant entry ID; optional query searches this result",
+        description: "Tool-call ID or user/assistant entry ID",
       },
       offset: {
         type: "integer",
         minimum: 0,
         description:
-          "Zero-based character offset for reading (required for source text; default 0 for source arguments); matching-record offset for search (default 0)",
+          "Character offset for reading (required for text; default 0 for arguments) or search match offset",
       },
       limit: {
         type: "integer",
         minimum: 1,
         maximum: MAX_CHARS,
-        description: `Read characters (default ${DEFAULT_CHARS}, max 1000), or search records (default 3, max 10)`,
+        description: `Read chars (default ${DEFAULT_CHARS}, max 1000) or search records (default 3, max 10)`,
       },
       format: {
         type: "string",
         enum: ["concise", "detailed"],
-        description:
-          "Default concise (256 chars); detailed reads up to 1000. Explicit limit overrides this.",
+        description: "concise (default 256 chars) or detailed (up to 1000); explicit limit wins",
       },
     },
   },

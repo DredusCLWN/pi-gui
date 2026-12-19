@@ -21,7 +21,7 @@ type Messages = Parameters<StreamFunction>[1]["messages"];
 
 const RECENT_TOOL_RESULTS = 2;
 const CURRENT_RESULT_CHARS = 3600;
-const OLD_RESULT_CHARS = 1200;
+const OLD_RESULT_CHARS = 900;
 const LOAD_TRANSCRIPT_OUTPUT = 'tool_search({"query":"transcript_output","limit":1})';
 
 function summarizeCargoOutput(raw: string, limit: number): string | undefined {
@@ -486,6 +486,61 @@ const GREP_PARAMETER_DESCRIPTIONS = {
   limit: ["Maximum number of matches to return (default: 100)", "Max matches (default 100)"],
 } as const;
 
+const CUSTOM_TOOL_COMPACT: Record<
+  string,
+  { readonly description: string; readonly parameters?: Record<string, string> }
+> = {
+  project_pointers: {
+    description:
+      "Search project code by keywords, identifier or filename (local BM25, word forms); returns path:line, read ranges and section data—read ranges before editing. format: concise (≤3) or detailed (≤10); action:status coverage, action:reindex refresh.",
+    parameters: {
+      action: "search (default), status or reindex",
+      query: "Keywords/identifier/error/filename (search)",
+      path: "Workspace-relative folder (default all)",
+      budget_tokens: "Output budget (default 512 concise / 1536 detailed)",
+    },
+  },
+  ask_user: {
+    description:
+      "Ask one question with clickable options as an interactive card; the user's answer arrives as a new user message. Ask one question at a time: end your turn and wait. Use only for a decision or missing information you cannot proceed without.",
+    parameters: {
+      question: "Question shown to the user",
+      options: "Answer options (free text also allowed)",
+    },
+  },
+  project_docs: {
+    description:
+      "Installed package docs from node_modules at the pinned version: README head and .d.ts symbol locations; check before using a library API.",
+    parameters: {
+      package: "Package name (e.g. @scope/pkg)",
+      symbol: "Exported symbol in the package's .d.ts files",
+    },
+  },
+  delegate_research: {
+    description:
+      "Read-only subagent (read/grep/ls only; no writes or shell) returns a focused report. One question per call; results are evidence, not conclusions. Requires research-delegate flag.",
+    parameters: { task: "Focused research question" },
+  },
+  build_state: {
+    description:
+      "Which build serves this chat (dev bundle or packaged), build time and process start. Call before claiming a desktop/UI change is done: source edits/builds do not prove the running app changed.",
+  },
+  task_checklist: {
+    description:
+      'Record/read observable completion criteria. Each needs command/tool proof (build, test, typecheck/lint, node --check, project_verify files), not questions/answers; named deliverables use project_verify {"check":"files"}. Unprovable: not_applicable+reason or remove:true+reason, never verified. Verified needs a successful standalone check after final edits (no compounds/listings; node --check valid) cited by tool-call ID or evidence "latest" for the latest eligible post-edit check; if rejected cite an eligible error ID; add reason for custom checks. Check fixes: revised:true+reason+evidence. Updates merge by id; omit criteria to read.',
+  },
+};
+
+const PERMISSION_SHELL_COMPACT = {
+  description:
+    "Execute a command. Windows: PowerShell syntax in every permission mode; bash is a PowerShell alias, not WSL. Sandbox blocks network and outside-workspace paths. For host access set host_access:true and explain why; explicit approval required. Never retry a denied approval via another tool.",
+  parameters: {
+    timeout:
+      "Seconds; tests default 120s unless raised. Explicit timeout disables the separate 90s no-output idle guard.",
+    host_access: "Explicit approval outside sandbox (default false)",
+  },
+} as const;
+
 export function compactLocalToolSchemas(payload: unknown): unknown {
   if (
     !payload ||
@@ -547,17 +602,89 @@ export function compactLocalToolSchemas(payload: unknown): unknown {
       }
       const bashDescription =
         /^Execute a bash command in the current working directory\. Returns stdout and stderr\. Output is truncated to last (\d+) lines or (\d+)KB \(whichever is hit first\)\. If truncated, full output is saved to a temp file\. Optionally provide a timeout in seconds\.$/;
-      const bash = fn.name === "bash" && bashDescription.exec(fn.description ?? "");
+      const bash =
+        (fn.name === "bash" || fn.name === "powershell") &&
+        bashDescription.exec(fn.description ?? "");
       if (bash) {
         return {
           ...tool,
           function: {
             ...fn,
-            description: `Run Bash in cwd. Keep file searches inside the project unless needed elsewhere. Output: last ${bash[1]} lines or ${bash[2]}KB of stdout/stderr. On truncation, full output: temp file. Timeout in seconds: default 300; set explicitly for longer runs.`,
+            description: `Run ${fn.name === "powershell" ? "PowerShell" : "Bash"} in cwd. Keep file searches inside the project unless needed elsewhere. Output: last ${bash[1]} lines or ${bash[2]}KB of stdout/stderr. On truncation, full output: temp file. Timeout in seconds: default 300; set explicitly for longer runs.`,
+          },
+        };
+      }
+      if (fn.name === "tool_search" && fn.description?.startsWith("# Tool discovery")) {
+        const properties = fn.parameters?.properties;
+        return {
+          ...tool,
+          function: {
+            ...fn,
+            description:
+              "# Tool discovery\n\nFind deferred tools (including MCP) by BM25 and load matches for the next call. Search by keywords or exact tool name; never invent tools.",
+            ...(properties
+              ? {
+                  parameters: {
+                    ...fn.parameters,
+                    properties: {
+                      ...properties,
+                      ...(properties.query
+                        ? {
+                            query: {
+                              ...properties.query,
+                              description: "Keywords or exact tool name.",
+                            },
+                          }
+                        : {}),
+                      ...(properties.limit
+                        ? {
+                            limit: { ...properties.limit, description: "Max matches (default 8)." },
+                          }
+                        : {}),
+                    },
+                  },
+                }
+              : {}),
           },
         };
       }
       const parameters = fn.parameters;
+      if (
+        (fn.name === "bash" || fn.name === "powershell") &&
+        fn.description?.startsWith("Execute a command.")
+      ) {
+        const properties = parameters?.properties ? { ...parameters.properties } : undefined;
+        if (properties) {
+          for (const [key, description] of Object.entries(PERMISSION_SHELL_COMPACT.parameters)) {
+            if (properties[key]) properties[key] = { ...properties[key], description };
+          }
+        }
+        return {
+          ...tool,
+          function: {
+            ...fn,
+            description: PERMISSION_SHELL_COMPACT.description,
+            ...(parameters && properties ? { parameters: { ...parameters, properties } } : {}),
+          },
+        };
+      }
+      const custom = fn.name ? CUSTOM_TOOL_COMPACT[fn.name] : undefined;
+      if (custom) {
+        const properties = parameters?.properties ? { ...parameters.properties } : undefined;
+        if (properties && custom.parameters) {
+          for (const [key, description] of Object.entries(custom.parameters)) {
+            if (properties[key]) properties[key] = { ...properties[key], description };
+          }
+        }
+        return {
+          ...tool,
+          function: {
+            ...fn,
+            description: custom.description,
+            ...(parameters && properties ? { parameters: { ...parameters, properties } } : {}),
+          },
+        };
+      }
       const grepDescription =
         /^Search file contents for a pattern\. Returns matching lines with file paths and line numbers\. Respects \.gitignore\. Output is truncated to (\d+) matches or (\d+)KB \(whichever is hit first\)\. Long lines are truncated to (\d+) chars\.$/;
       const grep = fn.name === "grep" && grepDescription.exec(fn.description ?? "");

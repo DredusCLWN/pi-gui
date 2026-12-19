@@ -549,7 +549,7 @@ export function installPermissionShellTools(
     pi.registerTool({
       name,
       label: name === "powershell" ? "PowerShell" : "Shell",
-      description: `Execute a command. ${process.platform === "win32" ? "Use PowerShell syntax in every permission mode; bash is a compatibility name for PowerShell on Windows, not WSL." : "Use the configured shell."} Sandbox mode restricts files to the workspace and blocks network. If access outside is required, set host_access:true and explain the need in the command context; this requires explicit user approval. Never retry a denied approval via another tool.`,
+      description: `Execute a command. ${process.platform === "win32" ? "Use PowerShell syntax in every permission mode; bash is a compatibility name for PowerShell on Windows, not WSL." : "Use the configured shell."} Sandbox blocks network and paths outside the workspace. For host access set host_access:true and explain why in the command context; explicit user approval is required. Never retry a denied approval via another tool.`,
       parameters: {
         type: "object",
         required: ["command"],
@@ -559,11 +559,11 @@ export function installPermissionShellTools(
             type: "number",
             minimum: 1,
             maximum: 1800,
-            description: `Seconds the command may run; test commands stop at ${TEST_COMMAND_TIMEOUT_SECONDS} s unless you raise this. An explicit timeout disables the separate no-output idle guard.`,
+            description: `Seconds; test commands default to ${TEST_COMMAND_TIMEOUT_SECONDS}s unless raised. An explicit timeout disables the separate no-output idle guard.`,
           },
           host_access: {
             type: "boolean",
-            description: "Request explicit permission to run outside the sandbox; default false",
+            description: "Request explicit approval outside the sandbox; default false",
           },
         },
       },

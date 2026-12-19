@@ -58,7 +58,7 @@ export function projectNotesExtension(
       exposure: "deferred",
       defaultActive: false,
       description:
-        'Search project references, or save one linked to evidence. A successful tool call proves its result, not your interpretation. Tool notes are automatically loaded only while source metadata matches; explicit search can return stale references. Recheck before use. Example: {"action":"save","id":"build","text":"npm run build checks this project","tags":["build"],"evidence":"actual-successful-call-id"}.',
+        'Search project references or save one linked to evidence. A successful call proves its result, not your interpretation. Auto-loaded notes apply only while source metadata matches; explicit search may return stale references—recheck. Save example: {"action":"save","id":"build","text":"npm run build checks this project","tags":["build"],"evidence":"actual-successful-call-id"}.',
       prepareArguments: (args) => repairJsonStringFields(args, ["tags"]) as never,
       parameters: {
         type: "object",

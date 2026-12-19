@@ -28,7 +28,7 @@ export const askUserExtension: ExtensionFactory = (pi) => {
     name: "ask_user",
     label: "Ask user",
     description:
-      "Ask the user one question with clickable answer options. The question appears as an interactive card in the chat; the user's answer arrives as their next message. Questions are shown one at a time: if you need several answers, ask the next question after the user answers this one. Use when you need a decision or missing information from the user and cannot proceed without it. End your turn after calling this and wait for the answer.",
+      "Ask one question with clickable options; it appears as an interactive card and the user's answer arrives as their next message. Show questions one at a time: if several are needed, ask the next after the user answers. Use only for a decision or missing information you cannot proceed without. End your turn after calling and wait.",
     parameters: {
       type: "object",
       properties: {
@@ -36,14 +36,14 @@ export const askUserExtension: ExtensionFactory = (pi) => {
           type: "string",
           minLength: 1,
           maxLength: MAX_QUESTION_LENGTH,
-          description: "The question to show the user",
+          description: "Question shown to the user",
         },
         options: {
           type: "array",
           minItems: 1,
           maxItems: MAX_OPTIONS,
           items: { type: "string", minLength: 1, maxLength: MAX_OPTION_LENGTH },
-          description: "Clickable answer options; the user can also type a free-text answer",
+          description: "Answer options; free text is also allowed",
         },
       },
       required: ["question", "options"],

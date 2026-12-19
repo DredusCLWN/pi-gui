@@ -572,7 +572,7 @@ export function projectVerificationExtension(
       exposure: "deferred",
       defaultActive: false,
       description:
-        'Run a declared Node/Rust build, test, typecheck or lint, or assert deliverable files. checks build/test/typecheck/lint run the declared script; check:"files" asserts each listed file exists nonempty inside an open workspace (1–16 files; absolute paths only inside an open workspace, never copies). File assertions: contains (substring, ≤1 MiB), format:"json" (valid JSON), schema (JSON Schema subset: type, required, properties, additionalProperties boolean, items, enum, const, minItems/maxItems, minLength/maxLength, minimum/maximum; implies JSON, ≤1 MiB), minBytes/maxBytes. Optional absent: paths that must not exist; only: directories whose files must be exactly the listed files (no extras). Example: {"check":"files","files":[{"path":"out/report.json","format":"json","schema":{"type":"object","required":["total"],"properties":{"total":{"type":"number"}}}}],"only":["out"]}. Use its successful call ID as checklist evidence; choose checks relevant to the task.',
+        'Run a declared Node/Rust build, test, typecheck or lint (checks build/test/typecheck/lint), or assert deliverable files with check:"files". files: 1–16 existing nonempty paths inside an open workspace (absolute paths only there; never copies). Per file: contains (substring ≤1 MiB), format:"json" (valid JSON ≤1 MiB), schema (JSON Schema subset: type, required, properties, additionalProperties boolean, items, enum, const, minItems/maxItems, minLength/maxLength, minimum/maximum; rejects others; implies JSON), minBytes/maxBytes. absent: paths that must not exist; only: directories whose files must exactly match listed files (recursively). Example: {"check":"files","files":[{"path":"out/report.json","format":"json","schema":{"type":"object","required":["total"],"properties":{"total":{"type":"number"}}}}],"only":["out"]}. A successful call ID is checklist evidence; choose relevant checks.',
       prepareArguments: (args) =>
         repairJsonStringFields(args, ["files", "absent", "only"]) as never,
       parameters: {
@@ -599,12 +599,12 @@ export function projectVerificationExtension(
                 format: {
                   type: "string",
                   enum: ["json"],
-                  description: "Assert the file parses as JSON (implies the 1 MiB text limit).",
+                  description: "File parses as JSON (implies 1 MiB text limit)",
                 },
                 schema: {
                   type: "object",
                   description:
-                    "JSON Schema subset validated against the parsed file: type, required, properties, additionalProperties (boolean), items, enum, const, minItems/maxItems, minLength/maxLength, minimum/maximum. Rejects unsupported keywords.",
+                    "JSON Schema subset on parsed JSON: type, required, properties, additionalProperties (boolean), items, enum, const, minItems/maxItems, minLength/maxLength, minimum/maximum; other keywords rejected.",
                 },
                 minBytes: { type: "integer", minimum: 0 },
                 maxBytes: { type: "integer", minimum: 0 },
@@ -616,15 +616,14 @@ export function projectVerificationExtension(
             minItems: 1,
             maxItems: 16,
             items: { type: "string", minLength: 1, maxLength: 512 },
-            description: "Paths that must not exist (wrong or extra deliverables).",
+            description: "Paths that must not exist",
           },
           only: {
             type: "array",
             minItems: 1,
             maxItems: 8,
             items: { type: "string", minLength: 1, maxLength: 512 },
-            description:
-              "Directories whose files must be exactly the listed files (recursively); any extra file fails.",
+            description: "Directories whose files must exactly match the listed files (recursive)",
           },
         },
       },

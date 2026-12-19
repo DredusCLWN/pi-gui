@@ -121,7 +121,7 @@ await test("guidance cache switches profiles when the declared model window chan
   const ctx = { model: { baseUrl: "http://127.0.0.1:1235/v1", contextWindow: 8192 } };
   const small = { systemPromptOptions: { appendSystemPrompt: "" } };
   before(small, ctx);
-  ctx.model.contextWindow = 32768;
+  ctx.model.contextWindow = 200_000;
   const normal = { systemPromptOptions: { appendSystemPrompt: "" } };
   before(normal, ctx);
   assert.ok(

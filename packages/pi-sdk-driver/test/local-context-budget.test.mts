@@ -597,6 +597,12 @@ await test("Pi GUI activates tool_search while keeping deferred schemas out of t
   });
   assert.ok(session.getActiveToolNames().includes("tool_search"));
   assert.ok(!session.getActiveToolNames().includes("grep"));
+  const searchTool = session.getAllTools().find((tool) => tool.name === "tool_search");
+  assert.match(searchTool?.description ?? "", /Find deferred tools/);
+  assert.ok((searchTool?.description?.length ?? 0) <= 160);
+  assert.deepEqual((searchTool?.parameters as { required?: string[] } | undefined)?.required, [
+    "query",
+  ]);
   assert.ok(
     session.getAllTools().some((tool) => tool.name === "grep" && tool.exposure === "deferred"),
   );

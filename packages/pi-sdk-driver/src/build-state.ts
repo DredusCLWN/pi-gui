@@ -108,7 +108,7 @@ export const buildStateTool: ToolDefinition = {
   label: "Build state",
   defaultActive: true,
   description:
-    "Which app build serves this chat (development bundle or packaged), its build time and process start. Call before claiming a desktop or UI change is done: source edits and a build do not prove the running app changed.",
+    "Which build serves this chat (development bundle or packaged), build time and process start. Call before claiming a desktop/UI change is done: source edits and a build do not prove the running app changed.",
   parameters: {
     type: "object",
     properties: {},

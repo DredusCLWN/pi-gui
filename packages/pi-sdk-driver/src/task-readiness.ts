@@ -1182,7 +1182,8 @@ function installTaskReadinessExtension(
     label: "Task checks",
     exposure: "deferred",
     defaultActive: false,
-    description: `Record or read completion criteria for the current request. Each criterion must be observable by a command or tool call (build, test, typecheck/lint, node --check, or project_verify file check); never create criteria for clarification, questions or user answers - those are not verifiable. If the request names deliverable files, paths, names, formats or schemas, record them as criteria before work and prove them with project_verify {"check":"files"} (contains, format:"json", schema, minBytes/maxBytes, absent, only) instead of trusting a self-report. If an existing criterion cannot be proved by a command (for example an older clarification item), mark it not_applicable with a reason or remove it with {"id":"...","remove":true,"reason":"..."}; never mark it verified. Verified requires a successful standalone check after final edits; compound commands and listings do not count, and node --check <file> is valid syntax evidence. Cite its tool-call ID, or use evidence "latest" to deterministically cite the latest eligible check after the last edit that matches this criterion. If evidence is rejected, the error lists eligible check call IDs - cite one or use "latest". For a criterion without build/test/lint in its text, add reason stating which part of the criterion the check proves. Corrections to an existing check text need revised:true, a reason and evidence from a successful check. Omit criteria to read. Updates merge by id and need only id with the new status. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"actual-call-id"}]} or {"criteria":[{"id":"scroll","status":"verified","evidence":"latest","reason":"the test asserts jumpToLatest runs after submit"}]}.`,
+    description:
+      'Record/read observable completion criteria. Each needs proof by a command/tool call (build, test, typecheck/lint, node --check, project_verify files), not questions/answers. Named deliverables: prove with project_verify {"check":"files"}. Unprovable: not_applicable+reason or remove:true+reason, never verified. Verified needs a successful standalone check after final edits (no compounds/listings; node --check valid) with its tool-call ID or evidence "latest" for the latest eligible check after the last edit; on rejection cite an eligible error ID. Add reason for custom checks or when build/test/lint is absent from check text. Check-text fixes: revised:true+reason+successful evidence. Updates merge by id; omit criteria to read. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"call-id"}]}.',
     prepareArguments: (args) =>
       clampChecklistText(repairJsonStringFields(args, ["criteria"])) as never,
     parameters: {
@@ -1208,29 +1209,23 @@ function installTaskReadinessExtension(
                 type: "string",
                 minLength: 1,
                 maxLength: 180,
-                description:
-                  "Acceptance text; required for a new criterion. Editable until the criterion is verified.",
+                description: "Acceptance text (new criterion); editable until verified",
               },
               status: { type: "string", enum: STATES },
               evidence: {
                 type: "string",
-                description:
-                  'Successful check tool-call ID, or "latest" for the latest eligible check after the last edit',
+                description: 'Successful standalone check call ID, or "latest"',
               },
-              revised: {
-                type: "boolean",
-                description:
-                  "Correct an existing check text; requires reason and evidence from a successful check",
-              },
+              revised: { type: "boolean", description: "Fix check text (needs reason + evidence)" },
               remove: {
                 type: "boolean",
-                description: "Remove an obsolete criterion (needs reason); rejected when verified",
+                description: "Remove obsolete criterion (needs reason; not if verified)",
               },
               reason: {
                 type: "string",
                 maxLength: 240,
                 description:
-                  "Why blocked/not applicable, what a custom check verifies, or which part of the criterion the check proves",
+                  "Why blocked/not_applicable, what a custom check proves, or criterion scope",
               },
             },
           },
@@ -1422,6 +1417,17 @@ function installTaskReadinessExtension(
       !completionNudgedForLastUser &&
       ctx.model
     ) {
+      // Keep the checklist out of the initial prompt, but surface it without a search once
+      // source work needs criteria. The native registry and tool_search remain intact.
+      if (
+        typeof pi.getActiveTools === "function" &&
+        typeof pi.setActiveTools === "function" &&
+        typeof pi.getAllTools === "function" &&
+        pi.getAllTools().some((tool) => tool.name === "task_checklist")
+      ) {
+        const active = pi.getActiveTools();
+        if (!active.includes("task_checklist")) pi.setActiveTools([...active, "task_checklist"]);
+      }
       completionNudgedForLastUser = true;
       return {
         continue: true,

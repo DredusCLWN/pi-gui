@@ -44,14 +44,14 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
       name: "delegate_research",
       label: "Research delegate",
       description:
-        "Run a read-only subagent in this workspace (read/grep/ls only; no writes, no shell) and return its report. One focused question per call; results are evidence, not conclusions. Requires the research-delegate flag.",
+        "Read-only subagent in this workspace (read/grep/ls only; no writes or shell) returns its report. One focused question per call; results are evidence, not conclusions. Requires the research-delegate flag.",
       parameters: {
         type: "object",
         required: ["task"],
         properties: {
           task: {
             type: "string",
-            description: "The focused research question; the subagent reads and reports.",
+            description: "Focused research question",
           },
         },
       },

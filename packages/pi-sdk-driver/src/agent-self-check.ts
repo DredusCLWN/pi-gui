@@ -9,7 +9,7 @@ export const agentSelfCheckTool: ToolDefinition = {
   exposure: "deferred",
   defaultActive: false,
   description:
-    "PIGUI verification on this chat's model. For code changes: plan expectations/errors/test paths and cases (file + unique test name) BEFORE implementation; baseline runs fixed suites and existing named cases, wait until complete; write tests, red requires a new named assertion failure absent/passing in baseline BEFORE implementation; implement, verify runs fixed+new tests with tests unchanged. status with changeId reports completion, regressions, readiness separately. ui expectations need tests/core real Electron evidence. promote explicitly retains verified tests in fixed coverage; scenarios lists the registry, demote removes a change from that registry without deleting evidence. run still starts a fixed health check. Calls return IDs immediately; poll status, request logs only as needed. No Docker/Linux or total deadline.",
+    "PIGUI verification on this chat's model. Code changes: plan expectations/errors/test paths+cases (file + unique test name) BEFORE implementation; baseline runs fixed suites/existing cases; write tests; red needs a new named assertion failure absent in baseline BEFORE implementation; implement; verify runs fixed+new tests unchanged. status(changeId) reports completion, regressions and readiness separately. UI expectations need tests/core real Electron evidence. promote retains verified tests in fixed coverage; scenarios lists registry; demote removes without deleting evidence; run starts a fixed health check. Calls return IDs; poll status/logs only as needed. No Docker/Linux or total deadline.",
   parameters: {
     type: "object",
     required: ["action"],

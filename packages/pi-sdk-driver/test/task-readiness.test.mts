@@ -1828,6 +1828,59 @@ await test("vague performance requests require clarification before edits", asyn
   assert.match(blocked?.reason ?? "", /pending|wait for the user/i);
 });
 
+await test("successful source edits surface task_checklist without retracting it from the registry", async () => {
+  const hooks = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
+  let tool: { name?: string; exposure?: string; defaultActive?: boolean } | undefined;
+  let active = ["read", "edit", "tool_search"];
+  const applied: string[][] = [];
+  await taskReadinessExtension({
+    on(name: string, handler: (event: unknown, ctx: unknown) => unknown) {
+      const list = hooks.get(name) ?? [];
+      list.push(handler);
+      hooks.set(name, list);
+    },
+    registerTool(definition: unknown) {
+      tool = definition as typeof tool;
+    },
+    appendEntry() {},
+    getFlag: () => undefined,
+    getAllTools: () => (tool ? [tool] : []),
+    getActiveTools: () => active,
+    setActiveTools(next: string[]) {
+      active = [...next];
+      applied.push(active);
+    },
+  } as never);
+  assert.equal(tool?.exposure, "deferred");
+  assert.equal(tool?.defaultActive, false);
+  const branch = [
+    { id: "u", type: "message", message: { role: "user", content: "Fix it" } },
+    {
+      type: "message",
+      message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "e" },
+    },
+    {
+      type: "message",
+      message: { role: "assistant", content: [{ type: "text", text: "Done." }] },
+    },
+  ];
+  const ctx = {
+    model: { provider: "strata", id: "qwen4" },
+    sessionManager: { getBranch: () => branch },
+  };
+  const settle = () => {
+    for (const handler of hooks.get("agent_before_settle") ?? [])
+      return handler({ outcome: "completed", context: { canContinue: false } }, ctx);
+    return undefined;
+  };
+  const first = settle() as { continue?: boolean; entries?: { content?: string }[] };
+  assert.equal(first.continue, true);
+  assert.match(first.entries?.[0]?.content ?? "", /task_checklist/);
+  assert.deepEqual(applied, [["read", "edit", "tool_search", "task_checklist"]]);
+  assert.equal(settle(), undefined, "one bounded completion nudge per request");
+  assert.equal(applied.length, 1);
+});
+
 await test("failed first checklist validation persists pending criteria for an id-only retry", async () => {
   let tool:
     | {

@@ -1,7 +1,7 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
 const CHAT_RICH_OUTPUT_HINT =
-  'Chat rich output (workspace files only; previews have no network): markdown images `![caption](relative/path.png)` also render workspace .mp4/.webm videos and .mp3/.wav audio; fenced `video`/`audio` takes a workspace path plus optional caption; `mermaid` renders diagrams; `diff`/`patch` renders colored diff blocks; `chart` accepts JSON {type:"bar"|"line",labels,values|series,title?,unit?} or a workspace .csv/.tsv/.json path; `compare` takes two workspace image paths (optional `| label` each); `html preview` and `svg preview` render sandboxed interactive prototypes; referencing a workspace .csv/.tsv/.json file shows a searchable sortable table below the reply.';
+  'Chat rich output (workspace files only, offline previews): `![caption](path.png)` also renders workspace .mp4/.webm video and .mp3/.wav audio; fenced `video`/`audio` (path + optional caption); `mermaid` diagrams; `diff`/`patch` colored diffs; `chart` JSON {type:"bar"|"line",labels,values|series,title?,unit?} or .csv/.tsv/.json path; `compare` two images (optional `| label`); `html preview`/`svg preview` sandboxed prototypes; .csv/.tsv/.json references render searchable sortable tables.';
 
 /** Short, provider-independent guidance for the markdown media supported by PIGUI. */
 export const richMarkdownGuidanceExtension: ExtensionFactory = (pi) => {

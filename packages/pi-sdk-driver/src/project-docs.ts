@@ -20,18 +20,18 @@ export function projectDocsExtension(root: string): ExtensionFactory {
       name: "project_docs",
       label: "Package docs",
       description:
-        "Read the installed package's documentation from node_modules at the pinned version: README head and .d.ts symbol locations. Use before writing code against a library API.",
+        "Installed package docs from node_modules at the pinned version: README head and .d.ts symbol locations; check before using a library API.",
       parameters: {
         type: "object",
         required: ["package"],
         properties: {
           package: {
             type: "string",
-            description: "Package name; scoped names like @scope/pkg are allowed.",
+            description: "Package name (e.g. @scope/pkg)",
           },
           symbol: {
             type: "string",
-            description: "Exported symbol to locate in the package's .d.ts files.",
+            description: "Exported symbol in the package's .d.ts files",
           },
         },
       },

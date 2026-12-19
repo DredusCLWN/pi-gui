@@ -67,7 +67,14 @@ await test("the prompt surface render is deterministic and machine-independent",
 
 await test("every registered tool has a description and a JSON schema", () => {
   const surface = JSON.parse(renderPromptSurfaceJson()) as {
-    tools: Array<{ name: string; description: string; parameters: unknown }>;
+    guidance: { full: string; compact: string };
+    tools: Array<{
+      name: string;
+      description: string;
+      parameters: unknown;
+      exposure: string;
+      defaultActive: boolean;
+    }>;
   };
   assert.ok(surface.tools.length >= 8, "the surface should include the working set");
   for (const tool of surface.tools) {
@@ -75,4 +82,15 @@ await test("every registered tool has a description and a JSON schema", () => {
     assert.ok(tool.description.length > 0, `${tool.name} needs a description`);
     assert.equal(typeof tool.parameters, "object", `${tool.name} needs parameters`);
   }
+  const checklist = surface.tools.find((tool) => tool.name === "task_checklist");
+  assert.equal(checklist?.exposure, "deferred");
+  assert.equal(checklist?.defaultActive, false);
+  assert.match(surface.guidance.full, /task_checklist/);
+  assert.match(surface.guidance.compact, /task_checklist/);
+  assert.ok(
+    surface.guidance.full.length - surface.guidance.compact.length >= 1500,
+    "bounded-window guidance stays materially smaller than the full profile",
+  );
+  assert.ok(surface.guidance.full.length <= 13_000);
+  assert.ok(surface.guidance.compact.length <= 10_000);
 });
