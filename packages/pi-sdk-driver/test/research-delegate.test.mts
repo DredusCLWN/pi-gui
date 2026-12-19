@@ -111,6 +111,27 @@ await test("researcher limiter pins the nested session to read-only tools", asyn
   assert.deepEqual(applied, [["read", "grep", "find", "ls", "project_pointers"]]);
 });
 
+await test("delegate_research refuses to start at the parallel subagent limit", async () => {
+  const { api } = makePi(new Map([["research-delegate", true]]));
+  let created = 0;
+  const extension = researchDelegateExtension({
+    root: "D:/tmp/ws",
+    acquireSubagentSlot: () => undefined,
+    createResearcherRuntime: async () => {
+      created += 1;
+      throw new Error("must not create a runtime at the limit");
+    },
+  });
+  await extension(api as never);
+  const tool = (api as unknown as { lastTool?: ResearchTool }).lastTool;
+  assert.ok(tool);
+  await assert.rejects(
+    () => tool.execute("t-limit", { task: "anything" }),
+    /Parallel subagent limit reached/,
+  );
+  assert.equal(created, 0);
+});
+
 await test("research-delegate flag registration matches the snapshot record", async () => {
   const { researchDelegateExtension } = await import("../dist/research-delegate.js");
   const { localSessionFlags } = await import("../dist/session-flags.js");

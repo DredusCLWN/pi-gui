@@ -7,6 +7,7 @@ import {
   type AgentSessionRuntime,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
+import type { SubagentParentContext } from "./subagent-settings.js";
 
 const RESEARCH_DEADLINE_MS = 8 * 60_000;
 const RESEARCH_REPORT_CHARS = 6000;
@@ -19,7 +20,10 @@ export interface ResearchDelegateOptions {
   /** Builds a fresh nested runtime; the caller owns session placement (temp dir). */
   readonly createResearcherRuntime: (
     sessionManager: SessionManager,
+    parent: SubagentParentContext,
   ) => Promise<AgentSessionRuntime>;
+  /** Reserves one parallel-subagent slot; absent lets the researcher run unrestricted. */
+  readonly acquireSubagentSlot?: () => (() => void) | undefined;
 }
 
 /**
@@ -51,7 +55,7 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
           },
         },
       },
-      async execute(_callId, input) {
+      async execute(_callId, input, _signal, _onUpdate, ctx) {
         const params = input as { task?: string };
         const task = typeof params.task === "string" ? params.task.trim() : "";
         if (!task || task.length > 2000)
@@ -61,15 +65,30 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
             "delegate_research is disabled; enable the research-delegate flag for this workspace's next thread.",
           );
         if (researchRunDepth > 0) throw new Error("Nested delegation is not allowed.");
+        const parent: SubagentParentContext = {
+          ...(ctx?.model?.provider && ctx.model.id
+            ? { model: { provider: ctx.model.provider, modelId: ctx.model.id } }
+            : {}),
+          ...(ctx?.thinkingLevel ? { thinkingLevel: ctx.thinkingLevel } : {}),
+        };
+        const releaseSlot = options.acquireSubagentSlot?.();
+        if (options.acquireSubagentSlot && !releaseSlot) {
+          throw new Error(
+            "Parallel subagent limit reached. Wait for a running subagent to finish or raise the limit in Settings → Subagents.",
+          );
+        }
         researchRunDepth += 1;
-        const scratch = await mkdtemp(join(tmpdir(), "pi-research-"));
+        let scratch: string | undefined;
         let runtime: AgentSessionRuntime | undefined;
-        const deadline = setTimeout(() => {
-          runtime?.session.abort().catch(() => {});
-        }, RESEARCH_DEADLINE_MS);
+        let deadline: ReturnType<typeof setTimeout> | undefined;
         try {
+          scratch = await mkdtemp(join(tmpdir(), "pi-research-"));
+          deadline = setTimeout(() => {
+            runtime?.session.abort().catch(() => {});
+          }, RESEARCH_DEADLINE_MS);
           runtime = await options.createResearcherRuntime(
             SessionManager.create(options.root, scratch),
+            parent,
           );
           await runtime.session.prompt(
             `Research task (read-only; report findings with file:line evidence, no changes): ${task}`,
@@ -80,14 +99,15 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
             details: { delegated: true },
           };
         } finally {
-          clearTimeout(deadline);
+          if (deadline) clearTimeout(deadline);
           researchRunDepth -= 1;
+          releaseSlot?.();
           try {
             await runtime?.dispose();
           } catch {
             // A dispose problem must not mask the research result or failure.
           }
-          await rm(scratch, { recursive: true, force: true }).catch(() => {});
+          if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => {});
         }
       },
     });

@@ -112,6 +112,37 @@ export type SessionAttachment = SessionImageAttachment | SessionFileAttachment;
 
 export type AgentPermissionMode = "ask" | "auto" | "full";
 
+export type SubagentModelMode = "inherit" | "default" | "model";
+export const SUBAGENT_EFFORT_VALUES = [
+  "inherit",
+  "default",
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+export type SubagentEffort = (typeof SUBAGENT_EFFORT_VALUES)[number];
+export const SUBAGENT_MAX_PARALLEL_MIN = 1;
+export const SUBAGENT_MAX_PARALLEL_MAX = 8;
+
+/** Settings for agent-spawned subagents: research delegate and child threads. */
+export interface SubagentSettings {
+  readonly modelMode: SubagentModelMode;
+  readonly provider?: string;
+  readonly modelId?: string;
+  readonly effort: SubagentEffort;
+  readonly maxParallel: number;
+}
+
+export const DEFAULT_SUBAGENT_SETTINGS: SubagentSettings = {
+  modelMode: "default",
+  effort: "default",
+  maxParallel: 1,
+};
+
 export interface SessionConfig {
   readonly provider?: string;
   readonly modelId?: string;

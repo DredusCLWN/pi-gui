@@ -42,6 +42,9 @@ export type {
   SessionRetryStatus,
   SessionRunOutcome,
   SessionStatus,
+  SubagentEffort,
+  SubagentModelMode,
+  SubagentSettings,
   SessionTreeNodeKind,
   SessionTreeNodeSnapshot,
   SessionTreeSnapshot,
@@ -53,6 +56,12 @@ export type {
   Unsubscribe,
   WorkspaceId,
   WorkspaceRef,
+} from "./types.js";
+export {
+  DEFAULT_SUBAGENT_SETTINGS,
+  SUBAGENT_EFFORT_VALUES,
+  SUBAGENT_MAX_PARALLEL_MAX,
+  SUBAGENT_MAX_PARALLEL_MIN,
 } from "./types.js";
 export type {
   RuntimeAuthType,

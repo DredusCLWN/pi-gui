@@ -68,6 +68,11 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.createSession(workspace, options);
   }
 
+  /** Reserves one parallel-subagent slot shared by research and child-thread subagents. */
+  tryAcquireSubagentSlot(workspace: WorkspaceRef): (() => void) | undefined {
+    return this.supervisor.tryAcquireSubagentSlot(workspace);
+  }
+
   validateForkSession(sourceRef: SessionRef, options: ForkSessionOptions): Promise<void> {
     return this.supervisor.validateForkSession(sourceRef, options);
   }

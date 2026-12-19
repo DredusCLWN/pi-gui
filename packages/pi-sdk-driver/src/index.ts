@@ -36,3 +36,9 @@ export type {
   NewMcpServer,
 } from "./mcp-config.js";
 export { ProjectNoteStore, type ProjectNote } from "./project-notes.js";
+export {
+  clampSubagentMaxParallel,
+  resolveSubagentTarget,
+  type ResolvedSubagentOptions,
+  type SubagentParentContext,
+} from "./subagent-settings.js";

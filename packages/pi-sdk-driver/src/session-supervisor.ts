@@ -55,6 +55,7 @@ import { recipeFactsExtension } from "./recipe-facts.js";
 import { projectDocsExtension } from "./project-docs.js";
 import { sessionSearchExtension } from "./session-search.js";
 import { researchDelegateExtension, researcherToolLimiter } from "./research-delegate.js";
+import { resolveSubagentTarget, type SubagentParentContext } from "./subagent-settings.js";
 import { createPathRulesExtension } from "./path-rules.js";
 import { access, realpath, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -87,6 +88,7 @@ import type {
 import type {
   CreateSessionOptions,
   ExtensionFlagValues,
+  SubagentSettings,
   ForkSessionOptions,
   ForkSessionResult,
   HostUiRequest,
@@ -116,7 +118,7 @@ import type {
 import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types";
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
-import { sessionKey } from "@pi-gui/session-driver";
+import { DEFAULT_SUBAGENT_SETTINGS, sessionKey } from "@pi-gui/session-driver";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -243,6 +245,8 @@ export interface PiSdkDriverOptions {
   readonly skillCustomizationStore?: SkillCustomizationStore;
   readonly skillCustomizationPath?: string;
   readonly getAgentPermissionMode?: AgentPermissionOptions["getMode"];
+  /** Model, effort and parallel limit for agent-spawned subagents. */
+  readonly getSubagentSettings?: (workspace: WorkspaceRef) => SubagentSettings;
   readonly sandboxHelperPath?: string;
   readonly sandboxRuntimeRoots?: readonly string[];
   /** Append-only JSONL audit of permission/sandbox events; absent disables auditing. */
@@ -448,6 +452,8 @@ export class SessionSupervisor {
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
+  private readonly getSubagentSettings: (workspace: WorkspaceRef) => SubagentSettings;
+  private readonly activeSubagentSlots = new Set<symbol>();
   private readonly builtinExtensions: readonly InlineExtension[];
   private readonly permissionOwnedTools: () => ReadonlySet<string>;
   private readonly piAddons: readonly InlineExtension[];
@@ -474,6 +480,7 @@ export class SessionSupervisor {
   private leaseHeartbeat: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: PiSdkDriverOptions = {}) {
+    this.getSubagentSettings = options.getSubagentSettings ?? (() => DEFAULT_SUBAGENT_SETTINGS);
     this.isLessonFactsEnabled = options.isLessonFactsEnabled ?? (() => true);
     this.isNoEgressEnabled = options.isNoEgressEnabled ?? (() => false);
     this.lifecycleAudit = options.lifecycleAuditPath
@@ -769,8 +776,9 @@ export class SessionSupervisor {
             hidden: true,
             factory: researchDelegateExtension({
               root: workspace.path,
-              createResearcherRuntime: (sessionManager) =>
-                this.createResearcherRuntime(workspace, sessionManager),
+              createResearcherRuntime: (sessionManager, parent) =>
+                this.createResearcherRuntime(workspace, sessionManager, parent),
+              acquireSubagentSlot: () => this.tryAcquireSubagentSlot(workspace),
             }),
           },
           {
@@ -854,17 +862,62 @@ export class SessionSupervisor {
   }
 
   /**
+   * Reserves one parallel-subagent slot; the caller must call the returned release.
+   * Shared by the research delegate and app-store child threads.
+   */
+  tryAcquireSubagentSlot(workspace: WorkspaceRef): (() => void) | undefined {
+    const limit = this.subagentParallelLimit(workspace);
+    if (this.activeSubagentSlots.size >= limit) return undefined;
+    const token = Symbol("subagent");
+    this.activeSubagentSlots.add(token);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeSubagentSlots.delete(token);
+    };
+  }
+
+  private subagentParallelLimit(workspace: WorkspaceRef): number {
+    const raw = this.getSubagentSettings(workspace).maxParallel;
+    return Number.isInteger(raw) ? Math.min(8, Math.max(1, raw)) : 1;
+  }
+
+  /**
    * Fresh nested runtime for the read-only researcher (future-ideas #9): same
    * local extensions, temp session dir supplied by the caller, plus a limiter
-   * that keeps the nested session on read-only tools.
+   * that keeps the nested session on read-only tools and applies the configured
+   * subagent model and effort with a safe fallback when unavailable.
    */
   private async createResearcherRuntime(
     workspace: WorkspaceRef,
     sessionManager: SessionManager,
+    parent: SubagentParentContext = {},
   ): Promise<AgentSessionRuntime> {
     const base = this.baseCreateOptions(workspace, sessionManager, undefined);
-    return this.createAgentSessionRuntimeImpl({
+    const target = resolveSubagentTarget(this.getSubagentSettings(workspace), parent);
+    const createOptions: PiCreateAgentSessionOptions = {
       ...base,
+      ...(target.model
+        ? {
+            resolveInitialModel: (modelRuntime: ModelRuntime) => {
+              const available = (selection: { provider: string; modelId: string }) => {
+                const model = modelRuntime.getModel(selection.provider, selection.modelId);
+                return model && modelRuntime.hasConfiguredAuth(model.provider) ? model : undefined;
+              };
+              return (
+                available(target.model!) ?? (parent.model ? available(parent.model) : undefined)
+              );
+            },
+          }
+        : {}),
+      ...(target.thinkingLevel
+        ? {
+            thinkingLevel: target.thinkingLevel as NonNullable<
+              CreateAgentSessionOptions["thinkingLevel"]
+            >,
+          }
+        : {}),
       resourceLoaderOptions: {
         ...base.resourceLoaderOptions,
         extensionFactories: [
@@ -872,7 +925,8 @@ export class SessionSupervisor {
           { name: "pi-gui-researcher-limiter", hidden: true, factory: researcherToolLimiter },
         ],
       },
-    });
+    };
+    return this.createAgentSessionRuntimeImpl(createOptions);
   }
 
   listWorkspaces(): Promise<WorkspaceCatalogSnapshot> {
@@ -2394,13 +2448,36 @@ export class SessionSupervisor {
 
     let runtime: AgentSessionRuntime;
     try {
-      runtime = await this.createAgentSessionRuntimeImpl(
-        this.baseCreateOptions(
+      const sessionManager = SessionManager.open(sessionFile);
+      const persistedConfig = deriveSessionConfig(sessionManager);
+      // pi restores a branch selection only once the session has messages.
+      // Pass it as the initial selection too so a thread closed before its
+      // first turn keeps its configured model and effort.
+      runtime = await this.createAgentSessionRuntimeImpl({
+        ...this.baseCreateOptions(
           workspace,
-          SessionManager.open(sessionFile),
+          sessionManager,
           this.extensionFlagValuesForSession?.(sessionRef),
         ),
-      );
+        ...(persistedConfig?.provider && persistedConfig.modelId
+          ? {
+              resolveInitialModel: (modelRuntime: ModelRuntime) => {
+                const model = modelRuntime.getModel(
+                  persistedConfig.provider!,
+                  persistedConfig.modelId!,
+                );
+                return model && modelRuntime.hasConfiguredAuth(model.provider) ? model : undefined;
+              },
+            }
+          : {}),
+        ...(persistedConfig?.thinkingLevel
+          ? {
+              thinkingLevel: persistedConfig.thinkingLevel as NonNullable<
+                CreateAgentSessionOptions["thinkingLevel"]
+              >,
+            }
+          : {}),
+      });
     } catch (error) {
       await this.releaseLeasePath(leasePath);
       throw error;
