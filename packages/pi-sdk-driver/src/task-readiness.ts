@@ -318,6 +318,7 @@ function nestedCallCommand(call: Record<string, unknown>): string {
 /** A codemode script only changes sources through a nested tool call. */
 function nestedCallChangesSource(call: Record<string, unknown>): boolean {
   const name = String(call.name ?? "");
+  if (name.startsWith("skill_")) return false;
   if (["edit", "write", "apply_patch"].includes(name)) return true;
   if (["bash", "powershell"].includes(name)) {
     const command = String(nestedCallArguments(call).command ?? "").trim();

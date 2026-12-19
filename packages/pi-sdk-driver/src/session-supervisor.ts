@@ -58,7 +58,7 @@ import { researchDelegateExtension, researcherToolLimiter } from "./research-del
 import { createPathRulesExtension } from "./path-rules.js";
 import { access, realpath, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   ModelRegistry,
   ModelRuntime,
@@ -154,6 +154,8 @@ import {
 } from "./runtime-command-utils.js";
 import { createLifecycleAudit, type LifecycleAudit } from "./lifecycle-audit.js";
 import { createSkillUsageTracker, type SkillUsageTracker } from "./skill-usage.js";
+import { SkillCustomizationStore } from "./skill-customization.js";
+import { createSkillToolsExtension, type DeferredSkillRecord } from "./skill-tools.js";
 import {
   assistantResponseDetails,
   buildSnapshot,
@@ -237,6 +239,9 @@ async function requireSessionModel(
 }
 
 export interface PiSdkDriverOptions {
+  /** Persistent skill sets/exposures shared by the runtime snapshot and sessions. */
+  readonly skillCustomizationStore?: SkillCustomizationStore;
+  readonly skillCustomizationPath?: string;
   readonly getAgentPermissionMode?: AgentPermissionOptions["getMode"];
   readonly sandboxHelperPath?: string;
   readonly sandboxRuntimeRoots?: readonly string[];
@@ -438,6 +443,7 @@ export class SessionSupervisor {
   private readonly permissionOptions: AgentPermissionOptions;
   private readonly lifecycleAudit: LifecycleAudit | undefined;
   private readonly skillUsage: SkillUsageTracker | undefined;
+  private readonly skillCustomization: SkillCustomizationStore;
   private readonly createAgentSessionRuntimeImpl: (
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
@@ -476,6 +482,12 @@ export class SessionSupervisor {
     this.skillUsage = options.skillUsagePath
       ? createSkillUsageTracker(options.skillUsagePath)
       : undefined;
+    this.skillCustomization =
+      options.skillCustomizationStore ??
+      new SkillCustomizationStore(
+        options.skillCustomizationPath ??
+          (options.agentDir ? join(options.agentDir, "pi-gui-skills.json") : undefined),
+      );
     this.permissionOptions = {
       ...(options.getAgentPermissionMode ? { getMode: options.getAgentPermissionMode } : {}),
       ...(options.sandboxHelperPath ? { helperPath: options.sandboxHelperPath } : {}),
@@ -532,6 +544,31 @@ export class SessionSupervisor {
     const permissionPolicy = createAgentPermissionPolicy(workspace.path, this.permissionOptions);
     // One recovery state per session, shared by the guard extension and the checkpoint.
     const recovery = new RecoveryTracker();
+    const deferredSkills: DeferredSkillRecord[] = [];
+    const skillsOverride: NonNullable<
+      NonNullable<PiCreateAgentSessionOptions["resourceLoaderOptions"]>["skillsOverride"]
+    > = (base) => {
+      deferredSkills.length = 0;
+      const skills = base.skills.map((skill) => {
+        const state = this.skillCustomization.effectiveExposure(
+          skill.filePath,
+          skill.disableModelInvocation === true,
+        );
+        if (state.exposure === "deferred") {
+          deferredSkills.push({
+            name: skill.name,
+            description: skill.description,
+            filePath: skill.filePath,
+            baseDir: skill.baseDir,
+          });
+        }
+        return {
+          ...skill,
+          disableModelInvocation: state.exposure !== "catalog",
+        };
+      });
+      return { ...base, skills };
+    };
     const createOptions: PiCreateAgentSessionOptions = {
       cwd: workspace.path,
       sessionManager,
@@ -541,6 +578,7 @@ export class SessionSupervisor {
         : {}),
       resourceLoaderOptions: {
         ...localResourceOptions(),
+        ...(isLocalOnly() ? {} : { skillsOverride }),
         extensionFactories: [
           {
             name: "pi-gui-local-operation-safety",
@@ -568,6 +606,15 @@ export class SessionSupervisor {
               ]
             : this.piAddons),
           ...this.builtinExtensions,
+          ...(isLocalOnly()
+            ? []
+            : [
+                {
+                  name: "pi-gui-skill-tools",
+                  hidden: true,
+                  factory: createSkillToolsExtension({ getSkills: () => deferredSkills }),
+                },
+              ]),
           {
             name: "pi-gui-local-overflow-compaction",
             hidden: true,

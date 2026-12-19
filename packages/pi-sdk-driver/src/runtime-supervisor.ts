@@ -27,6 +27,7 @@ import type {
   RuntimeProviderRecord,
   RuntimeResourceDriver,
   RuntimeSettingsSnapshot,
+  RuntimeSkillExposure,
   RuntimeSkillRecord,
   RuntimeSourceInfo,
   RuntimeSnapshot,
@@ -39,6 +40,8 @@ import {
 } from "./npm-package-fallback.js";
 import { resolveModelScopes } from "./model-scope.js";
 import { skillSlashCommand } from "./runtime-command-utils.js";
+import { estimateCatalogTokens, SkillCustomizationStore } from "./skill-customization.js";
+import { assignDeferredSkillToolNames } from "./skill-tools.js";
 import {
   findBuiltinExtension,
   type BuiltinExtension,
@@ -119,6 +122,8 @@ export interface RuntimeSupervisorOptions {
   readonly builtinExtensions?: readonly BuiltinExtension[];
   readonly isBuiltinExtensionEnabled?: BuiltinExtensionEnabled;
   readonly customProviderStore?: CustomProviderStore;
+  readonly skillCustomizationStore?: SkillCustomizationStore;
+  readonly skillCustomizationPath?: string;
 }
 
 type ResourceScope = "user" | "project";
@@ -136,6 +141,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   private readonly builtinExtensions: readonly BuiltinExtension[];
   private readonly isBuiltinExtensionEnabled: BuiltinExtensionEnabled;
   private readonly customProviderStore: CustomProviderStore;
+  private readonly skillCustomization: SkillCustomizationStore;
   private readonly contexts = new Map<string, RuntimeContext>();
 
   constructor(options: RuntimeSupervisorOptions = {}) {
@@ -146,6 +152,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     this.builtinExtensions = options.builtinExtensions ?? [];
     this.isBuiltinExtensionEnabled = options.isBuiltinExtensionEnabled ?? (() => true);
     this.customProviderStore = deps.customProviderStore;
+    this.skillCustomization = deps.skillCustomizationStore;
   }
 
   async getRuntimeSnapshot(workspace: WorkspaceRef): Promise<RuntimeSnapshot> {
@@ -527,6 +534,60 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     return this.buildSnapshot(context);
   }
 
+  async setSkillExposure(
+    workspace: WorkspaceRef,
+    filePath: string,
+    exposure: RuntimeSkillExposure | null,
+  ): Promise<RuntimeSnapshot> {
+    const context = await this.ensureContext(workspace);
+    await this.requireSkillResource(context, filePath);
+    await this.skillCustomization.setExposure(filePath, exposure);
+    return this.buildSnapshot(context);
+  }
+
+  async setSkillSetMembership(
+    workspace: WorkspaceRef,
+    filePath: string,
+    setId: string,
+  ): Promise<RuntimeSnapshot> {
+    const context = await this.ensureContext(workspace);
+    await this.requireSkillResource(context, filePath);
+    await this.skillCustomization.setMembership(filePath, setId);
+    return this.buildSnapshot(context);
+  }
+
+  async createSkillSet(
+    workspace: WorkspaceRef,
+    name: string,
+    mode: RuntimeSkillExposure,
+  ): Promise<RuntimeSnapshot> {
+    const context = await this.ensureContext(workspace);
+    await this.skillCustomization.createSet(name, mode);
+    return this.buildSnapshot(context);
+  }
+
+  async updateSkillSet(
+    workspace: WorkspaceRef,
+    setId: string,
+    patch: { readonly name?: string; readonly mode?: RuntimeSkillExposure },
+  ): Promise<RuntimeSnapshot> {
+    const context = await this.ensureContext(workspace);
+    await this.skillCustomization.updateSet(setId, patch);
+    return this.buildSnapshot(context);
+  }
+
+  async deleteSkillSet(workspace: WorkspaceRef, setId: string): Promise<RuntimeSnapshot> {
+    const context = await this.ensureContext(workspace);
+    await this.skillCustomization.deleteSet(setId);
+    return this.buildSnapshot(context);
+  }
+
+  private async requireSkillResource(context: RuntimeContext, filePath: string): Promise<void> {
+    const resolvedPaths = await this.resolveRuntimePaths(context);
+    const exists = resolvedPaths.skills.some((entry) => resolve(entry.path) === resolve(filePath));
+    if (!exists) throw new Error(`Unknown skill: ${filePath}`);
+  }
+
   async setExtensionEnabled(
     workspace: WorkspaceRef,
     filePath: string,
@@ -802,6 +863,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       providers,
       models,
       skills,
+      skillSets: this.skillCustomization.sets(),
       extensions: extensionsWithSessionFlags,
       settings,
     };
@@ -972,7 +1034,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
         .skills.map((skill) => [resolve(skill.filePath), skill] as const),
     );
 
-    const records = await Promise.all(
+    const baseRecords = await Promise.all(
       resolvedSkills.map(async (resource) => {
         const filePath = resolve(resource.path);
         const loaded = loadedSkills.get(filePath);
@@ -982,24 +1044,53 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
           loaded?.description ?? fallback?.description ?? "No description provided.";
         const disableModelInvocation =
           loaded?.disableModelInvocation ?? fallback?.disableModelInvocation ?? false;
+        const effective = this.skillCustomization.effectiveExposure(
+          filePath,
+          disableModelInvocation,
+        );
+        // Local-only mode keeps every skill manual-only; its session loader ignores the exposure
+        // choice, so the snapshot shows the effective state instead of a mode that does nothing.
+        const exposure = isLocalOnly() ? "off" : effective.exposure;
+        const exposureOverride = isLocalOnly() ? undefined : effective.exposureOverride;
+        const baseDir = loaded?.baseDir ?? dirname(filePath);
 
         return {
           name,
           description,
           filePath,
-          baseDir: loaded?.baseDir ?? dirname(filePath),
+          baseDir,
           source: resource.metadata.source,
           scope: resource.metadata.scope,
           enabled: resource.enabled,
           disableModelInvocation,
           slashCommand: skillSlashCommand(name),
+          exposure,
+          ...(exposureOverride ? { exposureOverride } : {}),
+          setId: effective.setId,
+          setMode: effective.setMode,
+          catalogTokenEstimate: estimateCatalogTokens({ name, description, filePath }),
         } satisfies RuntimeSkillRecord;
       }),
     );
 
-    return records.sort((left: RuntimeSkillRecord, right: RuntimeSkillRecord) =>
-      left.name.localeCompare(right.name),
+    const deferred = assignDeferredSkillToolNames(
+      baseRecords
+        .filter((record) => record.exposure === "deferred")
+        .map((record) => ({
+          name: record.name,
+          description: record.description,
+          filePath: record.filePath,
+          baseDir: record.baseDir,
+        })),
     );
+    const toolNameByPath = new Map(deferred.map((entry) => [entry.filePath, entry.toolName]));
+    const records = baseRecords.map((record) => {
+      const toolName =
+        record.exposure === "deferred" ? toolNameByPath.get(record.filePath) : undefined;
+      return { ...record, ...(toolName ? { toolName } : {}) };
+    });
+
+    return records.sort((left, right) => left.name.localeCompare(right.name));
   }
 
   private async buildExtensionRecords(

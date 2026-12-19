@@ -51,7 +51,11 @@ export class PiSdkDriver implements SessionDriver {
     this.agentDir = deps.agentDir;
     this.generateThreadTitleOverride = options.generateThreadTitleOverride;
 
-    this.supervisor = new SessionSupervisor({ ...options, agentDir: deps.agentDir });
+    this.supervisor = new SessionSupervisor({
+      ...options,
+      agentDir: deps.agentDir,
+      skillCustomizationStore: deps.skillCustomizationStore,
+    });
     this.runtimeSupervisor = new RuntimeSupervisor({ ...options, ...deps });
   }
 

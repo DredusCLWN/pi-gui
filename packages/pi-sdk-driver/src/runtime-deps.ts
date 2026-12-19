@@ -7,12 +7,14 @@ import {
   CustomProviderStore,
 } from "./custom-provider-store.js";
 import type { RuntimeSupervisorOptions } from "./runtime-supervisor.js";
+import { SkillCustomizationStore } from "./skill-customization.js";
 
 export interface RuntimeDependencies {
   readonly agentDir: string;
   readonly modelsJsonPath: string;
   readonly authPath: string;
   readonly customProviderStore: CustomProviderStore;
+  readonly skillCustomizationStore: SkillCustomizationStore;
 }
 
 function catalogEndpoint(baseUrl: string | undefined): string | undefined {
@@ -89,10 +91,16 @@ export function createRuntimeDependencies(
   const authPath = join(agentDir, "auth.json");
   const customProviderStore =
     options.customProviderStore ?? new CustomProviderStore(modelsJsonPath, createPiCatalogLookup());
+  const skillCustomizationStore =
+    options.skillCustomizationStore ??
+    new SkillCustomizationStore(
+      options.skillCustomizationPath ?? join(agentDir, "pi-gui-skills.json"),
+    );
   return {
     agentDir,
     modelsJsonPath,
     authPath,
     customProviderStore,
+    skillCustomizationStore,
   };
 }

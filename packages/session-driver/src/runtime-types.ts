@@ -48,6 +48,15 @@ export interface RuntimeModelRecord {
   readonly local: boolean;
 }
 
+export type RuntimeSkillExposure = "catalog" | "deferred" | "off";
+
+export interface RuntimeSkillSetRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly mode: RuntimeSkillExposure;
+  readonly builtin?: boolean;
+}
+
 export interface RuntimeSkillRecord {
   readonly name: string;
   readonly description: string;
@@ -58,6 +67,16 @@ export interface RuntimeSkillRecord {
   readonly enabled: boolean;
   readonly disableModelInvocation: boolean;
   readonly slashCommand: string;
+  /** Effective model access after set mode and per-skill override. */
+  readonly exposure: RuntimeSkillExposure;
+  /** Explicit per-skill override; absent when the skill follows its set mode. */
+  readonly exposureOverride?: RuntimeSkillExposure;
+  readonly setId: string;
+  readonly setMode: RuntimeSkillExposure;
+  /** Approximate tokens this skill adds to the system prompt while in the catalog. */
+  readonly catalogTokenEstimate: number;
+  /** Deferred tool name (`skill_<slug>`) when exposure is deferred. */
+  readonly toolName?: string;
 }
 
 export interface RuntimeExtensionDiagnostic {
@@ -140,6 +159,7 @@ export interface RuntimeSnapshot {
   readonly providers: readonly RuntimeProviderRecord[];
   readonly models: readonly RuntimeModelRecord[];
   readonly skills: readonly RuntimeSkillRecord[];
+  readonly skillSets: readonly RuntimeSkillSetRecord[];
   readonly extensions: readonly RuntimeExtensionRecord[];
   readonly settings: RuntimeSettingsSnapshot;
 }
@@ -204,6 +224,27 @@ export interface RuntimeResourceDriver {
     filePath: string,
     enabled: boolean,
   ): Promise<RuntimeSnapshot>;
+  setSkillExposure(
+    workspace: WorkspaceRef,
+    filePath: string,
+    exposure: RuntimeSkillExposure | null,
+  ): Promise<RuntimeSnapshot>;
+  setSkillSetMembership(
+    workspace: WorkspaceRef,
+    filePath: string,
+    setId: string,
+  ): Promise<RuntimeSnapshot>;
+  createSkillSet(
+    workspace: WorkspaceRef,
+    name: string,
+    mode: RuntimeSkillExposure,
+  ): Promise<RuntimeSnapshot>;
+  updateSkillSet(
+    workspace: WorkspaceRef,
+    setId: string,
+    patch: { readonly name?: string; readonly mode?: RuntimeSkillExposure },
+  ): Promise<RuntimeSnapshot>;
+  deleteSkillSet(workspace: WorkspaceRef, setId: string): Promise<RuntimeSnapshot>;
   setExtensionEnabled(
     workspace: WorkspaceRef,
     filePath: string,

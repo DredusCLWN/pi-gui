@@ -28,6 +28,9 @@ export function selectDeferredToolPreload(
       tool.exposure === "deferred" &&
       tool.name !== transcriptOutputTool.name &&
       tool.name !== "analyze_image" &&
+      // Skill tools are opted into search by the user; preloading them would recreate the
+      // catalog cost the user moved out of the prompt.
+      !tool.name.startsWith("skill_") &&
       !active.includes(tool.name),
   );
   const budget = Math.floor((contextWindow * Math.min(100, thresholdPercent)) / 100);

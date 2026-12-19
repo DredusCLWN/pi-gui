@@ -174,7 +174,8 @@ export function createLocalOperationSafetyExtension(
               "transcript_output",
               "analyze_image",
               "agent_self_check",
-            ].includes(event.toolName)
+            ].includes(event.toolName) &&
+            !event.toolName.startsWith("skill_")
           )
             await policy.authorizeExternalTool(ctx, event.toolName);
           if (isolated && ["bash", "powershell"].includes(event.toolName))

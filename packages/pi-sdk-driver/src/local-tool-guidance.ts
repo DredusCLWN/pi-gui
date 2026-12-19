@@ -179,7 +179,7 @@ export function buildLocalToolGuidance(
     );
   if (has("tool_search"))
     lines.push(
-      "Load inactive tools with tool_search before calling them; do not search again for active tools or invent tools.",
+      "Load inactive tools with tool_search before calling them; do not search again for active tools or invent tools. Project skills marked for search are also loaded with tool_search.",
     );
   if (has("transcript_output"))
     lines.push(
