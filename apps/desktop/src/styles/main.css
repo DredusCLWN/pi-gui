@@ -3088,6 +3088,230 @@
   gap: var(--space-7);
 }
 
+.skills-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--overlay-subtle);
+}
+
+.skills-summary__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  color: var(--muted-strong);
+  font-size: 12.5px;
+}
+
+.skills-summary__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.skills-summary__actions .button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+}
+
+.skills-summary__notice {
+  margin: -8px 0 0;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.skill-set {
+  display: grid;
+  gap: var(--space-3);
+  border-radius: var(--radius-xl);
+  outline: 1px solid transparent;
+  outline-offset: 4px;
+  transition: outline-color var(--motion-base) var(--ease-out);
+}
+
+.skill-set--drop-target {
+  outline-color: var(--accent);
+}
+
+.skill-set__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+
+.skill-set__collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.skill-set__collapse:hover {
+  background: var(--overlay-hover);
+  color: var(--text-strong);
+}
+
+.skill-set__title {
+  margin: 0;
+}
+
+.skill-set__tokens {
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.skill-set__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.skill-set__action {
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.skill-set__action:hover {
+  background: var(--overlay-hover);
+  color: var(--text-strong);
+}
+
+.skill-set__empty {
+  padding: 18px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  color: var(--muted-soft);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.skill-set-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--overlay-subtle);
+}
+
+.skill-set-form--inline {
+  padding: 8px 12px;
+}
+
+.skill-set-form__input {
+  min-width: 180px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.skill-set-form__input:focus {
+  outline: none;
+  border-color: var(--focus-ring-border);
+}
+
+.skill-set-form .button {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+}
+
+.skill-set-form__error {
+  margin: -8px 0 0;
+  color: var(--error-ink);
+  font-size: 12px;
+}
+
+.skill-set-form__warning {
+  color: var(--muted-strong);
+  font-size: 12.5px;
+}
+
+.resource-row__source {
+  margin-left: 8px;
+  color: var(--muted-soft);
+  font-size: 11px;
+  font-weight: var(--font-normal);
+}
+
+.resource-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.resource-row__controls .settings-select-control select {
+  max-width: 140px;
+}
+
+.skill-row {
+  cursor: grab;
+}
+
+.skill-row .resource-row__controls {
+  cursor: default;
+}
+
+.skill-row--manual .resource-row__title {
+  color: var(--muted-strong);
+}
+
+.skill-exposure-badge {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--overlay-subtle);
+  color: var(--muted-strong);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.skill-exposure-badge--catalog {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-default));
+  color: var(--accent);
+}
+
+.skill-exposure-badge--deferred {
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--border-default));
+  color: var(--text-strong);
+}
+
+.skill-detail__access {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 .resource-list__more {
   justify-self: start;
   padding: 2px 4px;

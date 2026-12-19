@@ -208,6 +208,11 @@ export const desktopIpc = {
   setEnableSkillCommands: "pi-gui:set-enable-skill-commands",
   setScopedModelPatterns: "pi-gui:set-scoped-model-patterns",
   setSkillEnabled: "pi-gui:set-skill-enabled",
+  setSkillExposure: "pi-gui:set-skill-exposure",
+  setSkillSetMembership: "pi-gui:set-skill-set-membership",
+  createSkillSet: "pi-gui:create-skill-set",
+  updateSkillSet: "pi-gui:update-skill-set",
+  deleteSkillSet: "pi-gui:delete-skill-set",
   setExtensionEnabled: "pi-gui:set-extension-enabled",
   listMcpServers: "pi-gui:list-mcp-servers",
   readAdaptation: "pi-gui:read-adaptation",
@@ -967,6 +972,27 @@ export interface PiDesktopApi {
     filePath: string,
     enabled: boolean,
   ): Promise<DesktopAppState>;
+  setSkillExposure(
+    workspaceId: string,
+    filePath: string,
+    exposure: "catalog" | "deferred" | "off" | null,
+  ): Promise<DesktopAppState>;
+  setSkillSetMembership(
+    workspaceId: string,
+    filePath: string,
+    setId: string,
+  ): Promise<DesktopAppState>;
+  createSkillSet(
+    workspaceId: string,
+    name: string,
+    mode: "catalog" | "deferred" | "off",
+  ): Promise<DesktopAppState>;
+  updateSkillSet(
+    workspaceId: string,
+    setId: string,
+    patch: { readonly name?: string; readonly mode?: "catalog" | "deferred" | "off" },
+  ): Promise<DesktopAppState>;
+  deleteSkillSet(workspaceId: string, setId: string): Promise<DesktopAppState>;
   setExtensionEnabled(
     workspaceId: string,
     filePath: string,

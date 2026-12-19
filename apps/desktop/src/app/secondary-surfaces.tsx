@@ -1,5 +1,5 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import type { RuntimeSkillExposure, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
   AppView,
   DesktopAppState,
@@ -291,6 +291,38 @@ export function SecondarySurfaces({
     });
   };
 
+  const withSkillsWorkspace = (action: (workspaceId: string) => Promise<DesktopAppState>) => {
+    if (!skillsWorkspace) return;
+    void updateSnapshot(setSnapshot, () => action(skillsWorkspace.id))
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        console.error("[renderer] skill customization action failed", error);
+      });
+  };
+
+  const handleSetSkillExposure = (filePath: string, exposure: RuntimeSkillExposure | null) => {
+    withSkillsWorkspace((workspaceId) => api.setSkillExposure(workspaceId, filePath, exposure));
+  };
+
+  const handleSetSkillSetMembership = (filePath: string, setId: string) => {
+    withSkillsWorkspace((workspaceId) => api.setSkillSetMembership(workspaceId, filePath, setId));
+  };
+
+  const handleCreateSkillSet = (name: string, mode: RuntimeSkillExposure) => {
+    withSkillsWorkspace((workspaceId) => api.createSkillSet(workspaceId, name, mode));
+  };
+
+  const handleUpdateSkillSet = (
+    setId: string,
+    patch: { readonly name?: string; readonly mode?: RuntimeSkillExposure },
+  ) => {
+    withSkillsWorkspace((workspaceId) => api.updateSkillSet(workspaceId, setId, patch));
+  };
+
+  const handleDeleteSkillSet = (setId: string) => {
+    withSkillsWorkspace((workspaceId) => api.deleteSkillSet(workspaceId, setId));
+  };
+
   // Toggle failures stay next to the switch (design.md matrix).
   const [extensionToggleError, setExtensionToggleError] = useState<{
     filePath: string;
@@ -429,6 +461,12 @@ export function SecondarySurfaces({
           }
           onOpenExtensionFolder={handleOpenExtensionFolder}
           onOpenSkillFolder={handleOpenSkillFolder}
+          localOnly={api.localOnly}
+          onCreateSkillSet={handleCreateSkillSet}
+          onDeleteSkillSet={handleDeleteSkillSet}
+          onSetSkillExposure={handleSetSkillExposure}
+          onSetSkillSetMembership={handleSetSkillSetMembership}
+          onUpdateSkillSet={handleUpdateSkillSet}
           onRefresh={() => {
             if (!customizeWorkspace) return;
             void updateSnapshot(setSnapshot, () => api.refreshRuntime(customizeWorkspace.id)).catch(

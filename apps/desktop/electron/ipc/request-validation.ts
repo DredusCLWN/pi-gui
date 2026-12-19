@@ -10,7 +10,10 @@ import type {
   SetProjectFoldersInput,
 } from "../../contracts/projects";
 import type { NavigateSessionTreeOptions } from "@pi-gui/session-driver/types";
-import type { RuntimeSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
+import type {
+  RuntimeSettingsSnapshot,
+  RuntimeSkillExposure,
+} from "@pi-gui/session-driver/runtime-types";
 import {
   isThemeMode,
   isThemePresetId,
@@ -138,6 +141,37 @@ export function expectRecord(value: unknown, name: string): Record<string, unkno
     throw new TypeError(`${name} must be an object`);
   }
   return value as Record<string, unknown>;
+}
+
+export function expectSkillExposure(
+  value: unknown,
+  name = "exposure",
+  nullable = false,
+): RuntimeSkillExposure | null {
+  if (nullable && value === null) return null;
+  if (value !== "catalog" && value !== "deferred" && value !== "off") {
+    throw new TypeError(`${name} must be catalog, deferred, off${nullable ? ", or null" : ""}`);
+  }
+  return value;
+}
+
+export function expectSkillSetPatch(value: unknown): {
+  readonly name?: string;
+  readonly mode?: RuntimeSkillExposure;
+} {
+  const record = expectRecord(value, "patch");
+  if (Object.keys(record).some((key) => key !== "name" && key !== "mode")) {
+    throw new TypeError("patch contains an unsupported field");
+  }
+  const name = record.name === undefined ? undefined : expectNonEmptyString(record.name, "name");
+  const mode =
+    record.mode === undefined
+      ? undefined
+      : (expectSkillExposure(record.mode, "mode") as RuntimeSkillExposure);
+  if (name === undefined && mode === undefined) {
+    throw new TypeError("patch must include name or mode");
+  }
+  return { ...(name !== undefined ? { name } : {}), ...(mode !== undefined ? { mode } : {}) };
 }
 
 export function expectSessionTarget(value: unknown, name = "target"): WorkspaceSessionTarget {

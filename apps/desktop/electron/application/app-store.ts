@@ -214,6 +214,7 @@ export interface DesktopAppStoreOptions {
     | "sandboxRuntimeRoots"
     | "lifecycleAuditPath"
     | "skillUsagePath"
+    | "skillCustomizationPath"
     | "onTurnCaptureBoundary"
     | "openUrl"
     | "turnCaptureTimeoutMs"
@@ -339,6 +340,7 @@ export class DesktopAppStore {
     this.catalogStore = new JsonCatalogStore({ catalogFilePath });
     const driverOptions: PiSdkDriverConfig = {
       catalogStorage: this.catalogStore,
+      skillCustomizationPath: join(options.userDataDir, "skills-state.json"),
       getAgentPermissionMode: () => this.state.agentPermissionMode,
       getModelBehaviorInstructions: () => this.state.modelBehaviorInstructions,
       isLessonFactsEnabled: () => this.state.adaptationEnabled,
@@ -2001,6 +2003,62 @@ export class DesktopAppStore {
       workspaceId,
       (ws) => this.driver.runtimeSupervisor.setSkillEnabled(ws, filePath, enabled),
       { reloadSessions: true },
+    );
+  }
+
+  async setSkillExposure(
+    workspaceId: string,
+    filePath: string,
+    exposure: "catalog" | "deferred" | "off" | null,
+  ): Promise<DesktopAppState> {
+    return this.withRuntimeUpdate(
+      workspaceId,
+      (ws) => this.driver.runtimeSupervisor.setSkillExposure(ws, filePath, exposure),
+      { reloadSessions: true, refreshAllWorkspaces: true },
+    );
+  }
+
+  async setSkillSetMembership(
+    workspaceId: string,
+    filePath: string,
+    setId: string,
+  ): Promise<DesktopAppState> {
+    return this.withRuntimeUpdate(
+      workspaceId,
+      (ws) => this.driver.runtimeSupervisor.setSkillSetMembership(ws, filePath, setId),
+      { reloadSessions: true, refreshAllWorkspaces: true },
+    );
+  }
+
+  async createSkillSet(
+    workspaceId: string,
+    name: string,
+    mode: "catalog" | "deferred" | "off",
+  ): Promise<DesktopAppState> {
+    return this.withRuntimeUpdate(
+      workspaceId,
+      (ws) => this.driver.runtimeSupervisor.createSkillSet(ws, name, mode),
+      { reloadSessions: true, refreshAllWorkspaces: true },
+    );
+  }
+
+  async updateSkillSet(
+    workspaceId: string,
+    setId: string,
+    patch: { readonly name?: string; readonly mode?: "catalog" | "deferred" | "off" },
+  ): Promise<DesktopAppState> {
+    return this.withRuntimeUpdate(
+      workspaceId,
+      (ws) => this.driver.runtimeSupervisor.updateSkillSet(ws, setId, patch),
+      { reloadSessions: true, refreshAllWorkspaces: true },
+    );
+  }
+
+  async deleteSkillSet(workspaceId: string, setId: string): Promise<DesktopAppState> {
+    return this.withRuntimeUpdate(
+      workspaceId,
+      (ws) => this.driver.runtimeSupervisor.deleteSkillSet(ws, setId),
+      { reloadSessions: true, refreshAllWorkspaces: true },
     );
   }
 

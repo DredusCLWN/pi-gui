@@ -513,6 +513,44 @@ contextBridge.exposeInMainWorld("piApp", {
       filePath,
       enabled,
     ) as Promise<DesktopAppState>,
+  setSkillExposure: (
+    workspaceId: string,
+    filePath: string,
+    exposure: "catalog" | "deferred" | "off" | null,
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.setSkillExposure,
+      workspaceId,
+      filePath,
+      exposure,
+    ) as Promise<DesktopAppState>,
+  setSkillSetMembership: (workspaceId: string, filePath: string, setId: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.setSkillSetMembership,
+      workspaceId,
+      filePath,
+      setId,
+    ) as Promise<DesktopAppState>,
+  createSkillSet: (workspaceId: string, name: string, mode: "catalog" | "deferred" | "off") =>
+    ipcRenderer.invoke(
+      desktopIpc.createSkillSet,
+      workspaceId,
+      name,
+      mode,
+    ) as Promise<DesktopAppState>,
+  updateSkillSet: (
+    workspaceId: string,
+    setId: string,
+    patch: { readonly name?: string; readonly mode?: "catalog" | "deferred" | "off" },
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.updateSkillSet,
+      workspaceId,
+      setId,
+      patch,
+    ) as Promise<DesktopAppState>,
+  deleteSkillSet: (workspaceId: string, setId: string) =>
+    ipcRenderer.invoke(desktopIpc.deleteSkillSet, workspaceId, setId) as Promise<DesktopAppState>,
   setExtensionEnabled: (workspaceId: string, filePath: string, enabled: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setExtensionEnabled,

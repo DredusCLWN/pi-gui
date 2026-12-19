@@ -75,6 +75,8 @@ import {
   expectRemoveWorktreeInput,
   expectSendChildThreadFollowUpInput,
   expectSaveTaskWorkbenchTemplateInput,
+  expectSkillExposure,
+  expectSkillSetPatch,
   expectSessionTarget,
   expectRecord,
   expectSetChildSupervisionLoopInput,
@@ -192,6 +194,11 @@ type SettingsOwner = Pick<
   | "deleteCustomProvider"
   | "setScopedModelPatterns"
   | "setSkillEnabled"
+  | "setSkillExposure"
+  | "setSkillSetMembership"
+  | "createSkillSet"
+  | "updateSkillSet"
+  | "deleteSkillSet"
   | "setExtensionEnabled"
   | "readAdaptation"
   | "setAdaptationEnabled"
@@ -831,6 +838,59 @@ export function registerDesktopIpc({
           expectBoolean(rawEnabled, "enabled"),
         ),
       ),
+  );
+  ipcMain.handle(
+    desktopIpc.setSkillExposure,
+    (event, rawWorkspaceId: unknown, rawFilePath: unknown, rawExposure: unknown) =>
+      run(event, () =>
+        owners.settings.setSkillExposure(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectNonEmptyString(rawFilePath, "filePath"),
+          expectSkillExposure(rawExposure, "exposure", true) as
+            "catalog" | "deferred" | "off" | null,
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.setSkillSetMembership,
+    (event, rawWorkspaceId: unknown, rawFilePath: unknown, rawSetId: unknown) =>
+      run(event, () =>
+        owners.settings.setSkillSetMembership(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectNonEmptyString(rawFilePath, "filePath"),
+          expectNonEmptyString(rawSetId, "setId"),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.createSkillSet,
+    (event, rawWorkspaceId: unknown, rawName: unknown, rawMode: unknown) =>
+      run(event, () =>
+        owners.settings.createSkillSet(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectNonEmptyString(rawName, "name"),
+          expectSkillExposure(rawMode, "mode") as "catalog" | "deferred" | "off",
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.updateSkillSet,
+    (event, rawWorkspaceId: unknown, rawSetId: unknown, rawPatch: unknown) =>
+      run(event, () =>
+        owners.settings.updateSkillSet(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectNonEmptyString(rawSetId, "setId"),
+          expectSkillSetPatch(rawPatch),
+        ),
+      ),
+  );
+  ipcMain.handle(desktopIpc.deleteSkillSet, (event, rawWorkspaceId: unknown, rawSetId: unknown) =>
+    run(event, () =>
+      owners.settings.deleteSkillSet(
+        expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+        expectNonEmptyString(rawSetId, "setId"),
+      ),
+    ),
   );
   ipcMain.handle(
     desktopIpc.setExtensionEnabled,
