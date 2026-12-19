@@ -1,25 +1,48 @@
 ---
 name: unity-game-production
-description: "Use when PIGUI creates or extends a Unity game: plan a vertical slice, find free CC0 assets, generate models/sprites/SFX/particles locally, import and wire them in Unity, and prove it with tests, screenshots, and a Windows build."
+description: "Use when PIGUI creates or extends a Unity game: bootstrap a free-only project, gather CC0 assets, generate models/sprites/SFX/particles deterministically, assemble and test in Unity via MCP, review visuals, and produce a Windows build."
 ---
 
 # Unity Game Production
 
 Use this skill for agent-driven Unity game work where the result must stay free, reproducible, and reviewed instead of becoming generic AI slop.
 
+## Start a new game project
+
+Run the bootstrap from the PIGUI repository; it creates a standalone Unity project (default `6000.3.24f1`) with pinned packages, `unity-game-production` skill, `Tools/GamePipeline`, `GameDesign/`, and the reusable `GameKit` starter:
+
+```powershell
+node scripts/unity-game-pipeline/bootstrap-unity-project.mjs `
+  --target "G:\Unity Projects\MyGame" `
+  --title "My Game" `
+  --unity "G:\UnityHub\6000.3.24f1\Editor\Unity.exe" `
+  --git-init
+```
+
+It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, `GameSettings`, `SceneQuality`, `GameBuild`, and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
+
 ## Order
 
 1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist).
-2. Search free sources first with `Tools/GamePipeline/asset-broker.mjs` (Poly Haven, ambientCG; optional Sketchfab with `SKETCHFAB_API_TOKEN`). Download only assets that pass the style and budget gates.
-3. Generate what is missing:
+2. Search free sources first with `Tools/GamePipeline/asset-broker.mjs`:
+   - Poly Haven: textures/materials, HDRI (`kind hdri`), models (`kind model`, reads glTF include files);
+   - ambientCG: CC0 materials (`kind material`);
+   - Kenney: CC0 packs (`kind pack`, search downloads signed ZIP and extracts under `Assets/`);
+   - Sketchfab: optional, token-gated (`SKETCHFAB_API_TOKEN` from process env only).
+     Downloads are cached in `Library/AssetCache` by default (`--cache <dir>` overrides); fetch writes the manifest entry with SHA-256, license, author, and provider URL. Never pass tokens on the command line or store them in the repo/manifest/logs.
+3. Generate what is missing deterministically:
    - hard-surface 3D with `npx -y sculta-3d@0.4.7 eval --strict --critique` (record version and script in the manifest);
-   - 2D sprites with the local Aseprite MCP when available, otherwise deterministic `generate-sprites.mjs`;
-   - SFX with deterministic `generate-sfx.mjs`;
+   - 2D sprites with deterministic `generate-sprites.mjs` (standard set + memory cards; local Aseprite MCP is optional and not required);
+   - SFX with deterministic `generate-sfx.mjs` (collect/hit/win/lose + flip/match/mismatch);
    - particles as Unity prefabs using generated textures.
-4. Register every asset in `GameDesign/asset-manifest.json` and run `check-assets.mjs` until it exits 0.
-5. Use the existing `unity-mcp-skill` (CoplayDev MCP for Unity) to import assets, edit scripts/scenes, run EditMode/PlayMode tests, read console, and capture Game View evidence. If MCP tools are unavailable in the current session, use the checked-in Editor automation (`ArenaSceneBuilder.Build`, Unity batchmode) only as a documented fallback.
-6. Prove behavior with real EditMode + PlayMode tests and clean console. Capture start/collected/win/lost screenshots from a real player or Editor Game View.
-7. Build `StandaloneWindows64`; run the executable and verify exit 0/no exceptions.
+4. Register every asset in `GameDesign/asset-manifest.json` and run `check-assets.mjs` until it exits 0. Validation now enforces file hashes/bytes, license/author/attribution, generated previews, model triangle budgets, sprite dimensions, texture dimensions, and WAV header/duration/peak/silence budgets.
+5. Use the existing `unity-mcp-skill` (CoplayDev MCP for Unity) to import assets, edit scripts/scenes, run EditMode/PlayMode tests, read console, and capture Game View evidence. The official CLI path works when MCP tools are not exposed as direct agent tools.
+6. Prove behavior with real EditMode + PlayMode tests and a clean console; include `SceneQuality.Validate()` in a PlayMode test to catch missing materials, invalid/pink shaders, and non-finite transforms. Capture start/pause/win/lost (or feature-specific) screenshots from the built player.
+7. Run the visual and anti-slop gates:
+   - `check-visuals.mjs` decodes PNGs and checks minimum size, brightness range, palette coverage, magenta/missing-shader pixels, unique colors, and distinct files;
+   - `contact-sheet.mjs` composes the preview set into `GameDesign/previews/contact-sheet.png` for human review;
+   - `license-report.mjs` writes `GameDesign/license-report.md` with downloaded obligations and generated sources.
+8. Build `StandaloneWindows64` through the live Editor CLI; run the exe with the capture driver, verify exit/marker and screenshots, and review them visually. Keep `runInBackground` at baseline and reset Editor test settings after PlayMode.
 
 ## Keep the Editor open during local tests and builds
 
@@ -30,25 +53,24 @@ uvx --from mcpforunityserver==10.3.0 unity-mcp status
 uvx --from mcpforunityserver==10.3.0 unity-mcp editor console --clear
 uvx --from mcpforunityserver==10.3.0 unity-mcp editor tests --mode EditMode --async --failed-only
 uvx --from mcpforunityserver==10.3.0 unity-mcp editor tests --mode PlayMode --async --failed-only
-# read job_id from the output, then poll until resultState is Passed/Failed:
-uvx --from mcpforunityserver==10.3.0 unity-mcp editor poll-test <job_id> --wait 90 --failed-only
+# read job_id from the JSON output, then poll until resultState is Passed/Failed:
+uvx --from mcpforunityserver==10.3.0 unity-mcp -f json editor poll-test <job_id> --failed-only
 uvx --from mcpforunityserver==10.3.0 unity-mcp editor console --type error --count 10
-uvx --from mcpforunityserver==10.3.0 unity-mcp build run --target windows64 --output Builds/Windows/AgentArenaSlice.exe
+uvx --from mcpforunityserver==10.3.0 unity-mcp build run --target windows64 --output "<Project>/Builds/Windows/Game.exe"
 uvx --from mcpforunityserver==10.3.0 unity-mcp build status <build-job-id>
+uvx --from mcpforunityserver==10.3.0 unity-mcp code execute -f Tools/GamePipeline/reset-editor-settings.cs
 ```
 
 Rules learned on this host:
 
-- Wait until Unity finishes compiling/importing after script or asset edits before starting a test job. Editing while tests run triggers a domain reload and kills the PlayMode Test Runner (NullReference in `PlayModeRunTask`).
-- PlayMode tests load `Arena` additively and unload only that scene in `[UnityTearDown]`; never replace the user's active scene with `LoadSceneMode.Single` in tests run from the open Editor.
-- A failed PlayMode run can leave an `Assets/InitTestScene*.unity` asset. Close/unload it and remove the temporary file after the Editor returns to `Arena`.
-- On this MCP v10.3.0 build, a live PlayMode run may leave `EditorSettings.enterPlayModeOptions = DisableDomainReload` persisted. After PlayMode, reset it while keeping the Editor open:
-  `uvx --from mcpforunityserver==10.3.0 unity-mcp code execute -f Tools/GamePipeline/reset-editor-settings.cs`
-  Do not restore project settings by hand-editing files under a running Editor; use `code execute -f`.
-- Do not run `Unity.exe -batchmode -runTests` on the same project while its Editor is open. Batchmode is only for a separate clean clone or CI agent.
-- Keep `runInBackground` at project baseline; `MCPForUnity` / Unity Test Framework must not leave persistent project-setting diffs after tests.
-
-8. Review the diff for unused abstractions, secrets, license gaps, and unrelated edits; commit PIGUI and Unity workspace changes in focused checkpoints.
+- Wait until Unity finishes compiling/importing after script or asset edits before starting a test job. Editing while tests run triggers a domain reload and kills the PlayMode Test Runner (NullReference in `PlayModeRunTask`). Use `code execute` with `AssetDatabase.Refresh(ForceSynchronousImport)` if a newly added file has no `.meta` yet.
+- Launch Unity with a quoted project path when it contains spaces: `Start-Process Unity.exe -ArgumentList '-projectPath "G:\Unity Projects\MyGame"'`.
+- PlayMode tests load the game scene additively and unload only that scene in `[UnityTearDown]`; never replace the user's active scene with `LoadSceneMode.Single` in tests run from the open Editor.
+- A failed PlayMode run can leave `Assets/InitTestScene*.unity`; return to the main scene via the Editor menu, remove the temporary scene asset, and rerun after compilation is complete.
+- On MCP v10.3.0 a live PlayMode run may persist `EditorSettings.enterPlayModeOptions = DisableDomainReload`. Reset it with `code execute -f Tools/GamePipeline/reset-editor-settings.cs` while the Editor stays open; do not hand-edit settings under a running Editor.
+- Do not run `Unity.exe -batchmode -runTests` on the same project while its Editor is open. Batchmode is only for a separate clean clone or CI agent (and for one-time package resolution during bootstrap before the live Editor opens).
+- `unity-mcp raw` loses quotes in PowerShell; use `code execute -f <file.cs>` for C# snippets and menu commands via `editor menu`.
+- Keep `runInBackground` at project baseline; MCP/Test Framework must not leave persistent project-setting diffs after tests.
 
 ## Free-only rules
 
@@ -63,5 +85,5 @@ Rules learned on this host:
 - One approved palette/camera/silhouette language; reject assets that clash even if they are free.
 - Every downloaded/generated asset has provenance, license, SHA-256, and required attribution in the manifest.
 - No missing materials, pink shaders, empty previews, placeholder art, clipped audio, or unreadable gameplay from the fixed camera.
-- A real play-mode screenshot set is mandatory; unit tests alone do not prove visual quality.
-- Keep the slice small: one arena, one player, one hazard, three pickups, four SFX, two particle prefabs. Add content only after the loop is verified.
+- A real built-player screenshot set plus contact sheet is mandatory; unit tests alone do not prove visual quality.
+- Keep each slice small and prove reusability with a second genre. Existing proofs: `AgentArenaSlice` (3D top-down arena) and `LumenMemory` (2D memory grid with pause/settings/save/audio/particles, built only from bootstrap + pipeline).
