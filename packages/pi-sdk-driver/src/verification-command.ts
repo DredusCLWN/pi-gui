@@ -78,6 +78,22 @@ export function stripShellQuotedText(command: string): string {
   return out.join("");
 }
 
+/**
+ * Strip one trailing diagnostic exit-code print from a standalone check.
+ * Models commonly append `; "EXIT=$LASTEXITCODE"` (or Write-Output/echo variants) to
+ * display the shell status. The shell wrapper already propagates the real exit code, so
+ * this read-only report does not turn the check into a compound command; anything else
+ * after the runner (pipes, mutations, extra commands) remains rejected.
+ */
+const EXIT_REPORT_TAIL =
+  /^\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9]+_)?(?:EXIT|STATUS)=\$(?:LASTEXITCODE|\?)["']?\s*$/i;
+
+export function withoutExitReportTail(command: string): string {
+  const separator = stripShellQuotedText(command).lastIndexOf(";");
+  if (separator < 0 || !EXIT_REPORT_TAIL.test(command.slice(separator + 1))) return command;
+  return command.slice(0, separator).trimEnd();
+}
+
 /** Split a shell command on unquoted statement/operator boundaries. */
 function shellSegments(command: string): string[] {
   const masked = stripShellQuotedText(command);
@@ -142,12 +158,15 @@ function withoutWorkingDirectory(command: string): string {
 
 /** The check text without a leading cwd change, with whitespace collapsed for comparisons. */
 export function normalizedVerificationCommand(command: string): string {
-  return withoutWorkingDirectory(command.trim()).replace(/\s+/g, " ");
+  return withoutExitReportTail(withoutWorkingDirectory(command.trim())).replace(/\s+/g, " ");
 }
 
 /** A standalone command that can be cited as evidence: no chaining or shell syntax. */
 export function isVerificationCommand(command: string): boolean {
-  const standalone = withoutWorkingDirectory(command.trim()).replace(/\s+2>&1$/, "");
+  const standalone = withoutExitReportTail(withoutWorkingDirectory(command.trim())).replace(
+    /\s+2>&1$/,
+    "",
+  );
   const syntax = stripShellQuotedText(standalone);
   return Boolean(
     standalone &&
@@ -167,7 +186,10 @@ export function runsVerificationCommand(command: string): boolean {
 
 /** A whitelisted check, or any standalone custom command explained by a reason. */
 export function checkCommand(command: string, reason?: string): boolean {
-  const standalone = withoutWorkingDirectory(command.trim()).replace(/\s+2>&1$/, "");
+  const standalone = withoutExitReportTail(withoutWorkingDirectory(command.trim())).replace(
+    /\s+2>&1$/,
+    "",
+  );
   const syntax = stripShellQuotedText(standalone);
   if (
     !standalone ||

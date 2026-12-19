@@ -93,6 +93,17 @@ function projectVerificationKey(input: Record<string, unknown>): string {
 
 /** Lessons describe an observed failure; they never execute a repaired command. */
 export function toolFailureLesson(text: string): string | undefined {
+  const toolName =
+    /\b(project_pointers|project_verify|project_notes|project_docs|task_checklist|goal_status|ask_user|tool_search|transcript_output|session_handoff|build_state|delegate_research|agent_self_check|computer_use)\b/i.exec(
+      text,
+    )?.[1];
+  if (
+    toolName &&
+    /(?:not recognized as the name of a cmdlet|not recognized as an internal or external command|command not found|не является именем командлета|не распознано как имя|не найдена команда)/i.test(
+      text,
+    )
+  )
+    return `${toolName} is a tool name, not a shell command. Call the ${toolName} tool directly (load it with tool_search first if it is deferred); do not invoke it through bash or PowerShell.`;
   if (/Get-Content/i.test(text) && /Offset/i.test(text) && /parameter|параметр/i.test(text))
     return "Get-Content has no -Offset parameter. Use read with path, offset and limit for file ranges.";
   if (/Select-Object/i.test(text) && /First/i.test(text) && /argument|аргумент/i.test(text))
@@ -151,6 +162,7 @@ export function createLocalWorkflowCheckpointExtension(
     let toolCalls = 0;
     let lastAction = "";
     let consecutiveChecklistFailures = 0;
+    let checklistAwaitingFreshVerification = false;
     let verificationSuccessTotal = 0;
     const verificationSuccesses = new Map<string, number>();
     const pendingVerificationKeys = new Map<string, string>();
@@ -188,6 +200,7 @@ export function createLocalWorkflowCheckpointExtension(
       reset();
       resetVerificationProgress();
       consecutiveChecklistFailures = 0;
+      checklistAwaitingFreshVerification = false;
       pendingVerificationKeys.clear();
       checkpoint = "";
       checklistRefills = 0;
@@ -289,6 +302,25 @@ export function createLocalWorkflowCheckpointExtension(
           !Array.isArray(row) &&
           (row as Record<string, unknown>).status === "verified",
       );
+      const requestsLatestEvidence = checklistCriteria.some((row) => {
+        if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+        const entry = row as Record<string, unknown>;
+        return (
+          entry.status === "verified" &&
+          typeof entry.evidence === "string" &&
+          /^(?:latest|last|last[-_ ]?(?:check|success|verification))$/i.test(entry.evidence.trim())
+        );
+      });
+      if (
+        event.toolName === "task_checklist" &&
+        checklistAwaitingFreshVerification &&
+        requestsLatestEvidence
+      ) {
+        if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
+        return deny(
+          'The previous task_checklist update failed because no successful standalone verification matching it was available after the last edit. Do not repeat evidence "latest" yet. Run one standalone verification command that proves the criterion (no chaining, pipe or extra command; one trailing exit report such as ; "EXIT=$LASTEXITCODE" is allowed), then cite its call ID or "latest". Reading the checklist and pending, blocked or removal updates remain allowed.',
+        );
+      }
       if (
         event.toolName === "task_checklist" &&
         triesChecklistVerified &&
@@ -465,8 +497,34 @@ export function createLocalWorkflowCheckpointExtension(
         consecutiveChecklistFailures = 0;
       }
       if (event.toolName === "task_checklist") {
-        if (event.isError) consecutiveChecklistFailures += 1;
-        else consecutiveChecklistFailures = 0;
+        if (event.isError) {
+          consecutiveChecklistFailures += 1;
+          const message = event.content
+            .filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join("\n");
+          if (
+            /(?:needs a successful verification check after the last edit|No eligible check has run after the last edit)/i.test(
+              message,
+            )
+          )
+            checklistAwaitingFreshVerification = true;
+        } else {
+          consecutiveChecklistFailures = 0;
+          const checklistInput =
+            event.input && typeof event.input === "object" && !Array.isArray(event.input)
+              ? (event.input as Record<string, unknown>)
+              : {};
+          const rows = Array.isArray(checklistInput.criteria) ? checklistInput.criteria : [];
+          const markedVerified = rows.some(
+            (row) =>
+              row &&
+              typeof row === "object" &&
+              !Array.isArray(row) &&
+              (row as Record<string, unknown>).status === "verified",
+          );
+          if (markedVerified) checklistAwaitingFreshVerification = false;
+        }
       }
       const resultInput =
         event.input && typeof event.input === "object" && !Array.isArray(event.input)
@@ -490,6 +548,7 @@ export function createLocalWorkflowCheckpointExtension(
         verificationSuccessTotal += 1;
         // New successful evidence can resolve previously rejected checklist updates.
         consecutiveChecklistFailures = 0;
+        checklistAwaitingFreshVerification = false;
         for (const [key, failure] of failures) {
           if (failure.toolName === "task_checklist") failures.delete(key);
         }

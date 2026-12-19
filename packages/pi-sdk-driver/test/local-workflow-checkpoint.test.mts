@@ -289,6 +289,12 @@ await test("observed PowerShell failures get specific lessons without inventing 
     )!,
     /has no -Recurse parameter/,
   );
+  assert.match(
+    toolFailureLesson(
+      'project_pointers : Имя "project_pointers" не распознано как имя командлета, функции, файла сценария или выполняемой программы.',
+    )!,
+    /tool name, not a shell command/,
+  );
   assert.equal(toolFailureLesson("Tests passed"), undefined);
 });
 
@@ -885,6 +891,55 @@ await test("varying rejected checklist calls are capped with evidence and not_ap
       h.call({ toolCallId: "check-after", toolName: "task_checklist", input: {} }),
       undefined,
       `accepted checklist update must clear failure guard (${baseUrl})`,
+    );
+  }
+});
+
+await test("a stale latest checklist failure blocks repeats until fresh standalone verification", async () => {
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.invalid/v1"]) {
+    const h = await setup(baseUrl);
+    const input = { criteria: [{ id: "bench", status: "verified", evidence: "latest" }] };
+    assert.equal(h.call({ toolCallId: "latest-1", toolName: "task_checklist", input }), undefined);
+    h.result({
+      toolCallId: "latest-1",
+      toolName: "task_checklist",
+      isError: true,
+      input,
+      content: [
+        {
+          type: "text",
+          text: 'Criterion "bench": evidence "latest" needs a successful verification check after the last edit matching this criterion. No eligible check has run after the last edit.',
+        },
+      ],
+    });
+    const retry = h.call({ toolCallId: "latest-2", toolName: "task_checklist", input });
+    assert.equal(retry?.block, true, baseUrl);
+    assert.match(retry.reason, /fresh standalone verification/i);
+    assert.match(retry.reason, /EXIT=\$LASTEXITCODE/);
+    assert.equal(
+      h.call({
+        toolCallId: "not-applicable",
+        toolName: "task_checklist",
+        input: {
+          criteria: [{ id: "bench", status: "not_applicable", reason: "manual check" }],
+        },
+      }),
+      undefined,
+      `non-verified updates stay allowed (${baseUrl})`,
+    );
+    h.result({
+      toolCallId: "fresh-check",
+      toolName: "bash",
+      isError: false,
+      input: {
+        command: 'node --test --test-isolation=none test/bench.test.js; "EXIT=$LASTEXITCODE"',
+      },
+      content: [{ type: "text", text: "tests passed" }],
+    });
+    assert.equal(
+      h.call({ toolCallId: "latest-3", toolName: "task_checklist", input }),
+      undefined,
+      `fresh standalone check (including its exit report) clears the lock (${baseUrl})`,
     );
   }
 });

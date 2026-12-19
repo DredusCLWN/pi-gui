@@ -609,8 +609,8 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         }`;
       });
     return eligible.length
-      ? ` Eligible checks after the last edit: ${eligible.join("; ")}. Use evidence "latest" instead of guessing an ID.`
-      : ' No eligible check has run after the last edit: run the project\'s typecheck/build/test as one standalone command (in a monorepo use pnpm --filter <package> typecheck; no cd, ; or |) and cite its call ID or use evidence "latest" after it succeeds.';
+      ? ` Eligible checks after the last edit: ${eligible.join("; ")}. Copy an exact ID from this list; never synthesize IDs such as call_bash_1. Use evidence "latest" instead of guessing an ID.`
+      : ' No eligible check has run after the last edit: run the project\'s typecheck/build/test as one standalone command (in a monorepo use pnpm --filter <package> typecheck; no cd, ; or |; one trailing exit-code report such as ; "EXIT=$LASTEXITCODE" is allowed) and cite its call ID or use evidence "latest" after it succeeds.';
   })();
   if (Array.isArray(saved)) {
     for (const value of saved) {

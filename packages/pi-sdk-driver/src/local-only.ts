@@ -2,7 +2,11 @@ import type { DefaultResourceLoader, ExtensionFactory } from "@earendil-works/pi
 import { createHash } from "node:crypto";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { RecoveryTracker } from "./recovery-state.js";
-import { runsVerificationCommand, stripShellQuotedText } from "./verification-command.js";
+import {
+  runsVerificationCommand,
+  stripShellQuotedText,
+  withoutExitReportTail,
+} from "./verification-command.js";
 
 export function isLocalOnly(): boolean {
   return process.env.PI_GUI_LOCAL_ONLY === "1";
@@ -117,7 +121,10 @@ function stripPowerShellNoise(command: string): string {
  * bring back the child processes whose IPC hangs in AppContainer.
  */
 export function isSandboxedNodeTest(command: string): boolean {
-  const code = stripPowerShellNoise(command).trim().replace(SAFE_TEST_EXIT, "").trimEnd();
+  const code = stripPowerShellNoise(withoutExitReportTail(command))
+    .trim()
+    .replace(SAFE_TEST_EXIT, "")
+    .trimEnd();
   if (/[;\r\n|]|&&|\|\||\.\./.test(code)) return false;
   if (/\$env:|%USERPROFILE%|%TEMP%|%TMP%/i.test(code)) return false;
   if (/--test-isolation(?:\s+|=)\s*process\b/i.test(code)) return false;

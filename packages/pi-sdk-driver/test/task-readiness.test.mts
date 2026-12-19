@@ -341,7 +341,14 @@ await test("rejected evidence names the checks that are eligible after the last 
       updateTaskReadiness([request, edit, checkCall, checkResult], {
         criteria: [{ id: "build", check: "Build passes", status: "verified", evidence: "missing" }],
       }),
-    /Eligible checks after the last edit: check1 \("npm run build"\)/,
+    (error: Error) => {
+      assert.match(
+        error.message,
+        /Eligible checks after the last edit: check1 \("npm run build"\)/,
+      );
+      assert.match(error.message, /never synthesize IDs such as call_bash_1/);
+      return true;
+    },
   );
 });
 
@@ -1564,6 +1571,52 @@ await test("node --check is eligible evidence and latest prefers the matching sy
   assert.equal(state.criteria.find((row) => row.id === "syntax")?.status, "verified");
   assert.equal(state.criteria.find((row) => row.id === "syntax")?.evidence, "syntax-check");
   assert.equal(state.latestEvidence, "tests-check");
+});
+
+await test("a standalone test with one trailing exit-code report is eligible latest evidence", () => {
+  const edit = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit1" },
+  };
+  const check = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tail-check",
+          name: "bash",
+          arguments: {
+            command: 'node --test tests/cart.test.js; echo "EXIT=$LASTEXITCODE"',
+          },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "tail-check",
+      isError: false,
+      content: [{ type: "text", text: "tests passed" }],
+    },
+  };
+  const state = updateTaskReadiness([request, edit, check, result], {
+    criteria: [
+      {
+        id: "tests",
+        check: "node --test tests/cart.test.js exits 0",
+        status: "verified",
+        evidence: "latest",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.equal(state.criteria[0]?.evidence, "tail-check");
+  assert.equal(state.latestEvidence, "tail-check");
 });
 
 await test("an executable Node test can verify a visible runtime criterion", () => {

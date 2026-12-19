@@ -83,6 +83,18 @@ await test("argument recovery reads original string fields and nested edit value
     text(await recover({ id: "write-call", source: "arguments", offset: 0 })),
     /changed-later.txt/,
   );
+  // Omitted offset defaults to 0 for arguments and field reads.
+  assert.match(
+    text(await recover({ id: "write-call", source: "arguments" })),
+    /Saved arguments \(0–/,
+  );
+  assert.equal(
+    text(await recover({ id: "write-call", source: "arguments", field: "/content" }))
+      .split("\n")
+      .slice(1)
+      .join("\n"),
+    original.slice(0, 256),
+  );
   assert.deepEqual(branch, saved);
 });
 

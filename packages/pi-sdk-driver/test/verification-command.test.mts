@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   checkCommand,
   isVerificationCommand,
+  normalizedVerificationCommand,
   runsVerificationCommand,
+  withoutExitReportTail,
 } from "../dist/verification-command.js";
 
 await test("a leading cd or Set-Location does not invalidate a standalone check", () => {
@@ -60,4 +62,45 @@ await test("node --check and quoted CLI arguments are standalone verification co
     ),
     false,
   );
+});
+
+await test("a single trailing exit-code report keeps a standalone check eligible", () => {
+  const testCommand = "node --test --test-isolation=none test/cart.test.js test/csv.test.js";
+  for (const tail of [
+    '; "EXIT=$LASTEXITCODE"',
+    '; echo "exit=$LASTEXITCODE"',
+    '; Write-Output "TEST_EXIT=$LASTEXITCODE"',
+    '; Write-Output "SYNTAX_EXIT=$?"',
+    "; echo EXIT=$LASTEXITCODE",
+  ]) {
+    const command = `${testCommand}${tail}`;
+    assert.equal(isVerificationCommand(command), true, command);
+    assert.equal(checkCommand(command), true, command);
+    assert.equal(withoutExitReportTail(command), testCommand, command);
+    assert.equal(
+      normalizedVerificationCommand(command),
+      normalizedVerificationCommand(testCommand),
+      command,
+    );
+  }
+  assert.equal(
+    checkCommand(
+      'node scratch/test-pagination.mjs; echo "exit=$LASTEXITCODE"',
+      "the pagination test asserts page reset and clamping",
+    ),
+    true,
+  );
+  // Only the diagnostic report may follow the check; mutations and extra commands stay invalid.
+  for (const command of [
+    "node --test test/a.js; echo '; EXIT=$LASTEXITCODE'",
+    'node --test "case; EXIT=$LASTEXITCODE"',
+  ])
+    assert.equal(withoutExitReportTail(command), command, command);
+  for (const command of [
+    'node --test test/a.js; echo "EXIT=$LASTEXITCODE"; rm test/a.js',
+    'node --test test/a.js; echo "EXIT=$LASTEXITCODE" && rm test/a.js',
+    "node --test test/a.js; echo ok",
+    'node --test test/a.js; echo "EXIT=$LASTEXITCODE" | Select-Object -Last 1',
+  ])
+    assert.equal(isVerificationCommand(command), false, command);
 });

@@ -111,7 +111,7 @@ export const transcriptOutputTool: ToolDefinition = {
         type: "string",
         enum: ["text", "arguments", "image"],
         description:
-          "Default text. arguments: call id, offset, optional field. image: call/user id and imageIndex.",
+          "Default text. arguments: call id and optional field/offset (offset defaults to 0), image: call/user id and imageIndex.",
       },
       field: {
         type: "string",
@@ -140,7 +140,7 @@ export const transcriptOutputTool: ToolDefinition = {
         type: "integer",
         minimum: 0,
         description:
-          "Zero-based character offset for reading (required), matching-record offset for search (default 0)",
+          "Zero-based character offset for reading (required for source text; default 0 for source arguments); matching-record offset for search (default 0)",
       },
       limit: {
         type: "integer",
@@ -211,7 +211,7 @@ export const transcriptOutputTool: ToolDefinition = {
             text: savedArguments(
               branch,
               id,
-              offset ?? -1,
+              offset ?? 0,
               limit ?? (format === "detailed" ? MAX_CHARS : DEFAULT_CHARS),
               field,
             ),
