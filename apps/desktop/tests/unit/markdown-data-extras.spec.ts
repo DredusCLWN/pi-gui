@@ -73,7 +73,7 @@ test("CSV and JSON tables parse, filter and sort rows", () => {
   expect(wideJson.truncated).toBe(true);
 });
 
-test("tabular JSON detection accepts row arrays and rejects config objects", () => {
+test("tabular JSON detection accepts row arrays, rejects config objects and keeps parseWorkspaceTable key/value support", () => {
   expect(isTabularJson('[{"name":"alpha"}]')).toBe(true);
   expect(isTabularJson('{"items":[{"name":"alpha"}]}')).toBe(true);
   expect(isTabularJson("[]")).toBe(false);
