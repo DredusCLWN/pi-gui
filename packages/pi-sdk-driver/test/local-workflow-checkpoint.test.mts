@@ -153,6 +153,38 @@ await test("failed shell results keep their output and receive an actionable les
   assert.equal(h.result({ ...failure, isError: false }), undefined);
 });
 
+await test("non-zero build script result overrides printed success lines", async () => {
+  const h = await setup();
+  const result = h.result({
+    toolName: "powershell",
+    isError: true,
+    input: {
+      command:
+        "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Demo.ps1 2>&1 | Select-Object -Last 8",
+    },
+    content: [{ type: "text", text: "Folder : demo\nBuilt: 36 MB\nCommand exited with code 1" }],
+    details: { piGuiShell: { exitCode: 1 } },
+  });
+  assert.match(JSON.stringify(result.content), /exited with code 1/);
+  assert.match(JSON.stringify(result.content), /Printed success lines/);
+});
+
+await test("NativeCommandError with exit 0 is explained as stderr progress", async () => {
+  const h = await setup();
+  const result = h.result({
+    toolName: "powershell",
+    isError: false,
+    input: {
+      command:
+        "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-Demo.ps1 2>&1 | Select-Object -Last 8",
+    },
+    content: [{ type: "text", text: "Finished\npowershell : progress\nNativeCommandError" }],
+    details: { piGuiShell: { exitCode: 0 } },
+  });
+  assert.match(JSON.stringify(result.content), /structured exit code is 0/);
+  assert.doesNotMatch(JSON.stringify(result.content), /report it as a blocker/);
+});
+
 await test("ignored reminders end the turn with a reason instead of aborting the session", async () => {
   const h = await setup();
   await explore(h);

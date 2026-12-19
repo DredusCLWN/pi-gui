@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { repairJsonStringFields } from "./argument-repair.js";
 import { approveLocalCommand } from "./local-operation-safety.js";
+import { withPowerShellExitPropagation } from "./powershell-exit.js";
 import type { AgentPermissionPolicy } from "./agent-permissions.js";
 import {
   cachedVerificationMessage,
@@ -736,7 +737,12 @@ export function projectVerificationExtension(
               exec: (cmd: string, cwd: string, opts: Parameters<typeof host.exec>[2]) =>
                 policy.execute(cmd, cwd, opts, ctx, host),
             }
-          : undefined;
+          : process.platform === "win32"
+            ? {
+                exec: (cmd: string, cwd: string, opts: Parameters<typeof host.exec>[2]) =>
+                  host.exec(withPowerShellExitPropagation(cmd), cwd, opts),
+              }
+            : undefined;
         const shell =
           process.platform === "win32"
             ? createPowerShellTool(root, { ...(operations ? { operations } : {}) })

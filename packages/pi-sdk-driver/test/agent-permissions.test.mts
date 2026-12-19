@@ -10,6 +10,7 @@ import {
   installPermissionShellTools,
 } from "../dist/agent-permissions.js";
 import { createLocalOperationSafetyExtension } from "../dist/local-operation-safety.js";
+import { POWERSHELL_EXIT_PROPAGATION } from "../dist/powershell-exit.js";
 
 await test("search scope validation names a hard-linked file and caches the scope until a shell runs", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-search-scope-"));
@@ -246,12 +247,13 @@ await test("benchmark isolation has no host route: node tests run in-process in 
     await run("node --test --test-isolation=none test/checkout.test.js");
     await run("node --test test/x.js; exit $LASTEXITCODE");
     assert.deepEqual(observed, ["sandbox", "sandbox", "sandbox", "sandbox"]);
+    const exitTail = process.platform === "win32" ? `\n${POWERSHELL_EXIT_PROPAGATION}` : "";
     assert.deepEqual(sandboxed, [
-      "Get-Content README.md",
+      `Get-Content README.md${exitTail}`,
       // AppContainer child-process IPC hangs, so the runner stays in one process.
-      "node --test --test-isolation=none test/checkout.test.js",
-      "node --test --test-isolation=none test/checkout.test.js",
-      "node --test --test-isolation=none test/x.js; exit $LASTEXITCODE",
+      `node --test --test-isolation=none test/checkout.test.js${exitTail}`,
+      `node --test --test-isolation=none test/checkout.test.js${exitTail}`,
+      `node --test --test-isolation=none test/x.js; exit $LASTEXITCODE${exitTail}`,
     ]);
     // A hung test must not consume the whole run budget.
     assert.deepEqual(sandboxTimeouts, [300, 60, 60, 60]);

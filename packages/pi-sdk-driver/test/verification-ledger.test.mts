@@ -199,6 +199,30 @@ const pipedCheck = (exitCode: number, lastLines: number) => ({
   ],
 });
 
+await test("a failed PowerShell build script stays unresolved until a green run", async () => {
+  const buildScript = {
+    toolName: "bash",
+    input: {
+      command:
+        "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Build-OwnZapret-Rust.ps1 2>&1 | Select-Object -Last 8",
+    },
+    isError: true,
+    content: [
+      {
+        type: "text",
+        text: "Folder : D:\\Projects\\Own_Zapret\\dist\\OwnZapret-Tauri-UI\nExeMB : 3,87\nCommand exited with code 1",
+      },
+    ],
+  };
+  const h = await setup(assistantText("Готово: production-сборка прошла успешно."));
+  h.result(buildScript);
+  const settled = h.settle("completed", false);
+  assert.equal(settled?.continue, true);
+  assert.match(settled?.entries?.[0]?.content ?? "", /Build-OwnZapret-Rust/);
+  h.result({ ...buildScript, isError: false });
+  assert.equal(h.settle("completed", false), undefined);
+});
+
 await test("a pipelined verification keeps its real exit status and clears on a matching green run", async () => {
   const h = await setup(assistantText("Готово."));
   h.result(pipedCheck(1, 20));

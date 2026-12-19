@@ -23,6 +23,7 @@ import {
 import { windowsSandboxOperations } from "./windows-sandbox.js";
 import { createWindowsSandboxHost } from "./windows-sandbox-host.js";
 import { permissionPath } from "./permission-path.js";
+import { withPowerShellExitPropagation } from "./powershell-exit.js";
 import {
   effectiveShellCwd,
   shellBackgroundKind,
@@ -414,6 +415,8 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
       hostAccess = false,
     ) {
       clearSearchScopes();
+      const runCommand =
+        process.platform === "win32" ? withPowerShellExitPropagation(command) : command;
       const auditShell = (decision: string, run: ReturnType<BashOperations["exec"]>) => {
         if (!options.audit) return run;
         const meta = shellAuditMeta(decision, command, hostAccess);
@@ -450,7 +453,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
             return auditShell(
               "sandbox-test",
               watched(command, execOptions, (options) =>
-                sandbox(inProcessNodeTest(command), root, {
+                sandbox(inProcessNodeTest(runCommand), root, {
                   ...options,
                   timeout: Math.min(options.timeout ?? 300, BENCHMARK_TEST_TIMEOUT_SECONDS),
                 }),
@@ -464,12 +467,12 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
           await assertWorkspacePath(root, cwd);
           return auditShell(
             "sandbox-isolated",
-            watched(command, execOptions, (options) => sandbox(command, root, options)),
+            watched(command, execOptions, (options) => sandbox(runCommand, root, options)),
           );
         }
         return auditShell(
           "host-full",
-          watched(command, execOptions, (options) => host.exec(command, cwd, options)),
+          watched(command, execOptions, (options) => host.exec(runCommand, cwd, options)),
         );
       }
       const commandRisk = classifyCommandRisk(command);
@@ -492,7 +495,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
         );
         return auditShell(
           "host",
-          watched(command, execOptions, (options) => host.exec(command, cwd, options)),
+          watched(command, execOptions, (options) => host.exec(runCommand, cwd, options)),
         );
       }
       if (mode === "ask")
@@ -507,7 +510,7 @@ export function createAgentPermissionPolicy(root: string, options: AgentPermissi
       await assertWorkspacePath(root, cwd);
       return auditShell(
         "sandbox",
-        watched(command, execOptions, (options) => sandbox(command, root, options)),
+        watched(command, execOptions, (options) => sandbox(runCommand, root, options)),
       );
     },
   };

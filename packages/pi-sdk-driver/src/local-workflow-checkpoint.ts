@@ -5,7 +5,11 @@ import { isLoopbackModel } from "./local-only.js";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { successfulSourceCalls } from "./transcript-assets.js";
 import { RecoveryTracker } from "./recovery-state.js";
-import { normalizedVerificationCommand, runsVerificationCommand } from "./verification-command.js";
+import {
+  isBuildOrVerificationScript,
+  normalizedVerificationCommand,
+  runsVerificationCommand,
+} from "./verification-command.js";
 
 /** Safe single-file PowerShell reads/searches route to active tracked tools on every provider. */
 function readLikeShellRedirect(command: string, active: readonly string[]): string | undefined {
@@ -544,15 +548,49 @@ export function createLocalWorkflowCheckpointExtension(
         }
       }
       if (EXPLORATION.has(event.toolName) && !verification) exploration++;
-      if (!event.isError || !["bash", "powershell"].includes(event.toolName)) return;
+      if (!["bash", "powershell"].includes(event.toolName)) return;
       const text = event.content
         .filter((part) => part.type === "text")
         .map((part) => part.text)
         .join("\n");
-      const lesson = toolFailureLesson(text);
-      if (!lesson || text.includes(`[Workflow repair] ${lesson}`)) return;
+      const command = typeof resultInput.command === "string" ? resultInput.command : "";
+      const shellDetails = event.details as { piGuiShell?: { exitCode?: unknown } } | undefined;
+      const exitCode =
+        typeof shellDetails?.piGuiShell?.exitCode === "number"
+          ? shellDetails.piGuiShell.exitCode
+          : undefined;
+      if (!event.isError) {
+        const note =
+          exitCode === 0 &&
+          isBuildOrVerificationScript(command) &&
+          /NativeCommandError|RemoteException/i.test(text)
+            ? "The structured exit code is 0: NativeCommandError here came from PowerShell treating stderr progress as an error record, not from a failed build. Do not report the check as failed or rerun it unchanged."
+            : undefined;
+        if (!note || text.includes(`[Workflow repair] ${note}`)) return;
+        return {
+          content: [...event.content, { type: "text" as const, text: `[Workflow repair] ${note}` }],
+          ...(event.structuredContent !== undefined
+            ? { structuredContent: event.structuredContent }
+            : {}),
+        };
+      }
+      const lessons = [toolFailureLesson(text)];
+      if (typeof exitCode === "number" && exitCode !== 0 && isBuildOrVerificationScript(command))
+        lessons.push(
+          `The build/package command exited with code ${exitCode}. Printed success lines (sizes, "Finished", "built") do not make the result successful; fix the failure or report it as a blocker before claiming completion.`,
+        );
+      const fresh = lessons
+        .filter((note): note is string => Boolean(note))
+        .filter((note) => !text.includes(`[Workflow repair] ${note}`));
+      if (!fresh.length) return;
       return {
-        content: [...event.content, { type: "text" as const, text: `[Workflow repair] ${lesson}` }],
+        content: [
+          ...event.content,
+          ...fresh.map((note) => ({
+            type: "text" as const,
+            text: `[Workflow repair] ${note}`,
+          })),
+        ],
         ...(event.structuredContent !== undefined
           ? { structuredContent: event.structuredContent }
           : {}),

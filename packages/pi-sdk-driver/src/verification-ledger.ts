@@ -6,7 +6,7 @@ import { messageText } from "./session-supervisor-utils.js";
 
 /** A command whose failure is a verification result, not an exploratory miss. */
 const RUNNER =
-  /\b(?:pnpm|npm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:(?:exec|run)\s+)?(?:playwright\s+test|vitest|jest|test[\w:-]*|typecheck|lint|build|check)\b|\b(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|\bnode(?:\.exe)?\s+--test\b|\btsc\b|\bcargo\s+(?:test|check|build|clippy)\b|\bgo\s+(?:test|build|vet)\b|\bpytest\b/i;
+  /\b(?:pnpm|npm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:(?:exec|run)\s+)?(?:playwright\s+test|vitest|jest|test[\w:-]*|typecheck|lint|build|check)\b|\b(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|\bnode(?:\.exe)?\s+--test\b|\btsc\b|\bcargo\s+(?:test|check|build|clippy)\b|\bgo\s+(?:test|build|vet)\b|\bpytest\b|\b(?:powershell|pwsh)(?:\.exe)?\b[^\n;&|]*(?:build|package|release|verify|check|test|start|launch)[^\s;&|"']*\.(?:ps1|bat|cmd)\b/i;
 
 const STOP_WORDS = new Set([
   "pnpm",

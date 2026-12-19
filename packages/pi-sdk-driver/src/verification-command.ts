@@ -22,6 +22,18 @@ export function runsTestCommand(command: string): boolean {
  */
 const MUTATING_FLAG = /(?:^|\s)(?:--fix|--fix-dry-run|--write|--write-only|--in-place)(?:\s|=|$)/i;
 
+/** PowerShell build/package/check scripts whose nonzero exit is verification evidence. */
+export function isBuildOrVerificationScript(command: string): boolean {
+  return (
+    /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n;&|]*(?:build|package|release|verify|check|test|start|launch)[^\s;&|"']*\.(?:ps1|bat|cmd)\b/i.test(
+      command,
+    ) ||
+    /(?:^|[;&\r\n]\s*)(?:&\s*)?["']?(?:[A-Za-z]:)?[^"'\r\n;&|]*[\\/][^"'\r\n;&|]*(?:build|package|release|verify|check|test|start|launch)[^"'\r\n;&|]*\.(?:ps1|bat|cmd)\b/i.test(
+      command,
+    )
+  );
+}
+
 const NO_OP_COMMAND =
   /^(?:true|:|exit\s+0|cmd(?:\.exe)?\s+\/c\s+exit\s+0|node(?:\.exe)?\s+-e\s+["']process\.exit\(0\)["']|(?:powershell|pwsh)(?:\.exe)?\s+.*\bexit\s+0["']?)$/i;
 
