@@ -1,4 +1,4 @@
-import test from "node:test";
+import nodeTest from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -39,6 +39,26 @@ function assistantMessage(
     stopReason,
     timestamp: Date.now(),
   };
+}
+
+type TestBody = (context: nodeTest.TestContext) => void | Promise<void>;
+
+/** Registers a test without top-level await, which deadlocks under no test isolation. */
+function test(name: string, body: TestBody): void;
+function test(name: string, options: nodeTest.TestOptions, body: TestBody): void;
+function test(
+  name: string,
+  optionsOrBody: nodeTest.TestOptions | TestBody,
+  maybeBody?: TestBody,
+): void {
+  const promise =
+    typeof optionsOrBody === "function"
+      ? nodeTest(name, optionsOrBody)
+      : nodeTest(name, optionsOrBody, maybeBody ?? (() => undefined));
+  promise.catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }
 
 test("skill sets and exposures persist, validate and resolve in a deterministic order", async () => {
