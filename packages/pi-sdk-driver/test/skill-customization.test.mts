@@ -41,7 +41,7 @@ function assistantMessage(
   };
 }
 
-await test("skill sets and exposures persist, validate and resolve in a deterministic order", async () => {
+test("skill sets and exposures persist, validate and resolve in a deterministic order", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-skill-store-"));
   const file = join(root, "skills-state.json");
   const store = new SkillCustomizationStore(file);
@@ -142,7 +142,7 @@ await test("skill sets and exposures persist, validate and resolve in a determin
   );
 });
 
-await test("deferred skill tools have stable names, short result lines and expose SKILL.md content", async () => {
+test("deferred skill tools have stable names, short result lines and expose SKILL.md content", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-skill-tool-"));
   const skillFile = join(root, "SKILL.md");
   await writeFile(
@@ -215,7 +215,7 @@ await test("deferred skill tools have stable names, short result lines and expos
   );
 });
 
-await test(
+test(
   "a deferred skill is found with tool_search and its instructions load for loopback and cloud models",
   { timeout: 20_000 },
   async (t) => {
@@ -354,7 +354,7 @@ await test(
   },
 );
 
-await test(
+test(
   "skill exposure filters the catalog and registers deferred tools for loopback and cloud models",
   { timeout: 20_000 },
   async (t) => {
