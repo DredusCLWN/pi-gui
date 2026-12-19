@@ -154,6 +154,25 @@ await test("a piped test command is blocked because the pipe hides its exit code
   );
 });
 
+await test("quoted pipe characters in test-name-pattern are not shell pipelines", async () => {
+  const hooks = await hooksFor(limitRepeatedLocalTools);
+  const call = (command: string) =>
+    hooks.get("tool_call")!({ toolName: "bash", input: { command } }, {}) as {
+      block?: boolean;
+      reason?: string;
+    };
+  for (const command of [
+    'node --test --test-isolation=none --test-name-pattern="symlink/junction|sibling-prefix|legitimate" test/server.test.js',
+    "node --test --test-isolation=none --test-name-pattern='a|b' test/server.test.js",
+  ])
+    assert.equal(call(command)?.block, undefined, command);
+  assert.equal(
+    call("node --test test/server.test.js | Select-Object -First 1")?.block,
+    true,
+    "a real pipeline after a test runner is still blocked",
+  );
+});
+
 await test("a passing node test starts a fresh verification budget for a later isolating run", async () => {
   // R6 T20.1: the passing csv test did not reset the counter, so the cart-only rerun was
   // denied as the fourth verification of a correct no-op.

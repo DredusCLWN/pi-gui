@@ -1,6 +1,101 @@
+/**
+ * Blank quoted literals and comments while preserving string length and newlines.
+ * Shell guards must ignore `;`, `&`, `|` and escape characters inside arguments such as
+ * `--test-name-pattern="a|b"` or an inline `node -e` script.
+ */
+export function stripShellQuotedText(command: string): string {
+  const out: string[] = [];
+  let quote: "'" | '"' | undefined;
+  const blank = (start: number, end: number) => {
+    for (let index = start; index < end; index += 1) {
+      const char = command[index] ?? "";
+      out.push(char === "\n" || char === "\r" ? char : " ");
+    }
+  };
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index]!;
+    if (quote === "'") {
+      if (char === "'") {
+        if (command[index + 1] === "'") {
+          out.push("  ");
+          index += 1;
+          continue;
+        }
+        quote = undefined;
+        out.push(" ");
+        continue;
+      }
+      out.push(char === "\n" || char === "\r" ? char : " ");
+      continue;
+    }
+    if (quote === '"') {
+      if (char === "`") {
+        if (index + 1 < command.length) {
+          out.push("  ");
+          index += 1;
+        } else out.push(" ");
+        continue;
+      }
+      if (char === "\\" && command[index + 1] === '"') {
+        out.push("  ");
+        index += 1;
+        continue;
+      }
+      if (char === '"') {
+        if (command[index + 1] === '"') {
+          out.push("  ");
+          index += 1;
+          continue;
+        }
+        quote = undefined;
+        out.push(" ");
+        continue;
+      }
+      out.push(char === "\n" || char === "\r" ? char : " ");
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      out.push(" ");
+      continue;
+    }
+    if (char === "<" && command[index + 1] === "#") {
+      const end = command.indexOf("#>", index + 2);
+      const stop = end < 0 ? command.length : end + 2;
+      blank(index, stop);
+      index = stop - 1;
+      continue;
+    }
+    if (char === "#") {
+      let stop = index;
+      while (stop < command.length && command[stop] !== "\n" && command[stop] !== "\r") stop += 1;
+      blank(index, stop);
+      index = stop - 1;
+      continue;
+    }
+    out.push(char);
+  }
+  return out.join("");
+}
+
+/** Split a shell command on unquoted statement/operator boundaries. */
+function shellSegments(command: string): string[] {
+  const masked = stripShellQuotedText(command);
+  const segments: string[] = [];
+  let start = 0;
+  for (let index = 0; index < masked.length; index += 1) {
+    if (/[;&|\r\n]/.test(masked[index]!)) {
+      segments.push(command.slice(start, index));
+      start = index + 1;
+    }
+  }
+  segments.push(command.slice(start));
+  return segments;
+}
+
 /** Commands whose exit status is a verification result, not a source change. */
 export const CHECK_COMMAND =
-  /^(?:cargo\s+(?:check|test|build|clippy|fmt\s+--check)|node(?:\.exe)?\s+--test\b|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+exec\s+(?:playwright\s+test|vitest|jest)\b|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|go\s+(?:test|build|vet)\b|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|(?:npx\s+)?tsc\s+(?:-p\s+\S+\s+)?--noEmit\b|(?:npx\s+)?eslint\b|(?:npx\s+)?prettier\s+--check\b|mypy\b|ruff\s+check\b|swift\s+test\b|flutter\s+test\b|deno\s+(?:test|check)\b|gradle\w*\s+(?:test|check)\b|mvn\w*\s+(?:test|verify)\b|git\s+diff\s+--check)\b/i;
+  /^(?:cargo\s+(?:check|test|build|clippy|fmt\s+--check)|node(?:\.exe)?\s+--test\b|node(?:\.exe)?\s+(?:--check|-c)\b|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+exec\s+(?:playwright\s+test|vitest|jest)\b|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|go\s+(?:test|build|vet)\b|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|(?:npx\s+)?tsc\s+(?:-p\s+\S+\s+)?--noEmit\b|(?:npx\s+)?eslint\b|(?:npx\s+)?prettier\s+--check\b|mypy\b|ruff\s+check\b|swift\s+test\b|flutter\s+test\b|deno\s+(?:test|check)\b|gradle\w*\s+(?:test|check)\b|mvn\w*\s+(?:test|verify)\b|git\s+diff\s+--check)\b/i;
 
 /**
  * Tests stop earlier than other commands: a hung test must leave budget to fix what it
@@ -13,7 +108,7 @@ const TEST_RUNNER_START =
 
 /** True when any segment of a compound command starts a test runner. */
 export function runsTestCommand(command: string): boolean {
-  return command.split(/[;&|\r\n]+/).some((part) => TEST_RUNNER_START.test(part.trim()));
+  return shellSegments(command).some((part) => TEST_RUNNER_START.test(part.trim()));
 }
 
 /**
@@ -53,9 +148,11 @@ export function normalizedVerificationCommand(command: string): string {
 /** A standalone command that can be cited as evidence: no chaining or shell syntax. */
 export function isVerificationCommand(command: string): boolean {
   const standalone = withoutWorkingDirectory(command.trim()).replace(/\s+2>&1$/, "");
+  const syntax = stripShellQuotedText(standalone);
   return Boolean(
     standalone &&
-    !/[;&|`$\r\n]/.test(standalone) &&
+    !/[;&|`\r\n]/.test(syntax) &&
+    !standalone.includes("$") &&
     !/(?:^|\s)--(?:help|version)(?:\s|$)/.test(standalone) &&
     !MUTATING_FLAG.test(standalone) &&
     !NO_OP_COMMAND.test(standalone) &&
@@ -65,15 +162,17 @@ export function isVerificationCommand(command: string): boolean {
 
 /** True when any segment of a compound command is a whitelisted check. */
 export function runsVerificationCommand(command: string): boolean {
-  return command.split(/[;&|\r\n]+/).some((part) => isVerificationCommand(part));
+  return shellSegments(command).some((part) => isVerificationCommand(part));
 }
 
 /** A whitelisted check, or any standalone custom command explained by a reason. */
 export function checkCommand(command: string, reason?: string): boolean {
   const standalone = withoutWorkingDirectory(command.trim()).replace(/\s+2>&1$/, "");
+  const syntax = stripShellQuotedText(standalone);
   if (
     !standalone ||
-    /[;&|`$\r\n]/.test(standalone) ||
+    /[;&|`\r\n]/.test(syntax) ||
+    standalone.includes("$") ||
     /(?:^|\s)--(?:help|version)(?:\s|$)/.test(standalone) ||
     MUTATING_FLAG.test(standalone) ||
     NO_OP_COMMAND.test(standalone)

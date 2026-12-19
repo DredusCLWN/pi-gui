@@ -38,3 +38,26 @@ await test("Playwright through pnpm exec or npx is a standalone verification com
     false,
   );
 });
+
+await test("node --check and quoted CLI arguments are standalone verification commands", () => {
+  assert.equal(isVerificationCommand("node --check src/app.js"), true);
+  assert.equal(checkCommand("node --check src/app.js"), true);
+  const quotedPipe =
+    'node --test --test-isolation=none --test-name-pattern="symlink/junction|sibling-prefix|legitimate" test/server.test.js';
+  assert.equal(isVerificationCommand(quotedPipe), true);
+  assert.equal(checkCommand(quotedPipe), true);
+  assert.equal(
+    checkCommand(
+      'node -e "const x = 1; console.log(x)"',
+      "custom probe prints the response status",
+    ),
+    true,
+  );
+  assert.equal(isVerificationCommand("node --check src/app.js; echo done"), false);
+  assert.equal(
+    isVerificationCommand(
+      'node --test --test-name-pattern="a|b" test/x.js | Select-Object -First 1',
+    ),
+    false,
+  );
+});

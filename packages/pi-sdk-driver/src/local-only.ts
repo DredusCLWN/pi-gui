@@ -2,7 +2,7 @@ import type { DefaultResourceLoader, ExtensionFactory } from "@earendil-works/pi
 import { createHash } from "node:crypto";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { RecoveryTracker } from "./recovery-state.js";
-import { runsVerificationCommand } from "./verification-command.js";
+import { runsVerificationCommand, stripShellQuotedText } from "./verification-command.js";
 
 export function isLocalOnly(): boolean {
   return process.env.PI_GUI_LOCAL_ONLY === "1";
@@ -108,11 +108,7 @@ export function localResourceOptions(): Partial<ResourceOptions> {
 
 /** Strip comments and quoted text so their contents cannot look like executable proof. */
 function stripPowerShellNoise(command: string): string {
-  return command
-    .replace(/'(?:''|[^'])*'/g, "''")
-    .replace(/"(?:`"|""|[^"])*"/g, '""')
-    .replace(/<#[\s\S]*?#>/g, " ")
-    .replace(/#[^\r\n]*/g, " ");
+  return stripShellQuotedText(command);
 }
 
 /**
@@ -191,11 +187,11 @@ function masksTestExit(command: string): boolean {
     const tail = command.slice(end);
     const boundary = tail.search(/[;\r\n]/);
     const sameStatement = boundary < 0 ? tail : tail.slice(0, boundary);
-    if (sameStatement.includes("|")) return true;
+    if (stripShellQuotedText(sameStatement).includes("|")) return true;
 
     // A runner inside a piped ForEach-Object loop is safe only for the canonical
     // fail-accumulating shape; arbitrary `exit` text is not evidence it runs.
-    const prefix = command.slice(0, start);
+    const prefix = stripShellQuotedText(command.slice(0, start));
     const insidePipedLoop = /\|\s*(?:ForEach-Object|%)\s*\{[^}]*$/i.test(prefix);
     if (insidePipedLoop && !isSafePipedTestLoop(command)) return true;
   }
