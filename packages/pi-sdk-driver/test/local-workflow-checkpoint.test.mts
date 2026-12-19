@@ -857,6 +857,67 @@ await test("varying rejected checklist calls are capped with evidence and not_ap
   }
 });
 
+await test("checklist recovery stays open for non-verified updates and new check evidence", async () => {
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.invalid/v1"]) {
+    const failThree = async () => {
+      const h = await setup(baseUrl);
+      for (let index = 0; index < 3; index += 1) {
+        const input = {
+          criteria: [{ id: "bench", status: "verified", evidence: `call_guessed_${index}` }],
+        };
+        h.call({ toolCallId: `fail-${index}`, toolName: "task_checklist", input });
+        h.result({
+          toolCallId: `fail-${index}`,
+          toolName: "task_checklist",
+          isError: true,
+          input,
+          content: [{ type: "text", text: "bad evidence" }],
+        });
+      }
+      return h;
+    };
+
+    const cleanup = await failThree();
+    assert.equal(
+      cleanup.call({
+        toolCallId: "cleanup",
+        toolName: "task_checklist",
+        input: {
+          criteria: [{ id: "bench", status: "not_applicable", reason: "manual check" }],
+        },
+      }),
+      undefined,
+      `non-verified cleanup must stay callable (${baseUrl})`,
+    );
+
+    const recovered = await failThree();
+    assert.equal(
+      recovered.call({
+        toolCallId: "blocked-verified",
+        toolName: "task_checklist",
+        input: { criteria: [{ id: "bench", status: "verified", evidence: "call_new" }] },
+      })?.block,
+      true,
+    );
+    recovered.result({
+      toolCallId: "fresh-check",
+      toolName: "bash",
+      isError: false,
+      input: { command: "node --test" },
+      content: [{ type: "text", text: "tests passed" }],
+    });
+    assert.equal(
+      recovered.call({
+        toolCallId: "after-check",
+        toolName: "task_checklist",
+        input: { criteria: [{ id: "bench", status: "verified", evidence: "latest" }] },
+      }),
+      undefined,
+      `new successful evidence must unlock checklist updates (${baseUrl})`,
+    );
+  }
+});
+
 await test("a long silent run emits its status card during a tool loop", async () => {
   mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   try {

@@ -367,7 +367,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
                   : ""
               }${
                 pending.length
-                  ? ` Pending criteria: ${pending.join(", ")} — record fresh check evidence or update the checklist.`
+                  ? ` Pending criteria: ${pending.join(", ")} — after a successful standalone check, mark them verified with evidence "latest" (or the exact call ID), or update the checklist.`
                   : ""
               }`,
             );
@@ -543,7 +543,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
           type: "custom_message" as const,
           customType: "pi-gui.goal-continuation",
           display: true,
-          content: `Goal remains active: ${goal.objective}. Continue the next unfinished requirement, verify the result, then call goal_status complete. If an external dependency prevents progress, call goal_status blocked with the specific decision needed. Do not merely repeat a completion claim or redo successful work.`,
+          content: `Goal remains active: ${goal.objective}. Continue the next unfinished requirement, verify the result, mark task_checklist criteria verified with evidence "latest" or the check call ID, then call goal_status complete. If an external dependency prevents progress, call goal_status blocked with the specific decision needed. Do not merely repeat a completion claim or redo successful work.`,
         },
       ],
     };

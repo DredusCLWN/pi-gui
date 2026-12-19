@@ -151,7 +151,7 @@ export function createLocalWorkflowCheckpointExtension(
     const verificationSuccesses = new Map<string, number>();
     const pendingVerificationKeys = new Map<string, string>();
     const deadEnds = new DeadEndTracker();
-    const failures = new Map<string, { message: string; count: number }>();
+    const failures = new Map<string, { message: string; count: number; toolName?: string }>();
     const pending = new Set<string>();
     const signatures = new Map<string, string>();
     const verificationCalls = new Set<string>();
@@ -277,13 +277,22 @@ export function createLocalWorkflowCheckpointExtension(
         : shellVerification && typeof command === "string"
           ? normalizedVerificationCommand(command)
           : undefined;
+      const checklistCriteria = Array.isArray(input.criteria) ? input.criteria : [];
+      const triesChecklistVerified = checklistCriteria.some(
+        (row) =>
+          Boolean(row) &&
+          typeof row === "object" &&
+          !Array.isArray(row) &&
+          (row as Record<string, unknown>).status === "verified",
+      );
       if (
         event.toolName === "task_checklist" &&
+        triesChecklistVerified &&
         consecutiveChecklistFailures >= CHECKLIST_FAILURE_LIMIT
       ) {
         if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
         return deny(
-          `task_checklist failed ${consecutiveChecklistFailures} times in a row with different arguments, so another guessed evidence ID will not be accepted. Do not invent or guess evidence call IDs: copy one of the eligible call IDs listed in the last error, or mark a criterion that no command can prove not_applicable with a reason or remove it with remove:true (with a reason). If the remaining criteria are genuinely blocked, deliver a factual report or call ask_user instead of retrying task_checklist.`,
+          `task_checklist failed ${consecutiveChecklistFailures} times in a row with different arguments, so another guessed evidence ID will not be accepted. Do not invent or guess evidence call IDs: copy one of the eligible call IDs listed in the last error, or mark a criterion that no command can prove not_applicable with a reason or remove it with remove:true (with a reason). Reading the checklist, recording progress, and marking criteria not_applicable or removing them stay allowed. If the remaining criteria are genuinely blocked, deliver a factual report or call ask_user instead of retrying task_checklist.`,
         );
       }
       // Session 01a28574 repeated a successful cached verification hundreds of times with
@@ -475,6 +484,11 @@ export function createLocalWorkflowCheckpointExtension(
           (verificationSuccesses.get(resultVerificationKey) ?? 0) + 1,
         );
         verificationSuccessTotal += 1;
+        // New successful evidence can resolve previously rejected checklist updates.
+        consecutiveChecklistFailures = 0;
+        for (const [key, failure] of failures) {
+          if (failure.toolName === "task_checklist") failures.delete(key);
+        }
       }
       maybeShowLongRunCard(ctx.model);
       if (!ctx.model || !local) return;
@@ -496,6 +510,7 @@ export function createLocalWorkflowCheckpointExtension(
         failures.set(signature, {
           message: text || previous?.message || "the call failed",
           count: (previous?.count ?? 0) + 1,
+          toolName: event.toolName,
         });
       } else {
         failures.delete(signature);

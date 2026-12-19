@@ -144,6 +144,176 @@ await test("pending acceptance criteria can be refined but verified ones cannot"
   );
 });
 
+await test("latest evidence resolves deterministically to the latest eligible check after the last edit", () => {
+  const edit = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit1" },
+  };
+  const buildCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "build-check",
+          name: "bash",
+          arguments: { command: "npm run build" },
+        },
+      ],
+    },
+  };
+  const buildResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "build-check",
+      isError: false,
+      content: [{ type: "text", text: "build passed" }],
+    },
+  };
+  const testCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "test-check", name: "bash", arguments: { command: "npm test" } },
+      ],
+    },
+  };
+  const testResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "test-check",
+      isError: false,
+      content: [{ type: "text", text: "tests passed" }],
+    },
+  };
+  const branch = [request, edit, buildCall, buildResult, testCall, testResult];
+  const state = updateTaskReadiness(branch, {
+    criteria: [
+      { id: "build", check: "The project builds", status: "verified", evidence: "latest" },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.equal(state.criteria[0]?.evidence, "build-check");
+  assert.equal(state.latestEvidence, "test-check");
+
+  const testOnly = updateTaskReadiness(branch, {
+    criteria: [{ id: "test", check: "The tests pass", status: "verified", evidence: "last" }],
+  });
+  assert.equal(testOnly.criteria[0]?.evidence, "test-check");
+
+  assert.throws(
+    () =>
+      updateTaskReadiness([request], {
+        criteria: [{ id: "test", check: "The tests pass", status: "verified", evidence: "latest" }],
+      }),
+    /needs a successful verification check/,
+  );
+});
+
+await test("natural-language criteria and tsc match their successful checks", () => {
+  const naturalCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "utf8-check",
+          name: "bash",
+          arguments: { command: "node --test test/export.test.js" },
+        },
+      ],
+    },
+  };
+  const naturalResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "utf8-check",
+      isError: false,
+      content: [{ type: "text", text: "utf-8 output verified" }],
+    },
+  };
+  const natural = updateTaskReadiness([request, naturalCall, naturalResult], {
+    criteria: [
+      {
+        id: "utf8",
+        check: "Exporter keeps UTF-8 output",
+        status: "verified",
+        evidence: "utf8-check",
+      },
+    ],
+  });
+  assert.equal(natural.criteria[0]?.status, "verified");
+
+  const stemCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "math-check",
+          name: "bash",
+          arguments: { command: "node --test test/math.test.js" },
+        },
+      ],
+    },
+  };
+  const stemResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "math-check",
+      isError: false,
+      content: [{ type: "text", text: "pass 1" }],
+    },
+  };
+  const stem = updateTaskReadiness([request, stemCall, stemResult], {
+    criteria: [
+      {
+        id: "sum",
+        check: "src/math.js sum returns a + b",
+        status: "verified",
+        evidence: "math-check",
+      },
+    ],
+  });
+  assert.equal(stem.criteria[0]?.status, "verified");
+
+  const tscCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "tsc1", name: "bash", arguments: { command: "tsc --noEmit" } },
+      ],
+    },
+  };
+  const tscResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "tsc1",
+      isError: false,
+      content: [{ type: "text", text: "0 errors" }],
+    },
+  };
+  const typed = updateTaskReadiness([request, tscCall, tscResult], {
+    criteria: [{ id: "types", check: "Typecheck passes", status: "verified", evidence: "tsc1" }],
+  });
+  assert.equal(typed.criteria[0]?.status, "verified");
+});
+
 await test("rejected evidence names the checks that are eligible after the last edit", () => {
   const edit = {
     type: "message",

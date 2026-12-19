@@ -158,6 +158,66 @@ await test("an active checklist is shown and does not trigger the completion nud
   assert.equal(entries.length, 1, "the existing checklist card is refreshed");
 });
 
+await test("a pending checklist with eligible evidence gets one bounded closing nudge", async () => {
+  const { hooks } = await hooksFor();
+  const settle = hooks.get("agent_before_settle")!;
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "check-1", name: "bash", arguments: { command: "node --test" } },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "check-1",
+      isError: false,
+      content: [{ type: "text", text: "tests passed" }],
+    },
+  };
+  const checklist = {
+    type: "custom",
+    customType: "pi-gui.readiness.v1",
+    data: {
+      taskId: "user-1",
+      requestId: "user-1",
+      criteria: [{ id: "test", check: "The tests pass", status: "pending" }],
+    },
+  };
+  const loopback = ctx("http://127.0.0.1:1234/v1", [
+    user,
+    write,
+    checkCall,
+    checkResult,
+    checklist,
+  ]);
+  const first = settle({ outcome: "completed", context: { canContinue: true } }, loopback) as {
+    continue?: boolean;
+    entries?: { content?: string }[];
+  };
+  assert.equal(first.continue, true);
+  assert.match(first.entries?.[0]?.content ?? "", /check-1/);
+  assert.match(first.entries?.[0]?.content ?? "", /latest/);
+  assert.equal(
+    settle({ outcome: "completed", context: { canContinue: true } }, loopback),
+    undefined,
+    "the checklist nudge is bounded to one per user request",
+  );
+  assert.equal(
+    settle(
+      { outcome: "completed", context: { canContinue: true } },
+      ctx("https://api.example.com/v1", [user, write, checkCall, checkResult, checklist]),
+    ),
+    undefined,
+    "remote models do not get the local checklist nudge",
+  );
+});
+
 await test("a new user request re-arms the completion nudge", async () => {
   const { hooks } = await hooksFor();
   const settle = hooks.get("agent_before_settle")!;

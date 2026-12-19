@@ -122,8 +122,12 @@ export function protectCompactionSummary(
         record(details?.piGuiShell)?.exitCode ??
         record(details?.verification)?.exitCode ??
         record(message.structuredContent)?.exit_code;
+      const callId =
+        typeof message.toolCallId === "string" && message.toolCallId
+          ? `call ${message.toolCallId}: `
+          : "";
       checks.push(
-        `tool status: ${message.isError ? "error" : "success"}; native exit code: ${typeof exitCode === "number" ? exitCode : "unknown"}; ${evidence || text.slice(-180)}`,
+        `${callId}tool status: ${message.isError ? "error" : "success"}; native exit code: ${typeof exitCode === "number" ? exitCode : "unknown"}; ${evidence || text.slice(-180)}`,
       );
     }
     if (message.role === "assistant" && Array.isArray(message.content)) {

@@ -380,6 +380,7 @@ await test("task_checklist guidance teaches the live-run contract (cap, evidence
     withChecklist,
     /evidence set to the tool-call ID of a successful standalone check command/,
   );
+  assert.match(withChecklist, /evidence "latest"/);
   assert.match(withChecklist, /for a custom verification command add reason/);
   assert.match(withChecklist, /not runtime proof/);
   assert.match(withChecklist, /verified no-op report/);

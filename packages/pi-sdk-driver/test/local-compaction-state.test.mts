@@ -2,6 +2,26 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { protectCompactionSummary } from "../dist/local-compaction-state.js";
 
+await test("compaction retains the call ID of recent check evidence", () => {
+  const branch = [
+    { type: "message", message: { role: "user", content: "Run the tests." } },
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolName: "bash",
+        toolCallId: "call_abc123",
+        isError: false,
+        content: [{ type: "text", text: "tests passed" }],
+        details: { piGuiShell: { exitCode: 0 } },
+      },
+    },
+    { type: "compaction", summary: "Working" },
+  ];
+  const summary = protectCompactionSummary("Working", branch, 32768);
+  assert.match(summary, /call_abc123/);
+});
+
 await test("compaction distinguishes native exit status from diagnostic words", () => {
   for (const [exitCode, isError, text] of [
     [0, false, "warning: error handling is deprecated"],
