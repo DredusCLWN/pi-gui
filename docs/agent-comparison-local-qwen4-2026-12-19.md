@@ -125,3 +125,7 @@ node --test --test-isolation=none --test-name-pattern="symlink/junction|sibling-
 - `python .artifacts/completion-parity-benchmark/summarize.py .artifacts/completion-parity-benchmark/matched` выполнен после завершения T20; в `matched/comparison.json` 20 парных задач, `matched/task-table.md` пересчитан.
 - Артефакты: `.artifacts/completion-parity-benchmark/matched/{comparison.json,task-table.md,requests.jsonl,pigui/,opencode/}`, резервная копия журнала до продолжения — `matched/requests.jsonl.before-resume`, журналы запуска — `.artifacts/completion-parity-benchmark/matched.log` и `matched-resume.log`.
 - Код продукта в рамках этой задачи не менялся; отчёт фиксирует результаты прогона и найденные недочёты. Ограничения: reps=1, одна локальная модель, один прогон на задачу; выводы не доказывают устойчивость на серии повторов и не измеряют быстродействие Electron-интерфейса.
+
+## Обновление после прогона
+
+Выявленные недочёты исправлены отдельными коммитами `192c54a4`, `c431b9f5`, `29960257`; подробности, регрессионные тесты, результаты проверки и оставшиеся ограничения — в [agent-completion-parity-fixes-2026-12-19.md](./agent-completion-parity-fixes-2026-12-19.md). Метрики выше относятся к историческому suite v5 и после перехода task-suite на версию 6 требуют нового парного прогона.
