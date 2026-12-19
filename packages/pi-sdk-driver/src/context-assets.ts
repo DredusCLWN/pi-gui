@@ -42,7 +42,7 @@ export function compactHistoricalAssets(messages: Messages): Messages {
     for (const call of message.content) {
       if (
         call.type === "toolCall" &&
-        ["write", "edit"].includes(call.name) &&
+        ["write", "edit", "bash", "powershell"].includes(call.name) &&
         successful.has(call.id)
       )
         calls.push({ id: call.id, index });
@@ -83,6 +83,8 @@ export function compactHistoricalAssets(messages: Messages): Messages {
         const args = { ...call.arguments };
         if (call.name === "write" && args.content !== undefined)
           args.content = shrink(args.content, call.id, "/content");
+        if ((call.name === "bash" || call.name === "powershell") && args.command !== undefined)
+          args.command = shrink(args.command, call.id, "/command");
         if (call.name === "edit") {
           for (const field of ["oldText", "newText"]) {
             const value = args[field];

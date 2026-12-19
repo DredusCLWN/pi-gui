@@ -56,13 +56,15 @@ async function project(
   return received;
 }
 
-await test("only old successful write/edit strings shrink; pending, failed, latest two and other tools stay intact", async () => {
+await test("only old successful write/edit/shell strings shrink; pending, failed, latest two and other tools stay intact", async () => {
   const messages = [
     system,
     call("old-edit", "edit"),
     result("old-edit"),
     call("old-write"),
     result("old-write"),
+    call("old-shell", "bash"),
+    result("old-shell"),
     call("failure"),
     result("failure", true),
     call("other", "custom"),
@@ -73,13 +75,21 @@ await test("only old successful write/edit strings shrink; pending, failed, late
     result("recent-2"),
     call("pending"),
   ];
+  // A long shell command is historical argument payload too; its original stays in the branch.
+  const shellCall = messages[5] as unknown as {
+    content: { arguments: Record<string, unknown> }[];
+  };
+  shellCall.content[0]!.arguments = {
+    command: "node -e " + JSON.stringify("x".repeat(3000)),
+  };
   const original = structuredClone(messages);
   const projected = await project(messages);
   assert.ok(JSON.stringify(projected).length < JSON.stringify(messages).length - 20000);
   assert.match(JSON.stringify(projected[1]), /transcript_output.*arguments/);
   assert.match(JSON.stringify(projected[1]), /\/edits\/0\/newText/);
   assert.match(JSON.stringify(projected[3]), /old-write/);
-  for (const index of [5, 7, 9, 11, 13]) assert.deepEqual(projected[index], messages[index]);
+  assert.match(JSON.stringify(projected[5]), /old-shell.*\/command/);
+  for (const index of [7, 9, 11, 13, 15]) assert.deepEqual(projected[index], messages[index]);
   assert.deepEqual(messages, original);
   // A small cloud window now gets the same bounded projection; a large one keeps the history.
   assert.ok(
