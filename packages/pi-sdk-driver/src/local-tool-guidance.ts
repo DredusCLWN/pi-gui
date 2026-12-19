@@ -19,6 +19,10 @@ export function buildLocalToolGuidance(
     lines.push(
       "computer_use can inspect/control a selected application window when useful for the task; discover it with tool_search. Desktop and full-monitor targets are unavailable. A window list is discovery, not visual verification: inspect a fresh frame before claiming how the UI looks. Never bypass denied permissions via a GUI.",
     );
+  if (has("computer_use"))
+    lines.push(
+      "Desktop/UI verification: run the user's exact launcher/entrypoint and inspect a fresh frame or call verify/finish on the visible condition before claiming the UI appeared. A build exit 0, PID or Responding=true is not visual proof; packaged output must contain its runtime assets. Release a selected window before starting another, observe after each UI change before input, and if access stopped, wait for a new user turn and retry verification instead of declaring success.",
+    );
   if (tools.length > 0)
     lines.push(
       options.compact
@@ -75,6 +79,9 @@ export function buildLocalToolGuidance(
       lines.push(
         "Answer the requested questions only; omit unsupported extra defects. Negative claims about missing manifest keys require checking those exact keys. Do not infer compilation failure from a missing import or a snippet alone: transforms and runtime settings may supply it. Report build behavior as unknown until an actual check or a verified version-specific contract supports it.",
       );
+    lines.push(
+      "Before reading a large unknown file, use project_pointers/search to locate symbols; do not re-read ranges already returned in the same turn.",
+    );
   }
   const hasMcpTools = tools.some((name) => name.startsWith("mcp__"));
   if (has("bash") && !hasMcpTools)
@@ -141,6 +148,10 @@ export function buildLocalToolGuidance(
       : has("bash") && "Commands/listing: bash.",
   ].filter(Boolean);
   if (search.length) lines.push(search.join(" "));
+  if (process.platform === "win32" && (has("bash") || has("powershell")))
+    lines.push(
+      "PowerShell exit status: do not pipe build/check commands through Select-Object or Format-Table to shorten output, and do not trust a printed EXIT=... line. Native stderr progress can appear as NativeCommandError even when the structured exit code is 0; a non-zero exit code overrides any printed success summary. The shell tool already caps output; inspect the structured exit status and fix or report failures.",
+    );
   if (process.platform === "win32" && (has("bash") || has("powershell")))
     lines.push(
       "Inside the Windows sandbox, PiWorkspace: is a virtual PowerShell drive. For Remove-Item -LiteralPath and native file commands use the full filesystem path, e.g. Join-Path $PWD.ProviderPath 'scratch.txt'; relative deletion can fail even when writing works. This path correction does not require host_access or wider permissions. Only delete the intended workspace files.",

@@ -223,7 +223,11 @@ export class ComputerUseController {
     if (this.stopped.has(owner) || signal?.aborted)
       throw new Error("Computer Use was stopped. Wait for a new user turn.");
     if (this.busy || this.lease)
-      throw new Error("Another Computer Use operation owns input. Finish it first.");
+      throw new Error(
+        this.lease
+          ? `Another Computer Use operation owns input (window "${this.lease.target.title}" is selected). Call observe/elements for it, or release it before start.`
+          : "Another Computer Use operation owns input. Finish it first.",
+      );
     this.busy = true;
     try {
       const target = (await this.backend.list(owner, undefined, targetId)).find(

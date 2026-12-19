@@ -79,6 +79,13 @@ test("denies input before approval, to another session, and outside the captured
   ).rejects.toThrow();
   expect(f.performed).toEqual([]);
 });
+test("starting a second window explains the selected window and how to release it", async () => {
+  const f = fixture();
+  await f.start();
+  await expect(f.start()).rejects.toThrow(/Another Computer Use operation owns input/i);
+  await expect(f.start()).rejects.toThrow(/release/i);
+});
+
 test("refuses stale content at unchanged geometry, and observe permits a fresh action", async () => {
   const f = fixture();
   const frame = await f.start();

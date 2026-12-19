@@ -155,6 +155,30 @@ await test("Windows tool guidance prefers PowerShell and preserves inspection-on
 });
 
 await test(
+  "Windows guidance prevents pipelines masking native exit codes",
+  { skip: process.platform !== "win32" },
+  () => {
+    for (const shell of ["bash", "powershell"]) {
+      const text = buildLocalToolGuidance(["read", shell]);
+      assert.match(text, /Select-Object/);
+      assert.match(text, /NativeCommandError/);
+      assert.match(text, /structured exit code/);
+      assert.match(text, /non-zero exit code overrides/i);
+    }
+  },
+);
+
+await test("desktop and computer_use guidance requires visual verification before completion", () => {
+  const text = buildLocalToolGuidance(["computer_use", "read", "write", "bash"]);
+  assert.match(text, /Release a selected window before starting another/i);
+  assert.match(text, /observe after each UI change/i);
+  assert.match(text, /fresh frame/i);
+  assert.match(text, /PID.*not visual proof/i);
+  assert.match(text, /exact.*launcher|exact.*entrypoint/i);
+  assert.match(text, /access stopped.*new user turn/i);
+});
+
+await test(
   "Windows guidance prevents BOM-prefixed JSON from PowerShell 5.1",
   { skip: process.platform !== "win32" },
   () => {
