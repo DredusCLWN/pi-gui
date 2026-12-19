@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { Type } from "typebox";
 import {
   stripFrontmatter,
   type ExtensionAPI,
@@ -77,13 +76,15 @@ export function createDeferredSkillTool(skill: DeferredSkillToolRecord): ToolDef
     description: `Loads the "${skill.name}" skill instructions.\n\n${skill.description}`,
     exposure: "deferred",
     defaultActive: false,
-    parameters: Type.Object({
-      arguments: Type.Optional(
-        Type.String({
+    parameters: {
+      type: "object",
+      properties: {
+        arguments: {
+          type: "string",
           description: "Optional task details or arguments to apply with the skill instructions.",
-        }),
-      ),
-    }),
+        },
+      },
+    },
     async execute(_toolCallId, params: { readonly arguments?: string }) {
       const raw = await readFile(skill.filePath, "utf8");
       const body = stripFrontmatter(raw).trim();
