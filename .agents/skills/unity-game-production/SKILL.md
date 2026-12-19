@@ -20,6 +20,34 @@ Use this skill for agent-driven Unity game work where the result must stay free,
 5. Use the existing `unity-mcp-skill` (CoplayDev MCP for Unity) to import assets, edit scripts/scenes, run EditMode/PlayMode tests, read console, and capture Game View evidence. If MCP tools are unavailable in the current session, use the checked-in Editor automation (`ArenaSceneBuilder.Build`, Unity batchmode) only as a documented fallback.
 6. Prove behavior with real EditMode + PlayMode tests and clean console. Capture start/collected/win/lost screenshots from a real player or Editor Game View.
 7. Build `StandaloneWindows64`; run the executable and verify exit 0/no exceptions.
+
+## Keep the Editor open during local tests and builds
+
+Use the official Unity MCP CLI against the already-open Editor instead of closing it or launching `Unity.exe -batchmode` on the same project:
+
+```powershell
+uvx --from mcpforunityserver==10.3.0 unity-mcp status
+uvx --from mcpforunityserver==10.3.0 unity-mcp editor console --clear
+uvx --from mcpforunityserver==10.3.0 unity-mcp editor tests --mode EditMode --async --failed-only
+uvx --from mcpforunityserver==10.3.0 unity-mcp editor tests --mode PlayMode --async --failed-only
+# read job_id from the output, then poll until resultState is Passed/Failed:
+uvx --from mcpforunityserver==10.3.0 unity-mcp editor poll-test <job_id> --wait 90 --failed-only
+uvx --from mcpforunityserver==10.3.0 unity-mcp editor console --type error --count 10
+uvx --from mcpforunityserver==10.3.0 unity-mcp build run --target windows64 --output Builds/Windows/AgentArenaSlice.exe
+uvx --from mcpforunityserver==10.3.0 unity-mcp build status <build-job-id>
+```
+
+Rules learned on this host:
+
+- Wait until Unity finishes compiling/importing after script or asset edits before starting a test job. Editing while tests run triggers a domain reload and kills the PlayMode Test Runner (NullReference in `PlayModeRunTask`).
+- PlayMode tests load `Arena` additively and unload only that scene in `[UnityTearDown]`; never replace the user's active scene with `LoadSceneMode.Single` in tests run from the open Editor.
+- A failed PlayMode run can leave an `Assets/InitTestScene*.unity` asset. Close/unload it and remove the temporary file after the Editor returns to `Arena`.
+- On this MCP v10.3.0 build, a live PlayMode run may leave `EditorSettings.enterPlayModeOptions = DisableDomainReload` persisted. After PlayMode, reset it while keeping the Editor open:
+  `uvx --from mcpforunityserver==10.3.0 unity-mcp code execute -f Tools/GamePipeline/reset-editor-settings.cs`
+  Do not restore project settings by hand-editing files under a running Editor; use `code execute -f`.
+- Do not run `Unity.exe -batchmode -runTests` on the same project while its Editor is open. Batchmode is only for a separate clean clone or CI agent.
+- Keep `runInBackground` at project baseline; `MCPForUnity` / Unity Test Framework must not leave persistent project-setting diffs after tests.
+
 8. Review the diff for unused abstractions, secrets, license gaps, and unrelated edits; commit PIGUI and Unity workspace changes in focused checkpoints.
 
 ## Free-only rules
