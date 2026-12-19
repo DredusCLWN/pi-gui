@@ -63,6 +63,8 @@ import {
   expectHostUiResponse,
   expectMcpServerExposure,
   expectMcpServerScope,
+  expectMcpToolExposure,
+  expectMcpToolName,
   expectModelSettingsScopeMode,
   expectAutoCompactThresholdPercent,
   expectNewMcpServerInput,
@@ -209,6 +211,7 @@ type SettingsOwner = Pick<
   | "removeMcpServer"
   | "setMcpServerEnabled"
   | "setMcpServerExposure"
+  | "setMcpToolExposure"
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
@@ -968,6 +971,26 @@ export function registerDesktopIpc({
           expectMcpServerScope(rawScope),
           expectNonEmptyString(rawName, "name"),
           expectMcpServerExposure(rawExposure),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.setMcpToolExposure,
+    (
+      event,
+      rawWorkspaceId: unknown,
+      rawScope: unknown,
+      rawName: unknown,
+      rawTool: unknown,
+      rawExposure: unknown,
+    ) =>
+      run(event, () =>
+        owners.settings.setMcpToolExposure(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectMcpServerScope(rawScope),
+          expectNonEmptyString(rawName, "name"),
+          expectMcpToolName(rawTool),
+          expectMcpToolExposure(rawExposure),
         ),
       ),
   );

@@ -234,6 +234,31 @@ export const ru = {
   "mcp.exposure.deferred": "Отложенный",
   "mcp.exposure.direct": "Прямой",
   "mcp.exposure.hidden": "Скрытый",
+  "mcp.exposure.codemode.description":
+    "Схемы инструментов не попадают в промпт; модель вызывает их из скриптов режима кода.",
+  "mcp.exposure.deferred.description":
+    "В промпте только строка сервера; tool_search загружает схему инструмента по требованию.",
+  "mcp.exposure.direct.description":
+    "Все схемы инструментов передаются в каждом запросе. Максимальная цена промпта, самое быстрое обнаружение.",
+  "mcp.exposure.hidden.description":
+    "Сервер подключён, но недоступен модели; в промпт ничего не добавляется.",
+  "mcp.promptCost": "Стоимость в промпте",
+  "mcp.promptCostOff": "0 токенов в промпте",
+  "mcp.promptCostDirect": "Схемы инструментов передаются в каждом запросе",
+  "mcp.promptCostDirectCatalog":
+    "Схемы инструментов в каждом запросе; строка сервера ≈ {tokens} токенов/запрос",
+  "mcp.promptCostIndirect":
+    "≈ {tokens} токенов/запрос за строку сервера; схемы инструментов загружаются по требованию",
+  "mcp.toolOverrides": "Переопределения для инструментов",
+  "mcp.toolOverridesHint":
+    "Переопределите инструмент или шаблон со *; точные имена важнее, затем первый подходящий шаблон.",
+  "mcp.toolOverrideFor": "Режим переопределения для {server} / {tool}",
+  "mcp.toolOverrideNewExposure": "Режим нового переопределения для {server}",
+  "mcp.toolOverrideName": "Имя инструмента или шаблон",
+  "mcp.toolOverridePlaceholder": "write_marker или read_*",
+  "mcp.toolOverrideAdd": "Добавить переопределение",
+  "mcp.toolOverrideRemove": "Убрать",
+  "mcp.removeToolOverride": "Убрать переопределение для {tool}",
   "timeline.status.thinking": "Размышляет…",
   "timeline.status.waiting": "Ожидание модели…",
   "timeline.status.working": "Работает…",

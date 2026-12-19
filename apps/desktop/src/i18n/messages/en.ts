@@ -236,6 +236,31 @@ export const en = {
   "mcp.exposure.deferred": "Deferred",
   "mcp.exposure.direct": "Direct",
   "mcp.exposure.hidden": "Hidden",
+  "mcp.exposure.codemode.description":
+    "Tool schemas stay out of the prompt; the model calls tools from code mode scripts.",
+  "mcp.exposure.deferred.description":
+    "Only the server line is in the prompt; tool_search loads a tool's schema when needed.",
+  "mcp.exposure.direct.description":
+    "Every tool schema is declared on every request. Highest prompt cost; fastest discovery.",
+  "mcp.exposure.hidden.description":
+    "Connected but unreachable by the model; nothing is added to the prompt.",
+  "mcp.promptCost": "Prompt cost",
+  "mcp.promptCostOff": "0 tokens in prompt",
+  "mcp.promptCostDirect": "Tool schemas are declared on every request",
+  "mcp.promptCostDirectCatalog":
+    "Tool schemas on every request; server line ≈ {tokens} tokens/request",
+  "mcp.promptCostIndirect":
+    "≈ {tokens} tokens/request for the server line; tool schemas load on demand",
+  "mcp.toolOverrides": "Per-tool overrides",
+  "mcp.toolOverridesHint":
+    "Override a tool or a * pattern; exact names win, then the first matching pattern.",
+  "mcp.toolOverrideFor": "Tool override mode for {server} / {tool}",
+  "mcp.toolOverrideNewExposure": "New tool override mode for {server}",
+  "mcp.toolOverrideName": "Tool name or pattern",
+  "mcp.toolOverridePlaceholder": "write_marker or read_*",
+  "mcp.toolOverrideAdd": "Add override",
+  "mcp.toolOverrideRemove": "Remove",
+  "mcp.removeToolOverride": "Remove override for {tool}",
   "timeline.status.thinking": "Thinking…",
   "timeline.status.waiting": "Waiting for the model…",
   "timeline.status.working": "Working…",

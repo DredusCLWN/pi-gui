@@ -457,6 +457,19 @@ export function expectMcpServerExposure(value: unknown): McpServerExposure {
   return value;
 }
 
+export function expectMcpToolExposure(value: unknown): McpServerExposure | null {
+  return value === null ? null : expectMcpServerExposure(value);
+}
+
+/** MCP tool names (or `*` patterns) as they appear in pi's `toolExposure` map. */
+export function expectMcpToolName(value: unknown): string {
+  const tool = expectNonEmptyString(value, "tool");
+  if (tool.length > 128 || /[\u0000-\u001f\u007f]/.test(tool)) {
+    throw new TypeError("tool must be 1-128 characters without control characters");
+  }
+  return tool;
+}
+
 /** pi's rule for MCP server names (`validateMcpServerConfig` in pi's `core/mcp-servers.js`). */
 const MCP_SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 

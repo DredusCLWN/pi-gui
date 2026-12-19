@@ -7,6 +7,8 @@ import {
   expectHostUiResponse,
   expectMcpServerExposure,
   expectMcpServerScope,
+  expectMcpToolExposure,
+  expectMcpToolName,
   expectModelSettingsScopeMode,
   expectNewMcpServerInput,
   expectNavigateSessionTreeOptions,
@@ -292,4 +294,13 @@ test("IPC request validation accepts one MCP server shape and a known scope", ()
   expect(() => expectMcpServerExposure("bogus")).toThrow(
     "exposure must be codemode, deferred, direct or hidden",
   );
+  expect(expectMcpToolExposure("deferred")).toBe("deferred");
+  expect(expectMcpToolExposure(null)).toBeNull();
+  expect(() => expectMcpToolExposure("bogus")).toThrow(
+    "exposure must be codemode, deferred, direct or hidden",
+  );
+  expect(expectMcpToolName(" write_* ")).toBe("write_*");
+  expect(() => expectMcpToolName(" ")).toThrow("tool must not be empty");
+  expect(() => expectMcpToolName("x".repeat(129))).toThrow("1-128 characters");
+  expect(() => expectMcpToolName("bad\u0000tool")).toThrow("control characters");
 });

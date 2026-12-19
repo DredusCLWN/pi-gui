@@ -1,4 +1,4 @@
-import { useTranslation, type Translate } from "../../i18n";
+import { useTranslation, type MessageKey, type Translate } from "../../i18n";
 import { useCallback, useEffect, useState } from "react";
 import type {
   McpServerExposure,
@@ -7,6 +7,7 @@ import type {
   McpServersSnapshot,
   NewMcpServerInput,
 } from "../../../contracts/ipc";
+import { MCP_EXPOSURE_OPTIONS, mcpServerPromptCost, type McpPromptCost } from "./mcp-exposure";
 import { SettingsSegmented, SettingsSelect, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
@@ -23,6 +24,12 @@ export interface McpSettingsActions {
     scope: McpServerScope,
     name: string,
     exposure: McpServerExposure,
+  ) => Promise<string | undefined>;
+  readonly onSetToolExposure: (
+    scope: McpServerScope,
+    name: string,
+    tool: string,
+    exposure: McpServerExposure | null,
   ) => Promise<string | undefined>;
   readonly onSetCodemodeAlwaysOn: (alwaysOn: boolean) => Promise<string | undefined>;
 }
@@ -134,6 +141,9 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
             onSetExposure={(exposure) =>
               run(() => actions.onSetServerExposure(server.scope, server.name, exposure))
             }
+            onSetToolExposure={(tool, exposure) =>
+              apply(() => actions.onSetToolExposure(server.scope, server.name, tool, exposure))
+            }
           />
         ))}
       </SettingsGroup>
@@ -161,26 +171,74 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   );
 }
 
+function exposureOptions(t: Translate) {
+  return MCP_EXPOSURE_OPTIONS.map((value) => ({
+    value,
+    label: t(`mcp.exposure.${value}` as MessageKey),
+  }));
+}
+
+function exposureDescriptionKey(exposure: McpServerExposure): MessageKey {
+  switch (exposure) {
+    case "codemode":
+      return "mcp.exposure.codemode.description";
+    case "deferred":
+      return "mcp.exposure.deferred.description";
+    case "direct":
+      return "mcp.exposure.direct.description";
+    case "hidden":
+      return "mcp.exposure.hidden.description";
+  }
+}
+
+function promptCostText(t: Translate, cost: McpPromptCost): string {
+  if (cost.directTools && cost.indirect) {
+    return t("mcp.promptCostDirectCatalog", { tokens: cost.catalogTokens });
+  }
+  if (cost.directTools) return t("mcp.promptCostDirect");
+  if (cost.indirect) return t("mcp.promptCostIndirect", { tokens: cost.catalogTokens });
+  return t("mcp.promptCostOff");
+}
+
 function McpServerRow({
   server,
   disabled,
   onToggle,
   onSetExposure,
+  onSetToolExposure,
   onRemove,
 }: {
   readonly server: McpServerRecord;
   readonly disabled: boolean;
   readonly onToggle: (enabled: boolean) => void;
   readonly onSetExposure: (exposure: McpServerExposure) => void;
+  readonly onSetToolExposure: (
+    tool: string,
+    exposure: McpServerExposure | null,
+  ) => Promise<string | undefined>;
   readonly onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  const [draftTool, setDraftTool] = useState("");
+  const [draftExposure, setDraftExposure] = useState<McpServerExposure>("deferred");
 
   const target =
     server.transport === "http"
       ? (server.url ?? "")
       : [server.command ?? "", ...(server.args ?? []).map(quoteArgument)].join(" ");
   const exposure = server.exposure ?? "codemode";
+  const cost = mcpServerPromptCost(server);
+  const overrides = Object.entries(server.toolExposure ?? {});
+  const options = exposureOptions(t);
+  const addOverride = () => {
+    const tool = draftTool.trim();
+    if (!tool) return;
+    void onSetToolExposure(tool, draftExposure)
+      .then((failure) => {
+        if (!failure) setDraftTool("");
+      })
+      .catch(() => undefined);
+  };
   return (
     <div className="settings-row" data-testid="mcp-server-row" data-server-name={server.name}>
       <div className="settings-row__label">
@@ -196,15 +254,76 @@ function McpServerRow({
           <SettingsSelect<McpServerExposure>
             disabled={disabled}
             label={t("mcp.exposureFor", { name: server.name })}
-            options={[
-              { value: "codemode", label: t("mcp.exposure.codemode") },
-              { value: "deferred", label: t("mcp.exposure.deferred") },
-              { value: "direct", label: t("mcp.exposure.direct") },
-              { value: "hidden", label: t("mcp.exposure.hidden") },
-            ]}
+            options={options}
             value={exposure}
             onChange={onSetExposure}
           />
+        </div>
+        <div className="settings-row__description" data-testid="mcp-exposure-description">
+          {t(exposureDescriptionKey(exposure))}
+        </div>
+        <div className="settings-row__description" data-testid="mcp-server-cost">
+          {t("mcp.promptCost")}: {promptCostText(t, cost)}
+        </div>
+        <div className="mcp-tool-overrides" data-testid="mcp-tool-overrides">
+          <div className="settings-row__description">
+            {t("mcp.toolOverrides")} — {t("mcp.toolOverridesHint")}
+          </div>
+          {overrides.map(([tool, override]) => (
+            <div
+              className="mcp-tool-override"
+              data-testid="mcp-tool-override"
+              data-tool-name={tool}
+              key={tool}
+            >
+              <code className="mcp-tool-override__name">{tool}</code>
+              <SettingsSelect<McpServerExposure>
+                disabled={disabled}
+                label={t("mcp.toolOverrideFor", { server: server.name, tool })}
+                options={options}
+                value={override}
+                onChange={(next) => {
+                  void onSetToolExposure(tool, next).catch(() => undefined);
+                }}
+              />
+              <button
+                aria-label={t("mcp.removeToolOverride", { tool })}
+                className="button button--secondary"
+                disabled={disabled}
+                type="button"
+                onClick={() => {
+                  void onSetToolExposure(tool, null).catch(() => undefined);
+                }}
+              >
+                {t("mcp.toolOverrideRemove")}
+              </button>
+            </div>
+          ))}
+          <div className="mcp-tool-override mcp-tool-override--add">
+            <input
+              aria-label={t("mcp.toolOverrideName")}
+              className="settings-text-input"
+              disabled={disabled}
+              placeholder={t("mcp.toolOverridePlaceholder")}
+              value={draftTool}
+              onChange={(event) => setDraftTool(event.currentTarget.value)}
+            />
+            <SettingsSelect<McpServerExposure>
+              disabled={disabled}
+              label={t("mcp.toolOverrideNewExposure", { server: server.name })}
+              options={options}
+              value={draftExposure}
+              onChange={setDraftExposure}
+            />
+            <button
+              className="button button--secondary"
+              disabled={disabled || draftTool.trim() === ""}
+              type="button"
+              onClick={addOverride}
+            >
+              {t("mcp.toolOverrideAdd")}
+            </button>
+          </div>
         </div>
       </div>
       <div className="settings-row__actions">

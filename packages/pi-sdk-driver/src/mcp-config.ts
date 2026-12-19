@@ -37,7 +37,7 @@ export interface McpServerSummary {
   readonly description?: string;
   /** Explicit pi tool exposure; absent means pi's default (`codemode`). */
   readonly exposure?: McpServerExposure;
-  /** Per-tool exposure overrides declared in the server entry. */
+  /** Per-tool exposure overrides declared in the server entry; keys may be tool patterns. */
   readonly toolExposure?: Readonly<Record<string, McpServerExposure>>;
   readonly enabled: boolean;
   /** The entry has environment variables, headers or sign-in config, which are never listed. */
@@ -226,6 +226,55 @@ export function setMcpServerExposure(
     const server = servers && Object.hasOwn(servers, name) ? servers[name] : undefined;
     if (!isRecord(server)) throw new Error(`${path} does not define MCP server "${name}"`);
     server.exposure = exposure;
+    return true;
+  });
+}
+
+/**
+ * Sets or clears one per-tool exposure override for a server. Tool names may be exact or
+ * `*` patterns, matching pi's `toolExposure` rules; clearing the last override removes the
+ * empty map. Other server fields, hidden settings, key order and indentation stay intact.
+ */
+export function setMcpToolExposure(
+  location: McpConfigLocation,
+  scope: McpServerScope,
+  name: string,
+  tool: string,
+  exposure: McpServerExposure | null,
+): void {
+  const pattern = tool.trim();
+  if (!pattern) throw new Error("MCP tool name must not be empty");
+  if (pattern.length > 128 || /[\u0000-\u001f\u007f]/.test(pattern)) {
+    throw new Error("MCP tool name must be 1-128 characters without control characters");
+  }
+  if (exposure !== null && !isMcpServerExposure(exposure)) {
+    throw new Error(`Invalid MCP exposure "${String(exposure)}"`);
+  }
+  const path = mcpConfigPath(location, scope);
+  editMcpServers(path, (servers) => {
+    const server = servers && Object.hasOwn(servers, name) ? servers[name] : undefined;
+    if (!isRecord(server)) throw new Error(`${path} does not define MCP server "${name}"`);
+    const current = server.toolExposure;
+    if (current !== undefined && !isRecord(current)) {
+      throw new Error(
+        `${path}: MCP server "${name}" toolExposure must map tool names to exposures`,
+      );
+    }
+    const toolExposure: Record<string, unknown> = Object.fromEntries(Object.entries(current ?? {}));
+    if (exposure === null) {
+      if (!Object.hasOwn(toolExposure, pattern)) return false;
+      delete toolExposure[pattern];
+    } else {
+      if (Object.hasOwn(toolExposure, pattern) && toolExposure[pattern] === exposure) return false;
+      Object.defineProperty(toolExposure, pattern, {
+        value: exposure,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    if (Object.keys(toolExposure).length === 0) delete server.toolExposure;
+    else server.toolExposure = toolExposure;
     return true;
   });
 }

@@ -2694,6 +2694,42 @@
   overflow-wrap: anywhere;
 }
 
+.mcp-tool-overrides {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.mcp-tool-override {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mcp-tool-override__name {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--overlay-subtle);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.mcp-tool-override .settings-text-input {
+  flex: 1 1 140px;
+  min-width: 120px;
+  max-width: 220px;
+}
+
+.mcp-tool-override .button {
+  min-height: 28px;
+  padding: 0 10px;
+}
+
 /* ── Settings controls ──────────────────────────────────── */
 
 .settings-switch {

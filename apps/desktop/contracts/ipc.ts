@@ -223,6 +223,7 @@ export const desktopIpc = {
   removeMcpServer: "pi-gui:remove-mcp-server",
   setMcpServerEnabled: "pi-gui:set-mcp-server-enabled",
   setMcpServerExposure: "pi-gui:set-mcp-server-exposure",
+  setMcpToolExposure: "pi-gui:set-mcp-tool-exposure",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
@@ -1016,6 +1017,13 @@ export interface PiDesktopApi {
     scope: McpServerScope,
     name: string,
     exposure: McpServerExposure,
+  ): Promise<DesktopAppState>;
+  setMcpToolExposure(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    tool: string,
+    exposure: McpServerExposure | null,
   ): Promise<DesktopAppState>;
   setCodemodeAlwaysOn(workspaceId: string, alwaysOn: boolean): Promise<DesktopAppState>;
   respondToHostUiRequest(

@@ -2290,6 +2290,18 @@ export class DesktopAppStore {
     );
   }
 
+  async setMcpToolExposure(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    tool: string,
+    exposure: McpServerExposure | null,
+  ): Promise<DesktopAppState> {
+    return this.withMcpConfigChange(workspaceId, scope, (ws) =>
+      this.driver.runtimeSupervisor.setMcpToolExposure(ws, scope, name, tool, exposure),
+    );
+  }
+
   /**
    * Writes `+codemode` in pi's `defaultTools`. Switching it on also reloads open threads in every
    * workspace, since pi's reload turns on newly added default tools; switching it off reaches new

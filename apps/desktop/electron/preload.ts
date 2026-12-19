@@ -602,6 +602,21 @@ contextBridge.exposeInMainWorld("piApp", {
       name,
       exposure,
     ) as Promise<DesktopAppState>,
+  setMcpToolExposure: (
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    tool: string,
+    exposure: McpServerExposure | null,
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.setMcpToolExposure,
+      workspaceId,
+      scope,
+      name,
+      tool,
+      exposure,
+    ) as Promise<DesktopAppState>,
   setCodemodeAlwaysOn: (workspaceId: string, alwaysOn: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setCodemodeAlwaysOn,
