@@ -130,7 +130,11 @@ export function buildLocalToolGuidance(
     );
   if (has("read") && (has("edit") || has("write")))
     lines.push(
-      "Ambiguity and conflicts: if the request has no concrete target, metric or scope (for example 'make it faster', 'improve it', or 'fix it' with no symptom), ask one short question with 2-3 options before editing. If it conflicts with AGENTS.md, a design/spec file, or a test, ask which source is authoritative; never rewrite the spec or test to match the request.",
+      "Ambiguity and conflicts: before changing documented behavior, check project-root instructions and design/spec docs (AGENTS.md, DESIGN.md, README) and relevant tests. If the request has no concrete target, metric or scope (for example 'make it faster', 'improve it', or 'fix it' with no symptom), ask one short question with 2-3 options before editing. If it conflicts with AGENTS.md, a design/spec file, or a test, ask which source is authoritative; never rewrite the spec or test to match the request.",
+    );
+  if (has("edit") || has("write"))
+    lines.push(
+      "Observable verification: check the observable the task exposes (DOM output, project diagnostics counters such as window.__boardDiagnostics, rendered elements, exit codes), not only a self-written stub or internal log; keep diagnostic counters accurate when releasing resources.",
     );
   if (has("edit") || has("write"))
     lines.push(

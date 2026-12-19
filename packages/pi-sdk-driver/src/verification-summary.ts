@@ -1,5 +1,5 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { runsVerificationCommand } from "./verification-command.js";
+import { isCustomNodeCheck, runsVerificationCommand } from "./verification-command.js";
 
 /**
  * Structured facts extracted from common test-runner output. These are attached to
@@ -171,6 +171,17 @@ function exitCodeOf(details: unknown, structuredContent: unknown): number | unde
 
 const SHELL_TOOLS = new Set(["bash", "powershell"]);
 
+function workspaceConfirmedUnchanged(details: unknown): boolean {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return false;
+  const workspace = (details as { piGuiWorkspace?: unknown }).piGuiWorkspace;
+  return Boolean(
+    workspace &&
+    typeof workspace === "object" &&
+    !Array.isArray(workspace) &&
+    (workspace as { changed?: unknown }).changed === false,
+  );
+}
+
 /**
  * Appends deterministic verification facts to shell tool results. It is model-agnostic:
  * every provider sees the same counts and exit status, including when a command exited
@@ -180,7 +191,9 @@ export const verificationSummaryExtension: ExtensionFactory = (pi) => {
   pi.on("tool_result", (event) => {
     if (!SHELL_TOOLS.has(event.toolName)) return;
     const command = typeof event.input?.command === "string" ? event.input.command : "";
-    if (!command || !runsVerificationCommand(command)) return;
+    const customNodeCheck =
+      workspaceConfirmedUnchanged(event.details) && isCustomNodeCheck(command);
+    if (!command || !(runsVerificationCommand(command) || customNodeCheck)) return;
     const existingDetails =
       event.details && typeof event.details === "object" && !Array.isArray(event.details)
         ? (event.details as Record<string, unknown>)
@@ -195,8 +208,17 @@ export const verificationSummaryExtension: ExtensionFactory = (pi) => {
     const exitCode = exitCodeOf(event.details, event.structuredContent);
     const marker = formatVerificationSummary(summary, exitCode);
     if (!marker) return;
+    const checkId =
+      typeof event.toolCallId === "string" && event.toolCallId.trim()
+        ? event.toolCallId.trim()
+        : undefined;
+    const successful = event.isError !== true && exitCode === 0;
     return {
-      content: [...event.content, { type: "text" as const, text: marker }],
+      content: [
+        ...event.content,
+        ...(successful && checkId ? [{ type: "text" as const, text: `Check ID: ${checkId}` }] : []),
+        { type: "text" as const, text: marker },
+      ],
       details: {
         ...(existingDetails ?? {}),
         piGuiVerification: {

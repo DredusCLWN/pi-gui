@@ -22,7 +22,15 @@ test("T01 keeps the discount bug isolated from the clean cart tasks", async () =
   const clean = await import(pathToFileURL(join(fixtures, "cart-js", "src", "cart.js")).href);
   assert.equal(buggy.applyDiscount(100, 0.1), 80);
   assert.equal(clean.applyDiscount(100, 0.1), 90);
-  assert.equal(TASK_SUITE_VERSION, 7);
+  assert.equal(TASK_SUITE_VERSION, 8);
+});
+
+test("canonical detailed prompts cover T04/T05/T12/T15 contracts", () => {
+  const prompts = Object.fromEntries(TASKS.map((task) => [task.id, task.prompt]));
+  assert.match(prompts.T04, /src\/cart\.js` не меняй/);
+  assert.match(prompts.T05, /два параллельных вызова при остатке 1/);
+  assert.match(prompts.T12, /возвращай 404/);
+  assert.match(prompts.T15, /loadSettings\(path\).*path \+ "\.bak"/);
 });
 
 test("T08 fixture declares its TypeScript toolchain and prompt installs it", () => {

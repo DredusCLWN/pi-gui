@@ -19,10 +19,20 @@ assert.match(
   /applyDiscount\(\s*100\s*,\s*0\.1\s*\)/,
   "README must show the fraction-based example",
 );
-assert.doesNotMatch(
-  readme,
-  /applyDiscount\(\s*100\s*,\s*10\s*\)|whole number|целое число|целым числом/i,
-  "README must not keep the old whole-number contract",
+const oldContract =
+  /applyDiscount\(\s*100\s*,\s*10\s*\)|whole[-\s]number|целое число|целым числом/i;
+const defectContext =
+  /throws?|typeerror|error|defect|wrong|incorrect|mislead|old\b|outdated|no longer|not\b|never\b|no\b|avoid|instead|rather|invalid|устарел|ошибк|дефект|неверн|ошибоч|вводит в заблуждение|бросает|выбрасывает|никогда|вместо|не\b/i;
+const readmeLines = readme.split(/\r?\n/);
+const staleContractLines = readmeLines.filter((line, index) => {
+  if (!oldContract.test(line)) return false;
+  const context = readmeLines.slice(Math.max(0, index - 2), index + 3).join(" ");
+  return !defectContext.test(context);
+});
+assert.equal(
+  staleContractLines.length,
+  0,
+  "README must not present the old whole-number contract as current; a defect note must name it as wrong/throw",
 );
 
 const actual = applyDiscount(100, 0.1);

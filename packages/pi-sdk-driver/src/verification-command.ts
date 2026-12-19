@@ -120,7 +120,7 @@ export const CHECK_COMMAND =
 export const TEST_COMMAND_TIMEOUT_SECONDS = 120;
 
 const TEST_RUNNER_START =
-  /^(?:node(?:\.exe)?\s+--test\b|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?test[\w:-]*\b|(?:cargo|go|dotnet)\s+test\b|pytest\b)/i;
+  /^(?:node(?:\.exe)?\s+(?:--test\b|["']?(?:[^"'\s]*[._/-])?(?:test|spec)[^"'\s]*\.[cm]?js\b)|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?test[\w:-]*\b|(?:cargo|go|dotnet)\s+test\b|pytest\b)/i;
 
 /** True when any segment of a compound command starts a test runner. */
 export function runsTestCommand(command: string): boolean {
@@ -206,5 +206,20 @@ export function checkCommand(command: string, reason?: string): boolean {
     !/^(?:echo|printf|Write-Output|pwd|ls|cat|Get-Content|git\s+(?:status|log|show))\b/i.test(
       standalone,
     )
+  );
+}
+
+const CUSTOM_NODE_CHECK = /^node(?:\.exe)?\s+(?:(?:-e|--eval)\b|[\w./\\-]+\.(?:[cm]?js|ts)\b)/i;
+
+/**
+ * A standalone custom Node execution (a script or inline evaluation), not a built-in
+ * node --test/--check runner. Callers require confirmed workspace-unchanged details before
+ * accepting it without a criterion reason; it can assert behavior but must not mutate source.
+ */
+export function isCustomNodeCheck(command: string): boolean {
+  return (
+    CUSTOM_NODE_CHECK.test(command.trim()) &&
+    checkCommand(command, "custom node check") &&
+    !checkCommand(command)
   );
 }

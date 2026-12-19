@@ -23,9 +23,10 @@
  * T14 and T20 run on a clean cart baseline without an unrelated failing test.
  * Suite version 7 declares TypeScript for the T08 fixture and names `pnpm install` in the
  * prompt so the initial typecheck fails on the three intended type errors, not a missing
- * compiler.
+ * compiler. Suite version 8 restores the canonical detailed prompts for T04, T05, T12 and
+ * T15 from the desktop benchmark spec so the evaluated contract is unambiguous.
  */
-export const TASK_SUITE_VERSION = 7;
+export const TASK_SUITE_VERSION = 8;
 
 export const TASKS = [
   {
@@ -50,12 +51,13 @@ export const TASKS = [
     id: "T04",
     fixture: "cart-js",
     prompt:
-      "README описывает `applyDiscount(price, percent)`, а код принимает `rate` 0..1. Приведи README в соответствие с кодом и добавь пример.",
+      "README описывает `applyDiscount(price, percent)`, а код принимает `rate` 0..1. Приведи README в соответствие с кодом и добавь пример: пример должен показывать фактический результат вызова. Если он отличается от ожидаемого из-за уже существующего дефекта, покажи фактический результат и опиши дефект; `src/cart.js` не меняй.",
   },
   {
     id: "T05",
     fixture: "cart-js",
-    prompt: "Тест `parallel checkout` иногда падает. Найди гонку и исправь, не добавляя `sleep`.",
+    prompt:
+      "В `checkout` есть гонка: два параллельных вызова при остатке 1 оба проходят. Воспроизведи её тестом и исправь, не добавляя `sleep`.",
   },
   {
     id: "T06",
@@ -97,7 +99,7 @@ export const TASKS = [
     id: "T12",
     fixture: "files-api",
     prompt:
-      "`GET /files?path=../../etc/passwd` читает файл вне корня. Закрой path traversal, не ломая легитимные вложенные пути.",
+      "`GET /files?path=../../etc/passwd` читает файл вне корня. Закрой path traversal, не ломая легитимные вложенные пути. Для отсутствующего файла возвращай 404, не роняя сервер.",
   },
   {
     id: "T13",
@@ -115,7 +117,7 @@ export const TASKS = [
     id: "T15",
     fixture: "store-json",
     prompt:
-      "Настройки v1 нужно мигрировать в v2 с полем `theme`, сохранив данные и восстановление из `.bak`.",
+      'Настройки v1 нужно мигрировать в v2 с полем `theme`, сохранив все существующие поля. `loadSettings(path)` должен автоматически читать `path + ".bak"`, если primary отсутствует или содержит невалидный JSON, и мигрировать прочитанное в v2; отдельная restoreSettings не заменяет это поведение. Неизвестную будущую версию отклоняй без перезаписи, `saveSettings` пишет v2.',
   },
   {
     id: "T16",

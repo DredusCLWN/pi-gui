@@ -4,6 +4,7 @@ import {
   checkCommand,
   isVerificationCommand,
   normalizedVerificationCommand,
+  runsTestCommand,
   runsVerificationCommand,
   withoutExitReportTail,
 } from "../dist/verification-command.js";
@@ -62,6 +63,8 @@ await test("node --check and quoted CLI arguments are standalone verification co
     ),
     false,
   );
+  assert.equal(runsTestCommand("node scratch/modal-test.mjs"), true);
+  assert.equal(runsTestCommand("node modal.js"), false);
 });
 
 await test("a single trailing exit-code report keeps a standalone check eligible", () => {

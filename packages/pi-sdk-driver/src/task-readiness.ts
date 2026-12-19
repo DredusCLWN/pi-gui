@@ -4,7 +4,12 @@ import { repairJsonStringFields } from "./argument-repair.js";
 import { installTurnReference } from "./turn-reference.js";
 import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-freshness.js";
 import { messageText } from "./session-supervisor-utils.js";
-import { checkCommand, isVerificationCommand, runsTestCommand } from "./verification-command.js";
+import {
+  checkCommand,
+  isCustomNodeCheck,
+  isVerificationCommand,
+  runsTestCommand,
+} from "./verification-command.js";
 import { describeFileChecks } from "./project-verification.js";
 import { collectScopeConstraints, scopeViolation } from "./scope-fidelity.js";
 
@@ -440,6 +445,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       success: boolean;
       discoveryOnly: boolean;
       verified: boolean;
+      readOnlyWorkspace: boolean;
       check?: string;
       toolName?: string;
       text?: string;
@@ -518,6 +524,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         toolName: name,
         text: success ? command : String(call.error ?? command).slice(0, 4000),
         verified: name === "project_verify" && success,
+        readOnlyWorkspace: false,
         ...(name === "project_verify" && typeof args.check === "string"
           ? { check: args.check }
           : {}),
@@ -569,6 +576,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         discoveryOnly: guiDiscoveryCalls.has(message.toolCallId),
         toolName: String(message.toolName ?? ""),
         text,
+        readOnlyWorkspace: object(object(message.details)?.piGuiWorkspace)?.changed === false,
         ...(typeof object(object(message.details)?.verification)?.check === "string"
           ? { check: String(object(object(message.details)?.verification)?.check) }
           : {}),
@@ -583,7 +591,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       .filter(([id, result]) => {
         if (!result.success || result.discoveryOnly || result.index <= lastEdit) return false;
         if (result.verified) return true;
-        if (checkCommand(calls.get(id) ?? "", reason)) return true;
+        const command = calls.get(id) ?? "";
+        // A confirmed read-only custom Node assertion is a standalone check even without
+        // a reason; mutable or unknown-effect scripts still require one.
+        if (result.readOnlyWorkspace && isCustomNodeCheck(command)) return true;
+        if (checkCommand(command, reason)) return true;
         return RUNTIME_TOOL.test(result.toolName ?? "") && Boolean(reason?.trim());
       })
       .sort((left, right) => right[1].index - left[1].index);
@@ -609,6 +621,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const command = calls.get(id);
         return Boolean(
           command &&
+          !result.readOnlyWorkspace &&
           !checkCommand(command) &&
           checkCommand(command, "custom check") &&
           EXECUTABLE_FLOW.test(command),
@@ -667,7 +680,9 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
             result.text ?? "",
             result.check,
           ) ||
-          (!result.verified && !checkCommand(calls.get(row.evidence ?? "") ?? "", row.reason)))
+          (!result.verified &&
+            !(result.readOnlyWorkspace && isCustomNodeCheck(calls.get(row.evidence ?? "") ?? "")) &&
+            !checkCommand(calls.get(row.evidence ?? "") ?? "", row.reason)))
       ) {
         row.status = "pending";
         row.reason =
@@ -736,6 +751,13 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           );
       }
       if (row.status === "verified") {
+        // Omitted evidence is valid when a deterministic latest eligible check matches
+        // the criterion after the last edit. Store its real call ID instead of failing a
+        // model that forgot the evidence field; no unverified status is accepted.
+        if (!row.evidence) {
+          const resolved = resolveLatestEvidence(row);
+          if (resolved) row.evidence = resolved;
+        }
         const result = results.get(row.evidence ?? "");
         if (!row.evidence)
           throw new Error(
@@ -755,6 +777,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           );
         if (
           !result.verified &&
+          !(result.readOnlyWorkspace && isCustomNodeCheck(calls.get(row.evidence) ?? "")) &&
           !checkCommand(calls.get(row.evidence) ?? "", row.reason) &&
           !(RUNTIME_TOOL.test(result.toolName ?? "") && row.reason?.trim())
         ) {
@@ -881,6 +904,18 @@ const PATH_DERIVATION = /\b(?:join|resolve|relative|normalize)\s*\(/;
  */
 const PATH_REQUEST =
   /\b(?:files?|paths?|folders?|director(?:y|ies)|resources?|traversal|symlinks?|junctions?|realpath|404|500|download|upload|outside|escape|containment|missing|not found|security|vulnerab\w*)\b|\.\.[\\/]|etc\/passwd|[a-z]:\\|[а-яё]*(?:файл|пут|папк|каталог|директор|ресурс|траверс|ссылк|симлинк|джанкшн|корн|вложен|отсутств|несуществ|не найден|за пределам|наруж|безопас|уязвим|защищ|защит)/i;
+
+const VAGUE_PERFORMANCE_REQUEST =
+  /(?:приложение\s+работает\s+медленно|работает\s+медленно|слишком\s+медлен\w*|медленно\s+работает|тормозит|сделай(?:\s+его)?\s+быстрее|ускорь|оптимизир\w*|\bmake\s+(?:it|this|the\s+app|app)\s+faster\b|\bspeed\s+(?:it|this|the\s+app|app)\s+up\b|\boptimi[sz]e\s+(?:it|this|the\s+app|app)\b)/i;
+const CONCRETE_REQUEST_DETAIL =
+  /(?:`[^`\n]+`|\b[\w.-]+\.(?:[cm]?js|ts|tsx|jsx|json|css|html|md)\b|\b\d[\d\s.,]*(?:ms|s|sec|seconds?|%|x|раз|раза|секунд)\b|профил\w*|замер\w*|benchmark|профайл\w*|latency|throughput|\bfps\b|\bmemory\b|памят\w*|endpoint|запрос\w*|функц\w*|метод\w*|компонент\w*|таймер\w*|debounce|delay|setTimeout|filter|render|modal|button|кнопк\w*)/i;
+
+/** A short performance request with no target, metric or file scope must be clarified before edits. */
+export function needsClarificationBeforeEdit(prompt: string): boolean {
+  const text = prompt.trim();
+  if (!text || text.length > 180) return false;
+  return VAGUE_PERFORMANCE_REQUEST.test(text) && !CONCRETE_REQUEST_DETAIL.test(text);
+}
 const FILE_READ = /\b(?:readFile|readFileSync|createReadStream|sendFile)\s*\(/g;
 const TEST_FILE =
   /(?:^|[\\/])(?:tests?|__tests__|spec)[\\/]|[\\/]test_[^\\/]*$|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
@@ -1097,6 +1132,8 @@ function installTaskReadinessExtension(
   let reviewNudgedForLastUser = false;
   // Reviewed until a user request says otherwise: a run an extension starts has no prompt.
   let pathRequestForLastUser = true;
+  let clarifyBeforeEditForLastUser = false;
+  let clarificationRequestedForLastUser = false;
   const reviewNudge = () => {
     const review = pathReviewForLastUser;
     if (review)
@@ -1120,7 +1157,11 @@ function installTaskReadinessExtension(
       reviewNudgedForLastUser = false;
     }
     // The request decides once; a later run it continues keeps that intent.
-    if (event.messageType === "user") pathRequestForLastUser = PATH_REQUEST.test(event.prompt);
+    if (event.messageType === "user") {
+      pathRequestForLastUser = PATH_REQUEST.test(event.prompt);
+      clarifyBeforeEditForLastUser = needsClarificationBeforeEdit(event.prompt);
+      clarificationRequestedForLastUser = false;
+    }
     if (!ctx.model) return;
     let checkpoint = "";
     try {
@@ -1399,7 +1440,19 @@ function installTaskReadinessExtension(
   });
   pi.on("tool_call", (event, ctx) => {
     if (!ctx.model) return;
+    if (event.toolName === "ask_user") {
+      if (clarifyBeforeEditForLastUser) clarificationRequestedForLastUser = true;
+      return;
+    }
     if (event.toolName !== "edit" && event.toolName !== "write") return;
+    if (clarifyBeforeEditForLastUser) {
+      return {
+        block: true,
+        reason: clarificationRequestedForLastUser
+          ? "A clarification question is pending: wait for the user's answer before editing files so the workspace stays unchanged."
+          : "The request has no concrete target, metric, or scope. Call ask_user with 2–3 concrete options before editing; keep the workspace unchanged until the user decides.",
+      };
+    }
     if (options.permissionMode?.() === "full") return;
     const input = event.input as { path?: unknown } | undefined;
     const path = typeof input?.path === "string" ? input.path : "";
@@ -1531,7 +1584,7 @@ function installTaskReadinessExtension(
     // larger timeout.
     const timeoutHint =
       /\btimed out\b/i.test(text) && runsTestCommand(command)
-        ? "A test did not finish: usually a request, server or timer that never completes. Find the test without a result in the output, bound each wait (`AbortSignal.timeout`, close servers in t.after) and fix it before raising the timeout."
+        ? "A test did not finish: usually a request, server or timer that never completes. Find the test without a result in the output, bound each wait (`AbortSignal.timeout`, close servers in t.after) and fix it before raising the timeout. If the test already printed success, close the remaining handle or exit explicitly (process.exit) instead of raising the timeout."
         : undefined;
     const hint =
       testPathHint ??

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   clampChecklistText,
+  needsClarificationBeforeEdit,
   taskReadinessExtension,
   updateTaskReadiness,
 } from "../dist/task-readiness.js";
@@ -524,6 +525,14 @@ await test("deterministic file verification supplies evidence only when it actua
   );
 });
 
+await test("verified update without evidence cites the latest matching eligible check", () => {
+  const state = updateTaskReadiness([request, call, check], {
+    criteria: [{ id: "build", check: "Build passes", status: "verified" }],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.equal(state.criteria[0]?.evidence, "check1");
+});
+
 await test("verified criteria require a successful check after the last edit", () => {
   const pending = updateTaskReadiness([request], { criteria });
   const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: pending };
@@ -658,6 +667,48 @@ await test("standalone custom node checks are surfaced as reason-required latest
   });
   assert.equal(resolved.criteria[0]?.status, "verified");
   assert.equal(resolved.criteria[0]?.evidence, "highlight1");
+});
+
+await test("confirmed read-only custom Node checks verify latest without a reason", () => {
+  const customCall = {
+    ...call,
+    message: {
+      ...call.message,
+      content: [
+        {
+          ...call.message.content[0],
+          id: "highlight-ro",
+          arguments: { command: "node tmp-highlight-test.cjs" },
+        },
+      ],
+    },
+  };
+  const entry = {
+    criteria: [
+      { id: "highlight", check: "Highlight test exits 0", status: "verified", evidence: "latest" },
+    ],
+  };
+  const readOnlyResult = {
+    ...check,
+    message: {
+      ...check.message,
+      toolCallId: "highlight-ro",
+      content: [{ type: "text", text: "highlight output ok" }],
+      details: { piGuiWorkspace: { changed: false } },
+    },
+  };
+  const resolved = updateTaskReadiness([request, customCall, readOnlyResult], entry);
+  assert.equal(resolved.criteria[0]?.status, "verified");
+  assert.equal(resolved.criteria[0]?.evidence, "highlight-ro");
+
+  const uncertainResult = {
+    ...readOnlyResult,
+    message: { ...readOnlyResult.message, details: { piGuiWorkspace: { changed: true } } },
+  };
+  assert.throws(
+    () => updateTaskReadiness([request, customCall, uncertainResult], entry),
+    /needs a successful verification check|custom Node checks need a criterion reason/i,
+  );
 });
 
 await test("a no-op command cannot verify a criterion even with a reason", () => {
@@ -1723,6 +1774,58 @@ await test("a visible-behavior file assertion points to executable DOM/browser v
       /file assertion/i.test(String(error)) &&
       /(?:executable|DOM|browser|Playwright)/i.test(String(error)),
   );
+});
+
+await test("vague performance requests require clarification before edits", async () => {
+  assert.equal(needsClarificationBeforeEdit("Приложение работает медленно. Сделай быстрее."), true);
+  assert.equal(needsClarificationBeforeEdit("Make it faster"), true);
+  assert.equal(
+    needsClarificationBeforeEdit(
+      "`summarizeOrders` тормозит на 10 000 заказов. Ускорь минимум в 5 раз, результат не меняй.",
+    ),
+    false,
+  );
+  const hooks = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
+  const on = (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+    const list = hooks.get(name) ?? [];
+    list.push(handler);
+    hooks.set(name, list);
+  };
+  await taskReadinessExtension({
+    on,
+    registerTool() {},
+    appendEntry() {},
+    getFlag: () => undefined,
+    getAllTools: () => [],
+  } as never);
+  const branch = [
+    {
+      id: "req-vague",
+      type: "message",
+      message: { role: "user", content: "Приложение работает медленно. Сделай быстрее." },
+    },
+  ];
+  const ctx = {
+    model: { provider: "strata", id: "qwen4" },
+    cwd: "/work",
+    sessionManager: { getBranch: () => branch },
+    ui: { notify() {} },
+  };
+  for (const handler of hooks.get("before_agent_start") ?? [])
+    await handler(
+      { messageType: "user", prompt: "Приложение работает медленно. Сделай быстрее." },
+      ctx,
+    );
+  for (const handler of hooks.get("tool_call") ?? [])
+    await handler({ toolName: "ask_user", input: { question: "Что именно ускорить?" } }, ctx);
+  for (const handler of hooks.get("tool_call") ?? [])
+    await handler({ toolName: "edit", input: { path: "src/app.js", edits: [] } }, ctx);
+  const blocked = (hooks.get("tool_call") ?? [])
+    .map((handler) => handler({ toolName: "edit", input: { path: "src/app.js", edits: [] } }, ctx))
+    .find((result) => result && typeof result === "object" && "block" in result) as
+    { block?: boolean; reason?: string } | undefined;
+  assert.equal(blocked?.block, true);
+  assert.match(blocked?.reason ?? "", /pending|wait for the user/i);
 });
 
 await test("failed first checklist validation persists pending criteria for an id-only retry", async () => {

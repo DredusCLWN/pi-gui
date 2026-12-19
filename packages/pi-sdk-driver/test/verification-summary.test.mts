@@ -8,6 +8,7 @@ import {
 
 type ToolResultEvent = {
   toolName: string;
+  toolCallId?: string;
   isError: boolean;
   content: { type: string; text?: string }[];
   input: Record<string, unknown>;
@@ -150,4 +151,32 @@ await test("adds exit-only facts and ignores non-verification or already annotat
   }) as { content: { text?: string }[]; details: Record<string, unknown> };
   assert.match(exitOnly.content.at(-1)?.text ?? "", /\[Verification summary: exit=0\.\]/);
   assert.deepEqual(exitOnly.details.piGuiVerification, { exitCode: 0 });
+});
+
+await test("successful checks name their call ID and confirm read-only custom Node checks", async () => {
+  const handler = await installHandler();
+  const result = handler({
+    toolName: "bash",
+    toolCallId: "call_probe_7",
+    isError: false,
+    content: [{ type: "text", text: "highlight output ok" }],
+    input: { command: "node tmp-highlight-test.cjs" },
+    details: { piGuiShell: { exitCode: 0 }, piGuiWorkspace: { changed: false } },
+  }) as {
+    content: { text?: string }[];
+    details: Record<string, unknown>;
+  };
+  assert.match(JSON.stringify(result.content), /Check ID: call_probe_7/);
+  assert.match(result.content.at(-1)?.text ?? "", /\[Verification summary: exit=0\.\]/);
+  assert.deepEqual(result.details.piGuiVerification, { exitCode: 0 });
+
+  const mutable = handler({
+    toolName: "bash",
+    toolCallId: "call_probe_8",
+    isError: false,
+    content: [{ type: "text", text: "highlight output ok" }],
+    input: { command: "node tmp-highlight-test.cjs" },
+    details: { piGuiShell: { exitCode: 0 }, piGuiWorkspace: { changed: true } },
+  });
+  assert.equal(mutable, undefined);
 });
