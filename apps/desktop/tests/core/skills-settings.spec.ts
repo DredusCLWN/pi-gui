@@ -183,7 +183,7 @@ Use this skill for complex or high-risk implementation work that needs plan-firs
   }
 });
 
-test("skill sets drag: catalog, deferred tool search, manual only, overrides and persistence", async () => {
+test("skill sets drag: catalog, deferred tool search, off/manual only, overrides and persistence", async () => {
   test.setTimeout(120_000);
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("skills-sets-workspace");
