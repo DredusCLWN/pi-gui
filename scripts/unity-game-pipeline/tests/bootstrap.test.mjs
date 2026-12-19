@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { bootstrapProject } from "../bootstrap-unity-project.mjs";
+
+test("bootstrap creates a self-contained Unity project with pinned packages and starter modules", () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-bootstrap-"));
+  const target = join(root, "My Game");
+  try {
+    const result = bootstrapProject({
+      target,
+      title: "My Game",
+      resolvePackages: false,
+      gitInit: false,
+    });
+    assert.equal(result.projectRoot, target);
+    assert.match(
+      readFileSync(join(target, "ProjectSettings/ProjectVersion.txt"), "utf8"),
+      /6000\.3\.24f1/,
+    );
+    const settings = readFileSync(join(target, "ProjectSettings/ProjectSettings.asset"), "utf8");
+    assert.match(settings, /^  productName: My Game$/m);
+    assert.match(settings, /^  companyName: PIGUI$/m);
+    assert.match(settings, /^  activeInputHandler: 1$/m);
+    const manifest = JSON.parse(readFileSync(join(target, "Packages/manifest.json"), "utf8"));
+    assert.match(
+      manifest.dependencies["com.coplaydev.unity-mcp"],
+      /CoplayDev\/unity-mcp\.git\?path=\/MCPForUnity#v10\.3\.0/,
+    );
+    assert.match(manifest.dependencies["com.atteneder.gltfast"], /6\.20\.0/);
+    assert.equal(manifest.dependencies["com.unity.inputsystem"], "1.20.0");
+    assert.equal(manifest.dependencies["com.unity.test-framework"], "1.6.0");
+    assert.match(
+      readFileSync(join(target, "ProjectSettings/EditorBuildSettings.asset"), "utf8"),
+      /m_Scenes: \[\]/,
+    );
+    assert.ok(existsSync(join(target, ".agents/skills/unity-game-production/SKILL.md")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/asset-broker.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-visuals.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));
+    assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameProgress.cs")));
+    assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameSettings.cs")));
+    assert.ok(existsSync(join(target, "Assets/Game/GameKit/Editor/GameBuild.cs")));
+    assert.ok(existsSync(join(target, "Assets/Game/GameKit/Tests/EditMode/GameProgressTests.cs")));
+    assert.equal(existsSync(join(target, "Tools/GamePipeline/templates")), false);
+    assert.equal(existsSync(join(target, "Tools/GamePipeline/bootstrap-unity-project.mjs")), false);
+    assert.equal(
+      JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8")).title,
+      "My Game",
+    );
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),
+      {
+        version: 1,
+        assets: [],
+      },
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("bootstrap refuses a non-empty target and missing required args", () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-bootstrap-busy-"));
+  try {
+    assert.throws(
+      () => bootstrapProject({ target: join(root, "x"), title: "", resolvePackages: false }),
+      /title is required/,
+    );
+    bootstrapProject({ target: join(root, "ok"), title: "Ok", resolvePackages: false });
+    const nested = join(root, "ok");
+    assert.throws(
+      () => bootstrapProject({ target: nested, title: "Again", resolvePackages: false }),
+      /not empty/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

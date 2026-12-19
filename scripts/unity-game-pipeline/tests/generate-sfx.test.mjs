@@ -14,7 +14,15 @@ const style = {
   licenseAllowlist: ["CC0-1.0", "CC-BY-4.0"],
 };
 
-const durations = { collect: 0.18, hit: 0.22, win: 0.5, lose: 0.45 };
+const durations = {
+  collect: 0.18,
+  hit: 0.22,
+  win: 0.5,
+  lose: 0.45,
+  flip: 0.12,
+  match: 0.35,
+  mismatch: 0.28,
+};
 
 function parseWav(buffer) {
   assert.equal(buffer.toString("ascii", 0, 4), "RIFF");
@@ -62,7 +70,7 @@ test("writeSfx writes all files and upserts valid manifest entries", () => {
       manifestPath,
       projectRoot: root,
     });
-    assert.equal(entries.length, 4);
+    assert.equal(entries.length, 7);
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     assert.deepEqual(validateManifest(manifest, { projectRoot: root, style }), []);
     for (const entry of entries) {

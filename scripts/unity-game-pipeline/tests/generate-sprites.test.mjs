@@ -10,7 +10,7 @@ const style = {
   version: 1,
   palette: ["#F2EAD9", "#243642", "#2A9D8F", "#E9C46A", "#E76F51"],
   camera: { position: [0, 12, -8], lookAt: [0, 0, 0], fov: 45 },
-  budgets: { modelTriangles: 5000, textureSize: 1024, spriteSize: 64, sfxSeconds: 0.8 },
+  budgets: { modelTriangles: 5000, textureSize: 1024, spriteSize: 128, sfxSeconds: 0.8 },
   licenseAllowlist: ["CC0-1.0", "CC-BY-4.0"],
 };
 
@@ -38,8 +38,24 @@ test("PNG encoder writes RGBA IHDR and deterministic output", () => {
 
 test("sprites have expected dimensions, transparent backgrounds and style colors", () => {
   const sprites = generateSprites();
-  assert.deepEqual(Object.keys(sprites).sort(), ["core_icon", "hazard_icon", "spark"]);
-  const sizes = { core_icon: [64, 64], hazard_icon: [64, 64], spark: [32, 32] };
+  assert.deepEqual(Object.keys(sprites).sort(), [
+    "card_back",
+    "card_rune_moon",
+    "card_rune_star",
+    "card_rune_sun",
+    "core_icon",
+    "hazard_icon",
+    "spark",
+  ]);
+  const sizes = {
+    card_back: [128, 128],
+    card_rune_sun: [128, 128],
+    card_rune_moon: [128, 128],
+    card_rune_star: [128, 128],
+    core_icon: [64, 64],
+    hazard_icon: [64, 64],
+    spark: [32, 32],
+  };
   for (const [name, sprite] of Object.entries(sprites)) {
     const header = parsePngHeader(sprite.png);
     assert.deepEqual([header.width, header.height], sizes[name]);
@@ -68,7 +84,7 @@ test("writeSprites writes files and valid manifest entries", () => {
       manifestPath,
       projectRoot: root,
     });
-    assert.equal(entries.length, 3);
+    assert.equal(entries.length, 7);
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     assert.deepEqual(validateManifest(manifest, { projectRoot: root, style }), []);
     for (const entry of entries) {

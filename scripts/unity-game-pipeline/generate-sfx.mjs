@@ -11,6 +11,9 @@ const SFX = {
   hit: { seconds: 0.22, samples: Math.round(0.22 * SAMPLE_RATE) },
   win: { seconds: 0.5, samples: Math.round(0.5 * SAMPLE_RATE) },
   lose: { seconds: 0.45, samples: Math.round(0.45 * SAMPLE_RATE) },
+  flip: { seconds: 0.12, samples: Math.round(0.12 * SAMPLE_RATE) },
+  match: { seconds: 0.35, samples: Math.round(0.35 * SAMPLE_RATE) },
+  mismatch: { seconds: 0.28, samples: Math.round(0.28 * SAMPLE_RATE) },
 };
 
 function envelope(t, seconds, attack = 0.006) {
@@ -24,7 +27,14 @@ function rawSamples(name) {
   if (!spec) throw new Error(`unknown SFX: ${name}`);
   const out = new Float64Array(spec.samples);
   let phase = 0;
-  let seed = name === "hit" ? 0x1234567 : name === "win" ? 0x2468ace : 0x13579bd;
+  let seed =
+    name === "hit"
+      ? 0x1234567
+      : name === "win"
+        ? 0x2468ace
+        : name === "mismatch"
+          ? 0x7654321
+          : 0x13579bd;
   const notes = [523.25, 659.25, 783.99];
   for (let i = 0; i < spec.samples; i += 1) {
     const t = i / SAMPLE_RATE;
@@ -45,6 +55,24 @@ function rawSamples(name) {
       const localT = (i - noteStart) / SAMPLE_RATE;
       phase += (2 * Math.PI * notes[noteIndex]) / SAMPLE_RATE;
       value = Math.sin(phase) * 0.34 * envelope(localT, spec.seconds / 3);
+    } else if (name === "flip") {
+      const freq = 560 + 420 * u;
+      phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+      value = Math.sin(phase) * 0.3 * envelope(t, spec.seconds, 0.004);
+    } else if (name === "match") {
+      const noteIndex = u < 0.5 ? 0 : 1;
+      const localT = u < 0.5 ? t : t - spec.seconds / 2;
+      phase += (2 * Math.PI * (noteIndex === 0 ? 523.25 : 783.99)) / SAMPLE_RATE;
+      value =
+        (Math.sin(phase) + Math.sin(phase * 1.5) * 0.35) *
+        0.3 *
+        envelope(localT, spec.seconds / 2, 0.006);
+    } else if (name === "mismatch") {
+      const freq = 330 - 150 * u;
+      phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const noise = (seed / 0x100000000) * 2 - 1;
+      value = (Math.sin(phase) * 0.34 + noise * 0.08) * envelope(t, spec.seconds, 0.005);
     } else {
       const freq = 392 - 196 * u;
       phase += (2 * Math.PI * freq) / SAMPLE_RATE;
@@ -118,7 +146,7 @@ export function writeSfx({ outDir, manifestPath, projectRoot }) {
       sha256: createHash("sha256").update(wav).digest("hex"),
       bytes: wav.length,
       source: { type: "generated", provider: "procedural-sfx", url: null },
-      license: { spdx: "Project-Internal", author: "Arena Slice", attribution: "" },
+      license: { spdx: "Project-Internal", author: "PIGUI game pipeline", attribution: "" },
       generator: {
         tool: "procedural-sfx",
         version: "1",

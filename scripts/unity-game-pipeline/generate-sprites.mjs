@@ -11,6 +11,10 @@ const SPRITES = {
   core_icon: { width: 64, height: 64 },
   hazard_icon: { width: 64, height: 64 },
   spark: { width: 32, height: 32 },
+  card_back: { width: 128, height: 128 },
+  card_rune_sun: { width: 128, height: 128 },
+  card_rune_moon: { width: 128, height: 128 },
+  card_rune_star: { width: 128, height: 128 },
 };
 
 function crcTable() {
@@ -112,6 +116,25 @@ function diamond(rgba, width, height, cx, cy, radius, rgbaColor) {
   }
 }
 
+function roundedCard(rgba, width, height, fill, border) {
+  const left = 4;
+  const right = width - 5;
+  const top = 4;
+  const bottom = height - 5;
+  const radius = 16;
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      const dx =
+        x < left + radius ? left + radius - x : x > right - radius ? x - (right - radius) : 0;
+      const dy =
+        y < top + radius ? top + radius - y : y > bottom - radius ? y - (bottom - radius) : 0;
+      if (dx * dx + dy * dy > radius * radius) continue;
+      const onBorder = x <= left + 4 || x >= right - 4 || y <= top + 4 || y >= bottom - 4;
+      put(rgba, width, height, x, y, onBorder ? border : fill);
+    }
+  }
+}
+
 function buildSprite(name) {
   const spec = SPRITES[name];
   if (!spec) throw new Error(`unknown sprite: ${name}`);
@@ -122,7 +145,44 @@ function buildSprite(name) {
   const teal = color(SPRITE_PALETTE[2]);
   const amber = color(SPRITE_PALETTE[3]);
   const danger = color(SPRITE_PALETTE[4]);
-  if (name === "core_icon") {
+  if (name === "card_back") {
+    roundedCard(rgba, width, height, slate, teal);
+    diamond(rgba, width, height, 63.5, 63.5, 26, teal);
+    diamond(rgba, width, height, 63.5, 63.5, 13, cream);
+    disc(rgba, width, height, 63.5, 63.5, 6, amber);
+  } else if (name === "card_rune_sun") {
+    roundedCard(rgba, width, height, slate, amber);
+    disc(rgba, width, height, 63.5, 63.5, 30, amber);
+    disc(rgba, width, height, 63.5, 63.5, 18, cream);
+    for (let angle = 0; angle < 8; angle += 1) {
+      const a = (angle * Math.PI) / 4;
+      for (let r = 36; r <= 46; r += 1) {
+        put(rgba, width, height, 63.5 + Math.cos(a) * r, 63.5 + Math.sin(a) * r, amber);
+      }
+    }
+  } else if (name === "card_rune_moon") {
+    roundedCard(rgba, width, height, slate, teal);
+    disc(rgba, width, height, 60, 63.5, 36, cream);
+    disc(rgba, width, height, 74, 59, 30, slate);
+    for (const [x, y] of [
+      [90, 38],
+      [96, 62],
+      [88, 86],
+    ])
+      disc(rgba, width, height, x, y, 4, teal);
+  } else if (name === "card_rune_star") {
+    roundedCard(rgba, width, height, slate, cream);
+    diamond(rgba, width, height, 63.5, 63.5, 42, danger);
+    diamond(rgba, width, height, 63.5, 63.5, 26, amber);
+    diamond(rgba, width, height, 63.5, 63.5, 10, cream);
+    for (const [x, y] of [
+      [26, 26],
+      [101, 26],
+      [26, 101],
+      [101, 101],
+    ])
+      disc(rgba, width, height, x, y, 4, teal);
+  } else if (name === "core_icon") {
     disc(rgba, width, height, 31.5, 31.5, 29, slate);
     disc(rgba, width, height, 31.5, 31.5, 24, teal);
     disc(rgba, width, height, 31.5, 31.5, 18, slate);
@@ -215,7 +275,7 @@ export function writeSprites({ outDir, manifestPath, projectRoot }) {
       width: sprite.width,
       height: sprite.height,
       source: { type: "generated", provider: "procedural-sprites", url: null },
-      license: { spdx: "Project-Internal", author: "Arena Slice", attribution: "" },
+      license: { spdx: "Project-Internal", author: "PIGUI game pipeline", attribution: "" },
       generator: {
         tool: "procedural-sprites",
         version: "1",
