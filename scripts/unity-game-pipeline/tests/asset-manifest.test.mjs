@@ -34,6 +34,7 @@ function fixture() {
     path: "Assets/Game/Models/Core.glb",
     sha256: sha256File(model),
     bytes: 11,
+    triangles: 120,
     source: { type: "generated", provider: "sculpta", url: null },
     license: { spdx: "Project-Internal", author: "Arena Slice", attribution: "" },
     generator: { tool: "sculta-3d", version: "0.4.7", script: "Tools/GamePipeline/core.sculta" },
@@ -47,6 +48,82 @@ test("valid generated model entry passes", () => {
   try {
     const manifest = { version: 1, assets: [f.entry] };
     assert.deepEqual(validateManifest(manifest, { projectRoot: f.root, style }), []);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("model triangles and sprite dimensions respect budgets", () => {
+  const f = fixture();
+  try {
+    const heavy = { ...f.entry, id: "model/heavy", triangles: 6000 };
+    const hugeSprite = {
+      ...f.entry,
+      id: "sprite/huge",
+      kind: "sprite",
+      triangles: undefined,
+      width: 256,
+      height: 256,
+      preview: undefined,
+    };
+    const errors = validateManifest(
+      { version: 1, assets: [heavy, hugeSprite] },
+      { projectRoot: f.root, style },
+    );
+    assert.ok(errors.some((e) => e.includes("exceeds budget 5000")));
+    assert.ok(errors.some((e) => e.includes("exceeds budget 64")));
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("audio requires valid WAV, peak and duration budgets", () => {
+  const f = fixture();
+  try {
+    function wavWithPeak(peakValue, samples, extra = "") {
+      const data = Buffer.alloc(44 + samples * 2);
+      data.write("RIFF", 0, "ascii");
+      data.writeUInt32LE(36 + samples * 2, 4);
+      data.write("WAVEfmt ", 8, "ascii");
+      data.writeUInt32LE(16, 16);
+      data.writeUInt16LE(1, 20);
+      data.writeUInt16LE(1, 22);
+      data.writeUInt32LE(44100, 24);
+      data.writeUInt32LE(44100 * 2, 28);
+      data.writeUInt16LE(2, 32);
+      data.writeUInt16LE(16, 34);
+      data.write("data", 36, "ascii");
+      data.writeUInt32LE(samples * 2, 40);
+      for (let i = 0; i < samples; i += 1) data.writeInt16LE(peakValue, 44 + i * 2);
+      return data;
+    }
+    function addAudio(id, buffer, seconds) {
+      const rel = `Assets/Game/Audio/${id}.wav`;
+      const abs = join(f.root, rel);
+      mkdirSync(join(f.root, "Assets/Game/Audio"), { recursive: true });
+      writeFileSync(abs, buffer);
+      return {
+        id: `audio/${id}`,
+        kind: "audio",
+        path: rel,
+        sha256: sha256File(abs),
+        bytes: buffer.length,
+        seconds,
+        source: { type: "generated", provider: "procedural-sfx", url: null },
+        license: { spdx: "Project-Internal", author: "Arena Slice", attribution: "" },
+        generator: { tool: "procedural-sfx", version: "1" },
+      };
+    }
+    const hot = addAudio("hot", wavWithPeak(32767, 4410), 0.1);
+    const silent = addAudio("silent", wavWithPeak(0, 4410), 0.1);
+    const long = addAudio("long", wavWithPeak(10000, 50000), 50000 / 44100);
+    const errors = validateManifest(
+      { version: 1, assets: [hot, silent, long] },
+      { projectRoot: f.root, style },
+    );
+    assert.ok(errors.some((e) => e.includes("audio peak") && e.includes("exceeds budget")));
+    assert.ok(errors.some((e) => e.includes("audio is silent")));
+    assert.ok(errors.some((e) => e.includes("exceeds budget 0.8s")));
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

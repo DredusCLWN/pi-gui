@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { loadManifest, upsertAsset } from "./asset-manifest.mjs";
@@ -30,18 +30,27 @@ function normalizeSearchKind(source, kind) {
     return "Material";
   }
   if (source === "sketchfab" && value === "models") return "models";
+  if (
+    source === "kenney" &&
+    ["assets", "packs", "pack", "models", "textures", "materials", "hdris", "audio"].includes(value)
+  ) {
+    return "assets";
+  }
   throw new Error(`Unsupported ${source} kind: ${kind}`);
 }
 
 function normalizeFetchKind(source, kind) {
   const value = String(kind ?? "").toLowerCase();
+  if (source === "polyhaven" && ["model", "models"].includes(value)) return "model";
+  if (source === "polyhaven" && ["hdri", "hdris"].includes(value)) return "hdri";
   if (source === "polyhaven" && ["material", "materials", "texture", "textures"].includes(value)) {
     return value.startsWith("material") ? "material" : "texture";
   }
   if (source === "ambientcg" && ["material", "materials", "texture", "textures"].includes(value)) {
     return "material";
   }
-  if (source === "sketchfab" && value === "model") return "model";
+  if (source === "sketchfab" && ["model", "models"].includes(value)) return "model";
+  if (source === "kenney" && ["pack", "packs", "assets", "asset"].includes(value)) return "pack";
   throw new Error(`Unsupported ${source} kind: ${kind}`);
 }
 
@@ -62,7 +71,7 @@ function textMatches(entry, query) {
     .every((token) => haystack.includes(token));
 }
 
-export function extractZipEntry(zip, matcher, maxBytes) {
+export function extractZipEntries(zip, matcher, maxBytes, maxTotalBytes = Infinity) {
   let eocd = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65557); i -= 1) {
     if (zip.readUInt32LE(i) === 0x06054b50) {
@@ -70,9 +79,11 @@ export function extractZipEntry(zip, matcher, maxBytes) {
       break;
     }
   }
-  if (eocd < 0) throw new Error("ambientCG archive is not a readable ZIP");
+  if (eocd < 0) throw new Error("not a readable ZIP archive");
   const entries = zip.readUInt16LE(eocd + 10);
   let offset = zip.readUInt32LE(eocd + 16);
+  const results = [];
+  let total = 0;
   for (let i = 0; i < entries; i += 1) {
     if (zip.readUInt32LE(offset) !== 0x02014b50) throw new Error("invalid ZIP central directory");
     const method = zip.readUInt16LE(offset + 10);
@@ -83,7 +94,7 @@ export function extractZipEntry(zip, matcher, maxBytes) {
     const commentLen = zip.readUInt16LE(offset + 32);
     const localOffset = zip.readUInt32LE(offset + 42);
     const name = zip.toString("utf8", offset + 46, offset + 46 + nameLen);
-    if (matcher(name)) {
+    if (matcher(name) && !name.endsWith("/")) {
       if (uncompressedSize > maxBytes) throw new Error(`ZIP entry too large: ${name}`);
       const localNameLen = zip.readUInt16LE(localOffset + 26);
       const localExtraLen = zip.readUInt16LE(localOffset + 28);
@@ -94,17 +105,26 @@ export function extractZipEntry(zip, matcher, maxBytes) {
       else if (method === 8) data = inflateRawSync(compressed, { maxOutputLength: maxBytes });
       else throw new Error(`unsupported ZIP compression method ${method}`);
       if (data.length > maxBytes) throw new Error(`ZIP entry too large: ${name}`);
-      return { name, data };
+      total += data.length;
+      if (total > maxTotalBytes) throw new Error("ZIP archive exceeds total extraction limit");
+      results.push({ name, data });
     }
     offset += 46 + nameLen + extraLen + commentLen;
   }
-  throw new Error("ambientCG archive does not contain the expected Color map");
+  return results;
+}
+
+export function extractZipEntry(zip, matcher, maxBytes) {
+  const files = extractZipEntries(zip, matcher, maxBytes);
+  if (files.length === 0) throw new Error("ZIP archive does not contain the expected entry");
+  return files[0];
 }
 
 export function createAssetBroker(options = {}) {
   const fetchImpl = options.fetchImpl ?? ((...args) => fetch(...args));
   const env = options.env ?? process.env;
   const maxBytes = options.maxBytes ?? 64 * 1024 * 1024;
+  const cacheDir = options.cacheDir ? resolve(options.cacheDir) : null;
 
   async function fetchResponse(url, init) {
     const response = await fetchImpl(url, { headers: API_HEADERS, ...init });
@@ -116,14 +136,45 @@ export function createAssetBroker(options = {}) {
     return (await fetchResponse(url, init)).json();
   }
 
-  async function download(url, init) {
+  async function download(url, init, maxDownloadBytes = maxBytes) {
     const response = await fetchResponse(url, init);
     const length = Number(response.headers?.get?.("content-length") ?? 0);
-    if (length > maxBytes) throw new Error(`download exceeds ${maxBytes} bytes: ${url}`);
+    if (length > maxDownloadBytes)
+      throw new Error(`download exceeds ${maxDownloadBytes} bytes: ${url}`);
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0) throw new Error(`empty download: ${url}`);
-    if (buffer.length > maxBytes) throw new Error(`download exceeds ${maxBytes} bytes: ${url}`);
+    if (buffer.length > maxDownloadBytes)
+      throw new Error(`download exceeds ${maxDownloadBytes} bytes: ${url}`);
     return buffer;
+  }
+
+  async function cachedDownload(url, init, maxDownloadBytes = maxBytes) {
+    if (!cacheDir) return download(url, init, maxDownloadBytes);
+    mkdirSync(cacheDir, { recursive: true });
+    const key = createHash("sha256").update(String(url)).digest("hex");
+    const cachedPath = join(cacheDir, key);
+    if (existsSync(cachedPath)) {
+      const cached = readFileSync(cachedPath);
+      if (cached.length > 0 && cached.length <= maxDownloadBytes) return cached;
+    }
+    const buffer = await download(url, init, maxDownloadBytes);
+    writeFileSync(cachedPath, buffer);
+    return buffer;
+  }
+
+  function saveEntry(manifestPath, entry) {
+    let manifest;
+    if (existsSync(manifestPath)) manifest = loadManifest(manifestPath);
+    else {
+      mkdirSync(dirname(resolve(manifestPath)), { recursive: true });
+      manifest = { version: 1, assets: [] };
+    }
+    const previous = manifest.assets.find((item) => item.id === entry.id);
+    if (previous && previous.sha256 !== entry.sha256) {
+      throw new Error(`Asset id conflict for ${entry.id}: existing file hash differs`);
+    }
+    upsertAsset(manifest, entry);
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   }
 
   async function search({ source, kind, query, limit = 10 }) {
@@ -181,6 +232,31 @@ export function createAssetBroker(options = {}) {
           viewerUrl: entry.viewerUrl ?? null,
         }));
     }
+    if (source === "kenney") {
+      normalizeSearchKind(source, kind);
+      const html = await (
+        await fetchResponse(`https://kenney.nl/assets?search=${encodeURIComponent(text)}`)
+      ).text();
+      const results = [];
+      const seen = new Set();
+      const linkPattern = /href=['"](?:https?:\/\/kenney\.nl)?\/assets\/([a-z0-9-]+)['"]/gi;
+      for (const match of html.matchAll(linkPattern)) {
+        const slug = match[1];
+        if (seen.has(slug)) continue;
+        seen.add(slug);
+        results.push({
+          id: slug,
+          name: slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+          source: "kenney",
+          kind: "pack",
+          license: "CC0-1.0",
+          tags: [],
+          pageUrl: `https://kenney.nl/assets/${slug}`,
+        });
+        if (results.length >= count) break;
+      }
+      return results;
+    }
     throw new Error(`Unsupported source: ${source}`);
   }
 
@@ -193,10 +269,10 @@ export function createAssetBroker(options = {}) {
     projectRoot,
     map,
     resolution = "1k",
-    format = "jpg",
+    format,
     attribute = "1K-JPG",
   }) {
-    if (!["polyhaven", "ambientcg", "sketchfab"].includes(source)) {
+    if (!["polyhaven", "ambientcg", "sketchfab", "kenney"].includes(source)) {
       throw new Error(`Unsupported source: ${source}`);
     }
     const entryKind = normalizeFetchKind(source, kind);
@@ -209,37 +285,149 @@ export function createAssetBroker(options = {}) {
       throw new Error("dest must be under Assets/");
     if (!manifestPath) throw new Error("manifestPath is required");
 
+    if (source === "kenney") {
+      const pageUrl = `https://kenney.nl/assets/${id}`;
+      const page = await (await fetchResponse(pageUrl)).text();
+      const downloadId = page.match(/data-download-id=['"]([^'"]+)['"]/i)?.[1];
+      if (!downloadId) throw new Error(`Kenney download id not found on ${pageUrl}`);
+      const titleMatch = page.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+      const title = (titleMatch?.[1] ?? id)
+        .replace(/<[^>]+>/g, "")
+        .replace(/&amp;/g, "&")
+        .trim();
+      const link = await fetchJson(
+        `https://kenney.nl/download-link/${encodeURIComponent(downloadId)}`,
+        {
+          headers: { ...API_HEADERS, referer: pageUrl },
+        },
+      );
+      if (!link?.url) throw new Error(`Kenney download link missing for ${id}`);
+      const packLimit = Math.max(maxBytes, 256 * 1024 * 1024);
+      const archive = await cachedDownload(
+        link.url,
+        { headers: { ...API_HEADERS, referer: pageUrl } },
+        packLimit,
+      );
+      mkdirSync(destDir, { recursive: true });
+      const zipPath = join(destDir, `${id}.zip`);
+      writeFileSync(zipPath, archive);
+      const extracted = extractZipEntries(archive, () => true, packLimit, packLimit);
+      for (const file of extracted) {
+        const relativeName = file.name.replaceAll("\\", "/");
+        if (
+          relativeName.startsWith("/") ||
+          relativeName.split("/").some((part) => part === ".." || part === "")
+        ) {
+          throw new Error(`Kenney archive contains unsafe path: ${file.name}`);
+        }
+        const target = insideProject(projectRoot, `${destRel}/${relativeName}`, "pack entry");
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, file.data);
+      }
+      const entry = {
+        id: `pack/${id}`,
+        kind: "pack",
+        path: relative(resolve(projectRoot), zipPath).replaceAll("\\", "/"),
+        sha256: createHash("sha256").update(archive).digest("hex"),
+        bytes: archive.length,
+        source: { type: "downloaded", provider: "kenney", url: link.url },
+        license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
+        title,
+        pageUrl,
+        files: extracted.length,
+      };
+      saveEntry(manifestPath, entry);
+      return { entry, filePath: zipPath };
+    }
+
     let downloaded;
     let entry;
 
     if (source === "polyhaven") {
-      if (entryKind === "model")
-        throw new Error(
-          "Poly Haven model fetch is not supported in this slice; search it and use Sculpta for approved custom models",
-        );
       const info = await fetchJson(`https://api.polyhaven.com/info/${id}`);
       const files = await fetchJson(`https://api.polyhaven.com/files/${id}`);
-      const mapName = map ?? "Diffuse";
-      const mapNode = files?.[mapName]?.[resolution];
-      const fileNode = mapNode?.[format] ?? mapNode?.jpg ?? mapNode?.png;
-      if (!fileNode?.url)
-        throw new Error(`Poly Haven map not found: ${id}/${mapName}/${resolution}/${format}`);
-      const filename = `${id}_${mapName}_${resolution}.${format}`;
-      const buffer = await download(fileNode.url);
-      downloaded = { filename, buffer, url: fileNode.url };
       const authors = Object.entries(info?.authors ?? {})
         .map(([name, role]) => `${name} (${role})`)
         .join(", ");
-      entry = {
-        id: `${entryKind}/${id}`,
-        kind: entryKind,
-        path: `${destRel}/${filename}`,
-        source: { type: "downloaded", provider: "polyhaven", url: fileNode.url },
-        license: { spdx: "CC0-1.0", author: authors || "Poly Haven", attribution: "" },
-        title: info?.name ?? id,
-        map: mapName,
-        resolution,
-      };
+      if (entryKind === "model") {
+        const fileNode = files?.gltf?.[resolution]?.gltf;
+        if (!fileNode?.url) throw new Error(`Poly Haven glTF not found: ${id}/${resolution}`);
+        mkdirSync(destDir, { recursive: true });
+        for (const [relativeName, included] of Object.entries(fileNode.include ?? {})) {
+          const clean = relativeName.replaceAll("\\", "/");
+          if (
+            !included?.url ||
+            clean.startsWith("/") ||
+            clean.split("/").some((part) => part === ".." || part === "")
+          ) {
+            throw new Error(`Invalid Poly Haven include: ${relativeName}`);
+          }
+          const data = await cachedDownload(included.url);
+          const target = insideProject(projectRoot, `${destRel}/${clean}`, "model include");
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, data);
+        }
+        const buffer = await cachedDownload(fileNode.url);
+        const filename = basename(new URL(fileNode.url).pathname) || `${id}_${resolution}.gltf`;
+        downloaded = { filename, buffer, url: fileNode.url };
+        entry = {
+          id: `model/${id}`,
+          kind: "model",
+          path: `${destRel}/${filename}`,
+          source: { type: "downloaded", provider: "polyhaven", url: fileNode.url },
+          license: { spdx: "CC0-1.0", author: authors || "Poly Haven", attribution: "" },
+          title: info?.name ?? id,
+          triangles: Number.isInteger(info?.polycount) ? info.polycount : undefined,
+          resolution,
+          includes: Object.keys(fileNode.include ?? {}).map((name) => name.replaceAll("\\", "/")),
+        };
+      } else if (entryKind === "hdri") {
+        const hdriFormat = format ?? "hdr";
+        const fileNode = files?.hdri?.[resolution]?.[hdriFormat];
+        if (!fileNode?.url)
+          throw new Error(`Poly Haven HDRI not found: ${id}/${resolution}/${hdriFormat}`);
+        const buffer = await cachedDownload(fileNode.url);
+        const filename =
+          basename(new URL(fileNode.url).pathname) || `${id}_${resolution}.${hdriFormat}`;
+        downloaded = { filename, buffer, url: fileNode.url };
+        entry = {
+          id: `hdri/${id}`,
+          kind: "hdri",
+          path: `${destRel}/${filename}`,
+          source: { type: "downloaded", provider: "polyhaven", url: fileNode.url },
+          license: { spdx: "CC0-1.0", author: authors || "Poly Haven", attribution: "" },
+          title: info?.name ?? id,
+          resolution,
+        };
+      } else {
+        const mapName = map ?? "Diffuse";
+        const mapNode = files?.[mapName]?.[resolution];
+        const requestedFormat = format ?? "jpg";
+        const chosenFormat = mapNode?.[requestedFormat]
+          ? requestedFormat
+          : mapNode?.jpg
+            ? "jpg"
+            : "png";
+        const fileNode = mapNode?.[chosenFormat];
+        if (!fileNode?.url) {
+          throw new Error(
+            `Poly Haven map not found: ${id}/${mapName}/${resolution}/${requestedFormat}`,
+          );
+        }
+        const filename = `${id}_${mapName}_${resolution}.${chosenFormat}`;
+        const buffer = await cachedDownload(fileNode.url);
+        downloaded = { filename, buffer, url: fileNode.url };
+        entry = {
+          id: `${entryKind}/${id}`,
+          kind: entryKind,
+          path: `${destRel}/${filename}`,
+          source: { type: "downloaded", provider: "polyhaven", url: fileNode.url },
+          license: { spdx: "CC0-1.0", author: authors || "Poly Haven", attribution: "" },
+          title: info?.name ?? id,
+          map: mapName,
+          resolution,
+        };
+      }
     } else if (source === "ambientcg") {
       const detail = await fetchJson(
         `https://ambientcg.com/api/v2/full_json?id=${id}&include=downloadData`,
@@ -252,7 +440,7 @@ export function createAssetBroker(options = {}) {
         downloads.find((item) => /1K-JPG/i.test(item.attribute ?? "")) ??
         downloads[0];
       if (!picked?.downloadLink) throw new Error(`ambientCG download not found for ${id}`);
-      const archive = await download(picked.downloadLink);
+      const archive = await cachedDownload(picked.downloadLink);
       const extracted = extractZipEntry(
         archive,
         (name) => /_Color\.(jpg|jpeg|png)$/i.test(name),
@@ -288,7 +476,7 @@ export function createAssetBroker(options = {}) {
       });
       if (!data?.url) throw new Error("Sketchfab download URL is missing");
       const filename = `${id}.glb`;
-      downloaded = { filename, buffer: await download(data.url), url: data.url };
+      downloaded = { filename, buffer: await cachedDownload(data.url), url: data.url };
       entry = {
         id: `model/${id}`,
         kind: "model",
@@ -319,19 +507,7 @@ export function createAssetBroker(options = {}) {
     entry.bytes = downloaded.buffer.length;
     delete entry.preview;
 
-    let manifest;
-    if (existsSync(manifestPath)) {
-      manifest = loadManifest(manifestPath);
-    } else {
-      mkdirSync(dirname(resolve(manifestPath)), { recursive: true });
-      manifest = { version: 1, assets: [] };
-    }
-    const previous = manifest.assets.find((item) => item.id === entry.id);
-    if (previous && previous.sha256 !== entry.sha256) {
-      throw new Error(`Asset id conflict for ${entry.id}: existing file hash differs`);
-    }
-    upsertAsset(manifest, entry);
-    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    saveEntry(manifestPath, entry);
     return { entry, filePath: outputPath };
   }
 
@@ -358,7 +534,10 @@ function boolFlag(argv, name) {
 export async function runCli(argv) {
   const command = argv[0];
   const args = parseArgs(argv.slice(1));
-  const broker = createAssetBroker();
+  const projectRoot = resolve(args.project ?? process.cwd());
+  const broker = createAssetBroker({
+    cacheDir: args.cache ?? join(projectRoot, "Library", "AssetCache"),
+  });
   if (command === "search") {
     const results = await broker.search({
       source: args.source,

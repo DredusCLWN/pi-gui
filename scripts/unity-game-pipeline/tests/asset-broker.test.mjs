@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -270,6 +270,168 @@ test("Sketchfab search returns only CC0 downloadable results", async () => {
   });
   assert.equal(results.length, 1);
   assert.equal(results[0].id, "cc0-model");
+});
+
+test("Poly Haven model and HDRI fetch write include files and valid manifest entries", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-broker-model-"));
+  try {
+    mkdirSync(join(root, "GameDesign"), { recursive: true });
+    const manifestPath = join(root, "GameDesign/asset-manifest.json");
+    const fetchImpl = fakeFetch([
+      [
+        "https://api.polyhaven.com/info/crate",
+        response({ name: "Crate", authors: { Alice: "All" }, polycount: 1200 }),
+      ],
+      [
+        "https://api.polyhaven.com/files/crate",
+        response({
+          gltf: {
+            "1k": {
+              gltf: {
+                url: "https://dl.test/Crate_1k.gltf",
+                include: {
+                  "Crate.bin": { url: "https://dl.test/Crate.bin" },
+                  "textures/crate.jpg": { url: "https://dl.test/crate.jpg" },
+                },
+              },
+            },
+          },
+        }),
+      ],
+      ["https://dl.test/Crate_1k.gltf", response("gltf")],
+      ["https://dl.test/Crate.bin", response("bin")],
+      ["https://dl.test/crate.jpg", response("jpg")],
+      ["https://api.polyhaven.com/info/sky", response({ name: "Sky", authors: { Bob: "All" } })],
+      [
+        "https://api.polyhaven.com/files/sky",
+        response({ hdri: { "1k": { hdr: { url: "https://dl.test/Sky_1k.hdr" } } } }),
+      ],
+      ["https://dl.test/Sky_1k.hdr", response("hdr")],
+    ]);
+    const broker = createAssetBroker({ fetchImpl });
+    const model = await broker.fetch({
+      source: "polyhaven",
+      kind: "model",
+      id: "crate",
+      dest: "Assets/Game/ThirdParty/PolyHaven/Crate",
+      manifestPath,
+      projectRoot: root,
+    });
+    assert.equal(model.entry.id, "model/crate");
+    assert.equal(model.entry.triangles, 1200);
+    assert.deepEqual(model.entry.includes.sort(), ["Crate.bin", "textures/crate.jpg"]);
+    assert.equal(
+      readFileSync(join(root, "Assets/Game/ThirdParty/PolyHaven/Crate/Crate.bin"), "utf8"),
+      "bin",
+    );
+    assert.equal(
+      readFileSync(join(root, "Assets/Game/ThirdParty/PolyHaven/Crate/Crate_1k.gltf"), "utf8"),
+      "gltf",
+    );
+    const hdri = await broker.fetch({
+      source: "polyhaven",
+      kind: "hdri",
+      id: "sky",
+      dest: "Assets/Game/ThirdParty/PolyHaven/Sky",
+      manifestPath,
+      projectRoot: root,
+    });
+    assert.equal(hdri.entry.id, "hdri/sky");
+    assert.equal(readFileSync(hdri.filePath, "utf8"), "hdr");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    assert.deepEqual(validateManifest(manifest, { projectRoot: root, style }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("local cache reuses downloaded bytes on repeated fetch", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-broker-cache-"));
+  try {
+    mkdirSync(join(root, "GameDesign"), { recursive: true });
+    const manifestPath = join(root, "GameDesign/asset-manifest.json");
+    const cacheDir = join(root, "Library/AssetCache");
+    const fetchImpl = fakeFetch([
+      [
+        "https://api.polyhaven.com/info/cached",
+        response({ name: "Cached", authors: { A: "All" } }),
+      ],
+      [
+        "https://api.polyhaven.com/files/cached",
+        response({ Diffuse: { "1k": { jpg: { url: "https://dl.test/cached_diff_1k.jpg" } } } }),
+      ],
+      ["https://dl.test/cached_diff_1k.jpg", response("cached-jpg")],
+    ]);
+    const broker = createAssetBroker({ fetchImpl, cacheDir });
+    const args = {
+      source: "polyhaven",
+      kind: "material",
+      id: "cached",
+      dest: "Assets/Game/ThirdParty/PolyHaven",
+      manifestPath,
+      projectRoot: root,
+    };
+    await broker.fetch(args);
+    await broker.fetch(args);
+    const downloads = fetchImpl.calls.filter(
+      (call) => call.url === "https://dl.test/cached_diff_1k.jpg",
+    );
+    assert.equal(downloads.length, 1, "second fetch should use the local cache");
+    assert.ok(readdirSync(cacheDir).length >= 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Kenney search and fetch download the signed ZIP and extract files", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-broker-kenney-"));
+  try {
+    mkdirSync(join(root, "GameDesign"), { recursive: true });
+    const manifestPath = join(root, "GameDesign/asset-manifest.json");
+    const zip = storedZip("UI/icon.png", "pngdata");
+    const fetchImpl = fakeFetch([
+      [
+        "https://kenney.nl/assets?search=ui",
+        response(
+          '<a href="https://kenney.nl/assets/ui-pack">UI Pack</a><a href="/assets/tag:ui">tag</a>',
+        ),
+      ],
+      [
+        "https://kenney.nl/assets/ui-pack",
+        response('<h1>UI Pack</h1><button data-download-id="dl-1">Download</button>'),
+      ],
+      ["https://kenney.nl/download-link/dl-1", response({ url: "https://dl.test/ui-pack.zip" })],
+      ["https://dl.test/ui-pack.zip", response(zip)],
+    ]);
+    const broker = createAssetBroker({ fetchImpl });
+    const results = await broker.search({
+      source: "kenney",
+      kind: "assets",
+      query: "ui",
+      limit: 5,
+    });
+    assert.equal(results.length, 1);
+    assert.equal(results[0].id, "ui-pack");
+    const result = await broker.fetch({
+      source: "kenney",
+      kind: "pack",
+      id: "ui-pack",
+      dest: "Assets/Game/ThirdParty/Kenney/UI-Pack",
+      manifestPath,
+      projectRoot: root,
+    });
+    assert.equal(result.entry.id, "pack/ui-pack");
+    assert.equal(result.entry.files, 1);
+    assert.equal(result.entry.license.author, "Kenney");
+    assert.equal(
+      readFileSync(join(root, "Assets/Game/ThirdParty/Kenney/UI-Pack/UI/icon.png"), "utf8"),
+      "pngdata",
+    );
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    assert.deepEqual(validateManifest(manifest, { projectRoot: root, style }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("failed HTTP download rejects and does not create a manifest entry", async () => {

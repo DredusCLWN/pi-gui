@@ -10,12 +10,49 @@ export const ASSET_KINDS = new Set([
   "sprite",
   "audio",
   "particle",
+  "pack",
 ]);
 
 export const DOWNLOAD_LICENSES = ["CC0-1.0", "CC-BY-4.0"];
 
 export function sha256File(filePath) {
   return createHash("sha256").update(readFileSync(filePath)).digest("hex");
+}
+
+export function readWavInfo(filePath) {
+  const buffer = readFileSync(filePath);
+  if (
+    buffer.length < 44 ||
+    buffer.toString("ascii", 0, 4) !== "RIFF" ||
+    buffer.toString("ascii", 8, 12) !== "WAVE"
+  ) {
+    throw new Error("not a RIFF/WAVE file");
+  }
+  const channels = buffer.readUInt16LE(22);
+  const sampleRate = buffer.readUInt32LE(24);
+  let bits = 16;
+  let dataOffset = -1;
+  let dataSize = 0;
+  for (let offset = 12; offset + 8 <= buffer.length;) {
+    const id = buffer.toString("ascii", offset, offset + 4);
+    const size = buffer.readUInt32LE(offset + 4);
+    if (id === "fmt ") bits = buffer.readUInt16LE(offset + 8 + 14);
+    if (id === "data") {
+      dataOffset = offset + 8;
+      dataSize = Math.min(size, buffer.length - dataOffset);
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+  if (dataOffset < 0 || channels < 1 || sampleRate < 1 || bits !== 16 || dataSize < 2) {
+    throw new Error("WAV must contain 16-bit PCM data");
+  }
+  const frames = Math.floor(dataSize / (2 * channels));
+  let peak = 0;
+  for (let offset = dataOffset; offset + 1 < dataOffset + dataSize; offset += 2) {
+    peak = Math.max(peak, Math.abs(buffer.readInt16LE(offset)) / 32768);
+  }
+  return { seconds: frames / sampleRate, peak, channels, sampleRate };
 }
 
 export function loadManifest(filePath) {
@@ -131,6 +168,65 @@ function validateEntry(entry, context) {
       if (entry.sha256 !== sha256File(resolved)) errors.push(`${label}: sha256 mismatch`);
     } catch (error) {
       errors.push(`${label}: cannot hash file: ${error.message}`);
+    }
+  }
+
+  const budgets = context.style?.budgets;
+  if (entry.kind === "model") {
+    if (!Number.isInteger(entry.triangles) || entry.triangles < 1) {
+      errors.push(`${label}: model requires positive triangles`);
+    } else if (budgets?.modelTriangles && entry.triangles > budgets.modelTriangles) {
+      errors.push(
+        `${label}: triangles ${entry.triangles} exceeds budget ${budgets.modelTriangles}`,
+      );
+    }
+  }
+  if (entry.kind === "sprite") {
+    if (
+      !Number.isInteger(entry.width) ||
+      !Number.isInteger(entry.height) ||
+      entry.width < 1 ||
+      entry.height < 1
+    ) {
+      errors.push(`${label}: sprite requires positive width and height`);
+    } else if (budgets?.spriteSize && Math.max(entry.width, entry.height) > budgets.spriteSize) {
+      errors.push(
+        `${label}: sprite ${entry.width}x${entry.height} exceeds budget ${budgets.spriteSize}`,
+      );
+    }
+  }
+  if (
+    (entry.kind === "texture" || entry.kind === "material" || entry.kind === "hdri") &&
+    (entry.width !== undefined || entry.height !== undefined)
+  ) {
+    if (!Number.isInteger(entry.width) || !Number.isInteger(entry.height)) {
+      errors.push(`${label}: image dimensions must be integers`);
+    } else if (budgets?.textureSize && Math.max(entry.width, entry.height) > budgets.textureSize) {
+      errors.push(
+        `${label}: texture ${entry.width}x${entry.height} exceeds budget ${budgets.textureSize}`,
+      );
+    }
+  }
+  if (entry.kind === "audio" && resolved) {
+    if (typeof entry.seconds !== "number" || !(entry.seconds > 0)) {
+      errors.push(`${label}: audio requires positive seconds`);
+    }
+    try {
+      const wav = readWavInfo(resolved);
+      if (Math.abs(wav.seconds - entry.seconds) > 0.02) {
+        errors.push(
+          `${label}: seconds ${entry.seconds} does not match WAV ${wav.seconds.toFixed(3)}`,
+        );
+      }
+      const maxSeconds = budgets?.sfxSeconds ?? 2;
+      if (wav.seconds > maxSeconds)
+        errors.push(`${label}: audio ${wav.seconds.toFixed(3)}s exceeds budget ${maxSeconds}s`);
+      const maxPeak = budgets?.audioPeak ?? 0.98;
+      if (wav.peak < 0.01) errors.push(`${label}: audio is silent (peak ${wav.peak.toFixed(3)})`);
+      if (wav.peak > maxPeak)
+        errors.push(`${label}: audio peak ${wav.peak.toFixed(3)} exceeds budget ${maxPeak}`);
+    } catch (error) {
+      errors.push(`${label}: invalid WAV: ${error.message}`);
     }
   }
 
