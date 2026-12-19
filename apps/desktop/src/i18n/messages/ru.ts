@@ -471,6 +471,7 @@ export const ru = {
   "settings.nav.shortcuts": "Сочетания клавиш",
   "settings.nav.providers": "Провайдеры",
   "settings.nav.models": "Модели",
+  "settings.nav.subagents": "Субагенты",
   "settings.nav.behavior": "Поведение",
   "settings.nav.mcp": "MCP-серверы",
   "settings.nav.diagnostics": "Диагностика",
@@ -548,6 +549,29 @@ export const ru = {
   "settings.section.providers.description":
     "Подключение провайдеров и управление входом для {workspace}.",
   "settings.section.models.description": "Выберите модель по умолчанию и модели в списках выбора.",
+  "settings.section.subagents.description":
+    "Модель, уровень рассуждений и лимит параллельности для исследовательского субагента и дочерних чатов агента.",
+  "settings.subagents.group": "Параметры субагентов",
+  "settings.subagents.model.title": "Модель",
+  "settings.subagents.model.description":
+    "Модель для delegate_research и дочерних чатов, создаваемых агентом. Основной чат сохраняет свою модель.",
+  "settings.subagents.model.label": "Модель субагента",
+  "settings.subagents.model.inherit": "Как в родительском чате",
+  "settings.subagents.model.default": "Модель Pi по умолчанию",
+  "settings.subagents.model.unavailable":
+    "Выбранная модель {provider}/{modelId} недоступна; субагенты используют модель родителя или по умолчанию.",
+  "settings.subagents.effort.title": "Уровень рассуждений",
+  "settings.subagents.effort.description":
+    "Уровень для субагентов. «Как в родительском» берёт уровень родителя, «По умолчанию модели» — значение Pi для модели.",
+  "settings.subagents.effort.label": "Уровень субагента",
+  "settings.subagents.effort.inherit": "Как в родительском чате",
+  "settings.subagents.effort.default": "По умолчанию модели",
+  "settings.subagents.parallel.title": "Параллельные субагенты",
+  "settings.subagents.parallel.description":
+    "Сколько запущенных агентом субагентов могут работать одновременно. По умолчанию 1; лишние запуски отклоняются до завершения текущего.",
+  "settings.subagents.parallel.label": "Максимум параллельных субагентов",
+  "settings.subagents.note":
+    "delegate_research работает только на чтение. Дочерние чаты — полноценные чаты и наследуют режим разрешений проекта.",
   "settings.section.mcp.description": "Добавление, удаление и включение MCP-серверов для чатов pi.",
   "settings.section.adaptation.description":
     "Чему агент научился на повторяющихся ошибках в этом проекте и как это забыть.",

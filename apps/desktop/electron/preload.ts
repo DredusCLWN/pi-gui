@@ -421,6 +421,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setModelSettingsScopeMode, mode) as Promise<DesktopAppState>,
   setAgentPermissionMode: (mode: DesktopAppState["agentPermissionMode"]) =>
     ipcRenderer.invoke(desktopIpc.setAgentPermissionMode, mode) as Promise<DesktopAppState>,
+  setSubagentSettings: (settings: DesktopAppState["subagentSettings"]) =>
+    ipcRenderer.invoke(desktopIpc.setSubagentSettings, settings) as Promise<DesktopAppState>,
   setDefaultModel: (workspaceId: string, provider: string, modelId: string) =>
     ipcRenderer.invoke(
       desktopIpc.setDefaultModel,

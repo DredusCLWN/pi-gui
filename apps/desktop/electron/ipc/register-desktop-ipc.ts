@@ -79,6 +79,7 @@ import {
   expectSaveTaskWorkbenchTemplateInput,
   expectSkillExposure,
   expectSkillSetPatch,
+  expectSubagentSettings,
   expectSessionTarget,
   expectRecord,
   expectSetChildSupervisionLoopInput,
@@ -185,6 +186,7 @@ type SettingsOwner = Pick<
   | "refreshRuntime"
   | "setModelSettingsScopeMode"
   | "setAgentPermissionMode"
+  | "setSubagentSettings"
   | "setDefaultModel"
   | "setDefaultThinkingLevel"
   | "loginProvider"
@@ -695,6 +697,9 @@ export function registerDesktopIpc({
       throw new TypeError("Permission mode must be ask, auto or full.");
     return run(event, () => owners.settings.setAgentPermissionMode(mode));
   });
+  ipcMain.handle(desktopIpc.setSubagentSettings, (event, settings: unknown) =>
+    run(event, () => owners.settings.setSubagentSettings(expectSubagentSettings(settings))),
+  );
   ipcMain.handle(
     desktopIpc.setSessionModel,
     (

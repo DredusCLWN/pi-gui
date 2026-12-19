@@ -15,6 +15,12 @@ import type {
   RuntimeSkillExposure,
 } from "@pi-gui/session-driver/runtime-types";
 import {
+  SUBAGENT_EFFORT_VALUES,
+  SUBAGENT_MAX_PARALLEL_MAX,
+  SUBAGENT_MAX_PARALLEL_MIN,
+  type SubagentSettings,
+} from "@pi-gui/session-driver";
+import {
   isThemeMode,
   isThemePresetId,
   type AppView,
@@ -440,6 +446,43 @@ export function expectCustomProviderConfig(value: unknown): CustomProviderConfig
         contextWindow,
       };
     }),
+  };
+}
+
+export function expectSubagentSettings(value: unknown): SubagentSettings {
+  const record = expectRecord(value, "subagentSettings");
+  const modelMode = record.modelMode;
+  if (modelMode !== "inherit" && modelMode !== "default" && modelMode !== "model") {
+    throw new TypeError("modelMode must be inherit, default or model");
+  }
+  const effort = record.effort;
+  if (
+    typeof effort !== "string" ||
+    !(SUBAGENT_EFFORT_VALUES as readonly string[]).includes(effort)
+  ) {
+    throw new TypeError("effort must be inherit, default or a thinking level");
+  }
+  const maxParallel = record.maxParallel;
+  if (
+    typeof maxParallel !== "number" ||
+    !Number.isInteger(maxParallel) ||
+    maxParallel < SUBAGENT_MAX_PARALLEL_MIN ||
+    maxParallel > SUBAGENT_MAX_PARALLEL_MAX
+  ) {
+    throw new TypeError(
+      `maxParallel must be an integer from ${SUBAGENT_MAX_PARALLEL_MIN} to ${SUBAGENT_MAX_PARALLEL_MAX}`,
+    );
+  }
+  const provider = expectOptionalString(record.provider, "provider")?.trim();
+  const modelId = expectOptionalString(record.modelId, "modelId")?.trim();
+  if (modelMode === "model" && (!provider || !modelId)) {
+    throw new TypeError("model provider and modelId are required for model mode");
+  }
+  return {
+    modelMode,
+    ...(modelMode === "model" ? { provider: provider!, modelId: modelId! } : {}),
+    effort: effort as SubagentSettings["effort"],
+    maxParallel,
   };
 }
 

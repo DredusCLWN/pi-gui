@@ -3,6 +3,7 @@ import type {
   RuntimeSettingsSnapshot,
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
+import type { SubagentSettings } from "@pi-gui/session-driver";
 import type {
   ModelSettingsScopeMode,
   NotificationPreferences,
@@ -24,6 +25,7 @@ import { SettingsNotificationsSection } from "./settings-notifications-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
 import { SettingsShortcutsSection } from "./settings-shortcuts-section";
+import { SettingsSubagentsSection } from "./settings-subagents-section";
 import { UsageStatsView } from "../usage-stats/usage-stats-view";
 
 export type { SettingsSection } from "./settings-sections";
@@ -39,6 +41,8 @@ interface SettingsViewProps {
   readonly onSelectSession: (target: { workspaceId: string; sessionId: string }) => void;
   readonly notificationPreferences: NotificationPreferences;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
+  readonly subagentSettings: SubagentSettings;
+  readonly onSetSubagentSettings: (settings: SubagentSettings) => void;
   readonly integratedTerminalShell: string;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onRefreshModels: () => Promise<void>;
@@ -87,6 +91,8 @@ export function SettingsView({
   onSelectSession,
   notificationPreferences,
   modelSettingsScopeMode,
+  subagentSettings,
+  onSetSubagentSettings,
   integratedTerminalShell,
   onSetModelSettingsScopeMode,
   onSetDefaultModel,
@@ -212,6 +218,14 @@ export function SettingsView({
               onRefreshModels={onRefreshModels}
               onSetScopedModelPatterns={onSetScopedModelPatterns}
               onSetThinkingLevel={onSetThinkingLevel}
+            />
+          ) : null}
+
+          {section === "subagents" ? (
+            <SettingsSubagentsSection
+              onChange={onSetSubagentSettings}
+              runtime={runtime}
+              settings={subagentSettings}
             />
           ) : null}
 

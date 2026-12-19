@@ -1,7 +1,16 @@
 import { nonCompletedBindingForSession } from "../../contracts/scheduled-tasks";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
-import { sessionKey } from "@pi-gui/session-driver";
-import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
+import {
+  sessionKey,
+  SUBAGENT_EFFORT_VALUES,
+  SUBAGENT_MAX_PARALLEL_MAX,
+  SUBAGENT_MAX_PARALLEL_MIN,
+} from "@pi-gui/session-driver";
+import type {
+  ExtensionFlagValues,
+  SessionSchemaInfo,
+  SubagentSettings,
+} from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
@@ -13,6 +22,7 @@ import {
   isExtensionUiDialogRequest,
   PiSdkDriver,
   type PiSdkDriverConfig,
+  resolveSubagentTarget,
   SessionLeasedError,
 } from "@pi-gui/pi-sdk-driver";
 import type { SessionCatalogEntry } from "@pi-gui/catalogs";
@@ -334,6 +344,8 @@ export class DesktopAppStore {
   private readonly disabledBuiltinExtensions = new Set<string>();
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
+  /** Release callbacks for active agent-spawned child-thread subagent slots. */
+  private readonly childSubagentSlots = new Map<string, () => void>();
 
   constructor(options: DesktopAppStoreOptions) {
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
@@ -342,6 +354,7 @@ export class DesktopAppStore {
       catalogStorage: this.catalogStore,
       skillCustomizationPath: join(options.userDataDir, "skills-state.json"),
       getAgentPermissionMode: () => this.state.agentPermissionMode,
+      getSubagentSettings: () => this.state.subagentSettings,
       getModelBehaviorInstructions: () => this.state.modelBehaviorInstructions,
       isLessonFactsEnabled: () => this.state.adaptationEnabled,
       isNoEgressEnabled: () => this.state.noEgressEnabled,
@@ -566,6 +579,16 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      buildSubagentSessionOptions: (parentRef) => this.buildSubagentSessionOptions(parentRef),
+      tryAcquireSubagentSlot: (workspace) => this.driver.tryAcquireSubagentSlot(workspace),
+      subagentLimit: () => this.state.subagentSettings.maxParallel,
+      hasChildSubagentSlot: (sessionRef) => this.childSubagentSlots.has(sessionKey(sessionRef)),
+      registerChildSubagentSlot: (sessionRef, release) => {
+        const key = sessionKey(sessionRef);
+        this.childSubagentSlots.get(key)?.();
+        this.childSubagentSlots.set(key, release);
+      },
+      releaseChildSubagentSlot: (sessionRef) => this.releaseChildSubagentSlot(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
         const key = sessionKey(snapshot.ref);
@@ -1717,6 +1740,46 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  async setSubagentSettings(settings: SubagentSettings): Promise<DesktopAppState> {
+    await this.initialize();
+    const provider = settings.provider?.trim();
+    const modelId = settings.modelId?.trim();
+    if (
+      settings.modelMode !== "inherit" &&
+      settings.modelMode !== "default" &&
+      settings.modelMode !== "model"
+    ) {
+      throw new TypeError("Invalid subagent model mode.");
+    }
+    if (!(SUBAGENT_EFFORT_VALUES as readonly string[]).includes(settings.effort)) {
+      throw new TypeError("Invalid subagent effort.");
+    }
+    if (
+      !Number.isInteger(settings.maxParallel) ||
+      settings.maxParallel < SUBAGENT_MAX_PARALLEL_MIN ||
+      settings.maxParallel > SUBAGENT_MAX_PARALLEL_MAX
+    ) {
+      throw new TypeError("Invalid parallel subagent limit.");
+    }
+    if (settings.modelMode === "model" && (!provider || !modelId)) {
+      throw new TypeError("Subagent model requires a provider and model id.");
+    }
+    const normalized: SubagentSettings = {
+      modelMode: settings.modelMode,
+      ...(settings.modelMode === "model" ? { provider: provider!, modelId: modelId! } : {}),
+      effort: settings.effort,
+      maxParallel: settings.maxParallel,
+    };
+    this.state = {
+      ...this.state,
+      subagentSettings: normalized,
+      revision: this.state.revision + 1,
+      lastError: undefined,
+    };
+    await this.persistUiState();
+    return this.emit();
+  }
+
   /* ── Runtime / model / provider settings ───────────────── */
 
   async refreshRuntime(
@@ -2652,6 +2715,7 @@ export class DesktopAppStore {
       composerDraft: persisted.composerDraft ?? this.state.composerDraft,
       modelSettingsScopeMode: persisted.modelSettingsScopeMode ?? this.state.modelSettingsScopeMode,
       agentPermissionMode: persisted.agentPermissionMode ?? this.state.agentPermissionMode,
+      subagentSettings: persisted.subagentSettings ?? this.state.subagentSettings,
       globalModelSettings: persisted.appGlobalModelSettings ?? this.state.globalModelSettings,
       notificationPreferences: {
         ...this.state.notificationPreferences,
@@ -3221,6 +3285,7 @@ export class DesktopAppStore {
       const stamps = [
         this.sessionState.lastViewedAtBySession.get(key),
         this.sessionState.lastInteractedAtBySession.get(key),
+        session.updatedAt,
       ]
         .map((stamp) => (stamp ? Date.parse(stamp) : Number.NaN))
         .filter((ms) => Number.isFinite(ms) && ms > 0);
@@ -4157,6 +4222,13 @@ export class DesktopAppStore {
       } else if (event.type === "runCompleted" || event.type === "sessionClosed") {
         this.sessionState.sessionErrorsBySession.delete(key);
       }
+      if (
+        event.type === "runCompleted" ||
+        event.type === "runFailed" ||
+        event.type === "sessionClosed"
+      ) {
+        this.releaseChildSubagentSlot(event.sessionRef);
+      }
 
       applyTimelineEvent(this.sessionState.transcriptCache, event, {
         runMetricsBySession: this.sessionState.runMetricsBySession,
@@ -4291,6 +4363,58 @@ export class DesktopAppStore {
         ? { initialThinkingLevel: effectiveSettings.defaultThinkingLevel }
         : {}),
     };
+  }
+
+  /** Session options for an agent-spawned child thread, applying Subagents settings safely. */
+  async buildSubagentSessionOptions(
+    parentRef: SessionRef,
+  ): Promise<CreateSessionOptions | undefined> {
+    const base = await this.buildCreateSessionOptions(parentRef.workspaceId);
+    const parentConfig =
+      this.sessionState.sessionConfigBySession.get(sessionKey(parentRef)) ??
+      this.sessionFromState(parentRef)?.config;
+    const parent: { provider?: string; modelId?: string; thinkingLevel?: string } = {
+      ...(parentConfig?.provider ? { provider: parentConfig.provider } : {}),
+      ...(parentConfig?.modelId ? { modelId: parentConfig.modelId } : {}),
+      ...(parentConfig?.thinkingLevel ? { thinkingLevel: parentConfig.thinkingLevel } : {}),
+    };
+    const parentModel =
+      parent.provider && parent.modelId
+        ? { provider: parent.provider, modelId: parent.modelId }
+        : undefined;
+    const resolved = resolveSubagentTarget(this.state.subagentSettings, {
+      ...(parentModel ? { model: parentModel } : {}),
+      ...(parent.thinkingLevel ? { thinkingLevel: parent.thinkingLevel } : {}),
+    });
+    if (!resolved.model && !resolved.thinkingLevel) return base;
+    const runtime = this.runtimeByWorkspace.get(parentRef.workspaceId);
+    const findAvailable = (selection: { provider: string; modelId: string }) =>
+      runtime?.models.find(
+        (model) =>
+          model.providerId === selection.provider &&
+          model.modelId === selection.modelId &&
+          model.available &&
+          model.scope !== "off",
+      );
+    let initialModel = base?.initialModel;
+    if (resolved.model) {
+      if (findAvailable(resolved.model)) initialModel = resolved.model;
+      else if (parentModel && findAvailable(parentModel)) initialModel = parentModel;
+    }
+    const initialThinkingLevel = resolved.thinkingLevel ?? base?.initialThinkingLevel;
+    return {
+      ...(base ?? {}),
+      ...(initialModel ? { initialModel } : {}),
+      ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
+    };
+  }
+
+  private releaseChildSubagentSlot(sessionRef: SessionRef): void {
+    const key = sessionKey(sessionRef);
+    const release = this.childSubagentSlots.get(key);
+    if (!release) return;
+    this.childSubagentSlots.delete(key);
+    release();
   }
 
   private async resolveExtensionFlags(
@@ -4738,6 +4862,7 @@ export class DesktopAppStore {
       projectOrder: this.state.projectOrder.length > 0 ? this.state.projectOrder : undefined,
       modelSettingsScopeMode: this.state.modelSettingsScopeMode,
       agentPermissionMode: this.state.agentPermissionMode,
+      subagentSettings: this.state.subagentSettings,
       adaptationEnabled: this.state.adaptationEnabled,
       noEgressEnabled: this.state.noEgressEnabled,
       appGlobalModelSettings: hasStoredModelSettings(this.state.globalModelSettings)

@@ -1,13 +1,15 @@
 import type {
   AgentPermissionMode,
   ExtensionFlagValues,
+  SubagentSettings,
   HostUiRequest,
   MicroSkillStatus,
   SessionConfig,
   SessionRetryStatus,
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
-export type { AgentPermissionMode } from "@pi-gui/session-driver";
+export type { AgentPermissionMode, SubagentSettings } from "@pi-gui/session-driver";
+import { DEFAULT_SUBAGENT_SETTINGS } from "@pi-gui/session-driver";
 import type {
   ModelSettingsSnapshot,
   RuntimeCommandRecord,
@@ -547,6 +549,7 @@ export interface DesktopAppState {
   readonly projectOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly agentPermissionMode: AgentPermissionMode;
+  readonly subagentSettings: SubagentSettings;
   /**
    * Settings → Adaptation: whether the agent may save deterministic lessons ("this command
    * failed, that variant worked") into this project's notes. Local models only.
@@ -626,6 +629,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     projectOrder: [],
     modelSettingsScopeMode: "app-global",
     agentPermissionMode: "ask",
+    subagentSettings: { ...DEFAULT_SUBAGENT_SETTINGS },
     adaptationEnabled: true,
     noEgressEnabled: false,
     sandboxAvailable: true,

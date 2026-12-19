@@ -1,5 +1,6 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { RuntimeSkillExposure, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import type { SubagentSettings } from "@pi-gui/session-driver";
 import type {
   AppView,
   DesktopAppState,
@@ -157,6 +158,19 @@ export function SecondarySurfaces({
     void saveSetting(() => api.setModelSettingsScopeMode(mode)).catch((error: unknown) => {
       console.error("[renderer] setModelSettingsScopeMode failed", error);
     });
+  };
+
+  const subagentSaveQueue = useRef(Promise.resolve());
+  const handleSetSubagentSettings = (settings: SubagentSettings) => {
+    subagentSaveQueue.current = subagentSaveQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        try {
+          await saveSetting(() => api.setSubagentSettings(settings));
+        } catch (error) {
+          console.error("[renderer] setSubagentSettings failed", error);
+        }
+      });
   };
 
   // Login/logout progress or failure stays inside the provider card (design.md matrix).
@@ -498,7 +512,9 @@ export function SecondarySurfaces({
           runtime={
             // Providers reads the default model to flag its provider, so it needs the same
             // effective model settings as the Models page.
-            settingsSection === "models" || settingsSection === "providers"
+            settingsSection === "models" ||
+            settingsSection === "providers" ||
+            settingsSection === "subagents"
               ? settingsModelRuntime
               : settingsRuntime
           }
@@ -506,6 +522,7 @@ export function SecondarySurfaces({
           headerAccessory={
             settingsSection === "providers" ||
             settingsSection === "mcp" ||
+            settingsSection === "subagents" ||
             (settingsSection === "models" && snapshot.modelSettingsScopeMode === "per-repo")
               ? workspacePicker(settingsWorkspace, onSelectSettingsWorkspace)
               : undefined
@@ -513,6 +530,8 @@ export function SecondarySurfaces({
           section={settingsSection}
           notificationPreferences={snapshot.notificationPreferences}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
+          subagentSettings={snapshot.subagentSettings}
+          onSetSubagentSettings={handleSetSubagentSettings}
           integratedTerminalShell={snapshot.integratedTerminalShell}
           onLoginProvider={handleLoginProvider}
           providerAction={providerAction ?? undefined}

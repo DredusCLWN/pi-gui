@@ -10,6 +10,8 @@ export interface ScriptedChatMessage {
 export interface ScriptedChatRequest {
   readonly messages: readonly ScriptedChatMessage[];
   readonly toolNames: readonly string[];
+  /** The model id the client sent, when present. */
+  readonly model?: string;
   /** The effort level the agent sent as `reasoning_effort`, when it sent one. */
   readonly reasoningEffort?: string;
 }
@@ -60,6 +62,7 @@ export async function startScriptedOpenAiServer(
       let payload: {
         messages?: { role: string; content: unknown }[];
         tools?: { function?: { name?: string } }[];
+        model?: unknown;
         reasoning_effort?: unknown;
       };
       try {
@@ -98,6 +101,7 @@ export async function startScriptedOpenAiServer(
         toolNames: (payload.tools ?? []).flatMap((tool) =>
           tool.function?.name ? [tool.function.name] : [],
         ),
+        ...(typeof payload.model === "string" ? { model: payload.model } : {}),
         ...(typeof payload.reasoning_effort === "string"
           ? { reasoningEffort: payload.reasoning_effort }
           : {}),

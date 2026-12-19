@@ -17,6 +17,7 @@ import {
   expectSessionTarget,
   expectSetChildSupervisionLoopInput,
   expectStartThreadInput,
+  expectSubagentSettings,
   expectStringArray,
   expectTerminalSize,
   expectThemeMode,
@@ -55,6 +56,41 @@ test("IPC request validation rejects malformed targets and string lists", () => 
   expect(() => expectStringArray(["safe", 4], "order")).toThrow(
     "order must be an array of strings",
   );
+});
+
+test("IPC request validation accepts subagent settings and rejects invalid model, effort or limit", () => {
+  expect(
+    expectSubagentSettings({
+      modelMode: "model",
+      provider: " strata ",
+      modelId: " qwen4-35b-a3b-ud-q6_k_xl ",
+      effort: "high",
+      maxParallel: 2,
+    }),
+  ).toEqual({
+    modelMode: "model",
+    provider: "strata",
+    modelId: "qwen4-35b-a3b-ud-q6_k_xl",
+    effort: "high",
+    maxParallel: 2,
+  });
+  expect(
+    expectSubagentSettings({ modelMode: "inherit", effort: "default", maxParallel: 1 }),
+  ).toEqual({ modelMode: "inherit", effort: "default", maxParallel: 1 });
+  expect(() =>
+    expectSubagentSettings({ modelMode: "model", effort: "high", maxParallel: 1 }),
+  ).toThrow(/provider and modelId/);
+  expect(() =>
+    expectSubagentSettings({ modelMode: "default", effort: "bogus", maxParallel: 1 }),
+  ).toThrow(/effort must be/);
+  for (const maxParallel of [0, 9, 1.5, "2", null]) {
+    expect(() =>
+      expectSubagentSettings({ modelMode: "default", effort: "default", maxParallel }),
+    ).toThrow(/maxParallel must be an integer/);
+  }
+  expect(() =>
+    expectSubagentSettings({ modelMode: "other", effort: "default", maxParallel: 1 }),
+  ).toThrow(/modelMode must be/);
 });
 
 test("IPC request validation allowlists composer delivery modes", () => {

@@ -3,6 +3,7 @@ import type {
   ExtensionCommandCompatibilityRecord,
   ModelSettingsScopeMode,
   AgentPermissionMode,
+  SubagentSettings,
   NotificationPreferences,
   OrchestrationEvidenceRecord,
   OrchestrationChildThread,
@@ -20,6 +21,7 @@ import {
   isThreadGrouping,
 } from "../../contracts/desktop-state";
 import { isTextColor } from "../../contracts/theme";
+import { DEFAULT_SUBAGENT_SETTINGS, SUBAGENT_EFFORT_VALUES } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
@@ -58,6 +60,7 @@ export interface PersistedUiState {
   readonly projectOrder?: readonly string[];
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
   readonly agentPermissionMode?: AgentPermissionMode;
+  readonly subagentSettings?: SubagentSettings;
   readonly adaptationEnabled?: boolean;
   readonly noEgressEnabled?: boolean;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
@@ -149,6 +152,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       candidate.agentPermissionMode === "full"
         ? candidate.agentPermissionMode
         : undefined,
+    subagentSettings: toSubagentSettings(candidate.subagentSettings),
     appGlobalModelSettings: toPersistedModelSettingsSnapshot(candidate.appGlobalModelSettings),
     adaptationEnabled:
       typeof candidate.adaptationEnabled === "boolean" ? candidate.adaptationEnabled : undefined,
@@ -265,6 +269,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "projectOrder",
       "modelSettingsScopeMode",
       "agentPermissionMode",
+      "subagentSettings",
       "adaptationEnabled",
       "noEgressEnabled",
       "appGlobalModelSettings",
@@ -340,6 +345,43 @@ function validateUiState(value: unknown): Record<string, unknown> {
   optional(root, "autoCompactThresholdPercent", (v) => typeof v === "number" && Number.isFinite(v));
   optional(root, "modelSettingsScopeMode", (v) => v === "per-repo" || v === "app-global");
   optional(root, "agentPermissionMode", (v) => v === "ask" || v === "auto" || v === "full");
+  if (root.subagentSettings !== undefined) {
+    const settings = objectRecord(root.subagentSettings) ?? fail("subagentSettings");
+    knownKeys(
+      settings,
+      ["modelMode", "provider", "modelId", "effort", "maxParallel"],
+      "subagentSettings",
+    );
+    optional(
+      settings,
+      "modelMode",
+      (v) => v === "inherit" || v === "default" || v === "model",
+      "subagentSettings.modelMode",
+    );
+    optional(settings, "provider", string, "subagentSettings.provider");
+    optional(settings, "modelId", string, "subagentSettings.modelId");
+    optional(
+      settings,
+      "effort",
+      (v) => typeof v === "string" && (SUBAGENT_EFFORT_VALUES as readonly string[]).includes(v),
+      "subagentSettings.effort",
+    );
+    optional(
+      settings,
+      "maxParallel",
+      (v) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 8,
+      "subagentSettings.maxParallel",
+    );
+    if (
+      settings.modelMode === "model" &&
+      (!string(settings.provider) ||
+        !String(settings.provider).trim() ||
+        !string(settings.modelId) ||
+        !String(settings.modelId).trim())
+    ) {
+      fail("subagentSettings model");
+    }
+  }
   optional(root, "adaptationEnabled", (v) => typeof v === "boolean");
   optional(root, "noEgressEnabled", (v) => typeof v === "boolean");
   if (root.notificationPreferences !== undefined) {
@@ -985,6 +1027,35 @@ function toOptionalOrchestrationStatus(
     value === "running"
     ? value
     : undefined;
+}
+
+function toSubagentSettings(value: unknown): SubagentSettings | undefined {
+  const record = objectRecord(value);
+  if (!record) return undefined;
+  const modelMode =
+    record.modelMode === "inherit" || record.modelMode === "default" || record.modelMode === "model"
+      ? record.modelMode
+      : DEFAULT_SUBAGENT_SETTINGS.modelMode;
+  const effort =
+    typeof record.effort === "string" &&
+    (SUBAGENT_EFFORT_VALUES as readonly string[]).includes(record.effort)
+      ? (record.effort as SubagentSettings["effort"])
+      : DEFAULT_SUBAGENT_SETTINGS.effort;
+  const maxParallel =
+    typeof record.maxParallel === "number" &&
+    Number.isInteger(record.maxParallel) &&
+    record.maxParallel >= 1 &&
+    record.maxParallel <= 8
+      ? record.maxParallel
+      : DEFAULT_SUBAGENT_SETTINGS.maxParallel;
+  const provider = typeof record.provider === "string" ? record.provider.trim() : "";
+  const modelId = typeof record.modelId === "string" ? record.modelId.trim() : "";
+  return {
+    modelMode,
+    ...(modelMode === "model" && provider && modelId ? { provider, modelId } : {}),
+    effort,
+    maxParallel,
+  };
 }
 
 function toPersistedModelSettingsSnapshot(value: unknown): ModelSettingsSnapshot | undefined {

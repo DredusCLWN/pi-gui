@@ -475,6 +475,7 @@ export const en = {
   "settings.nav.shortcuts": "Keyboard shortcuts",
   "settings.nav.providers": "Providers",
   "settings.nav.models": "Models",
+  "settings.nav.subagents": "Subagents",
   "settings.nav.behavior": "Behavior",
   "settings.nav.mcp": "MCP servers",
   "settings.nav.diagnostics": "Diagnostics",
@@ -551,6 +552,29 @@ export const en = {
   "settings.section.providers.description": "Connect providers and manage auth for {workspace}.",
   "settings.section.models.description":
     "Choose the default model and which models appear in pickers.",
+  "settings.section.subagents.description":
+    "Model, reasoning effort and parallel limit for the research subagent and child threads the agent starts.",
+  "settings.subagents.group": "Subagent defaults",
+  "settings.subagents.model.title": "Model",
+  "settings.subagents.model.description":
+    "Used by delegate_research and child threads created by the agent. The main chat keeps its own model.",
+  "settings.subagents.model.label": "Subagent model",
+  "settings.subagents.model.inherit": "Same as parent thread",
+  "settings.subagents.model.default": "Pi default model",
+  "settings.subagents.model.unavailable":
+    "Selected model {provider}/{modelId} is unavailable; subagents fall back to the parent or default model.",
+  "settings.subagents.effort.title": "Reasoning effort",
+  "settings.subagents.effort.description":
+    "Effort for subagents. Same as parent copies the parent thread; model default uses Pi's default for the model.",
+  "settings.subagents.effort.label": "Subagent effort",
+  "settings.subagents.effort.inherit": "Same as parent thread",
+  "settings.subagents.effort.default": "Model default",
+  "settings.subagents.parallel.title": "Parallel subagents",
+  "settings.subagents.parallel.description":
+    "How many agent-started subagents can run at once. Default 1; extra starts fail until one finishes.",
+  "settings.subagents.parallel.label": "Max parallel subagents",
+  "settings.subagents.note":
+    "delegate_research stays read-only. Child threads are full threads and keep the workspace permission mode.",
   "settings.section.mcp.description":
     "Add, remove and switch the MCP servers pi connects in each thread.",
   "settings.section.adaptation.description":

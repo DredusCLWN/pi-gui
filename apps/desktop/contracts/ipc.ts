@@ -194,6 +194,7 @@ export const desktopIpc = {
   refreshRuntime: "pi-gui:refresh-runtime",
   setModelSettingsScopeMode: "pi-gui:set-model-settings-scope-mode",
   setAgentPermissionMode: "pi-gui:set-agent-permission-mode",
+  setSubagentSettings: "pi-gui:set-subagent-settings",
   setDefaultModel: "pi-gui:set-default-model",
   setDefaultThinkingLevel: "pi-gui:set-default-thinking-level",
   setSessionModel: "pi-gui:set-session-model",
@@ -936,6 +937,7 @@ export interface PiDesktopApi {
   refreshRuntime(workspaceId?: string, discoverLocalModels?: boolean): Promise<DesktopAppState>;
   setModelSettingsScopeMode(mode: ModelSettingsScopeMode): Promise<DesktopAppState>;
   setAgentPermissionMode(mode: DesktopAppState["agentPermissionMode"]): Promise<DesktopAppState>;
+  setSubagentSettings(settings: DesktopAppState["subagentSettings"]): Promise<DesktopAppState>;
   setDefaultModel(workspaceId: string, provider: string, modelId: string): Promise<DesktopAppState>;
   setDefaultThinkingLevel(
     workspaceId: string,

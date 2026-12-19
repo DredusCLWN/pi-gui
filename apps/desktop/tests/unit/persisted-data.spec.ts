@@ -47,6 +47,31 @@ test("agent permission modes survive restart without silently accepting an unkno
   }
 });
 
+test("subagent settings round-trip and malformed values are rejected", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ui-subagents-")), "ui-state.json");
+  const settings = {
+    modelMode: "model" as const,
+    provider: "strata",
+    modelId: "qwen4-35b-a3b-ud-q6_k_xl",
+    effort: "high" as const,
+    maxParallel: 3,
+  };
+  await writePersistedUiState(path, { subagentSettings: settings });
+  expect((await readPersistedUiState(path)).subagentSettings).toEqual(settings);
+  expect(decodePersistedUiState({ version: 20 }).subagentSettings).toBeUndefined();
+  for (const invalid of [
+    { modelMode: "model", effort: "high", maxParallel: 1 },
+    { modelMode: "inherit", effort: "bogus", maxParallel: 1 },
+    { modelMode: "inherit", effort: "default", maxParallel: 0 },
+    { modelMode: "inherit", effort: "default", maxParallel: 9 },
+    { modelMode: "inherit", effort: "default", maxParallel: 1, extra: true },
+  ]) {
+    expect(() => decodePersistedUiState({ version: 20, subagentSettings: invalid })).toThrow(
+      /Invalid ui-state field subagentSettings/,
+    );
+  }
+});
+
 test("reads v15 ui-state without lastInteractedAt and writes v18", async () => {
   const path = join(await mkdtemp(join(tmpdir(), "ui-state-recency-")), "ui-state.json");
   await writeFile(path, JSON.stringify({ version: 15, composerDraft: "kept" }));
