@@ -1253,11 +1253,26 @@ function installTaskReadinessExtension(
       }
       return;
     }
+    // Pi reports canContinue=false when the assistant owns the final message, so a real
+    // completed reply needs the same assistant-final allowance as the checklist gate above.
+    let lastMessageEntry: Record<string, unknown> | undefined;
+    for (let index = branch.length - 1; index >= 0; index -= 1) {
+      const entry = object(branch[index]);
+      if (entry?.type === "message") {
+        lastMessageEntry = entry;
+        break;
+      }
+    }
+    const completedAssistantReply = object(lastMessageEntry?.message)?.role === "assistant";
+    const activeTools = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : undefined;
+    const taskChecklistReachable =
+      !activeTools || activeTools.includes("task_checklist") || activeTools.includes("tool_search");
     // A source change without any recorded criteria can settle with no evidence at all.
     // One bounded nudge keeps the local workflow honest without turning completion into a loop.
     if (
       event.outcome === "completed" &&
-      event.context.canContinue &&
+      (event.context.canContinue || completedAssistantReply) &&
+      taskChecklistReachable &&
       sourcesChangedForLastUser &&
       !completionNudgedForLastUser &&
       ctx.model &&

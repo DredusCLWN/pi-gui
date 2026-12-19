@@ -85,6 +85,24 @@ await test("an ordinary completed edit does not force an extra checklist request
   assert.equal(result, undefined);
 });
 
+await test("a completed assistant reply after edits is nudged even when canContinue is false", async () => {
+  const { hooks } = await hooksFor();
+  const branch = [
+    user,
+    write,
+    {
+      type: "message",
+      message: { role: "assistant", content: [{ type: "text", text: "Готово." }] },
+    },
+  ];
+  const result = hooks.get("agent_before_settle")!(
+    { outcome: "completed", context: { canContinue: false } },
+    ctx(undefined, branch),
+  ) as { continue?: boolean; entries?: { content?: string }[] } | undefined;
+  assert.equal(result?.continue, true);
+  assert.match(result?.entries?.[0]?.content ?? "", /task_checklist/);
+});
+
 await test("completion gates do not continue past a pending user decision", async () => {
   const { hooks } = await hooksFor();
   const context = ctx();
