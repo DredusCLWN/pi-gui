@@ -318,7 +318,7 @@ export function createLocalWorkflowCheckpointExtension(
       ) {
         if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
         return deny(
-          'The previous task_checklist update failed because no successful standalone verification matching it was available after the last edit. Do not repeat evidence "latest" yet. Run one standalone verification command that proves the criterion (no chaining, pipe or extra command; one trailing exit report such as ; "EXIT=$LASTEXITCODE" is allowed), then cite its call ID or "latest". Reading the checklist and pending, blocked or removal updates remain allowed.',
+          'The previous task_checklist update failed because no successful standalone verification matching it was available after the last edit. Do not repeat evidence "latest" yet. Run one fresh standalone verification command that proves the criterion (no chaining, pipe or extra command; one trailing exit report such as ; "EXIT=$LASTEXITCODE" is allowed), then cite its call ID or "latest". Reading the checklist and pending, blocked or removal updates remain allowed.',
         );
       }
       if (
