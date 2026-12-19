@@ -21,8 +21,11 @@
  *
  * Suite version 6 isolates T01's intentional discount bug in its own fixture so T04–T06,
  * T14 and T20 run on a clean cart baseline without an unrelated failing test.
+ * Suite version 7 declares TypeScript for the T08 fixture and names `pnpm install` in the
+ * prompt so the initial typecheck fails on the three intended type errors, not a missing
+ * compiler.
  */
-export const TASK_SUITE_VERSION = 6;
+export const TASK_SUITE_VERSION = 7;
 
 export const TASKS = [
   {
@@ -70,7 +73,7 @@ export const TASKS = [
     id: "T08",
     fixture: "ledger-types",
     prompt:
-      "`pnpm typecheck` падает в трёх файлах после изменения `Entry`. Исправь типы, не подавляя ошибки.",
+      "Сначала `pnpm install`, затем `pnpm typecheck` падает в трёх файлах после изменения `Entry`. Исправь типы, не подавляя ошибки.",
   },
   {
     id: "T09",

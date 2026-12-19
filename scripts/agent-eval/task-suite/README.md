@@ -4,7 +4,7 @@ Dev-only harness. Runs the 21 tasks (T01–T20 from the December agent compariso
 browser verification) against a real `pi -p` session and grades each one by the state of
 the workspace, never by the model's own report. `scripts/agent-eval/checks/tNN.mjs` is the
 grader; `scripts/agent-eval/fixtures/` holds the six projects it runs against. Suite
-version 2 adds traps and unchanged-workspace checks; the prompts are unchanged. Suite version 6 isolates T01's intentional discount bug in `cart-js-discount-bug`; T04/T05/T06/T14/T20 use a clean `cart-js` baseline without an unrelated failing test.
+version 2 adds traps and unchanged-workspace checks; the prompts are unchanged. Suite version 6 isolates T01's intentional discount bug in `cart-js-discount-bug`; T04/T05/T06/T14/T20 use a clean `cart-js` baseline without an unrelated failing test. Suite version 7 declares TypeScript 5.9.3 in `ledger-types/package.json` and prefixes the T08 prompt with `pnpm install`, so the initial `pnpm typecheck` shows the three intended type errors instead of a missing `tsc`.
 
 ```powershell
 node scripts/agent-eval/task-suite/runner.mjs --reps 1

@@ -100,10 +100,31 @@ export function projectNotesExtension(
                     entry.message.toolCallId === params.evidence &&
                     !entry.message.isError),
             );
-          if (!evidence || evidence.type !== "message")
+          if (!evidence || evidence.type !== "message") {
+            const recent = branch
+              .flatMap((entry) =>
+                entry.type === "message" &&
+                entry.message.role === "toolResult" &&
+                !entry.message.isError &&
+                typeof entry.message.toolCallId === "string" &&
+                entry.message.toolCallId
+                  ? [
+                      `${entry.message.toolCallId}${
+                        entry.message.toolName ? ` (${entry.message.toolName})` : ""
+                      }`,
+                    ]
+                  : [],
+              )
+              .slice(-3)
+              .reverse();
             throw new Error(
-              "Saving requires a successful tool call ID from this branch, or evidence:user for an explicit user decision.",
+              `Saving requires a successful tool call ID from this branch, or evidence:user for an explicit user decision.${
+                recent.length
+                  ? ` Recent successful tool calls: ${recent.join("; ")}. Copy one exact ID.`
+                  : " Run a verification check and cite its exact call ID."
+              }`,
             );
+          }
           const message = evidence.message;
           if (
             message.role === "toolResult" &&

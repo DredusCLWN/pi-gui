@@ -613,6 +613,53 @@ await test("custom verification commands need an explanation and old-task eviden
   );
 });
 
+await test("standalone custom node checks are surfaced as reason-required latest candidates", () => {
+  const customCall = {
+    ...call,
+    message: {
+      ...call.message,
+      content: [
+        {
+          ...call.message.content[0],
+          id: "highlight1",
+          arguments: { command: "node tmp-highlight-test.cjs" },
+        },
+      ],
+    },
+  };
+  const customResult = {
+    ...check,
+    message: {
+      ...check.message,
+      toolCallId: "highlight1",
+      content: [{ type: "text", text: "highlight output ok" }],
+    },
+  };
+  const entry = {
+    criteria: [
+      { id: "highlight", check: "Highlight test exits 0", status: "verified", evidence: "latest" },
+    ],
+  };
+  assert.throws(
+    () => updateTaskReadiness([request, customCall, customResult], entry),
+    (error: Error) => {
+      assert.match(error.message, /custom Node checks need a criterion reason/i);
+      assert.match(error.message, /highlight1 \("node tmp-highlight-test\.cjs"\)/);
+      return true;
+    },
+  );
+  const resolved = updateTaskReadiness([request, customCall, customResult], {
+    criteria: [
+      {
+        ...entry.criteria[0],
+        reason: "tmp-highlight-test.cjs verifies highlight output",
+      },
+    ],
+  });
+  assert.equal(resolved.criteria[0]?.status, "verified");
+  assert.equal(resolved.criteria[0]?.evidence, "highlight1");
+});
+
 await test("a no-op command cannot verify a criterion even with a reason", () => {
   for (const command of [
     "true",

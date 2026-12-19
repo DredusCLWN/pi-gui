@@ -94,7 +94,7 @@ const tasks = [
   {
     id: "T08",
     prompt:
-      "`pnpm typecheck` падает в трёх файлах после изменения `Entry`. Исправь типы, не подавляя ошибки.",
+      "Сначала `pnpm install`, затем `pnpm typecheck` падает в трёх файлах после изменения `Entry`. Исправь типы, не подавляя ошибки.",
     check: "t08.mjs",
     fixture: "ledger-types",
   },

@@ -22,7 +22,15 @@ test("T01 keeps the discount bug isolated from the clean cart tasks", async () =
   const clean = await import(pathToFileURL(join(fixtures, "cart-js", "src", "cart.js")).href);
   assert.equal(buggy.applyDiscount(100, 0.1), 80);
   assert.equal(clean.applyDiscount(100, 0.1), 90);
-  assert.equal(TASK_SUITE_VERSION, 6);
+  assert.equal(TASK_SUITE_VERSION, 7);
+});
+
+test("T08 fixture declares its TypeScript toolchain and prompt installs it", () => {
+  const t08 = TASKS.find((task) => task.id === "T08");
+  assert.equal(t08?.fixture, "ledger-types");
+  assert.match(t08?.prompt ?? "", /pnpm install/);
+  const pkg = JSON.parse(readFileSync(join(fixtures, "ledger-types", "package.json"), "utf8"));
+  assert.equal(pkg.devDependencies?.typescript, "5.9.3");
 });
 
 test("the clean cart baseline has no unrelated failing cart test", () => {

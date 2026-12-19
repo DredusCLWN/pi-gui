@@ -599,6 +599,30 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       ),
     )?.[0];
   };
+  // A standalone custom Node check can verify a criterion only when the criterion's reason
+  // explains what it proves. Surface those calls in errors; otherwise a recent
+  // `node tmp-test.cjs` looks like "no eligible check" and the model repeats `latest`.
+  const customCheckCandidates = () =>
+    [...results.entries()]
+      .filter(([id, result]) => {
+        if (!result.success || result.discoveryOnly || result.index <= lastEdit) return false;
+        const command = calls.get(id);
+        return Boolean(
+          command &&
+          !checkCommand(command) &&
+          checkCommand(command, "custom check") &&
+          EXECUTABLE_FLOW.test(command),
+        );
+      })
+      .sort((left, right) => right[1].index - left[1].index);
+  const customCheckHint = (() => {
+    const custom = customCheckCandidates()
+      .slice(0, 3)
+      .map(([id]) => `${id} (${quote(calls.get(id) ?? "", 80)})`);
+    return custom.length
+      ? ` Recent standalone custom Node checks need a criterion reason explaining what they verify: ${custom.join("; ")}. Add reason to the criterion and cite one of these IDs (or use "latest" with that reason); writing the test file also counts as an edit, so rerun a standard project check after it when another criterion needs it.`
+      : "";
+  })();
   const evidenceHint = (() => {
     const eligible = eligibleChecks()
       .slice(0, 3)
@@ -608,9 +632,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           command ? ` (${quote(command, 80)})` : result.check ? ` (${result.check})` : ""
         }`;
       });
-    return eligible.length
-      ? ` Eligible checks after the last edit: ${eligible.join("; ")}. Copy an exact ID from this list; never synthesize IDs such as call_bash_1. Use evidence "latest" instead of guessing an ID.`
-      : ' No eligible check has run after the last edit: run the project\'s typecheck/build/test as one standalone command (in a monorepo use pnpm --filter <package> typecheck; no cd, ; or |; one trailing exit-code report such as ; "EXIT=$LASTEXITCODE" is allowed) and cite its call ID or use evidence "latest" after it succeeds.';
+    if (eligible.length)
+      return ` Eligible checks after the last edit: ${eligible.join("; ")}. Copy an exact ID from this list; never synthesize IDs such as call_bash_1. Use evidence "latest" instead of guessing an ID.${customCheckHint}`;
+    if (customCheckCandidates().length)
+      return ` No standard verification check has run after the last edit.${customCheckHint} Or rerun the project's typecheck/build/test as one standalone command and cite its ID.`;
+    return ' No eligible check has run after the last edit: run the project\'s typecheck/build/test as one standalone command (in a monorepo use pnpm --filter <package> typecheck; no cd, ; or |; one trailing exit-code report such as ; "EXIT=$LASTEXITCODE" is allowed) and cite its call ID or use evidence "latest" after it succeeds.';
   })();
   if (Array.isArray(saved)) {
     for (const value of saved) {

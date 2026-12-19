@@ -113,6 +113,57 @@ await test("saving a fact cannot re-label evidence from before a later edit as c
   );
 });
 
+await test("save rejection lists recent successful tool-call IDs", async () => {
+  const { projectNotesExtension } = await import("../dist/project-notes-extension.js");
+  const root = await mkdtemp(join(tmpdir(), "pi-note-evidence-hint-"));
+  let tool: import("@earendil-works/pi-coding-agent").ToolDefinition | undefined;
+  await projectNotesExtension(root)({
+    on() {},
+    registerTool(value: typeof tool) {
+      tool = value;
+    },
+  } as never);
+  const branch = [
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolCallId: "check-ok",
+        toolName: "bash",
+        isError: false,
+        content: [{ type: "text", text: "passed" }],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolCallId: "bad",
+        toolName: "bash",
+        isError: true,
+        content: [],
+      },
+    },
+  ];
+  await assert.rejects(
+    () =>
+      tool!.execute(
+        "bad",
+        { action: "save", id: "build", text: "Build passes", evidence: "bash:2" },
+        undefined,
+        undefined,
+        { sessionManager: { getBranch: () => branch } } as never,
+      ),
+    (error: Error) => {
+      assert.match(error.message, /Saving requires a successful tool call ID/);
+      assert.match(error.message, /check-ok \(bash\)/);
+      assert.doesNotMatch(error.message, /bad \(bash\)/);
+      assert.match(error.message, /evidence:user/);
+      return true;
+    },
+  );
+});
+
 await test("a note can be forgotten and an unknown id stays a harmless no-op", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-notes-remove-"));
   const store = new ProjectNoteStore(root);
