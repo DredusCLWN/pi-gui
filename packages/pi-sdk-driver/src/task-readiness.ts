@@ -432,6 +432,22 @@ function nestedCallChangesSource(call: Record<string, unknown>): boolean {
   return !NON_MUTATING_NESTED_TOOLS.has(name);
 }
 
+function standaloneVerificationCandidates(command: string): string[] {
+  return [
+    ...new Set(
+      command
+        .split(/[;\r\n]+/)
+        .map((part) => part.trim())
+        .filter((part) => part && isVerificationCommand(part)),
+    ),
+  ].slice(0, 3);
+}
+
+function workspaceFingerprint(details: unknown): string | undefined {
+  const workspace = object(object(details)?.piGuiWorkspace);
+  return typeof workspace?.fingerprint === "string" ? workspace.fingerprint : undefined;
+}
+
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -500,7 +516,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const taskId = typeof prior?.taskId === "string" ? prior.taskId : requestId;
   const saved = prior?.criteria;
   const rows = new Map<string, Criterion>();
-  const sourceEdits: { cutoff: number; path?: string }[] = [];
+  const sourceEdits: { cutoff: number; path?: string; fingerprint?: string }[] = [];
   const taskStart = entries.findIndex((entry) => entry?.id === taskId);
   if (taskStart >= 0) sourceEdits.push({ cutoff: taskStart });
   const calls = new Map<string, string>();
@@ -520,6 +536,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       check?: string;
       toolName?: string;
       text?: string;
+      fingerprint?: string;
     }
   >();
   entries.forEach((entry, index) => {
@@ -633,8 +650,10 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       if (
         message.toolName === "computer_use" &&
         object(object(message.details)?.computerUse)?.mutated === true
-      )
-        sourceEdits.push({ cutoff: index });
+      ) {
+        const fingerprint = workspaceFingerprint(message.details);
+        sourceEdits.push({ cutoff: index, ...(fingerprint ? { fingerprint } : {}) });
+      }
       // A shell command can write before failing. Its own result may verify the new
       // state, but evidence from earlier commands must no longer be trusted. A known
       // verification command or cleanup of temp verification files is exempt.
@@ -645,8 +664,10 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         !["edit", "write", "computer_use"].includes(String(message.toolName)) &&
         !(isVerificationCommand(command) || shellChangesOnlyTemporaryArtifacts(command)) &&
         toolMayChangeSource(String(message.toolName), message.details)
-      )
-        sourceEdits.push({ cutoff: index - 1 });
+      ) {
+        const fingerprint = workspaceFingerprint(message.details);
+        sourceEdits.push({ cutoff: index - 1, ...(fingerprint ? { fingerprint } : {}) });
+      }
     }
     if (typeof message.toolCallId === "string") {
       const text = Array.isArray(message.content)
@@ -656,6 +677,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
             .join("\n")
             .slice(0, 4000)
         : "";
+      const fingerprint = workspaceFingerprint(message.details);
       results.set(message.toolCallId, {
         index,
         success: message.isError === false,
@@ -669,6 +691,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         verified:
           (message.toolName === "project_verify" || message.toolName === "computer_use") &&
           object(object(message.details)?.verification)?.success === true,
+        ...(fingerprint ? { fingerprint } : {}),
       });
     }
   });
@@ -686,7 +709,13 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   };
   const evidenceFresh = (
     id: string,
-    result: { index: number; check?: string; toolName?: string; text?: string },
+    result: {
+      index: number;
+      check?: string;
+      toolName?: string;
+      text?: string;
+      fingerprint?: string;
+    },
     row?: { check?: string; reason?: string },
   ) => {
     const later = sourceEdits.filter((edit) => edit.cutoff >= result.index);
@@ -699,7 +728,14 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       .toLowerCase()
       .replace(/\\/g, "/");
     for (const edit of later) {
-      if (!edit.path) return false;
+      if (!edit.path) {
+        // A shell command like `node tmp-helper.mjs; Remove-Item tmp-helper.mjs` marks the
+        // workspace changed because the helper disappears, but returns to the exact fingerprint
+        // the check observed. Keep evidence only on that exact restored state.
+        if (edit.fingerprint && result.fingerprint && edit.fingerprint === result.fingerprint)
+          continue;
+        return false;
+      }
       const editPath = edit.path;
       if (isDocumentationEvidencePath(editPath)) {
         const normalized = normalizedEvidencePath(editPath);
@@ -921,10 +957,15 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
             !(RUNTIME_TOOL.test(result.toolName ?? "") && row.reason?.trim())
           ) {
             const ran = calls.get(row.evidence);
+            const candidates = standaloneVerificationCandidates(ran ?? "");
             throw new Error(
               `[NON_STANDALONE] Criterion "${row.id}": evidence call ${row.evidence} ran ${
                 ran ? quote(ran) : "no command"
               }, which is not a standalone verification command (compound commands, listings and file reads do not count). A successful check must be one command run after the last edit; cite its ID.${
+                candidates.length
+                  ? ` Run ${candidates.map((candidate) => quote(candidate, 120)).join(" or ")} as its own standalone call, then cite that new call ID.`
+                  : ""
+              }${
                 row.reason ? "" : " For a custom command, add reason explaining what it checks."
               }${criterionEvidenceHint(row)}`,
             );

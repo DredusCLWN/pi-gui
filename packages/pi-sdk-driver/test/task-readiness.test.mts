@@ -2950,7 +2950,139 @@ await test("a rejected checklist batch reports every invalid criterion without a
   );
   assert.match(message, /\[UNKNOWN_ID\][\s\S]*Criterion "rename"/);
   assert.match(message, /\[NON_STANDALONE\][\s\S]*Criterion "types"/);
+  assert.match(message, /Run "npm run build" as its own standalone call/);
   assert.doesNotMatch(message, /Criterion "syntax"/);
   const unchanged = updateTaskReadiness(branch, {});
   assert.ok(unchanged.criteria.every((row) => row.status === "pending"));
+});
+
+await test("a temp helper cleanup with the checked workspace fingerprint keeps evidence fresh", () => {
+  const user = {
+    id: "fingerprint-request",
+    type: "message",
+    message: { role: "user", content: "Add search" },
+  };
+  const editCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-app", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const editResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "edit",
+      toolCallId: "edit-app",
+      isError: false,
+      details: {
+        piGuiWorkspace: { changed: true, changeState: "changed", fingerprint: "fingerprint-a" },
+      },
+    },
+  };
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "syntax-check",
+          name: "bash",
+          arguments: { command: "node --check src/app.js" },
+        },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "syntax-check",
+      isError: false,
+      details: {
+        piGuiWorkspace: {
+          changed: false,
+          changeState: "unchanged",
+          fingerprint: "fingerprint-a",
+        },
+      },
+      content: [{ type: "text", text: "syntax OK" }],
+    },
+  };
+  const base = [user, editCall, editResult, checkCall, checkResult];
+  const state = updateTaskReadiness(base, {
+    criteria: [
+      { id: "syntax", check: "src/app.js parses", status: "verified", evidence: "syntax-check" },
+    ],
+  });
+  const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: state };
+  const cleanupCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "cleanup",
+          name: "bash",
+          arguments: {
+            command:
+              'node .tmp-search-test.mjs; Write-Output "EXIT=$LASTEXITCODE"; Remove-Item .tmp-search-test.mjs',
+          },
+        },
+      ],
+    },
+  };
+  const cleanupResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "cleanup",
+      isError: false,
+      details: {
+        piGuiWorkspace: { changed: true, changeState: "changed", fingerprint: "fingerprint-a" },
+      },
+      content: [{ type: "text", text: "ALL_OK\nEXIT=0" }],
+    },
+  };
+  assert.equal(
+    updateTaskReadiness([...base, saved, cleanupCall, cleanupResult], {}).criteria[0]?.status,
+    "verified",
+  );
+  const mutateCall = {
+    ...cleanupCall,
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "mutate",
+          name: "bash",
+          arguments: { command: "Set-Content -Path src/app.js -Value changed" },
+        },
+      ],
+    },
+  };
+  const mutateResult = {
+    ...cleanupResult,
+    message: {
+      ...cleanupResult.message,
+      toolCallId: "mutate",
+      details: {
+        piGuiWorkspace: { changed: true, changeState: "changed", fingerprint: "fingerprint-b" },
+      },
+      content: [{ type: "text", text: "" }],
+    },
+  };
+  assert.equal(
+    updateTaskReadiness([...base, saved, cleanupCall, cleanupResult, mutateCall, mutateResult], {})
+      .criteria[0]?.status,
+    "pending",
+  );
 });
