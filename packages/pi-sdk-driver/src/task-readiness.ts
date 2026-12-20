@@ -889,10 +889,23 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
 export function clampChecklistText(args: unknown): unknown {
   if (!args || typeof args !== "object" || Array.isArray(args)) return args;
   const clamped: Record<string, unknown> = { ...(args as Record<string, unknown>) };
-  for (const key of ["stage", "next"] as const) {
-    const value = clamped[key];
-    if (typeof value === "string" && value.length > 180)
-      clamped[key] = `${value.slice(0, 179).trimEnd()}…`;
+  const clamp = (value: unknown, max: number): unknown =>
+    typeof value === "string" && value.length > max
+      ? `${value.slice(0, max - 1).trimEnd()}…`
+      : value;
+  for (const key of ["stage", "next"] as const) clamped[key] = clamp(clamped[key], 180);
+  if (Array.isArray(clamped.criteria)) {
+    let changed = false;
+    const criteria = (clamped.criteria as unknown[]).map((value) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+      const record = value as Record<string, unknown>;
+      const check = clamp(record.check, 180);
+      const reason = clamp(record.reason, 240);
+      if (check === record.check && reason === record.reason) return value;
+      changed = true;
+      return { ...record, check, reason };
+    });
+    if (changed) clamped.criteria = criteria;
   }
   return clamped;
 }

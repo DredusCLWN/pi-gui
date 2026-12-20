@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   checkCommand,
+  isCustomNodeCheck,
   isTemporaryVerificationPath,
   isVerificationCommand,
   normalizedVerificationCommand,
@@ -98,6 +99,20 @@ await test("colon exit report and exit-preserving temporary cleanup stay standal
     ),
     false,
   );
+});
+
+await test("multiline quoted inline Node checks are standalone but unquoted multiline commands are not", () => {
+  const multiline =
+    "node -e \"\nimport('./src/cart.js').then(({ summarizeOrders }) => {\n  console.log('identical: true');\n});\n\"";
+  assert.equal(checkCommand(multiline, "compares old and new summarizeOrders"), true);
+  assert.equal(isCustomNodeCheck(multiline), true);
+  assert.equal(runsTestCommand(multiline), false);
+  assert.equal(isVerificationCommand("node --check src/app.js\nRemove-Item src/app.js"), false);
+  assert.equal(
+    checkCommand("node --check src/app.js\nRemove-Item src/app.js", "custom check"),
+    false,
+  );
+  assert.equal(checkCommand("node --test test/a.js\nnode --test test/b.js"), false);
 });
 
 await test("smoke and scratch helper names and prefixed exit reports stay temporary", () => {

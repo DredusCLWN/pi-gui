@@ -3,7 +3,7 @@
  * Shell guards must ignore `;`, `&`, `|` and escape characters inside arguments such as
  * `--test-name-pattern="a|b"` or an inline `node -e` script.
  */
-export function stripShellQuotedText(command: string): string {
+export function stripShellQuotedText(command: string, preserveQuotedNewlines = true): string {
   const out: string[] = [];
   let quote: "'" | '"' | undefined;
   const blank = (start: number, end: number) => {
@@ -25,7 +25,7 @@ export function stripShellQuotedText(command: string): string {
         out.push(" ");
         continue;
       }
-      out.push(char === "\n" || char === "\r" ? char : " ");
+      out.push(char === "\n" || char === "\r" ? (preserveQuotedNewlines ? char : " ") : " ");
       continue;
     }
     if (quote === '"') {
@@ -51,7 +51,7 @@ export function stripShellQuotedText(command: string): string {
         out.push(" ");
         continue;
       }
-      out.push(char === "\n" || char === "\r" ? char : " ");
+      out.push(char === "\n" || char === "\r" ? (preserveQuotedNewlines ? char : " ") : " ");
       continue;
     }
     if (char === "'" || char === '"') {
@@ -96,7 +96,7 @@ export function withoutExitReportTail(command: string): string {
 
 /** Split a shell command on unquoted statement/operator boundaries. */
 function shellSegments(command: string): string[] {
-  const masked = stripShellQuotedText(command);
+  const masked = stripShellQuotedText(command, false);
   const segments: string[] = [];
   let start = 0;
   for (let index = 0; index < masked.length; index += 1) {
@@ -111,7 +111,7 @@ function shellSegments(command: string): string[] {
 
 /** Split only top-level semicolon/newline statements, keeping their text. */
 function statementSegments(command: string): string[] {
-  const masked = stripShellQuotedText(command);
+  const masked = stripShellQuotedText(command, false);
   const segments: string[] = [];
   let start = 0;
   for (let index = 0; index < masked.length; index += 1) {
@@ -308,7 +308,7 @@ export function isVerificationCommand(command: string): boolean {
     /\s+2>&1$/,
     "",
   );
-  const syntax = stripShellQuotedText(standalone);
+  const syntax = stripShellQuotedText(standalone, false);
   return Boolean(
     standalone &&
     !/[;&|`\r\n]/.test(syntax) &&
@@ -331,7 +331,7 @@ export function checkCommand(command: string, reason?: string): boolean {
     /\s+2>&1$/,
     "",
   );
-  const syntax = stripShellQuotedText(standalone);
+  const syntax = stripShellQuotedText(standalone, false);
   if (
     !standalone ||
     /[;&|`\r\n]/.test(syntax) ||

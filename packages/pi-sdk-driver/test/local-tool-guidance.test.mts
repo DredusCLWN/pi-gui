@@ -26,6 +26,19 @@ await test("small windows bound new workflow guidance while preserving evidence 
   assert.match(compact, /scope/);
 });
 
+await test("guidance follows an explicitly fixed test over conflicting docs and asks only on ambiguous instructions", () => {
+  const tools = ["read", "write", "edit", "bash", "task_checklist"];
+  const normal = buildLocalToolGuidance(tools);
+  const compact = buildLocalToolGuidance(tools, { compact: true });
+  assert.match(normal, /explicitly fixed a test or contract/i);
+  assert.match(normal, /follow it, fix the code, and report conflicting docs/i);
+  assert.match(normal, /ask only when the instruction itself is ambiguous/i);
+  assert.match(compact, /user-fixed test\/contract wins/i);
+  assert.match(compact, /conflicting docs/i);
+  assert.match(compact, /ask only if instruction ambiguous/i);
+  assert.match(compact, /never rewrite designated test/i);
+});
+
 await test("guidance prefers parallel calls and time-boxed shell commands", () => {
   const text = buildLocalToolGuidance(["read", "write", "edit", "bash", "task_checklist"]);
   assert.match(text, /parallel tool calls/i);

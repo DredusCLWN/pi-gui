@@ -846,6 +846,25 @@ await test("independent checks remain usable when the runtime observed unchanged
 
 // Session 01a247f7: a 200+ character stage and next were rejected twice and the run stalled on
 // discovery. The limit is cosmetic; clamping keeps the checkpoint update valid.
+await test("overlong criterion check and reason are clamped before validation", () => {
+  const longCheck = "C".repeat(210);
+  const longReason = "R".repeat(280);
+  const clamped = clampChecklistText({
+    criteria: [
+      { id: "long", check: longCheck, reason: longReason, status: "pending" },
+      { id: "short", check: "Build passes", status: "pending" },
+      "untouched",
+    ],
+  }) as { criteria: { check: string; reason?: string }[] };
+  assert.equal(clamped.criteria[0]?.check.length, 180);
+  assert.match(clamped.criteria[0]?.check ?? "", /…$/);
+  assert.equal(clamped.criteria[0]?.reason?.length, 240);
+  assert.match(clamped.criteria[0]?.reason ?? "", /…$/);
+  assert.equal(clamped.criteria[1]?.check, "Build passes");
+  assert.equal(clamped.criteria[2], "untouched");
+  assert.equal(clampChecklistText(null), null);
+});
+
 await test("over-long checkpoint text is clamped instead of rejecting the call", () => {
   const long = "Discovery of the temperature widget ".repeat(8).trim();
   const clamped = clampChecklistText({ stage: long, next: long }) as {
