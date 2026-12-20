@@ -276,6 +276,10 @@ function evidenceTokenMatches(token: string, haystack: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(stem)}(?:[^a-z0-9]|$)`, "i").test(haystack);
 }
 
+/** Whole-project scripts whose success covers edited source files even when stdout lists no paths. */
+const PROJECT_WIDE_CHECKER =
+  /^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?(?:typecheck|build|test[\w:-]*)|.*\btsc\b[^\n]*--noEmit)\b/i;
+
 /** A check must be about the criterion, not merely a successful command with a nice reason. */
 function evidenceMatchesCriterion(
   row: Criterion,
@@ -286,6 +290,16 @@ function evidenceMatchesCriterion(
   const tokens = criterionTokens(row.check);
   const haystack = `${command}\n${resultText}`.toLowerCase().replace(/\\/g, "/");
   const reasonText = (row.reason ?? "").toLowerCase();
+  if (
+    reasonText.trim() &&
+    PROJECT_WIDE_CHECKER.test(command.trim()) &&
+    (/typecheck|tsc/i.test(command)
+      ? /typecheck|\btsc\b/i.test(row.check)
+      : /\btest\b/i.test(command)
+        ? /\btests?\b/i.test(row.check)
+        : /\bbuild\b|\bcompile\b/i.test(row.check))
+  )
+    return true;
   // An executable flow or a recognized verification command (for example a custom
   // Node test that imports src/app.js, or pnpm typecheck covering create.ts) may
   // explain in its reason which concrete file/id it exercises even when stdout omits it.

@@ -2381,3 +2381,61 @@ await test("criterion ids up to 48 characters are accepted", () => {
     /1–48|letters\/digits/,
   );
 });
+
+await test("project-wide typecheck with a coverage reason covers named source anchors", () => {
+  const request = {
+    id: "wide-request",
+    type: "message",
+    message: { role: "user", content: "Fix" },
+  };
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "wide-check",
+          name: "bash",
+          arguments: { command: "pnpm typecheck" },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "wide-check",
+      isError: false,
+      content: [{ type: "text", text: "tsc --noEmit" }],
+    },
+  };
+  const state = updateTaskReadiness([request, call, result], {
+    criteria: [
+      {
+        id: "typecheck",
+        check: "pnpm typecheck exits 0 after fixing src/create.ts and src/label.ts",
+        status: "verified",
+        evidence: "wide-check",
+        reason: "whole-project typecheck compiles the edited files",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, call, result], {
+        criteria: [
+          {
+            id: "typecheck",
+            check: "pnpm typecheck exits 0 after fixing src/create.ts",
+            status: "verified",
+            evidence: "wide-check",
+          },
+        ],
+      }),
+    /does not mention anything this criterion is about/,
+  );
+});

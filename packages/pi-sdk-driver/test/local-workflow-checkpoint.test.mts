@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { mock } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
@@ -19,6 +22,7 @@ async function setup(
   active = ["read", "task_checklist"],
   registered = ["read", "task_checklist"],
   branch: unknown[] = [],
+  workspace = process.cwd(),
 ) {
   const hooks = new Map<string, Handler>();
   const messages: unknown[] = [];
@@ -38,6 +42,7 @@ async function setup(
   } as unknown as Parameters<ExtensionFactory>[0]);
   let aborts = 0;
   const ctx = {
+    cwd: workspace,
     model: { baseUrl },
     abort() {
       aborts++;
@@ -1102,4 +1107,99 @@ await test("fresh custom Node check clears stale latest retry lock", async () =>
     content: [{ type: "text", text: "diag: timers 0" }],
   });
   assert.equal(h.call({ toolCallId: "latest-3", toolName: "task_checklist", input }), undefined);
+});
+
+await test("UI/style edits require reading an existing DESIGN.md on loopback and cloud routes", async () => {
+  const workspace = mkdtempSync(join(tmpdir(), "pi-gui-design-doc-"));
+  try {
+    writeFileSync(join(workspace, "DESIGN.md"), "Destructive buttons stay gray, never red.\n");
+    const styleEdit = {
+      toolName: "edit",
+      input: {
+        path: "src/button.ts",
+        edits: [{ oldText: 'background: "gray"', newText: 'background: "red"' }],
+      },
+    };
+    const readDesign = [
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "read-design", name: "read", arguments: { path: "DESIGN.md" } },
+          ],
+        },
+      },
+      {
+        type: "message",
+        message: { role: "toolResult", toolCallId: "read-design", isError: false, content: [] },
+      },
+    ];
+    for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.com/v1"]) {
+      const blocked = await setup(baseUrl, ["read", "edit"], ["read", "edit"], [], workspace);
+      const verdict = blocked.call(styleEdit);
+      assert.equal(verdict?.block, true, baseUrl);
+      assert.match(verdict.reason, /DESIGN\.md/);
+      assert.match(verdict.reason, /ask_user/);
+      assert.equal(
+        blocked.call({
+          toolName: "edit",
+          input: {
+            path: "src/ledger.ts",
+            edits: [{ oldText: "amount", newText: "value" }],
+          },
+        }),
+        undefined,
+        "non-style source edits remain available",
+      );
+      const allowed = await setup(
+        baseUrl,
+        ["read", "edit"],
+        ["read", "edit"],
+        readDesign,
+        workspace,
+      );
+      assert.equal(allowed.call(styleEdit), undefined, "after reading DESIGN.md");
+    }
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+await test("confirmed read-only custom shell assertions clear the stale latest lock", async () => {
+  for (const [name, command, changed] of [
+    ["node-inline", 'node --input-type=module -e "console.log(1)"', false],
+    ["read-only-search", "Select-String -Path src/ledger.ts -Pattern 'amount'", false],
+    ["mutating", "Set-Content -Path src/ledger.ts -Value changed", true],
+  ] as const) {
+    const h = await setup();
+    const input = { criteria: [{ id: "rename", status: "verified", evidence: "latest" }] };
+    assert.equal(h.call({ toolCallId: `${name}-1`, toolName: "task_checklist", input }), undefined);
+    h.result({
+      toolCallId: `${name}-1`,
+      toolName: "task_checklist",
+      isError: true,
+      input,
+      content: [
+        {
+          type: "text",
+          text: 'Criterion "rename": evidence "latest" needs a successful verification check after the last edit matching this criterion.',
+        },
+      ],
+    });
+    assert.equal(
+      h.call({ toolCallId: `${name}-2`, toolName: "task_checklist", input })?.block,
+      true,
+    );
+    h.result({
+      toolCallId: `${name}-check`,
+      toolName: "bash",
+      isError: false,
+      input: { command },
+      details: { piGuiWorkspace: { changed, changeState: changed ? "changed" : "unchanged" } },
+      content: [{ type: "text", text: changed ? "changed" : "OK" }],
+    });
+    const next = h.call({ toolCallId: `${name}-3`, toolName: "task_checklist", input });
+    assert.equal(next?.block === true, changed, name);
+  }
 });

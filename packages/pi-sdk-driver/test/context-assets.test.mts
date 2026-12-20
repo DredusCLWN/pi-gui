@@ -100,6 +100,35 @@ await test("only old successful write/edit/shell strings shrink; pending, failed
   assert.deepEqual(await project(projected), projected);
 });
 
+await test("temporary verification helper writes keep their arguments so rewrites do not copy an omission notice", async () => {
+  const messages = [
+    system,
+    { role: "user", content: [{ type: "text", text: "task" }] },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tmp-write",
+          name: "write",
+          arguments: { path: ".tmp-check.mjs", content: large },
+        },
+      ],
+    },
+    result("tmp-write"),
+    call("source-write"),
+    result("source-write"),
+    { role: "user", content: [{ type: "text", text: "next task" }] },
+  ];
+  const original = structuredClone(messages);
+  const projected = (await project(messages)) as {
+    content: { arguments: { content: string } }[];
+  }[];
+  assert.equal(projected[2]!.content[0]!.arguments.content, large);
+  assert.equal(isOmissionNotice(projected[4]!.content[0]!.arguments.content), true);
+  assert.deepEqual(messages, original);
+});
+
 await test("old result images have recovery notices while newest two image results and user images stay exact", async () => {
   // The newest-two rule is the legacy boundary; the anchored mode compacts everything before the
   // last user message, which is covered by its own test below.

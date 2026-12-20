@@ -288,7 +288,38 @@ await test("guidance asks before ambiguous or conflicting edits", () => {
   assert.match(editing, /Ambiguity and conflicts/);
   assert.match(editing, /ask one short question/);
   assert.match(editing, /never rewrite the spec or test/);
+  assert.match(editing, /UI\/visual: read DESIGN\.md\/styles first/);
+  assert.match(editing, /palette\/layout\/wording limits are hard constraints/);
+  assert.match(editing, /conflict→ask_user, don't edit/);
+  assert.match(
+    editing,
+    /Minor unspecified default→choose a sensible value, state the assumption and proceed/,
+  );
+  assert.match(editing, /ask_user only when it changes a contract or blocks progress/);
+  assert.match(editing, /exact example values from existing tests\/callers/);
   assert.doesNotMatch(buildLocalToolGuidance(["read"]), /Ambiguity and conflicts/);
+});
+
+await test("editing guidance reuses existing call examples and avoids installing a self-test harness", () => {
+  const editing = buildLocalToolGuidance(["read", "edit", "write", "bash"]);
+  assert.match(editing, /exact example values from existing tests\/callers/);
+  assert.match(editing, /Never install DOM\/browser\/test packages just to self-test/);
+  assert.match(editing, /minimal dependency-free stub/);
+  assert.match(editing, /don't build long debug harnesses/);
+});
+
+await test("guidance teaches static proof, criterion integrity and correct TypeScript invocation", () => {
+  const checklist = buildLocalToolGuidance(["read", "edit", "task_checklist"]);
+  assert.match(checklist, /name the defect as wrong or outdated/);
+  assert.match(checklist, /Project-wide checks whose output omits criterion file names/);
+  assert.match(checklist, /add reason naming the covered files\/behavior/);
+  assert.match(checklist, /Never reword accepted criteria to fit weaker evidence/);
+  assert.match(checklist, /name the defect as wrong or outdated/);
+  const shell = buildLocalToolGuidance(["read", "edit", "bash"]);
+  assert.match(shell, /npx --yes -p typescript tsc --noEmit -p tsconfig\.json/);
+  assert.match(shell, /bare npx tsc may be wrong package/);
+  const runtime = buildLocalToolGuidance(["read", "edit", "task_checklist"]);
+  assert.match(runtime, /keep diagnostic counters accurate when releasing resources/);
 });
 
 await test("guidance is byte-stable per tool set for prompt-prefix caching", async () => {

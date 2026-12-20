@@ -1,4 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { isOmissionNotice } from "./context-assets.js";
 import { DeadEndTracker, deadEndReason, searchIntents, searchLiterals } from "./local-dead-end.js";
 import { isLoopbackModel } from "./local-only.js";
@@ -7,12 +9,54 @@ import { successfulSourceCalls } from "./transcript-assets.js";
 import { RecoveryTracker } from "./recovery-state.js";
 import {
   isBuildOrVerificationScript,
+  checkCommand,
   isCustomNodeCheck,
   isTemporaryVerificationPath,
   normalizedVerificationCommand,
   runsVerificationCommand,
   shellChangesOnlyTemporaryArtifacts,
 } from "./verification-command.js";
+
+/** A UI/style edit must first read the project's DESIGN.md when one exists. */
+function designDocRead(branch: unknown[]): boolean {
+  const readIds = new Set<string>();
+  for (const entry of branch) {
+    if (!entry || typeof entry !== "object" || (entry as { type?: unknown }).type !== "message")
+      continue;
+    const message = (entry as { message?: unknown }).message;
+    if (!message || typeof message !== "object") continue;
+    const record = message as {
+      role?: unknown;
+      content?: unknown;
+      toolCallId?: unknown;
+      isError?: unknown;
+    };
+    if (record.role === "assistant" && Array.isArray(record.content)) {
+      for (const part of record.content) {
+        if (!part || typeof part !== "object") continue;
+        const call = part as { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown };
+        if (call.type !== "toolCall" || call.name !== "read" || typeof call.id !== "string")
+          continue;
+        const path = (call.arguments as { path?: unknown } | undefined)?.path;
+        if (typeof path === "string" && /(?:^|[\\/])DESIGN\.md$/i.test(path.trim()))
+          readIds.add(call.id);
+      }
+    }
+    if (
+      record.role === "toolResult" &&
+      record.isError !== true &&
+      typeof record.toolCallId === "string" &&
+      readIds.has(record.toolCallId)
+    )
+      return true;
+  }
+  return false;
+}
+
+const STYLE_PATH =
+  /\.(?:css|scss|sass|less|html?|svg|tsx|jsx)$|(?:^|[\\/])[^\\/]*(?:style|theme|button|modal|dialog|card|layout)[^\\/]*\.(?:[cm]?[jt]sx?)$/i;
+const STYLE_TEXT =
+  /\b(?:background(?:-color)?|color|palette|theme|accent|border|font|red|gray|grey|button|stylesheet)\b/i;
 
 /** Safe single-file PowerShell reads/searches route to active tracked tools on every provider. */
 function readLikeShellRedirect(command: string, active: readonly string[]): string | undefined {
@@ -238,6 +282,26 @@ export function createLocalWorkflowCheckpointExtension(
       maybeShowLongRunCard(ctx.model);
     });
     pi.on("tool_call", (event, ctx) => {
+      if (["edit", "write"].includes(event.toolName) && typeof ctx.cwd === "string") {
+        const editInput = event.input as Record<string, unknown>;
+        const editPath = typeof editInput.path === "string" ? editInput.path : "";
+        const editPayload =
+          event.toolName === "write"
+            ? typeof editInput.content === "string"
+              ? editInput.content
+              : ""
+            : JSON.stringify(editInput.edits ?? "");
+        if (
+          (STYLE_PATH.test(editPath) || STYLE_TEXT.test(editPayload)) &&
+          existsSync(join(ctx.cwd, "DESIGN.md")) &&
+          !designDocRead(ctx.sessionManager.getBranch())
+        )
+          return {
+            block: true,
+            reason:
+              "This project has DESIGN.md and this edit changes UI/style. Read DESIGN.md before editing; obey its design constraints, and if the request conflicts, call ask_user instead of editing.",
+          };
+      }
       const local = Boolean(ctx.model && isLoopbackModel(ctx.model));
       if (!local) {
         if (ctx.model && ["bash", "powershell"].includes(event.toolName)) {
@@ -546,17 +610,27 @@ export function createLocalWorkflowCheckpointExtension(
         typeof inputCommand === "string" &&
         ["bash", "powershell"].includes(event.toolName) &&
         isCustomNodeCheck(inputCommand);
+      const resultWorkspace = (
+        event.details && typeof event.details === "object" && !Array.isArray(event.details)
+          ? (event.details as { readonly piGuiWorkspace?: { readonly changed?: unknown } })
+              .piGuiWorkspace
+          : undefined
+      ) as { readonly changed?: unknown } | undefined;
+      const readOnlyCustomShellCheck =
+        !event.isError &&
+        typeof inputCommand === "string" &&
+        ["bash", "powershell"].includes(event.toolName) &&
+        resultWorkspace?.changed === false &&
+        checkCommand(inputCommand, "custom check");
       const resultVerificationKey =
         pendingVerificationKey ??
         (event.toolName === "project_verify"
           ? projectVerificationKey(resultInput)
-          : typeof inputCommand === "string" &&
-              ["bash", "powershell"].includes(event.toolName) &&
-              runsVerificationCommand(inputCommand)
-            ? normalizedVerificationCommand(inputCommand)
-            : customNodeCheck
+          : typeof inputCommand === "string" && ["bash", "powershell"].includes(event.toolName)
+            ? runsVerificationCommand(inputCommand) || customNodeCheck || readOnlyCustomShellCheck
               ? normalizedVerificationCommand(inputCommand)
-              : undefined);
+              : undefined
+            : undefined);
       if (resultVerificationKey && !event.isError) {
         verificationSuccesses.set(
           resultVerificationKey,

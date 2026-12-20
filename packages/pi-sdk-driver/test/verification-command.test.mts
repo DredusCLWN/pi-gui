@@ -195,3 +195,38 @@ await test("a single trailing exit-code report keeps a standalone check eligible
   ])
     assert.equal(isVerificationCommand(command), false, command);
 });
+
+await test("npx package-pinned TypeScript and module inline checks are standalone", () => {
+  for (const command of [
+    "npx --yes -p typescript tsc --noEmit -p tsconfig.json",
+    'npx -p typescript tsc --noEmit -p tsconfig.json; Write-Output "EXIT=$LASTEXITCODE"',
+    "npx --yes --package=typescript tsc --noEmit",
+  ]) {
+    assert.equal(isVerificationCommand(command), true, command);
+    assert.equal(checkCommand(command), true, command);
+  }
+  assert.equal(
+    isVerificationCommand("npx --yes -p typescript tsc --noEmit; Remove-Item src/app.ts"),
+    false,
+  );
+  for (const command of [
+    'node --check src/app.js; echo "SYNTAX=$?"',
+    'node --check src/app.js; if ($LASTEXITCODE -eq 0) { "SYNTAX OK" }',
+    'node --check src/app.js; if ($?) { echo "syntax OK" }',
+  ]) {
+    assert.equal(isVerificationCommand(command), true, command);
+    assert.equal(withoutExitReportTail(command), "node --check src/app.js", command);
+  }
+  assert.equal(
+    isVerificationCommand(
+      "node --check src/app.js; if ($LASTEXITCODE -eq 0) { Remove-Item src/app.js }",
+    ),
+    false,
+  );
+  const inline = 'node --input-type=module -e "console.log(1)"';
+  assert.equal(isCustomNodeCheck(inline), true);
+  assert.equal(isVerificationCommand(inline), false);
+  assert.equal(checkCommand(inline, "checks exported value"), true);
+  assert.equal(isCustomNodeCheck('node --input-type=commonjs -e "console.log(1)"'), true);
+  assert.equal(isCustomNodeCheck("node --input-type=module --check src/x.js"), false);
+});

@@ -1,6 +1,7 @@
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import type { JsonValue, JsonObject } from "@earendil-works/pi-ai";
 import { lastUserIndex, stableProjectionEnabled } from "./projection-flags.js";
+import { isTemporaryVerificationPath } from "./verification-command.js";
 
 type Messages = Parameters<
   AgentSessionRuntime["session"]["agent"]["streamFunction"]
@@ -81,11 +82,16 @@ export function compactHistoricalAssets(messages: Messages): Messages {
       const content = message.content.map((call) => {
         if (call.type !== "toolCall" || !oldCalls.has(call.id)) return call;
         const args = { ...call.arguments };
-        if (call.name === "write" && args.content !== undefined)
+        // Rewriting a temporary verification helper often starts from its previous body. If that
+        // body is replaced with an omission notice, the model can copy the notice back as content
+        // and loop on the write guard; keep helper arguments intact instead.
+        const temporaryHelper =
+          typeof args.path === "string" && isTemporaryVerificationPath(args.path);
+        if (call.name === "write" && args.content !== undefined && !temporaryHelper)
           args.content = shrink(args.content, call.id, "/content");
         if ((call.name === "bash" || call.name === "powershell") && args.command !== undefined)
           args.command = shrink(args.command, call.id, "/command");
-        if (call.name === "edit") {
+        if (call.name === "edit" && !temporaryHelper) {
           for (const field of ["oldText", "newText"]) {
             const value = args[field];
             if (value !== undefined) args[field] = shrink(value, call.id, `/${field}`);

@@ -86,7 +86,7 @@ export function stripShellQuotedText(command: string, preserveQuotedNewlines = t
  * after the runner (pipes, mutations, extra commands) remains rejected.
  */
 const EXIT_REPORT_TAIL =
-  /^\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9_-]+[\s_-]+)?(?:EXIT|STATUS)\s*(?:=|:)\s*\$(?:LASTEXITCODE|\?)["']?\s*$/i;
+  /^(?:\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9_-]+[\s_-]+)?(?:EXIT|STATUS|SYNTAX|RESULT|CODE)\s*(?:=|:)\s*\$(?:LASTEXITCODE|\?)["']?\s*|\s*if\s*\(\s*(?:\$LASTEXITCODE\s+(?:-eq|==)\s+0|\$\?)\s*\)\s*\{\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["'][^"']*["']\s*\}\s*)$/i;
 
 export function withoutExitReportTail(command: string): string {
   const separator = stripShellQuotedText(command).lastIndexOf(";");
@@ -252,7 +252,7 @@ function stripVerificationEpilogue(command: string): string {
 
 /** Commands whose exit status is a verification result, not a source change. */
 export const CHECK_COMMAND =
-  /^(?:cargo\s+(?:check|test|build|clippy|fmt\s+--check)|node(?:\.exe)?\s+--test\b|node(?:\.exe)?\s+(?:--check|-c)\b|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+exec\s+(?:playwright\s+test|vitest|jest)\b|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|go\s+(?:test|build|vet)\b|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|(?:npx\s+)?tsc\s+(?:-p\s+\S+\s+)?--noEmit\b|(?:npx\s+)?eslint\b|(?:npx\s+)?prettier\s+--check\b|mypy\b|ruff\s+check\b|swift\s+test\b|flutter\s+test\b|deno\s+(?:test|check)\b|gradle\w*\s+(?:test|check)\b|mvn\w*\s+(?:test|verify)\b|git\s+diff\s+--check)\b/i;
+  /^(?:cargo\s+(?:check|test|build|clippy|fmt\s+--check)|node(?:\.exe)?\s+--test\b|node(?:\.exe)?\s+(?:--check|-c)\b|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+(?:run\s+)?(?:test[\w:-]*|build|typecheck|lint|check)|(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?:\s+(?:--filter|--dir|-C)\s+\S+)*\s+exec\s+(?:playwright\s+test|vitest|jest)\b|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|go\s+(?:test|build|vet)\b|pytest|python(?:3|\.exe)?\s+-m\s+(?:pytest|compileall)|dotnet\s+(?:test|build)|(?:npx\s+(?:(?:--yes|-y)\s+)?(?:(?:-p|--package)(?:\s+|=)\S+\s+)?)?tsc\s+(?:-p\s+\S+\s+)?--noEmit\b|(?:npx\s+)?eslint\b|(?:npx\s+)?prettier\s+--check\b|mypy\b|ruff\s+check\b|swift\s+test\b|flutter\s+test\b|deno\s+(?:test|check)\b|gradle\w*\s+(?:test|check)\b|mvn\w*\s+(?:test|verify)\b|git\s+diff\s+--check)\b/i;
 
 /**
  * Tests stop earlier than other commands: a hung test must leave budget to fix what it
@@ -350,7 +350,8 @@ export function checkCommand(command: string, reason?: string): boolean {
   );
 }
 
-const CUSTOM_NODE_CHECK = /^node(?:\.exe)?\s+(?:(?:-e|--eval)\b|[\w./\\-]+\.(?:[cm]?js|ts)\b)/i;
+const CUSTOM_NODE_CHECK =
+  /^node(?:\.exe)?\s+(?:(?:--input-type(?:=|\s+)\S+\s+)?(?:-e|--eval)\b|[\w./\\-]+\.(?:[cm]?js|ts)\b)/i;
 
 /**
  * A standalone custom Node execution (a script or inline evaluation), not a built-in
