@@ -229,4 +229,10 @@ await test("npx package-pinned TypeScript and module inline checks are standalon
   assert.equal(checkCommand(inline, "checks exported value"), true);
   assert.equal(isCustomNodeCheck('node --input-type=commonjs -e "console.log(1)"'), true);
   assert.equal(isCustomNodeCheck("node --input-type=module --check src/x.js"), false);
+  assert.equal(
+    isCustomNodeCheck(
+      "node C:\\Users\\Idel\\AppData\\Local\\Temp\\pi-gui-eval\\pagi-stub.js C:\\work\\src\\app.js",
+    ),
+    true,
+  );
 });

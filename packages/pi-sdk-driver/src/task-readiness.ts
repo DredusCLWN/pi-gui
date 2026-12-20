@@ -277,6 +277,43 @@ function evidenceTokenMatches(token: string, haystack: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(stem)}(?:[^a-z0-9]|$)`, "i").test(haystack);
 }
 
+const EVIDENCE_DOCUMENTATION_FILE = /\.(?:md|mdx|markdown|rst|adoc)$/i;
+const EVIDENCE_PATH =
+  /(?:[A-Za-z]:)?[A-Za-z0-9_@.+-]+(?:[\\/][A-Za-z0-9_@.+-]+)*\.(?:[cm]?[jt]sx?|jsonc?|css|html?|mdx?|markdown|rst|adoc|txt|ya?ml|toml|xml|sh|ps1|bat|cmd|py|rs|go|java|cpp|c|h)\b/gi;
+
+function normalizedEvidencePath(value: string): string {
+  let normalized = value
+    .trim()
+    .replace(/^["']|[`"']$/g, "")
+    .replace(/\\/g, "/")
+    .replace(/^\.\/+/, "");
+  while (normalized.includes("//")) normalized = normalized.replace("//", "/");
+  return normalized.replace(/\/+$/, "").toLowerCase();
+}
+
+function evidencePathsMatch(left: string, right: string): boolean {
+  const a = normalizedEvidencePath(left);
+  const b = normalizedEvidencePath(right);
+  if (!a || !b) return false;
+  return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+}
+
+function isDocumentationEvidencePath(value: string): boolean {
+  const normalized = normalizedEvidencePath(value);
+  if (EVIDENCE_DOCUMENTATION_FILE.test(normalized)) return true;
+  const base = normalized.split("/").pop() ?? "";
+  return /^(?:readme|changelog|contributing|license|notice|authors)(?:\.[a-z0-9]+)?$/i.test(base);
+}
+
+function commandEvidencePaths(command: string): string[] {
+  const paths = new Set<string>();
+  for (const match of command.matchAll(EVIDENCE_PATH)) {
+    const path = normalizedEvidencePath(match[0]);
+    if (path) paths.add(path);
+  }
+  return [...paths];
+}
+
 /** Whole-project scripts whose success covers edited source files even when stdout lists no paths. */
 const PROJECT_WIDE_CHECKER =
   /^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?(?:typecheck|build|test[\w:-]*)|.*\btsc\b[^\n]*--noEmit)\b/i;
@@ -456,7 +493,9 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const taskId = typeof prior?.taskId === "string" ? prior.taskId : requestId;
   const saved = prior?.criteria;
   const rows = new Map<string, Criterion>();
-  let lastEdit = entries.findIndex((entry) => entry?.id === taskId);
+  const sourceEdits: { cutoff: number; path?: string }[] = [];
+  const taskStart = entries.findIndex((entry) => entry?.id === taskId);
+  if (taskStart >= 0) sourceEdits.push({ cutoff: taskStart });
   const calls = new Map<string, string>();
   const editedPaths = new Map<string, string>();
   const evidenceTexts = new Map<string, string>();
@@ -556,7 +595,14 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           ? { check: args.check }
           : {}),
       });
-      if (nestedCallChangesSource(call)) lastEdit = Math.max(lastEdit, nestedIndex - 0.001);
+      if (nestedCallChangesSource(call)) {
+        const nestedPath = ["edit", "write"].includes(name) ? String(args.path ?? "") : "";
+        if (!nestedPath || !isTemporaryVerificationPath(nestedPath))
+          sourceEdits.push({
+            cutoff: nestedIndex - 0.001,
+            ...(nestedPath ? { path: nestedPath } : {}),
+          });
+      }
     }
     const guiCheck = object(object(message.details)?.verification)?.check;
     if (message.toolName === "computer_use" && typeof guiCheck === "string")
@@ -576,12 +622,12 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         ["edit", "write"].includes(String(message.toolName)) &&
         isTemporaryVerificationPath(editedPath);
       if (["edit", "write"].includes(String(message.toolName)) && !temporaryWrite)
-        lastEdit = Math.max(lastEdit, index);
+        sourceEdits.push({ cutoff: index, ...(editedPath ? { path: editedPath } : {}) });
       if (
         message.toolName === "computer_use" &&
         object(object(message.details)?.computerUse)?.mutated === true
       )
-        lastEdit = Math.max(lastEdit, index);
+        sourceEdits.push({ cutoff: index });
       // A shell command can write before failing. Its own result may verify the new
       // state, but evidence from earlier commands must no longer be trusted. A known
       // verification command or cleanup of temp verification files is exempt.
@@ -589,10 +635,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         typeof message.toolCallId === "string" ? (calls.get(message.toolCallId) ?? "") : "";
       if (
         !temporaryWrite &&
+        !["edit", "write", "computer_use"].includes(String(message.toolName)) &&
         !(isVerificationCommand(command) || shellChangesOnlyTemporaryArtifacts(command)) &&
         toolMayChangeSource(String(message.toolName), message.details)
       )
-        lastEdit = Math.max(lastEdit, index - 1);
+        sourceEdits.push({ cutoff: index - 1 });
     }
     if (typeof message.toolCallId === "string") {
       const text = Array.isArray(message.content)
@@ -618,10 +665,57 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       });
     }
   });
-  const eligibleChecks = (reason?: string) =>
+  const evidenceScopeFor = (id: string, result: { check?: string; toolName?: string }) => {
+    const files = projectFiles.get(id) ?? [];
+    if (result.check === "files" || (result.toolName === "project_verify" && files.length))
+      return { exactFiles: files.length > 0, paths: files };
+    const command = calls.get(id) ?? "";
+    const paths = commandEvidencePaths(command);
+    const trimmed = command.trim();
+    const exactCommand =
+      /^node(?:\.exe)?\s+(?:--check|-c)\b/i.test(trimmed) ||
+      /^(?:npx\s+)?prettier\s+--check\b/i.test(trimmed);
+    return { exactFiles: exactCommand && paths.length > 0, paths };
+  };
+  const evidenceFresh = (
+    id: string,
+    result: { index: number; check?: string; toolName?: string; text?: string },
+    row?: { check?: string; reason?: string },
+  ) => {
+    const later = sourceEdits.filter((edit) => edit.cutoff >= result.index);
+    if (!later.length) return true;
+    const scope = evidenceScopeFor(id, result);
+    const command = calls.get(id) ?? evidenceTexts.get(id) ?? "";
+    const context = [row?.check, row?.reason, command, result.text ?? ""]
+      .filter(Boolean)
+      .join("\n")
+      .toLowerCase()
+      .replace(/\\/g, "/");
+    for (const edit of later) {
+      if (!edit.path) return false;
+      const editPath = edit.path;
+      if (isDocumentationEvidencePath(editPath)) {
+        const normalized = normalizedEvidencePath(editPath);
+        const base = normalized.split("/").pop() ?? "";
+        const stem = base.replace(/\.[a-z0-9]+$/i, "");
+        const touchesEvidence =
+          scope.paths.some((path) => evidencePathsMatch(path, editPath)) ||
+          (normalized.length >= 3 && context.includes(normalized)) ||
+          (base.length >= 4 && context.includes(base)) ||
+          (stem.length >= 4 && context.includes(stem));
+        if (touchesEvidence) return false;
+        continue;
+      }
+      if (!scope.exactFiles || !scope.paths.length) return false;
+      if (scope.paths.some((path) => evidencePathsMatch(path, editPath))) return false;
+    }
+    return true;
+  };
+  const eligibleChecks = (reason?: string, row?: { check?: string; reason?: string }) =>
     [...results.entries()]
       .filter(([id, result]) => {
-        if (!result.success || result.discoveryOnly || result.index <= lastEdit) return false;
+        if (!result.success || result.discoveryOnly || !evidenceFresh(id, result, row))
+          return false;
         if (result.verified) return true;
         const command = calls.get(id) ?? "";
         // A confirmed read-only custom Node assertion is a standalone check even without
@@ -633,7 +727,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       .sort((left, right) => right[1].index - left[1].index);
   const latestEvidence = eligibleChecks()[0]?.[0];
   const matchingEvidence = (row: Criterion) =>
-    eligibleChecks(row.reason)
+    eligibleChecks(row.reason, row)
       .filter(([id, result]) =>
         evidenceMatchesCriterion(
           row,
@@ -651,7 +745,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const customCheckCandidates = () =>
     [...results.entries()]
       .filter(([id, result]) => {
-        if (!result.success || result.discoveryOnly || result.index <= lastEdit) return false;
+        if (!result.success || result.discoveryOnly || !evidenceFresh(id, result)) return false;
         const command = calls.get(id);
         return Boolean(
           command &&
@@ -697,11 +791,12 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         row.evidence = resolved;
       }
       const result = results.get(row.evidence ?? "");
+      const staleByEdits = Boolean(result && !evidenceFresh(row.evidence ?? "", result, row));
       if (
         row.status === "verified" &&
         (!result?.success ||
           result.discoveryOnly ||
-          result.index <= lastEdit ||
+          staleByEdits ||
           (result.check === "files" && criterionNeedsRuntimeEvidence(row.check)) ||
           (result.check?.startsWith("GUI ") &&
             (latestGuiChecks.get(result.check) ?? 0) > result.index) ||
@@ -717,7 +812,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       ) {
         row.status = "pending";
         row.reason =
-          result && result.index > lastEdit
+          result && !staleByEdits
             ? "Evidence relevance needs review. Verify the criterion again."
             : "Code changed after this check. Verify the criterion again.";
         delete row.evidence;
@@ -822,7 +917,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           );
         }
         if (
-          result.index <= lastEdit ||
+          !evidenceFresh(row.evidence, result, row) ||
           (result.check?.startsWith("GUI ") &&
             (latestGuiChecks.get(result.check) ?? 0) > result.index)
         )

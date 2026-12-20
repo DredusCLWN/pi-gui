@@ -2535,3 +2535,279 @@ await test("checklist reads surface only matching pending evidence and status up
   assert.doesNotMatch(updatedText, /src\/app\.ts typechecks/);
   assert.equal(entries.length, before + 2, "a changed write appends state and card");
 });
+
+await test("documentation edits preserve code evidence unless the check covers that document", () => {
+  const user = {
+    id: "docs-request",
+    type: "message",
+    message: { role: "user", content: "Fix and document the app" },
+  };
+  const editCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-code", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const editResult = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", toolCallId: "edit-code", isError: false },
+  };
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "syntax",
+          name: "bash",
+          arguments: { command: "node --check src/app.js" },
+        },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "syntax",
+      isError: false,
+      content: [{ type: "text", text: "syntax OK" }],
+    },
+  };
+  const update = {
+    criteria: [
+      { id: "syntax", check: "src/app.js parses", status: "verified", evidence: "syntax" },
+    ],
+  };
+  const base = [user, editCall, editResult, checkCall, checkResult];
+  const state = updateTaskReadiness(base, update);
+  assert.equal(state.criteria[0]?.status, "verified");
+  const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: state };
+  const docCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "docs-edit", name: "edit", arguments: { path: "README.md" } },
+      ],
+    },
+  };
+  const docResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "edit",
+      toolCallId: "docs-edit",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+    },
+  };
+  assert.equal(
+    updateTaskReadiness([...base, saved, docCall, docResult], {}).criteria[0]?.status,
+    "verified",
+    "README edit is outside node --check src/app.js coverage",
+  );
+  const otherCall = {
+    ...editCall,
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-other", name: "edit", arguments: { path: "src/other.js" } },
+      ],
+    },
+  };
+  const otherResult = {
+    ...editResult,
+    message: { ...editResult.message, toolCallId: "edit-other" },
+  };
+  assert.equal(
+    updateTaskReadiness([...base, saved, docCall, docResult, otherCall, otherResult], {})
+      .criteria[0]?.status,
+    "verified",
+    "unrelated source file is outside explicit check coverage",
+  );
+  const coveredCall = {
+    ...editCall,
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-covered", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const coveredResult = {
+    ...editResult,
+    message: { ...editResult.message, toolCallId: "edit-covered" },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([...base, saved, docCall, docResult, coveredCall, coveredResult], update),
+    /ran before the last code change|after the last edit/,
+  );
+
+  const readmeCheckCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "readme-check",
+          name: "project_verify",
+          arguments: { check: "files", files: [{ path: "README.md" }] },
+        },
+      ],
+    },
+  };
+  const readmeCheckResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "project_verify",
+      toolCallId: "readme-check",
+      isError: false,
+      details: { verification: { success: true, check: "files" } },
+      content: [{ type: "text", text: "README.md verified" }],
+    },
+  };
+  const readmeState = updateTaskReadiness([user, readmeCheckCall, readmeCheckResult], {
+    criteria: [
+      {
+        id: "readme",
+        check: "README.md documents the API",
+        status: "verified",
+        evidence: "readme-check",
+      },
+    ],
+  });
+  const readmeSaved = { type: "custom", customType: "pi-gui.readiness.v1", data: readmeState };
+  const laterDoc = {
+    ...docCall,
+    message: {
+      ...docCall.message,
+      content: [{ ...docCall.message.content[0], id: "readme-edit" }],
+    },
+  };
+  const laterDocResult = {
+    ...docResult,
+    message: { ...docResult.message, toolCallId: "readme-edit" },
+  };
+  assert.equal(
+    updateTaskReadiness(
+      [user, readmeCheckCall, readmeCheckResult, readmeSaved, laterDoc, laterDocResult],
+      {},
+    ).criteria[0]?.status,
+    "pending",
+    "a check covering README.md must be invalidated by a README.md edit",
+  );
+});
+
+await test("an absolute Windows temp DOM stub check is eligible latest evidence", () => {
+  const user = {
+    id: "t07-request",
+    type: "message",
+    message: { role: "user", content: "Add pagination" },
+  };
+  const editCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-app", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const editResult = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", toolCallId: "edit-app", isError: false },
+  };
+  const stubCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "write-stub",
+          name: "write",
+          arguments: {
+            path: "C:\\Users\\Idel\\AppData\\Local\\Temp\\pi-gui-eval\\pagi-stub.js",
+            content: "// DOM stub",
+          },
+        },
+      ],
+    },
+  };
+  const stubWriteResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "write",
+      toolCallId: "write-stub",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+    },
+  };
+  const runCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "stub-check",
+          name: "bash",
+          arguments: {
+            command:
+              "node C:\\Users\\Idel\\AppData\\Local\\Temp\\pi-gui-eval\\pagi-stub.js C:\\work\\src\\app.js",
+          },
+        },
+      ],
+    },
+  };
+  const runResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "stub-check",
+      isError: false,
+      details: { piGuiWorkspace: { changed: false, changeState: "unchanged" } },
+      content: [
+        {
+          type: "text",
+          text: "PASS: initial: 10 cards PASS: initial: counter 1 / 3 PASS: initial: pagination visible PASS: initial: prev disabled PASS: initial: next enabled PASS: after next: page 2 PASS: after next: prev enabled PASS: after next: still 10 cards PASS: after next: page 3 PASS: after next: next disabled PASS: filter change: page reset to 1 PASS: filter change: prev disabled PASS: filter change: 10 cards PASS: done filter: pagination hidden PASS: done filter: counter 1 / 1 ALL_OK",
+        },
+      ],
+    },
+  };
+  const state = updateTaskReadiness(
+    [user, editCall, editResult, stubCall, stubWriteResult, runCall, runResult],
+    {
+      criteria: [
+        {
+          id: "pagination",
+          check:
+            "List shows 10 cards per page with 'N / M' counter; prev/next move pages and are disabled at edges",
+          status: "verified",
+          evidence: "latest",
+        },
+        {
+          id: "filter-reset",
+          check: "Changing filter (#filter) resets page to 1 before render",
+          status: "verified",
+          evidence: "latest",
+        },
+      ],
+    },
+  );
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.equal(state.criteria[0]?.evidence, "stub-check");
+  assert.equal(state.criteria[1]?.status, "verified");
+  assert.equal(state.criteria[1]?.evidence, "stub-check");
+});

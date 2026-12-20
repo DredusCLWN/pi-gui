@@ -351,7 +351,7 @@ export function checkCommand(command: string, reason?: string): boolean {
 }
 
 const CUSTOM_NODE_CHECK =
-  /^node(?:\.exe)?\s+(?:(?:--input-type(?:=|\s+)\S+\s+)?(?:-e|--eval)\b|[\w./\\-]+\.(?:[cm]?js|ts)\b)/i;
+  /^node(?:\.exe)?\s+(?:(?:--input-type(?:=|\s+)\S+\s+)?(?:-e|--eval)\b|(?:[A-Za-z]:)?[\w./\\-]+\.(?:[cm]?js|ts)\b)/i;
 
 /**
  * A standalone custom Node execution (a script or inline evaluation), not a built-in
