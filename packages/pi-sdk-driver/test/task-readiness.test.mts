@@ -2439,3 +2439,99 @@ await test("project-wide typecheck with a coverage reason covers named source an
     /does not mention anything this criterion is about/,
   );
 });
+
+await test("checklist reads surface only matching pending evidence and status updates stay concise", async () => {
+  let tool:
+    | {
+        execute: (
+          id: string,
+          params: unknown,
+          signal: unknown,
+          update: unknown,
+          ctx: unknown,
+        ) => Promise<{ content: { text: string }[] }>;
+      }
+    | undefined;
+  const entries: { type: string; data?: unknown }[] = [];
+  await taskReadinessExtension({
+    on() {},
+    registerTool(definition: unknown) {
+      tool = definition as typeof tool;
+    },
+    appendEntry(type: string, data: unknown) {
+      entries.push({ type, data });
+    },
+  } as never);
+  const user = {
+    id: "request-read",
+    type: "message",
+    message: { role: "user", content: "Fix the app" },
+  };
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "check1", name: "bash", arguments: { command: "pnpm typecheck" } },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "check1",
+      isError: false,
+      content: [{ type: "text", text: "tsc --noEmit" }],
+    },
+  };
+  const branch: unknown[] = [
+    user,
+    {
+      type: "message",
+      message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit-1" },
+    },
+    call,
+    result,
+  ];
+  const saved = updateTaskReadiness(branch, {
+    stage: "Implement",
+    criteria: [
+      {
+        id: "build",
+        check: "src/app.ts typechecks",
+        status: "pending",
+        reason: "covers src/app.ts",
+      },
+      { id: "ui", check: "UI shows the saved grid layout", status: "pending" },
+    ],
+  });
+  assert.deepEqual(saved.pendingEvidence, [{ criterionId: "build", evidence: "check1" }]);
+  branch.push({ type: "custom", customType: "pi-gui.readiness.v1", data: saved });
+  const ctx = { sessionManager: { getBranch: () => branch } };
+  assert.ok(tool);
+  const read = await tool.execute("read", {}, undefined, undefined, ctx);
+  const readText = read.content[0]?.text ?? "";
+  assert.match(readText, /build: pending/);
+  assert.match(readText, /src\/app\.ts typechecks/);
+  assert.match(readText, /evidence check1 matches/);
+  assert.doesNotMatch(readText, /ui: pending[^\n]*evidence/);
+  const before = entries.length;
+  const noop = await tool.execute("noop", { stage: "Implement" }, undefined, undefined, ctx);
+  const noopText = noop.content[0]?.text ?? "";
+  assert.match(noopText, /Summary: 0\/2 verified \(unchanged; no state write\)/);
+  assert.doesNotMatch(noopText, /src\/app\.ts typechecks/);
+  assert.equal(entries.length, before, "no-op write must not append state");
+  const updated = await tool.execute(
+    "block",
+    { criteria: [{ id: "build", status: "blocked", reason: "waiting for API" }] },
+    undefined,
+    undefined,
+    ctx,
+  );
+  const updatedText = updated.content[0]?.text ?? "";
+  assert.match(updatedText, /build: blocked \(waiting for API\)/);
+  assert.doesNotMatch(updatedText, /src\/app\.ts typechecks/);
+  assert.equal(entries.length, before + 2, "a changed write appends state and card");
+});

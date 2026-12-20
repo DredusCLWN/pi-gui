@@ -527,7 +527,7 @@ const CUSTOM_TOOL_COMPACT: Record<
   },
   task_checklist: {
     description:
-      'Record/read observable completion criteria. Each needs command/tool proof (build, test, typecheck/lint, node --check, project_verify files), not questions/answers; named deliverables use project_verify {"check":"files"}. Unprovable: not_applicable+reason or remove:true+reason, never verified. Verified needs a successful standalone check after final edits (no compounds/listings; node --check valid) cited by tool-call ID or evidence "latest" for the latest eligible post-edit check; if rejected cite an eligible error ID; add reason for custom checks. Check fixes: revised:true+reason+evidence. Updates merge by id; omit criteria to read.',
+      'Record/read completion criteria. New criterion needs id+check; update existing by id omitting check: {"criteria":[{"id":"build","status":"verified","evidence":"latest"}]}. Verified needs a fresh successful standalone check after final edits cited by call ID or "latest"; unprovable: not_applicable/remove:true+reason. Named files: project_verify {"check":"files"}. Custom check: add reason; change wording only with revised:true+reason+evidence. Omit criteria to read without writing state.',
   },
 };
 

@@ -1203,3 +1203,154 @@ await test("confirmed read-only custom shell assertions clear the stale latest l
     assert.equal(next?.block === true, changed, name);
   }
 });
+
+await test("latest retry lock is per criterion and a cached repeat does not clear it", async () => {
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.com/v1"]) {
+    const h = await setup(baseUrl);
+    const command = "node --test --test-isolation=none test/bench.test.js";
+    assert.equal(
+      h.call({ toolCallId: "check-1", toolName: "bash", input: { command } }),
+      undefined,
+    );
+    h.result({
+      toolCallId: "check-1",
+      toolName: "bash",
+      isError: false,
+      input: { command },
+      content: [{ type: "text", text: "tests passed" }],
+    });
+    const inputA = { criteria: [{ id: "bench", status: "verified", evidence: "latest" }] };
+    assert.equal(
+      h.call({ toolCallId: "a-1", toolName: "task_checklist", input: inputA }),
+      undefined,
+    );
+    h.result({
+      toolCallId: "a-1",
+      toolName: "task_checklist",
+      isError: true,
+      input: inputA,
+      content: [
+        {
+          type: "text",
+          text: 'Criterion "bench": evidence "latest" needs a successful verification check after the last edit matching this criterion.',
+        },
+      ],
+    });
+    const inputB = { criteria: [{ id: "other", status: "verified", evidence: "latest" }] };
+    assert.equal(
+      h.call({ toolCallId: "b-1", toolName: "task_checklist", input: inputB }),
+      undefined,
+      `another criterion must not inherit the lock (${baseUrl})`,
+    );
+    const mixed = h.call({
+      toolCallId: "ab-1",
+      toolName: "task_checklist",
+      input: {
+        criteria: [
+          { id: "bench", status: "verified", evidence: "latest" },
+          { id: "other", status: "verified", evidence: "latest" },
+        ],
+      },
+    });
+    assert.equal(mixed?.block, true);
+    assert.match(mixed.reason, /Criterion "bench"/);
+    assert.match(mixed.reason, /Other criteria can be updated separately/);
+    // The same successful command without a source change is cached evidence, not fresh.
+    assert.equal(
+      h.call({ toolCallId: "check-2", toolName: "bash", input: { command } }),
+      undefined,
+    );
+    h.result({
+      toolCallId: "check-2",
+      toolName: "bash",
+      isError: false,
+      input: { command },
+      content: [{ type: "text", text: "tests passed" }],
+    });
+    assert.equal(
+      h.call({ toolCallId: "a-2", toolName: "task_checklist", input: inputA })?.block,
+      true,
+      `cached repeat must not clear the lock (${baseUrl})`,
+    );
+    const fresh = "node --check src/bench.js";
+    assert.equal(
+      h.call({ toolCallId: "check-3", toolName: "bash", input: { command: fresh } }),
+      undefined,
+    );
+    h.result({
+      toolCallId: "check-3",
+      toolName: "bash",
+      isError: false,
+      input: { command: fresh },
+      content: [{ type: "text", text: "syntax OK" }],
+    });
+    assert.equal(
+      h.call({ toolCallId: "a-3", toolName: "task_checklist", input: inputA }),
+      undefined,
+      `new standalone evidence clears the lock (${baseUrl})`,
+    );
+  }
+});
+
+await test("the same failing test target is blocked after two runs and resets after a source edit", async () => {
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.com/v1"]) {
+    const h = await setup(baseUrl);
+    for (let index = 0; index < 2; index += 1) {
+      const command =
+        index === 0
+          ? "node --test test/server.test.js"
+          : "node --test test/server.test.js --test-reporter=spec";
+      assert.equal(
+        h.call({ toolCallId: `fail-${index}`, toolName: "bash", input: { command } }),
+        undefined,
+      );
+      h.result({
+        toolCallId: `fail-${index}`,
+        toolName: "bash",
+        isError: true,
+        input: { command },
+        content: [{ type: "text", text: "not ok 1 server rejects bad input" }],
+      });
+    }
+    const blocked = h.call({
+      toolCallId: "fail-2",
+      toolName: "bash",
+      input: { command: "node --test test/server.test.js 2>&1" },
+    });
+    assert.equal(blocked?.block, true, baseUrl);
+    assert.match(blocked.reason, /same verification target/i);
+    assert.match(blocked.reason, /failed 2 times/i);
+    assert.match(blocked.reason, /source edit/i);
+    const other = "node --test test/other.test.js";
+    assert.equal(
+      h.call({ toolCallId: "other", toolName: "bash", input: { command: other } }),
+      undefined,
+      `a different test target remains available (${baseUrl})`,
+    );
+    h.result({
+      toolCallId: "other",
+      toolName: "bash",
+      isError: false,
+      input: { command: other },
+      content: [{ type: "text", text: "tests passed" }],
+    });
+    const editInput = { path: "src/server.ts", edits: [] };
+    h.call({ toolCallId: "edit-1", toolName: "edit", input: editInput });
+    h.result({
+      toolCallId: "edit-1",
+      toolName: "edit",
+      isError: false,
+      input: editInput,
+      content: [{ type: "text", text: "updated" }],
+    });
+    assert.equal(
+      h.call({
+        toolCallId: "fail-3",
+        toolName: "bash",
+        input: { command: "node --test test/server.test.js 2>&1" },
+      }),
+      undefined,
+      `a source edit resets the repeat-failure limit (${baseUrl})`,
+    );
+  }
+});

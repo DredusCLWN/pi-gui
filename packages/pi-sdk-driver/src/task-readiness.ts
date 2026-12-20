@@ -31,6 +31,7 @@ interface Readiness {
   stage?: string;
   next?: string;
   latestEvidence?: string;
+  pendingEvidence?: { criterionId: string; evidence: string }[];
 }
 
 const LATEST_EVIDENCE = /^(?:latest|last|last[-_ ]?(?:check|success|verification))$/i;
@@ -631,17 +632,19 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       })
       .sort((left, right) => right[1].index - left[1].index);
   const latestEvidence = eligibleChecks()[0]?.[0];
-  const resolveLatestEvidence = (row: Criterion): string | undefined => {
-    const candidates = eligibleChecks(row.reason);
-    return candidates.find(([id, result]) =>
-      evidenceMatchesCriterion(
-        row,
-        evidenceTexts.get(id) ?? calls.get(id) ?? "",
-        result.text ?? "",
-        result.check,
-      ),
-    )?.[0];
-  };
+  const matchingEvidence = (row: Criterion) =>
+    eligibleChecks(row.reason)
+      .filter(([id, result]) =>
+        evidenceMatchesCriterion(
+          row,
+          evidenceTexts.get(id) ?? calls.get(id) ?? "",
+          result.text ?? "",
+          result.check,
+        ),
+      )
+      .sort((left, right) => right[1].index - left[1].index);
+  const resolveLatestEvidence = (row: Criterion): string | undefined =>
+    matchingEvidence(row)[0]?.[0];
   // A standalone custom Node check can verify a criterion only when the criterion's reason
   // explains what it proves. Surface those calls in errors; otherwise a recent
   // `node tmp-test.cjs` looks like "no eligible check" and the model repeats `latest`.
@@ -659,29 +662,26 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         );
       })
       .sort((left, right) => right[1].index - left[1].index);
-  const customCheckHint = (() => {
+  const criterionEvidenceHint = (row: Criterion): string => {
+    const matches = matchingEvidence(row).slice(0, 3);
+    if (matches.length) {
+      const formatted = matches
+        .map(([id, result]) => {
+          const command = calls.get(id);
+          return `${id}${
+            command ? ` (${quote(command, 80)})` : result.check ? ` (${result.check})` : ""
+          }`;
+        })
+        .join("; ");
+      return ` Eligible checks after the last edit: ${formatted}. Copy an exact ID from this list; never synthesize IDs such as call_bash_1. Use evidence "latest" instead of guessing an ID.`;
+    }
     const custom = customCheckCandidates()
       .slice(0, 3)
       .map(([id]) => `${id} (${quote(calls.get(id) ?? "", 80)})`);
-    return custom.length
-      ? ` Recent standalone custom Node checks need a criterion reason explaining what they verify: ${custom.join("; ")}. Add reason to the criterion and cite one of these IDs (or use "latest" with that reason). A temporary test helper proves only the criteria its checks exercise; project-wide criteria still need a project verification command.`
-      : "";
-  })();
-  const evidenceHint = (() => {
-    const eligible = eligibleChecks()
-      .slice(0, 3)
-      .map(([id, result]) => {
-        const command = calls.get(id);
-        return `${id}${
-          command ? ` (${quote(command, 80)})` : result.check ? ` (${result.check})` : ""
-        }`;
-      });
-    if (eligible.length)
-      return ` Eligible checks after the last edit: ${eligible.join("; ")}. Copy an exact ID from this list; never synthesize IDs such as call_bash_1. Use evidence "latest" instead of guessing an ID.${customCheckHint}`;
-    if (customCheckCandidates().length)
-      return ` No standard verification check has run after the last edit.${customCheckHint} Or rerun the project's typecheck/build/test as one standalone command and cite its ID.`;
-    return ' No eligible check has run after the last edit: run the project\'s typecheck/build/test as one standalone command (in a monorepo use pnpm --filter <package> typecheck; no cd, ; or |; one trailing exit-code report such as ; "EXIT=$LASTEXITCODE" is allowed) and cite its call ID or use evidence "latest" after it succeeds.';
-  })();
+    if (custom.length)
+      return ` No matching standard check after the last edit for this criterion. Recent standalone custom Node checks need a criterion reason naming what they prove: ${custom.join("; ")}. Add reason and cite one ID (or use "latest" with that reason).`;
+    return ` No matching eligible check for this criterion after the last edit. Next: run one standalone check that proves it (for static/file assertions use a read-only custom node -e check with reason), then cite its call ID or use evidence "latest".`;
+  };
   if (Array.isArray(saved)) {
     for (const value of saved) {
       const row = criterion(value);
@@ -752,7 +752,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const resolved = resolveLatestEvidence(row);
         if (!resolved) {
           throw new Error(
-            `Criterion "${row.id}": evidence "${row.evidence}" needs a successful verification check after the last edit matching this criterion.${evidenceHint}`,
+            `[EVIDENCE_STALE] Criterion "${row.id}": evidence "${row.evidence}" needs a successful verification check after the last edit matching this criterion.${criterionEvidenceHint(row)}`,
           );
         }
         row.evidence = resolved;
@@ -762,16 +762,16 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         if (dropped.length) {
           const lost = dropped.slice(0, 4).join(", ");
           throw new Error(
-            `Criterion "${row.id}" would weaken the accepted text (dropped: ${lost}). Keep the accepted wording; if the requirement itself changed, keep this criterion and add a new one for the changed check.`,
+            `[TEXT_WEAKEN] Criterion "${row.id}" would weaken the accepted text (dropped: ${lost}). Keep the accepted wording; if the requirement itself changed, keep this criterion and add a new one for the changed check.`,
           );
         }
         if (original.status === "verified")
           throw new Error(
-            `Criterion "${row.id}" is verified; its acceptance text is fixed. Start a new task or add a separate criterion for a different check.`,
+            `[TEXT_FIXED] Criterion "${row.id}" is verified; its acceptance text is fixed. Start a new task or add a separate criterion for a different check.`,
           );
         if (requested?.revised !== true)
           throw new Error(
-            `Criterion "${row.id}" would change its acceptance text. Send revised:true with a reason and evidence from a successful check call; the old text stays intact otherwise.`,
+            `[TEXT_CHANGE] Criterion "${row.id}": check would change its acceptance text. Update by id without check to keep accepted text; send revised:true+reason+successful evidence only for a real requirement change.`,
           );
         if (typeof requested.reason !== "string" || !requested.reason.trim())
           throw new Error(`Criterion "${row.id}": revising the check text needs a reason.`);
@@ -792,15 +792,15 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const result = results.get(row.evidence ?? "");
         if (!row.evidence)
           throw new Error(
-            `Criterion "${row.id}": verified needs evidence set to the tool-call ID of a standalone check (build/test/typecheck) run after the last edit, or evidence "latest" after that check succeeds.${evidenceHint}`,
+            `[NO_EVIDENCE] Criterion "${row.id}": verified needs evidence set to the tool-call ID of a standalone check (build/test/typecheck) run after the last edit, or evidence "latest" after that check succeeds.${criterionEvidenceHint(row)}`,
           );
         if (!result)
           throw new Error(
-            `Criterion "${row.id}": evidence "${row.evidence}" is not a tool call in this thread. Cite the ID of the successful check call, or use evidence "latest" after it succeeds.${evidenceHint}`,
+            `[UNKNOWN_ID] Criterion "${row.id}": evidence "${row.evidence}" is not a tool call in this thread. Cite the ID of the successful check call, or use evidence "latest" after it succeeds.${criterionEvidenceHint(row)}`,
           );
         if (!result.success)
           throw new Error(
-            `Criterion "${row.id}": evidence call ${row.evidence} failed; verified requires a successful check. Fix the failure and rerun the check.${evidenceHint}`,
+            `[EVIDENCE_FAILED] Criterion "${row.id}": evidence call ${row.evidence} failed; verified requires a successful check. Fix the failure and rerun the check.${criterionEvidenceHint(row)}`,
           );
         if (result.discoveryOnly)
           throw new Error(
@@ -814,11 +814,11 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         ) {
           const ran = calls.get(row.evidence);
           throw new Error(
-            `Criterion "${row.id}": evidence call ${row.evidence} ran ${
+            `[NON_STANDALONE] Criterion "${row.id}": evidence call ${row.evidence} ran ${
               ran ? quote(ran) : "no command"
             }, which is not a standalone verification command (compound commands, listings and file reads do not count). A successful check must be one command run after the last edit; cite its ID.${
               row.reason ? "" : " For a custom command, add reason explaining what it checks."
-            }${evidenceHint}`,
+            }${criterionEvidenceHint(row)}`,
           );
         }
         if (
@@ -827,7 +827,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
             (latestGuiChecks.get(result.check) ?? 0) > result.index)
         )
           throw new Error(
-            `Criterion "${row.id}": evidence call ${row.evidence} ran before the last code change; a successful check must run after the last edit. Rerun it and cite the new call ID.${evidenceHint}`,
+            `[EVIDENCE_STALE] Criterion "${row.id}": evidence call ${row.evidence} ran before the last code change; a successful check must run after the last edit. Rerun it and cite the new call ID.${criterionEvidenceHint(row)}`,
           );
         const cited = projectFiles.get(row.evidence) ?? [];
         if (
@@ -869,8 +869,8 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           const tokens = criterionTokens(row.check);
           throw new Error(
             tokens.length
-              ? `Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Run a check whose command or output names it, cite a call that does, add reason explaining which part it proves, or use evidence "latest" after that check.${evidenceHint}`
-              : `Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Explain in reason which part it proves, or run a check that does.`,
+              ? `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Next: cite a matching check whose command/output names it, add reason naming what it proves, or use evidence "latest" after that check.${criterionEvidenceHint(row)}`
+              : `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Add reason naming what it proves or run a matching check.${criterionEvidenceHint(row)}`,
           );
         }
       }
@@ -886,12 +886,20 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       throw new Error(`${key} must be text up to 180 characters.`);
     if (value.trim()) checkpoint[key] = value.trim();
   }
+  const pendingEvidence = [...rows.values()]
+    .filter((row) => row.status === "pending")
+    .map((row) => {
+      const evidence = resolveLatestEvidence(row);
+      return evidence ? { criterionId: row.id, evidence } : undefined;
+    })
+    .filter((value): value is { criterionId: string; evidence: string } => value !== undefined);
   return {
     taskId,
     requestId,
     criteria: [...rows.values()],
     ...checkpoint,
     ...(latestEvidence ? { latestEvidence } : {}),
+    ...(pendingEvidence.length ? { pendingEvidence } : {}),
   };
 }
 
@@ -1245,8 +1253,8 @@ function installTaskReadinessExtension(
       if (last.criteria.some((row) => row.status === "pending" || row.status === "blocked")) {
         const remaining = last.criteria
           .filter((row) => row.status === "pending" || row.status === "blocked")
-          .map((row) => row.check);
-        checkpoint = `\nPrevious task checkpoint (reference data; use resume:true only if continuing that task): ${JSON.stringify({ stage: last.stage, next: last.next, latestCheck: last.latestEvidence, remaining }).slice(0, 900)}\nEach remaining criterion needs command evidence; after a successful check cite its call ID or evidence "latest"; if one cannot be proved by a command, mark it not_applicable with a reason or remove it with remove:true.`;
+          .map((row) => row.id);
+        checkpoint = `\nPrevious task checkpoint (reference data; use resume:true only if continuing that task): ${JSON.stringify({ stage: last.stage, next: last.next, remaining, pendingEvidence: last.pendingEvidence ?? [] }).slice(0, 900)}\nEach remaining criterion needs matching command evidence; update verified criteria by id without check (evidence "latest" or exact call ID); if one cannot be proved by a command, mark it not_applicable with a reason or remove it with remove:true.`;
       }
     } catch {
       /* A new chat has no checkpoint. */
@@ -1259,7 +1267,7 @@ function installTaskReadinessExtension(
     exposure: "deferred",
     defaultActive: false,
     description:
-      'Record/read observable completion criteria. Each needs proof by a command/tool call (build, test, typecheck/lint, node --check, project_verify files), not questions/answers. Named deliverables: prove with project_verify {"check":"files"}. Unprovable: not_applicable+reason or remove:true+reason, never verified. Verified needs a successful standalone check after final edits (no compounds/listings; node --check valid) with its tool-call ID or evidence "latest" for the latest eligible check after the last edit; on rejection cite an eligible error ID. Add reason for custom checks or when build/test/lint is absent from check text. Check-text fixes: revised:true+reason+successful evidence. Updates merge by id; omit criteria to read. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"call-id"}]}.',
+      'Record/read observable completion criteria. Creating criteria needs id+check; updating an existing criterion by id omits check: {"criteria":[{"id":"build","status":"verified","evidence":"latest"}]}. Each verified criterion needs a fresh successful standalone check after final edits (node --check valid; compounds/listings not), cited by call ID or "latest". Unprovable: not_applicable+reason or remove:true+reason, never verified. Named deliverables: project_verify {"check":"files"}. Custom check: add reason. Change accepted wording only explicitly with revised:true+reason+evidence; otherwise keep check omitted. Omit criteria to read the checklist without writing state.',
     prepareArguments: (args) =>
       normalizeChecklistArguments(
         clampChecklistText(repairJsonStringFields(args, ["criteria"])),
@@ -1287,7 +1295,7 @@ function installTaskReadinessExtension(
                 type: "string",
                 minLength: 1,
                 maxLength: 180,
-                description: "Acceptance text (new criterion); editable until verified",
+                description: "Acceptance text for a new criterion; omit on id-only updates",
               },
               status: { type: "string", enum: STATES },
               evidence: {
@@ -1311,38 +1319,81 @@ function installTaskReadinessExtension(
       },
     },
     async execute(_id, params, _signal, _update, ctx) {
+      const input = object(params) ?? {};
+      const updates = Array.isArray(input.criteria) ? input.criteria : undefined;
+      const hasCheckpointWrite = input.stage !== undefined || input.next !== undefined;
+      const isWrite = updates !== undefined || hasCheckpointWrite;
+      const branch = ctx.sessionManager.getBranch();
+      let previous: Readiness | undefined;
+      if (isWrite) {
+        try {
+          previous = updateTaskReadiness(branch, {});
+        } catch {
+          /* First write for a new task. */
+        }
+      }
       let state: Readiness;
       try {
-        state = updateTaskReadiness(ctx.sessionManager.getBranch(), params);
+        state = updateTaskReadiness(branch, params);
       } catch (error) {
-        const pending = salvagePendingReadiness(ctx.sessionManager.getBranch(), params);
+        const pending = salvagePendingReadiness(branch, params);
         if (pending) {
           pi.appendEntry(ENTRY, pending);
           show(pending);
         }
         throw error;
       }
-      pi.appendEntry(ENTRY, state);
-      show(state);
+      const comparable = (value: Readiness) =>
+        JSON.stringify({
+          taskId: value.taskId,
+          stage: value.stage ?? null,
+          next: value.next ?? null,
+          criteria: value.criteria,
+        });
+      const changed = isWrite && (!previous || comparable(previous) !== comparable(state));
+      if (changed) {
+        pi.appendEntry(ENTRY, state);
+        show(state);
+      }
+      const touched = new Set(
+        (updates ?? [])
+          .map((value) => {
+            const id = object(value)?.id;
+            return typeof id === "string" ? id : undefined;
+          })
+          .filter((id): id is string => Boolean(id)),
+      );
+      const removed = isWrite
+        ? [...touched].filter((id) => !state.criteria.some((row) => row.id === id))
+        : [];
+      const shown = !isWrite
+        ? state.criteria
+        : state.criteria.filter((row) => touched.size === 0 || touched.has(row.id));
+      const pendingMatches = new Map(
+        (state.pendingEvidence ?? []).map((item) => [item.criterionId, item.evidence]),
+      );
+      const lines: string[] = [];
+      if (state.stage) lines.push(`Stage: ${state.stage}`);
+      for (const row of shown) {
+        const match = pendingMatches.get(row.id);
+        lines.push(
+          `${row.id}: ${row.status}${row.evidence ? ` evidence ${row.evidence}` : ""}${!isWrite ? ` — ${row.check}` : ""}${row.reason ? ` (${row.reason})` : ""}${
+            !isWrite && row.status === "pending" && match
+              ? ` [evidence ${match} matches; update by id without check: status "verified", evidence "latest"]`
+              : ""
+          }`,
+        );
+      }
+      for (const id of removed) lines.push(`${id}: removed`);
+      if (isWrite) {
+        const verified = state.criteria.filter((row) => row.status === "verified").length;
+        lines.push(
+          `Summary: ${verified}/${state.criteria.length} verified${changed ? "" : " (unchanged; no state write)"}.`,
+        );
+      }
+      if (state.next) lines.push(`Next: ${state.next}`);
       return {
-        content: [
-          {
-            type: "text",
-            text: [
-              state.stage && `Stage: ${state.stage}`,
-              ...state.criteria.map(
-                (row) =>
-                  `${row.id}: ${row.status}${row.evidence ? ` evidence ${row.evidence}` : ""}${!object(params)?.criteria ? ` — ${row.check}` : ""}${row.reason ? ` (${row.reason})` : ""}`,
-              ),
-              state.criteria.some((row) => row.status === "pending") &&
-                state.latestEvidence &&
-                `Latest eligible check: ${state.latestEvidence} (cite it or use evidence "latest")`,
-              state.next && `Next: ${state.next}`,
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          },
-        ],
+        content: [{ type: "text", text: lines.join("\n") }],
         details: state,
       };
     },
@@ -1449,14 +1500,16 @@ function installTaskReadinessExtension(
       }
       show(state);
       const pending = state.criteria.filter((row) => row.status === "pending").map((row) => row.id);
+      const matches = state.pendingEvidence ?? [];
       if (
         event.outcome === "completed" &&
         pending.length > 0 &&
-        state.latestEvidence &&
+        matches.length > 0 &&
         !checklistNudgedForLastUser &&
         ctx.model
       ) {
         checklistNudgedForLastUser = true;
+        const pairs = matches.map((item) => `${item.criterionId}=${item.evidence}`).join("; ");
         return {
           continue: true,
           entries: [
@@ -1464,7 +1517,7 @@ function installTaskReadinessExtension(
               type: "custom_message" as const,
               customType: "pi-gui.completion-gate",
               display: true,
-              content: `Task checklist still has pending criteria (${pending.join(", ")}), and a successful check is available: ${state.latestEvidence}. If that check proves a criterion, mark it verified with evidence "${state.latestEvidence}" (or evidence "latest") and a short reason when needed. Mark unprovable criteria not_applicable with a reason or remove them with a reason; do not repeat successful work just to get another ID.`,
+              content: `Pending criteria with matching fresh evidence: ${pairs}. Update only matching criteria by id without check: {"criteria":[{"id":"<criterion>","status":"verified","evidence":"latest"}]}. Do not mark unmatched criteria verified; mark unprovable criteria not_applicable or remove them with a reason.`,
             },
           ],
         };
