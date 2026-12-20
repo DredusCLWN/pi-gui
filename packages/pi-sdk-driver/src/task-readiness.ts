@@ -272,6 +272,13 @@ function escapeRegExp(value: string): string {
 function evidenceTokenMatches(token: string, haystack: string): boolean {
   if (haystack.includes(token)) return true;
   const basename = token.replace(/^.*[\\/]/, "");
+  if (/^[а-яё]{5,}$/i.test(basename)) {
+    const prefix = basename.slice(0, 5);
+    if (
+      new RegExp(`(?:^|[^а-яё])${escapeRegExp(prefix)}[а-яё]{0,4}(?:[^а-яё]|$)`, "i").test(haystack)
+    )
+      return true;
+  }
   const stem = basename.replace(/\.[a-z0-9]{1,8}$/i, "");
   if (stem.length < 3 || stem === basename) return false;
   return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(stem)}(?:[^a-z0-9]|$)`, "i").test(haystack);
@@ -352,7 +359,7 @@ function evidenceMatchesCriterion(
   const hasStructuredAnchor = tokens.some((token) => /[\\/.]/.test(token));
   const keywordHaystack =
     hasStructuredAnchor && !explainedFlow ? haystack : `${haystack}\n${reasonText}`;
-  if (keywords.some((word) => keywordHaystack.includes(word))) return true;
+  if (keywords.some((word) => evidenceTokenMatches(word, keywordHaystack))) return true;
   if (tokens.length) return false;
   return evidenceRelevance(row, check, command);
 }
@@ -827,150 +834,162 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   ) {
     throw new Error("Provide 1–8 criteria, or omit criteria to read the current checklist.");
   }
+  const updateErrors: string[] = [];
   if (Array.isArray(updates)) {
     for (const value of updates) {
-      const requested = object(value);
-      const original = rows.get(String(requested?.id));
-      if (requested?.remove === true) {
-        if (!original) throw new Error(`Criterion "${String(requested?.id)}" does not exist.`);
-        if (typeof requested.reason !== "string" || !requested.reason.trim())
-          throw new Error(`Removing criterion "${original.id}" needs a reason.`);
-        if (original.status === "verified")
-          throw new Error(
-            `Criterion "${original.id}" is verified; keep it or start a new task instead of removing it.`,
-          );
-        rows.delete(original.id);
-        continue;
-      }
-      const row = criterion(value, original?.check);
-      if (row.status === "verified" && row.evidence && LATEST_EVIDENCE.test(row.evidence.trim())) {
-        const resolved = resolveLatestEvidence(row);
-        if (!resolved) {
-          throw new Error(
-            `[EVIDENCE_STALE] Criterion "${row.id}": evidence "${row.evidence}" needs a successful verification check after the last edit matching this criterion.${criterionEvidenceHint(row)}`,
-          );
-        }
-        row.evidence = resolved;
-      }
-      if (original && original.check !== row.check) {
-        const dropped = droppedAcceptanceTerms(original.check, row.check);
-        if (dropped.length) {
-          const lost = dropped.slice(0, 4).join(", ");
-          throw new Error(
-            `[TEXT_WEAKEN] Criterion "${row.id}" would weaken the accepted text (dropped: ${lost}). Keep the accepted wording; if the requirement itself changed, keep this criterion and add a new one for the changed check.`,
-          );
-        }
-        if (original.status === "verified")
-          throw new Error(
-            `[TEXT_FIXED] Criterion "${row.id}" is verified; its acceptance text is fixed. Start a new task or add a separate criterion for a different check.`,
-          );
-        if (requested?.revised !== true)
-          throw new Error(
-            `[TEXT_CHANGE] Criterion "${row.id}": check would change its acceptance text. Update by id without check to keep accepted text; send revised:true+reason+successful evidence only for a real requirement change.`,
-          );
-        if (typeof requested.reason !== "string" || !requested.reason.trim())
-          throw new Error(`Criterion "${row.id}": revising the check text needs a reason.`);
-        const revision = results.get(typeof row.evidence === "string" ? row.evidence : "");
-        if (!revision?.success)
-          throw new Error(
-            `Criterion "${row.id}": revising the check text needs evidence from a successful check call. Run the check and cite its call ID.`,
-          );
-      }
-      if (row.status === "verified") {
-        // Omitted evidence is valid when a deterministic latest eligible check matches
-        // the criterion after the last edit. Store its real call ID instead of failing a
-        // model that forgot the evidence field; no unverified status is accepted.
-        if (!row.evidence) {
-          const resolved = resolveLatestEvidence(row);
-          if (resolved) row.evidence = resolved;
-        }
-        const result = results.get(row.evidence ?? "");
-        if (!row.evidence)
-          throw new Error(
-            `[NO_EVIDENCE] Criterion "${row.id}": verified needs evidence set to the tool-call ID of a standalone check (build/test/typecheck) run after the last edit, or evidence "latest" after that check succeeds.${criterionEvidenceHint(row)}`,
-          );
-        if (!result)
-          throw new Error(
-            `[UNKNOWN_ID] Criterion "${row.id}": evidence "${row.evidence}" is not a tool call in this thread. Cite the ID of the successful check call, or use evidence "latest" after it succeeds.${criterionEvidenceHint(row)}`,
-          );
-        if (!result.success)
-          throw new Error(
-            `[EVIDENCE_FAILED] Criterion "${row.id}": evidence call ${row.evidence} failed; verified requires a successful check. Fix the failure and rerun the check.${criterionEvidenceHint(row)}`,
-          );
-        if (result.discoveryOnly)
-          throw new Error(
-            `Criterion "${row.id}": window discovery or releasing input is not runtime verification. Observe the actual window or run a matching GUI check and cite that call.`,
-          );
-        if (
-          !result.verified &&
-          !(result.readOnlyWorkspace && isCustomNodeCheck(calls.get(row.evidence) ?? "")) &&
-          !checkCommand(calls.get(row.evidence) ?? "", row.reason) &&
-          !(RUNTIME_TOOL.test(result.toolName ?? "") && row.reason?.trim())
-        ) {
-          const ran = calls.get(row.evidence);
-          throw new Error(
-            `[NON_STANDALONE] Criterion "${row.id}": evidence call ${row.evidence} ran ${
-              ran ? quote(ran) : "no command"
-            }, which is not a standalone verification command (compound commands, listings and file reads do not count). A successful check must be one command run after the last edit; cite its ID.${
-              row.reason ? "" : " For a custom command, add reason explaining what it checks."
-            }${criterionEvidenceHint(row)}`,
-          );
-        }
-        if (
-          !evidenceFresh(row.evidence, result, row) ||
-          (result.check?.startsWith("GUI ") &&
-            (latestGuiChecks.get(result.check) ?? 0) > result.index)
-        )
-          throw new Error(
-            `[EVIDENCE_STALE] Criterion "${row.id}": evidence call ${row.evidence} ran before the last code change; a successful check must run after the last edit. Rerun it and cite the new call ID.${criterionEvidenceHint(row)}`,
-          );
-        const cited = projectFiles.get(row.evidence) ?? [];
-        if (
-          cited.length > 0 &&
-          cited.every((path) => /(^|[\\/])_verify([\\/]|$)/i.test(path)) &&
-          !/_verify/i.test(row.check)
-        )
-          throw new Error(
-            `Criterion "${row.id}": evidence call ${row.evidence} verified copies under _verify, not the real project files. Point project_verify at the actual files (absolute paths inside an open workspace are allowed).`,
-          );
-        // A clean compile is not a working game. A criterion that talks about runtime
-        // behavior needs evidence from the actual flow, not a typecheck (session 01a25608
-        // reported "COMPLETE, console 0 errors" before the play-mode exception appeared).
-        if (
-          /\b(console|play mode|playmode|runtime|in-game|browser|scene runs)\b/i.test(row.check) &&
-          !result.check?.startsWith("GUI ")
-        ) {
-          const ran = `${result.toolName ?? ""}\n${evidenceTexts.get(row.evidence) ?? ""}\n${
-            result.text ?? ""
-          }`;
-          const command = calls.get(row.evidence ?? "") ?? "";
-          if (!RUNTIME_EVIDENCE.test(ran) && !EXECUTABLE_FLOW.test(command))
+      try {
+        const requested = object(value);
+        const original = rows.get(String(requested?.id));
+        if (requested?.remove === true) {
+          if (!original) throw new Error(`Criterion "${String(requested?.id)}" does not exist.`);
+          if (typeof requested.reason !== "string" || !requested.reason.trim())
+            throw new Error(`Removing criterion "${original.id}" needs a reason.`);
+          if (original.status === "verified")
             throw new Error(
-              `Criterion "${row.id}" is about runtime behavior; a build, typecheck, node --check or file check cannot verify it. Run the real flow: an executable DOM/browser test (Playwright, jsdom, Node --test or a script), play mode, console after play, or computer_use, and cite that call.`,
+              `Criterion "${original.id}" is verified; keep it or start a new task instead of removing it.`,
+            );
+          rows.delete(original.id);
+          continue;
+        }
+        const row = criterion(value, original?.check);
+        if (
+          row.status === "verified" &&
+          row.evidence &&
+          LATEST_EVIDENCE.test(row.evidence.trim())
+        ) {
+          const resolved = resolveLatestEvidence(row);
+          if (!resolved) {
+            throw new Error(
+              `[EVIDENCE_STALE] Criterion "${row.id}": evidence "${row.evidence}" needs a successful verification check after the last edit matching this criterion.${criterionEvidenceHint(row)}`,
+            );
+          }
+          row.evidence = resolved;
+        }
+        if (original && original.check !== row.check) {
+          const dropped = droppedAcceptanceTerms(original.check, row.check);
+          if (dropped.length) {
+            const lost = dropped.slice(0, 4).join(", ");
+            throw new Error(
+              `[TEXT_WEAKEN] Criterion "${row.id}" would weaken the accepted text (dropped: ${lost}). Keep the accepted wording; if the requirement itself changed, keep this criterion and add a new one for the changed check.`,
+            );
+          }
+          if (original.status === "verified")
+            throw new Error(
+              `[TEXT_FIXED] Criterion "${row.id}" is verified; its acceptance text is fixed. Start a new task or add a separate criterion for a different check.`,
+            );
+          if (requested?.revised !== true)
+            throw new Error(
+              `[TEXT_CHANGE] Criterion "${row.id}": check would change its acceptance text. Update by id without check to keep accepted text; send revised:true+reason+successful evidence only for a real requirement change.`,
+            );
+          if (typeof requested.reason !== "string" || !requested.reason.trim())
+            throw new Error(`Criterion "${row.id}": revising the check text needs a reason.`);
+          const revision = results.get(typeof row.evidence === "string" ? row.evidence : "");
+          if (!revision?.success)
+            throw new Error(
+              `Criterion "${row.id}": revising the check text needs evidence from a successful check call. Run the check and cite its call ID.`,
             );
         }
-        if (result.check === "files" && criterionNeedsRuntimeEvidence(row.check))
-          throw new Error(
-            `Criterion "${row.id}" is about behavior the user can see; a file assertion proves text is present, not that the flow works. Run an executable DOM/browser test (Playwright, jsdom, or a Node --test/script), desktop E2E, or computer_use and cite its call ID.`,
-          );
-        if (
-          !evidenceMatchesCriterion(
-            row,
-            evidenceTexts.get(row.evidence) ?? calls.get(row.evidence) ?? "",
-            result.text ?? "",
-            result.check,
+        if (row.status === "verified") {
+          // Omitted evidence is valid when a deterministic latest eligible check matches
+          // the criterion after the last edit. Store its real call ID instead of failing a
+          // model that forgot the evidence field; no unverified status is accepted.
+          if (!row.evidence) {
+            const resolved = resolveLatestEvidence(row);
+            if (resolved) row.evidence = resolved;
+          }
+          const result = results.get(row.evidence ?? "");
+          if (!row.evidence)
+            throw new Error(
+              `[NO_EVIDENCE] Criterion "${row.id}": verified needs evidence set to the tool-call ID of a standalone check (build/test/typecheck) run after the last edit, or evidence "latest" after that check succeeds.${criterionEvidenceHint(row)}`,
+            );
+          if (!result)
+            throw new Error(
+              `[UNKNOWN_ID] Criterion "${row.id}": evidence "${row.evidence}" is not a tool call in this thread. Cite the ID of the successful check call, or use evidence "latest" after it succeeds.${criterionEvidenceHint(row)}`,
+            );
+          if (!result.success)
+            throw new Error(
+              `[EVIDENCE_FAILED] Criterion "${row.id}": evidence call ${row.evidence} failed; verified requires a successful check. Fix the failure and rerun the check.${criterionEvidenceHint(row)}`,
+            );
+          if (result.discoveryOnly)
+            throw new Error(
+              `Criterion "${row.id}": window discovery or releasing input is not runtime verification. Observe the actual window or run a matching GUI check and cite that call.`,
+            );
+          if (
+            !result.verified &&
+            !(result.readOnlyWorkspace && isCustomNodeCheck(calls.get(row.evidence) ?? "")) &&
+            !checkCommand(calls.get(row.evidence) ?? "", row.reason) &&
+            !(RUNTIME_TOOL.test(result.toolName ?? "") && row.reason?.trim())
+          ) {
+            const ran = calls.get(row.evidence);
+            throw new Error(
+              `[NON_STANDALONE] Criterion "${row.id}": evidence call ${row.evidence} ran ${
+                ran ? quote(ran) : "no command"
+              }, which is not a standalone verification command (compound commands, listings and file reads do not count). A successful check must be one command run after the last edit; cite its ID.${
+                row.reason ? "" : " For a custom command, add reason explaining what it checks."
+              }${criterionEvidenceHint(row)}`,
+            );
+          }
+          if (
+            !evidenceFresh(row.evidence, result, row) ||
+            (result.check?.startsWith("GUI ") &&
+              (latestGuiChecks.get(result.check) ?? 0) > result.index)
           )
-        ) {
-          const tokens = criterionTokens(row.check);
-          throw new Error(
-            tokens.length
-              ? `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Next: cite a matching check whose command/output names it, add reason naming what it proves, or use evidence "latest" after that check.${criterionEvidenceHint(row)}`
-              : `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Add reason naming what it proves or run a matching check.${criterionEvidenceHint(row)}`,
-          );
+            throw new Error(
+              `[EVIDENCE_STALE] Criterion "${row.id}": evidence call ${row.evidence} ran before the last code change; a successful check must run after the last edit. Rerun it and cite the new call ID.${criterionEvidenceHint(row)}`,
+            );
+          const cited = projectFiles.get(row.evidence) ?? [];
+          if (
+            cited.length > 0 &&
+            cited.every((path) => /(^|[\\/])_verify([\\/]|$)/i.test(path)) &&
+            !/_verify/i.test(row.check)
+          )
+            throw new Error(
+              `Criterion "${row.id}": evidence call ${row.evidence} verified copies under _verify, not the real project files. Point project_verify at the actual files (absolute paths inside an open workspace are allowed).`,
+            );
+          // A clean compile is not a working game. A criterion that talks about runtime
+          // behavior needs evidence from the actual flow, not a typecheck (session 01a25608
+          // reported "COMPLETE, console 0 errors" before the play-mode exception appeared).
+          if (
+            /\b(console|play mode|playmode|runtime|in-game|browser|scene runs)\b/i.test(
+              row.check,
+            ) &&
+            !result.check?.startsWith("GUI ")
+          ) {
+            const ran = `${result.toolName ?? ""}\n${evidenceTexts.get(row.evidence) ?? ""}\n${
+              result.text ?? ""
+            }`;
+            const command = calls.get(row.evidence ?? "") ?? "";
+            if (!RUNTIME_EVIDENCE.test(ran) && !EXECUTABLE_FLOW.test(command))
+              throw new Error(
+                `Criterion "${row.id}" is about runtime behavior; a build, typecheck, node --check or file check cannot verify it. Run the real flow: an executable DOM/browser test (Playwright, jsdom, Node --test or a script), play mode, console after play, or computer_use, and cite that call.`,
+              );
+          }
+          if (result.check === "files" && criterionNeedsRuntimeEvidence(row.check))
+            throw new Error(
+              `Criterion "${row.id}" is about behavior the user can see; a file assertion proves text is present, not that the flow works. Run an executable DOM/browser test (Playwright, jsdom, or a Node --test/script), desktop E2E, or computer_use and cite its call ID.`,
+            );
+          if (
+            !evidenceMatchesCriterion(
+              row,
+              evidenceTexts.get(row.evidence) ?? calls.get(row.evidence) ?? "",
+              result.text ?? "",
+              result.check,
+            )
+          ) {
+            const tokens = criterionTokens(row.check);
+            throw new Error(
+              tokens.length
+                ? `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Next: cite a matching check whose command/output names it, add reason naming what it proves, or use evidence "latest" after that check.${criterionEvidenceHint(row)}`
+                : `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Add reason naming what it proves or run a matching check.${criterionEvidenceHint(row)}`,
+            );
+          }
         }
+        rows.set(row.id, row);
+      } catch (error) {
+        updateErrors.push(error instanceof Error ? error.message : String(error));
       }
-      rows.set(row.id, row);
     }
+    if (updateErrors.length) throw new Error(updateErrors.join("\n"));
   }
   if (!rows.size || rows.size > 8) throw new Error("A task needs 1–8 criteria.");
   const checkpoint: { stage?: string; next?: string } = {};

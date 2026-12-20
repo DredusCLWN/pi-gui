@@ -2811,3 +2811,146 @@ await test("an absolute Windows temp DOM stub check is eligible latest evidence"
   assert.equal(state.criteria[1]?.status, "verified");
   assert.equal(state.criteria[1]?.evidence, "stub-check");
 });
+
+await test("a matching Russian reason verifies an English test result across word forms", () => {
+  const user = {
+    id: "t13-request",
+    type: "message",
+    message: { role: "user", content: "Add search and keep pagination" },
+  };
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "search-test",
+          name: "bash",
+          arguments: { command: "node --test --test-isolation=none tests/search.test.js" },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "search-test",
+      isError: false,
+      content: [
+        {
+          type: "text",
+          text: "✔ initial render shows all 25 tasks and leaves pagination untouched 1 pass 0 fail",
+        },
+      ],
+    },
+  };
+  const row = {
+    id: "pagination-untouched",
+    check: "Пагинация не сломана (полный список на странице 1, подпись '1 / 1')",
+    status: "verified",
+    evidence: "search-test",
+    reason:
+      "Тест 'initial render shows all 25 tasks and leaves pagination untouched' фиксирует поведение пагинации",
+  };
+  assert.equal(
+    updateTaskReadiness([user, call, result], { criteria: [row] }).criteria[0]?.status,
+    "verified",
+  );
+  assert.throws(
+    () =>
+      updateTaskReadiness([user, call, result], {
+        criteria: [{ ...row, id: "pagination-other", reason: "Тест проверяет поиск" }],
+      }),
+    /EVIDENCE_RELEVANCE/,
+  );
+});
+
+await test("a rejected checklist batch reports every invalid criterion without applying valid rows", () => {
+  const user = {
+    id: "batch-request",
+    type: "message",
+    message: { role: "user", content: "Fix and check" },
+  };
+  const pending = updateTaskReadiness([user], {
+    criteria: [
+      { id: "rename", check: "Rename complete", status: "pending" },
+      { id: "types", check: "Types pass", status: "pending" },
+      { id: "syntax", check: "src/app.js parses", status: "pending" },
+    ],
+  });
+  const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: pending };
+  const syntaxCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "syntax",
+          name: "bash",
+          arguments: { command: "node --check src/app.js" },
+        },
+      ],
+    },
+  };
+  const syntaxResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "syntax",
+      isError: false,
+      details: { piGuiWorkspace: { changed: false, changeState: "unchanged" } },
+      content: [{ type: "text", text: "syntax OK" }],
+    },
+  };
+  const compoundCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "compound",
+          name: "bash",
+          arguments: { command: 'node -e "console.log(1)"; npm run build' },
+        },
+      ],
+    },
+  };
+  const compoundResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "compound",
+      isError: false,
+      details: { piGuiWorkspace: { changed: false, changeState: "unchanged" } },
+      content: [{ type: "text", text: "build ok" }],
+    },
+  };
+  const branch = [user, saved, syntaxCall, syntaxResult, compoundCall, compoundResult];
+  let message = "";
+  assert.throws(
+    () =>
+      updateTaskReadiness(branch, {
+        criteria: [
+          { id: "rename", status: "verified", evidence: "missing-call" },
+          { id: "types", status: "verified", evidence: "compound" },
+          { id: "syntax", status: "verified", evidence: "syntax" },
+        ],
+      }),
+    (error: Error) => {
+      message = error.message;
+      return true;
+    },
+  );
+  assert.match(message, /\[UNKNOWN_ID\][\s\S]*Criterion "rename"/);
+  assert.match(message, /\[NON_STANDALONE\][\s\S]*Criterion "types"/);
+  assert.doesNotMatch(message, /Criterion "syntax"/);
+  const unchanged = updateTaskReadiness(branch, {});
+  assert.ok(unchanged.criteria.every((row) => row.status === "pending"));
+});
