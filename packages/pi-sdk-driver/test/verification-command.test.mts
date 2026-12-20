@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   checkCommand,
+  isTemporaryVerificationPath,
   isVerificationCommand,
   normalizedVerificationCommand,
   runsTestCommand,
   runsVerificationCommand,
+  shellChangesOnlyTemporaryArtifacts,
   withoutExitReportTail,
 } from "../dist/verification-command.js";
 
@@ -93,6 +95,46 @@ await test("colon exit report and exit-preserving temporary cleanup stay standal
   assert.equal(
     isVerificationCommand(
       "node --test test/a.test.js; $code = $LASTEXITCODE; Remove-Item -LiteralPath src/app.js -ErrorAction SilentlyContinue; exit $code",
+    ),
+    false,
+  );
+});
+
+await test("smoke and scratch helper names and prefixed exit reports stay temporary", () => {
+  for (const path of [
+    "scratch_verify.mjs",
+    "verify_summarizeOrders.mjs",
+    "check_perf.mjs",
+    "tests/search-smoke.js",
+  ])
+    assert.equal(isTemporaryVerificationPath(path), true, path);
+  for (const path of [
+    "scripts/verify-export.js",
+    "tests/search.test.js",
+    "src/verify.ts",
+    "packages/app/scratch_verify.mjs",
+  ])
+    assert.equal(isTemporaryVerificationPath(path), false, path);
+  const report = 'node --check src/app.js; echo "check exit: $LASTEXITCODE"';
+  assert.equal(isVerificationCommand(report), true);
+  assert.equal(checkCommand(report), true);
+  assert.equal(withoutExitReportTail(report), "node --check src/app.js");
+  assert.equal(
+    normalizedVerificationCommand(report),
+    normalizedVerificationCommand("node --check src/app.js"),
+  );
+  const nodeCleanup =
+    "node -e \"import('node:fs/promises').then(fs => Promise.all([fs.rm('scratch-root',{recursive:true}),fs.rm('scratch-root-inside.txt',{force:true})]))\"";
+  assert.equal(shellChangesOnlyTemporaryArtifacts(nodeCleanup), true);
+  assert.equal(
+    shellChangesOnlyTemporaryArtifacts(
+      "node -e \"import('node:fs/promises').then(fs => fs.rm('src/app.js'))\"",
+    ),
+    false,
+  );
+  assert.equal(
+    shellChangesOnlyTemporaryArtifacts(
+      "node -e \"import('node:fs/promises').then(fs => fs.rm('scratch-root'))\"; Set-Content src/app.js x",
     ),
     false,
   );

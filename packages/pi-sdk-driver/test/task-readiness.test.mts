@@ -1988,6 +1988,135 @@ await test("failed first checklist validation persists pending criteria for an i
   assert.equal(readinessEntries()[1]?.data.criteria[0]?.evidence, "syntax-check");
 });
 
+await test("known verification commands can explain criterion file anchors in reason", () => {
+  const request = {
+    id: "typecheck-reason-request",
+    type: "message",
+    message: { role: "user", content: "Fix types" },
+  };
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "typecheck1",
+          name: "bash",
+          arguments: { command: "pnpm typecheck" },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "typecheck1",
+      isError: false,
+      content: [{ type: "text", text: "tsc --noEmit" }],
+    },
+  };
+  const state = updateTaskReadiness([request, call, result], {
+    criteria: [
+      {
+        id: "typecheck",
+        check: "pnpm typecheck exits 0 for src/create.ts, src/label.ts, src/missing.ts",
+        status: "verified",
+        evidence: "typecheck1",
+        reason: "pnpm typecheck covers src/create.ts, src/label.ts, and src/missing.ts",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  const cscCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "csc1",
+          name: "bash",
+          arguments: { command: "csc /out:typecheck.dll Assets/Scripts/*.cs" },
+        },
+      ],
+    },
+  };
+  const cscResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "csc1",
+      isError: false,
+      content: [{ type: "text", text: "0 errors" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request, cscCall, cscResult], {
+        criteria: [
+          {
+            id: "input",
+            check: "Active Input Handling set to Old in ProjectSettings.asset",
+            status: "verified",
+            evidence: "csc1",
+            reason: "Covers ProjectSettings.asset activeInputHandler",
+          },
+        ],
+      }),
+    /does not mention anything this criterion is about/,
+  );
+});
+
+await test("missing criterion ids are filled deterministically before validation", async () => {
+  let tool:
+    | {
+        prepareArguments?: (args: unknown) => {
+          criteria?: { id?: string; check?: string }[];
+        };
+      }
+    | undefined;
+  await taskReadinessExtension({
+    on() {},
+    registerTool(definition: unknown) {
+      tool = definition as typeof tool;
+    },
+    appendEntry() {},
+  } as never);
+  assert.ok(tool?.prepareArguments);
+  const repaired = tool.prepareArguments({
+    criteria: [
+      { check: "Build passes", status: "pending" },
+      { id: "tests", check: "Tests pass", status: "pending" },
+      { check: "Lint passes", status: "pending" },
+    ],
+  });
+  assert.deepEqual(
+    repaired.criteria?.map((row) => row.id),
+    ["criterion-1", "tests", "criterion-2"],
+  );
+  const colliding = tool.prepareArguments({
+    criteria: [
+      { check: "First", status: "pending" },
+      { id: "criterion-1", check: "Existing", status: "pending" },
+    ],
+  });
+  assert.deepEqual(
+    colliding.criteria?.map((row) => row.id),
+    ["criterion-2", "criterion-1"],
+  );
+  const unchanged = { criteria: [{ id: "build", check: "Build", status: "pending" }] };
+  const same = tool.prepareArguments(unchanged);
+  assert.deepEqual(same.criteria, unchanged.criteria);
+  const fromString = tool.prepareArguments({
+    criteria: '[{"check":"Build passes","status":"pending"}]',
+  });
+  assert.equal(fromString.criteria?.[0]?.id, "criterion-1");
+});
+
 await test("temporary verification helper writes and cleanup do not invalidate a check", () => {
   const user = { id: "temp-request", type: "message", message: { role: "user", content: "Fix" } };
   const edit = {

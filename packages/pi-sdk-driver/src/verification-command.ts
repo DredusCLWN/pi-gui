@@ -86,7 +86,7 @@ export function stripShellQuotedText(command: string): string {
  * after the runner (pipes, mutations, extra commands) remains rejected.
  */
 const EXIT_REPORT_TAIL =
-  /^\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9]+_)?(?:EXIT|STATUS)\s*(?:=|:)\s*\$(?:LASTEXITCODE|\?)["']?\s*$/i;
+  /^\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9_-]+[\s_-]+)?(?:EXIT|STATUS)\s*(?:=|:)\s*\$(?:LASTEXITCODE|\?)["']?\s*$/i;
 
 export function withoutExitReportTail(command: string): string {
   const separator = stripShellQuotedText(command).lastIndexOf(";");
@@ -130,10 +130,13 @@ function statementSegments(command: string): string[] {
  * Temporary verification helpers (scratch scripts, dotfiles, *.tmp probes) are not
  * project source. Creating or deleting one must not stale a check of the product code.
  */
+const SCRIPT_FILE = /\.(?:[cm]?js|ts|tsx|jsx)$/i;
+const HELPER_STEM = /(?:^|[-_.])(?:scratch|tmp|temp|verify|check|probe|smoke|bench)(?:[-_.]|$)/i;
+
 export function isTemporaryVerificationPath(value: string): boolean {
   const normalized = value
     .trim()
-    .replace(/^["']|[\"']$/g, "")
+    .replace(/^["']|["']$/g, "")
     .replace(/\\/g, "/")
     .replace(/^(?:\.\/)+/, "");
   if (!normalized) return false;
@@ -141,12 +144,17 @@ export function isTemporaryVerificationPath(value: string): boolean {
   const base = parts.pop() ?? "";
   if (!base) return false;
   if (/(?:^|\/)(?:scratch|\.tmp)(?:\/|$)/i.test(normalized)) return true;
-  if (parts.some((part) => /^(?:src|lib|test|tests|__tests__|apps|packages)$/i.test(part)))
-    return false;
+  if (parts.some((part) => /^(?:src|lib|apps|packages|scripts)$/i.test(part))) return false;
+  const helper = SCRIPT_FILE.test(base) && HELPER_STEM.test(base);
+  if (parts.some((part) => /^(?:test|tests|__tests__)$/i.test(part))) {
+    return helper && !/\.(?:test|spec)\.[^.]+$/i.test(base);
+  }
   if (/^\.[^/]*(?:tmp|test|verify|check|probe)/i.test(base)) return true;
   if (/\.tmp(?:\.|$)/i.test(base)) return true;
   if (/^(?:tmp|temp|verify|check|probe)[-_.]/i.test(base)) return true;
-  return /^test[-_][\w.-]+\.(?:[cm]?js|ts)$/i.test(base);
+  if (/^scratch(?:[-_.]|$)/i.test(base)) return true;
+  if (/^test[-_][\w.-]+\.(?:[cm]?js|ts)$/i.test(base)) return true;
+  return helper;
 }
 
 function isTemporaryCleanupSegment(segment: string): boolean {
@@ -170,11 +178,30 @@ function isTemporaryCleanupSegment(segment: string): boolean {
   return paths.length > 0 && paths.every((path) => isTemporaryVerificationPath(path));
 }
 
+function isTemporaryNodeCleanupSegment(segment: string): boolean {
+  const trimmed = segment.trim();
+  if (!/^node(?:\.exe)?\s+(?:-e|--eval)\b/i.test(trimmed)) return false;
+  if (/[|&<>]/.test(stripShellQuotedText(trimmed))) return false;
+  if (
+    /\b(?:writeFile|appendFile|mkdir|rename|copyFile|cpSync|createWriteStream|truncate|open|symlink|link|chmod)\w*\b/i.test(
+      trimmed,
+    )
+  )
+    return false;
+  const matches = [...trimmed.matchAll(/\.(?:rm|rmSync|unlink|unlinkSync)\(\s*(['"])([^'"]+)\1/g)];
+  if (!matches.length) return false;
+  const calls = (trimmed.match(/\.(?:rm|rmSync|unlink|unlinkSync)\(/g) ?? []).length;
+  return (
+    matches.length === calls &&
+    matches.every((match) => isTemporaryVerificationPath(match[2] ?? ""))
+  );
+}
+
 /** True only when a shell command merely removes/reads temporary verification files. */
 export function shellChangesOnlyTemporaryArtifacts(command: string): boolean {
   let removed = false;
   for (const segment of statementSegments(command)) {
-    if (isTemporaryCleanupSegment(segment)) {
+    if (isTemporaryCleanupSegment(segment) || isTemporaryNodeCleanupSegment(segment)) {
       removed = true;
       continue;
     }

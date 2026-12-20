@@ -286,11 +286,12 @@ function evidenceMatchesCriterion(
   const tokens = criterionTokens(row.check);
   const haystack = `${command}\n${resultText}`.toLowerCase().replace(/\\/g, "/");
   const reasonText = (row.reason ?? "").toLowerCase();
-  // An executable flow (for example a custom Node test that imports src/app.js) may
+  // An executable flow or a recognized verification command (for example a custom
+  // Node test that imports src/app.js, or pnpm typecheck covering create.ts) may
   // explain in its reason which concrete file/id it exercises even when stdout omits it.
   // Non-flow commands such as csc still cannot override path anchors with prose.
-  const executableFlow = EXECUTABLE_FLOW.test(command);
-  const tokenHaystack = executableFlow && reasonText ? `${haystack}\n${reasonText}` : haystack;
+  const explainedFlow = EXECUTABLE_FLOW.test(command) || checkCommand(command);
+  const tokenHaystack = explainedFlow && reasonText ? `${haystack}\n${reasonText}` : haystack;
   if (tokens.length && tokens.some((token) => evidenceTokenMatches(token, tokenHaystack)))
     return true;
   const keywords = criterionKeywords(row.check);
@@ -298,7 +299,7 @@ function evidenceMatchesCriterion(
   // but it cannot override concrete file/path anchors such as ProjectSettings.asset.
   const hasStructuredAnchor = tokens.some((token) => /[\\/.]/.test(token));
   const keywordHaystack =
-    hasStructuredAnchor && !executableFlow ? haystack : `${haystack}\n${reasonText}`;
+    hasStructuredAnchor && !explainedFlow ? haystack : `${haystack}\n${reasonText}`;
   if (keywords.some((word) => keywordHaystack.includes(word))) return true;
   if (tokens.length) return false;
   return evidenceRelevance(row, check, command);
@@ -854,7 +855,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           const tokens = criterionTokens(row.check);
           throw new Error(
             tokens.length
-              ? `Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Run a check whose command or output names it, cite a call that does, or use evidence "latest" after that check.${evidenceHint}`
+              ? `Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Run a check whose command or output names it, cite a call that does, add reason explaining which part it proves, or use evidence "latest" after that check.${evidenceHint}`
               : `Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Explain in reason which part it proves, or run a check that does.`,
           );
         }
@@ -894,6 +895,38 @@ export function clampChecklistText(args: unknown): unknown {
       clamped[key] = `${value.slice(0, 179).trimEnd()}…`;
   }
   return clamped;
+}
+
+/**
+ * New criteria normally carry an id; a missing/empty id is cosmetic for the map key and
+ * otherwise rejects an entire verified checklist update. Fill only absent ids with stable
+ * criterion-N names, preserving every supplied id and all other arguments.
+ */
+export function normalizeChecklistArguments(args: unknown): unknown {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+  const source = args as Record<string, unknown>;
+  if (!Array.isArray(source.criteria)) return args;
+  const criteriaValues: unknown[] = source.criteria;
+  const used = new Set<string>();
+  for (const row of criteriaValues) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    const id = (row as Record<string, unknown>).id;
+    if (typeof id === "string" && id) used.add(id);
+  }
+  let next = 1;
+  let changed = false;
+  const criteria: unknown[] = criteriaValues.map((row: unknown) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return row;
+    const record = row as Record<string, unknown>;
+    if (typeof record.id === "string" && record.id) return row;
+    let id: string;
+    do id = `criterion-${next++}`;
+    while (used.has(id));
+    used.add(id);
+    changed = true;
+    return { ...record, id };
+  });
+  return changed ? { ...source, criteria } : args;
 }
 
 const DOCUMENTATION_FILE = /\.(?:md|mdx|markdown|rst|adoc)$/i;
@@ -1201,7 +1234,9 @@ function installTaskReadinessExtension(
     description:
       'Record/read observable completion criteria. Each needs proof by a command/tool call (build, test, typecheck/lint, node --check, project_verify files), not questions/answers. Named deliverables: prove with project_verify {"check":"files"}. Unprovable: not_applicable+reason or remove:true+reason, never verified. Verified needs a successful standalone check after final edits (no compounds/listings; node --check valid) with its tool-call ID or evidence "latest" for the latest eligible check after the last edit; on rejection cite an eligible error ID. Add reason for custom checks or when build/test/lint is absent from check text. Check-text fixes: revised:true+reason+successful evidence. Updates merge by id; omit criteria to read. Example: {"criteria":[{"id":"build","check":"Build passes","status":"verified","evidence":"call-id"}]}.',
     prepareArguments: (args) =>
-      clampChecklistText(repairJsonStringFields(args, ["criteria"])) as never,
+      normalizeChecklistArguments(
+        clampChecklistText(repairJsonStringFields(args, ["criteria"])),
+      ) as never,
     parameters: {
       type: "object",
       properties: {
