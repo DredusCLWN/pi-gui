@@ -7,8 +7,11 @@ import { successfulSourceCalls } from "./transcript-assets.js";
 import { RecoveryTracker } from "./recovery-state.js";
 import {
   isBuildOrVerificationScript,
+  isCustomNodeCheck,
+  isTemporaryVerificationPath,
   normalizedVerificationCommand,
   runsVerificationCommand,
+  shellChangesOnlyTemporaryArtifacts,
 } from "./verification-command.js";
 
 /** Safe single-file PowerShell reads/searches route to active tracked tools on every provider. */
@@ -489,9 +492,20 @@ export function createLocalWorkflowCheckpointExtension(
         return;
       }
       const local = Boolean(ctx.model && isLoopbackModel(ctx.model));
+      const resultInput =
+        event.input && typeof event.input === "object" && !Array.isArray(event.input)
+          ? (event.input as Record<string, unknown>)
+          : {};
+      const sourcePath = typeof resultInput.path === "string" ? resultInput.path : "";
+      const sourceCommand = typeof resultInput.command === "string" ? resultInput.command : "";
+      const temporaryWrite =
+        ["edit", "write"].includes(event.toolName) && isTemporaryVerificationPath(sourcePath);
       const sourceChanged =
         !event.isError &&
-        (["edit", "write"].includes(event.toolName) || toolConfirmedSourceChange(event.details));
+        !temporaryWrite &&
+        (["edit", "write"].includes(event.toolName) ||
+          (!shellChangesOnlyTemporaryArtifacts(sourceCommand) &&
+            toolConfirmedSourceChange(event.details)));
       if (sourceChanged) {
         resetVerificationProgress();
         consecutiveChecklistFailures = 0;
@@ -526,11 +540,12 @@ export function createLocalWorkflowCheckpointExtension(
           if (markedVerified) checklistAwaitingFreshVerification = false;
         }
       }
-      const resultInput =
-        event.input && typeof event.input === "object" && !Array.isArray(event.input)
-          ? (event.input as Record<string, unknown>)
-          : {};
       const inputCommand = "command" in resultInput ? resultInput.command : undefined;
+      const customNodeCheck =
+        !event.isError &&
+        typeof inputCommand === "string" &&
+        ["bash", "powershell"].includes(event.toolName) &&
+        isCustomNodeCheck(inputCommand);
       const resultVerificationKey =
         pendingVerificationKey ??
         (event.toolName === "project_verify"
@@ -539,7 +554,9 @@ export function createLocalWorkflowCheckpointExtension(
               ["bash", "powershell"].includes(event.toolName) &&
               runsVerificationCommand(inputCommand)
             ? normalizedVerificationCommand(inputCommand)
-            : undefined);
+            : customNodeCheck
+              ? normalizedVerificationCommand(inputCommand)
+              : undefined);
       if (resultVerificationKey && !event.isError) {
         verificationSuccesses.set(
           resultVerificationKey,

@@ -7,8 +7,10 @@ import { messageText } from "./session-supervisor-utils.js";
 import {
   checkCommand,
   isCustomNodeCheck,
+  isTemporaryVerificationPath,
   isVerificationCommand,
   runsTestCommand,
+  shellChangesOnlyTemporaryArtifacts,
 } from "./verification-command.js";
 import { describeFileChecks } from "./project-verification.js";
 import { collectScopeConstraints, scopeViolation } from "./scope-fidelity.js";
@@ -283,14 +285,20 @@ function evidenceMatchesCriterion(
 ): boolean {
   const tokens = criterionTokens(row.check);
   const haystack = `${command}\n${resultText}`.toLowerCase().replace(/\\/g, "/");
-  if (tokens.length && tokens.some((token) => evidenceTokenMatches(token, haystack))) return true;
+  const reasonText = (row.reason ?? "").toLowerCase();
+  // An executable flow (for example a custom Node test that imports src/app.js) may
+  // explain in its reason which concrete file/id it exercises even when stdout omits it.
+  // Non-flow commands such as csc still cannot override path anchors with prose.
+  const executableFlow = EXECUTABLE_FLOW.test(command);
+  const tokenHaystack = executableFlow && reasonText ? `${haystack}\n${reasonText}` : haystack;
+  if (tokens.length && tokens.some((token) => evidenceTokenMatches(token, tokenHaystack)))
+    return true;
   const keywords = criterionKeywords(row.check);
   // A reason may explain an assertion for natural-language/code-identifier criteria,
   // but it cannot override concrete file/path anchors such as ProjectSettings.asset.
   const hasStructuredAnchor = tokens.some((token) => /[\\/.]/.test(token));
-  const keywordHaystack = hasStructuredAnchor
-    ? haystack
-    : `${haystack}\n${(row.reason ?? "").toLowerCase()}`;
+  const keywordHaystack =
+    hasStructuredAnchor && !executableFlow ? haystack : `${haystack}\n${reasonText}`;
   if (keywords.some((word) => keywordHaystack.includes(word))) return true;
   if (tokens.length) return false;
   return evidenceRelevance(row, check, command);
@@ -378,7 +386,7 @@ function criterion(value: unknown, knownCheck?: unknown): Criterion {
   if (
     !row ||
     typeof row.id !== "string" ||
-    !/^[\w-]{1,24}$/.test(row.id) ||
+    !/^[\w-]{1,48}$/.test(row.id) ||
     typeof check !== "string" ||
     !check.trim() ||
     check.length > 180 ||
@@ -386,7 +394,7 @@ function criterion(value: unknown, knownCheck?: unknown): Criterion {
     !STATES.includes(status)
   ) {
     throw new Error(
-      "Each criterion needs id (1–24 letters/digits), check (1–180 characters), and a valid status. For a new criterion include check; after a rejected first update list each check again.",
+      "Each criterion needs id (1–48 letters/digits), check (1–180 characters), and a valid status. For a new criterion include check; after a rejected first update list each check again.",
     );
   }
   if (
@@ -434,6 +442,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const rows = new Map<string, Criterion>();
   let lastEdit = entries.findIndex((entry) => entry?.id === taskId);
   const calls = new Map<string, string>();
+  const editedPaths = new Map<string, string>();
   const evidenceTexts = new Map<string, string>();
   const projectFiles = new Map<string, string[]>();
   const latestGuiChecks = new Map<string, number>();
@@ -458,6 +467,8 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const call = object(value);
         if (call?.type !== "toolCall" || typeof call.id !== "string") continue;
         const args = object(call.arguments);
+        if (["edit", "write"].includes(String(call.name)) && typeof args?.path === "string")
+          editedPaths.set(call.id, args.path);
         if (call.name === "computer_use" && ["list", "release"].includes(String(args?.action)))
           guiDiscoveryCalls.add(call.id);
         const command = args?.command;
@@ -543,7 +554,12 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
     // read-only codemode (test, read, task_checklist) must not invalidate
     // checks that it or an earlier turn just proved.
     if (!(codemode && nestedKnown)) {
-      if (["edit", "write"].includes(String(message.toolName)))
+      const editedPath =
+        typeof message.toolCallId === "string" ? (editedPaths.get(message.toolCallId) ?? "") : "";
+      const temporaryWrite =
+        ["edit", "write"].includes(String(message.toolName)) &&
+        isTemporaryVerificationPath(editedPath);
+      if (["edit", "write"].includes(String(message.toolName)) && !temporaryWrite)
         lastEdit = Math.max(lastEdit, index);
       if (
         message.toolName === "computer_use" &&
@@ -552,12 +568,12 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         lastEdit = Math.max(lastEdit, index);
       // A shell command can write before failing. Its own result may verify the new
       // state, but evidence from earlier commands must no longer be trusted. A known
-      // verification command is exempt: build/test/typecheck must not invalidate itself.
+      // verification command or cleanup of temp verification files is exempt.
+      const command =
+        typeof message.toolCallId === "string" ? (calls.get(message.toolCallId) ?? "") : "";
       if (
-        !(
-          typeof message.toolCallId === "string" &&
-          isVerificationCommand(calls.get(message.toolCallId) ?? "")
-        ) &&
+        !temporaryWrite &&
+        !(isVerificationCommand(command) || shellChangesOnlyTemporaryArtifacts(command)) &&
         toolMayChangeSource(String(message.toolName), message.details)
       )
         lastEdit = Math.max(lastEdit, index - 1);
@@ -633,7 +649,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       .slice(0, 3)
       .map(([id]) => `${id} (${quote(calls.get(id) ?? "", 80)})`);
     return custom.length
-      ? ` Recent standalone custom Node checks need a criterion reason explaining what they verify: ${custom.join("; ")}. Add reason to the criterion and cite one of these IDs (or use "latest" with that reason); writing the test file also counts as an edit, so rerun a standard project check after it when another criterion needs it.`
+      ? ` Recent standalone custom Node checks need a criterion reason explaining what they verify: ${custom.join("; ")}. Add reason to the criterion and cite one of these IDs (or use "latest" with that reason). A temporary test helper proves only the criteria its checks exercise; project-wide criteria still need a project verification command.`
       : "";
   })();
   const evidenceHint = (() => {
@@ -1204,7 +1220,7 @@ function installTaskReadinessExtension(
             // check is required for a new criterion; an update names only the id.
             required: ["id"],
             properties: {
-              id: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,24}$" },
+              id: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,48}$" },
               check: {
                 type: "string",
                 minLength: 1,

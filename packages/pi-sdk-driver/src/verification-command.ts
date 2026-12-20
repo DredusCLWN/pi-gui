@@ -86,7 +86,7 @@ export function stripShellQuotedText(command: string): string {
  * after the runner (pipes, mutations, extra commands) remains rejected.
  */
 const EXIT_REPORT_TAIL =
-  /^\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9]+_)?(?:EXIT|STATUS)=\$(?:LASTEXITCODE|\?)["']?\s*$/i;
+  /^\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9]+_)?(?:EXIT|STATUS)\s*(?:=|:)\s*\$(?:LASTEXITCODE|\?)["']?\s*$/i;
 
 export function withoutExitReportTail(command: string): string {
   const separator = stripShellQuotedText(command).lastIndexOf(";");
@@ -107,6 +107,120 @@ function shellSegments(command: string): string[] {
   }
   segments.push(command.slice(start));
   return segments;
+}
+
+/** Split only top-level semicolon/newline statements, keeping their text. */
+function statementSegments(command: string): string[] {
+  const masked = stripShellQuotedText(command);
+  const segments: string[] = [];
+  let start = 0;
+  for (let index = 0; index < masked.length; index += 1) {
+    if (masked[index] === ";" || masked[index] === "\r" || masked[index] === "\n") {
+      const part = command.slice(start, index).trim();
+      if (part) segments.push(part);
+      start = index + 1;
+    }
+  }
+  const tail = command.slice(start).trim();
+  if (tail) segments.push(tail);
+  return segments;
+}
+
+/**
+ * Temporary verification helpers (scratch scripts, dotfiles, *.tmp probes) are not
+ * project source. Creating or deleting one must not stale a check of the product code.
+ */
+export function isTemporaryVerificationPath(value: string): boolean {
+  const normalized = value
+    .trim()
+    .replace(/^["']|[\"']$/g, "")
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "");
+  if (!normalized) return false;
+  const parts = normalized.split("/").filter(Boolean);
+  const base = parts.pop() ?? "";
+  if (!base) return false;
+  if (/(?:^|\/)(?:scratch|\.tmp)(?:\/|$)/i.test(normalized)) return true;
+  if (parts.some((part) => /^(?:src|lib|test|tests|__tests__|apps|packages)$/i.test(part)))
+    return false;
+  if (/^\.[^/]*(?:tmp|test|verify|check|probe)/i.test(base)) return true;
+  if (/\.tmp(?:\.|$)/i.test(base)) return true;
+  if (/^(?:tmp|temp|verify|check|probe)[-_.]/i.test(base)) return true;
+  return /^test[-_][\w.-]+\.(?:[cm]?js|ts)$/i.test(base);
+}
+
+function isTemporaryCleanupSegment(segment: string): boolean {
+  const trimmed = segment.trim();
+  if (!/^(?:Remove-Item|Remove-ChildItem|ri|rm|del|erase)\b/i.test(trimmed)) return false;
+  const syntax = stripShellQuotedText(trimmed);
+  if (/[|&<>]/.test(syntax) || /\$\(/.test(syntax) || syntax.includes("`")) return false;
+  const quoted = [...trimmed.matchAll(/"([^"]+)"|'([^']+)'/g)]
+    .map((match) => match[1] ?? match[2] ?? "")
+    .filter(Boolean);
+  let paths = quoted;
+  if (!paths.length) {
+    const rest = trimmed.replace(/^(?:Remove-Item|Remove-ChildItem|ri|rm|del|erase)\b/i, "");
+    paths = rest
+      .replace(/[(),]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .filter((token) => !token.startsWith("-") && !/^\$/.test(token))
+      .filter((token) => !/^(?:Join-Path|SilentlyContinue|Continue|Stop|Ignore)$/i.test(token));
+  }
+  return paths.length > 0 && paths.every((path) => isTemporaryVerificationPath(path));
+}
+
+/** True only when a shell command merely removes/reads temporary verification files. */
+export function shellChangesOnlyTemporaryArtifacts(command: string): boolean {
+  let removed = false;
+  for (const segment of statementSegments(command)) {
+    if (isTemporaryCleanupSegment(segment)) {
+      removed = true;
+      continue;
+    }
+    if (
+      /^(?:Test-Path|Write-Output|Write-Host|echo)\b/i.test(segment) &&
+      !/[|&<>]/.test(stripShellQuotedText(segment))
+    )
+      continue;
+    if (/^\$[A-Za-z_]\w*\s*=\s*\$LASTEXITCODE\s*$/i.test(segment)) continue;
+    if (/^exit\s+\$[A-Za-z_]\w*\s*$/i.test(segment)) continue;
+    return false;
+  }
+  return removed;
+}
+
+/**
+ * Remove a trailing exit-preserving cleanup of temporary verification files. The check
+ * must remain the command whose exit status is preserved; a cleanup that masks a failed
+ * check stays compound and ineligible.
+ */
+function stripVerificationEpilogue(command: string): string {
+  let text = withoutExitReportTail(command.trim());
+  let segments = statementSegments(text);
+  if (segments.length < 2) return text;
+  if (/^exit\s+\$LASTEXITCODE\s*$/i.test(segments.at(-1)!)) {
+    text = segments.slice(0, -1).join("; ");
+    segments = statementSegments(text);
+  }
+  if (segments.length >= 3) {
+    const exit = /^exit\s+\$([A-Za-z_]\w*)\s*$/i.exec(segments.at(-1)!);
+    if (exit) {
+      const variable = exit[1]!;
+      const assignment = new RegExp(`^\\$${variable}\\s*=\\s*\\$LASTEXITCODE\\s*$`, "i");
+      let assignIndex = -1;
+      for (let index = segments.length - 2; index >= 0; index -= 1) {
+        const segment = segments[index]!;
+        if (isTemporaryCleanupSegment(segment)) continue;
+        if (assignment.test(segment)) assignIndex = index;
+        break;
+      }
+      if (assignIndex > 0 && segments.slice(assignIndex + 1, -1).every(isTemporaryCleanupSegment)) {
+        return segments.slice(0, assignIndex).join("; ");
+      }
+    }
+  }
+  return text;
 }
 
 /** Commands whose exit status is a verification result, not a source change. */
@@ -158,12 +272,12 @@ function withoutWorkingDirectory(command: string): string {
 
 /** The check text without a leading cwd change, with whitespace collapsed for comparisons. */
 export function normalizedVerificationCommand(command: string): string {
-  return withoutExitReportTail(withoutWorkingDirectory(command.trim())).replace(/\s+/g, " ");
+  return stripVerificationEpilogue(withoutWorkingDirectory(command.trim())).replace(/\s+/g, " ");
 }
 
 /** A standalone command that can be cited as evidence: no chaining or shell syntax. */
 export function isVerificationCommand(command: string): boolean {
-  const standalone = withoutExitReportTail(withoutWorkingDirectory(command.trim())).replace(
+  const standalone = stripVerificationEpilogue(withoutWorkingDirectory(command.trim())).replace(
     /\s+2>&1$/,
     "",
   );
@@ -186,7 +300,7 @@ export function runsVerificationCommand(command: string): boolean {
 
 /** A whitelisted check, or any standalone custom command explained by a reason. */
 export function checkCommand(command: string, reason?: string): boolean {
-  const standalone = withoutExitReportTail(withoutWorkingDirectory(command.trim())).replace(
+  const standalone = stripVerificationEpilogue(withoutWorkingDirectory(command.trim())).replace(
     /\s+2>&1$/,
     "",
   );

@@ -1075,3 +1075,31 @@ await test(
     );
   },
 );
+
+await test("fresh custom Node check clears stale latest retry lock", async () => {
+  const h = await setup();
+  const input = { criteria: [{ id: "runtime", status: "verified", evidence: "latest" }] };
+  assert.equal(h.call({ toolCallId: "latest-1", toolName: "task_checklist", input }), undefined);
+  h.result({
+    toolCallId: "latest-1",
+    toolName: "task_checklist",
+    isError: true,
+    input,
+    content: [
+      {
+        type: "text",
+        text: 'Criterion "runtime": evidence "latest" needs a successful verification check after the last edit matching this criterion.',
+      },
+    ],
+  });
+  assert.equal(h.call({ toolCallId: "latest-2", toolName: "task_checklist", input })?.block, true);
+  h.result({
+    toolCallId: "custom-node",
+    toolName: "bash",
+    isError: false,
+    input: { command: "node .tmp_verify.cjs" },
+    details: { piGuiWorkspace: { changed: false, changeState: "unchanged" } },
+    content: [{ type: "text", text: "diag: timers 0" }],
+  });
+  assert.equal(h.call({ toolCallId: "latest-3", toolName: "task_checklist", input }), undefined);
+});

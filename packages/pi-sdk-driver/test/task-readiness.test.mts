@@ -1987,3 +1987,249 @@ await test("failed first checklist validation persists pending criteria for an i
   assert.equal(readinessEntries()[1]?.data.criteria[0]?.status, "verified");
   assert.equal(readinessEntries()[1]?.data.criteria[0]?.evidence, "syntax-check");
 });
+
+await test("temporary verification helper writes and cleanup do not invalidate a check", () => {
+  const user = { id: "temp-request", type: "message", message: { role: "user", content: "Fix" } };
+  const edit = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "edit",
+      toolCallId: "edit1",
+      isError: false,
+      content: [],
+    },
+  };
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "syntax-check",
+          name: "bash",
+          arguments: { command: "node --check src/app.js" },
+        },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "syntax-check",
+      isError: false,
+      content: [],
+    },
+  };
+  const state = updateTaskReadiness([user, edit, checkCall, checkResult], {
+    criteria: [
+      { id: "syntax", check: "src/app.js parses", status: "verified", evidence: "syntax-check" },
+    ],
+  });
+  const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: state };
+  const tempWriteCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tmp-write",
+          name: "write",
+          arguments: { path: ".tmp_verify.cjs" },
+        },
+      ],
+    },
+  };
+  const tempWriteResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "write",
+      toolCallId: "tmp-write",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+      content: [],
+    },
+  };
+  const cleanupCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tmp-cleanup",
+          name: "bash",
+          arguments: {
+            command: "Remove-Item -LiteralPath .tmp_verify.cjs -ErrorAction SilentlyContinue",
+          },
+        },
+      ],
+    },
+  };
+  const cleanupResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "tmp-cleanup",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+      content: [],
+    },
+  };
+  assert.equal(
+    updateTaskReadiness(
+      [
+        user,
+        edit,
+        checkCall,
+        checkResult,
+        saved,
+        tempWriteCall,
+        tempWriteResult,
+        cleanupCall,
+        cleanupResult,
+      ],
+      {},
+    ).criteria[0]?.status,
+    "verified",
+  );
+  const sourceCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "remove-source",
+          name: "bash",
+          arguments: {
+            command: "Remove-Item -LiteralPath src/app.js -ErrorAction SilentlyContinue",
+          },
+        },
+      ],
+    },
+  };
+  const sourceResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "remove-source",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+      content: [],
+    },
+  };
+  assert.equal(
+    updateTaskReadiness([user, edit, checkCall, checkResult, saved, sourceCall, sourceResult], {})
+      .criteria[0]?.status,
+    "pending",
+  );
+});
+
+await test("an executable flow reason may name criterion artifacts but a typecheck cannot", () => {
+  const user = {
+    id: "reason-request",
+    type: "message",
+    message: { role: "user", content: "Check parsing" },
+  };
+  const call = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "search-test",
+          name: "bash",
+          arguments: { command: "node test-search.mjs" },
+        },
+      ],
+    },
+  };
+  const result = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "search-test",
+      isError: false,
+      content: [{ type: "text", text: "ALL OK" }],
+    },
+  };
+  const state = updateTaskReadiness([user, call, result], {
+    criteria: [
+      {
+        id: "syntax",
+        check: "src/app.js parses",
+        status: "verified",
+        evidence: "search-test",
+        reason: "node test-search.mjs executes src/app.js and asserts parsing",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  const cscCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "csc",
+          name: "bash",
+          arguments: { command: "csc /out:typecheck.dll Assets/Scripts/*.cs" },
+        },
+      ],
+    },
+  };
+  const cscResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "csc",
+      isError: false,
+      content: [{ type: "text", text: "0 errors" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([user, cscCall, cscResult], {
+        criteria: [
+          {
+            id: "input",
+            check: "Active Input Handling set to Old in ProjectSettings.asset",
+            status: "verified",
+            evidence: "csc",
+            reason: "ProjectSettings.asset has activeInputHandler 0",
+          },
+        ],
+      }),
+    /does not mention anything this criterion is about/,
+  );
+});
+
+await test("criterion ids up to 48 characters are accepted", () => {
+  const state = updateTaskReadiness(
+    [{ id: "id-request", type: "message", message: { role: "user", content: "Fix" } }],
+    {
+      criteria: [{ id: "discount-helper-extracted", check: "Helper extracted", status: "pending" }],
+    },
+  );
+  assert.equal(state.criteria[0]?.id, "discount-helper-extracted");
+  assert.throws(
+    () =>
+      updateTaskReadiness(
+        [{ id: "id-request-2", type: "message", message: { role: "user", content: "Fix" } }],
+        { criteria: [{ id: "a".repeat(49), check: "Too long", status: "pending" }] },
+      ),
+    /1–48|letters\/digits/,
+  );
+});

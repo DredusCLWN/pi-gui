@@ -67,6 +67,37 @@ await test("node --check and quoted CLI arguments are standalone verification co
   assert.equal(runsTestCommand("node modal.js"), false);
 });
 
+await test("colon exit report and exit-preserving temporary cleanup stay standalone", () => {
+  const colon = 'node --test --test-isolation=none test/a.test.js; echo "exit: $LASTEXITCODE"';
+  assert.equal(isVerificationCommand(colon), true);
+  assert.equal(checkCommand(colon), true);
+  assert.equal(withoutExitReportTail(colon), "node --test --test-isolation=none test/a.test.js");
+  assert.equal(
+    normalizedVerificationCommand(colon),
+    normalizedVerificationCommand("node --test --test-isolation=none test/a.test.js"),
+  );
+  const cleanup =
+    "node --test test/a.test.js; $code = $LASTEXITCODE; Remove-Item -LiteralPath (Join-Path $PWD.ProviderPath 'test-search.mjs') -ErrorAction SilentlyContinue; exit $code";
+  assert.equal(isVerificationCommand(cleanup), true);
+  assert.equal(checkCommand(cleanup), true);
+  const custom =
+    "node .tmp_verify.cjs; $code = $LASTEXITCODE; Remove-Item -LiteralPath (Join-Path $PWD.ProviderPath '.tmp_verify.cjs') -ErrorAction SilentlyContinue; exit $code";
+  assert.equal(checkCommand(custom, "runtime diagnostics"), true);
+  assert.equal(checkCommand(custom), false);
+  assert.equal(
+    isVerificationCommand(
+      "node --test test/a.test.js; Remove-Item -LiteralPath '.tmp_verify.cjs' -ErrorAction SilentlyContinue",
+    ),
+    false,
+  );
+  assert.equal(
+    isVerificationCommand(
+      "node --test test/a.test.js; $code = $LASTEXITCODE; Remove-Item -LiteralPath src/app.js -ErrorAction SilentlyContinue; exit $code",
+    ),
+    false,
+  );
+});
+
 await test("a single trailing exit-code report keeps a standalone check eligible", () => {
   const testCommand = "node --test --test-isolation=none test/cart.test.js test/csv.test.js";
   for (const tail of [
