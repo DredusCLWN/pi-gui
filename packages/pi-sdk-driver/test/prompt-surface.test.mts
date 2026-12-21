@@ -85,8 +85,8 @@ await test("every registered tool has a description and a JSON schema", () => {
   const checklist = surface.tools.find((tool) => tool.name === "task_checklist");
   assert.equal(checklist?.exposure, "deferred");
   assert.equal(checklist?.defaultActive, false);
-  assert.match(surface.guidance.full, /task_checklist/);
-  assert.match(surface.guidance.compact, /task_checklist/);
+  assert.doesNotMatch(surface.guidance.full, /task_checklist/);
+  assert.doesNotMatch(surface.guidance.compact, /task_checklist/);
   assert.ok(
     surface.guidance.full.length - surface.guidance.compact.length >= 1500,
     "bounded-window guidance stays materially smaller than the full profile",

@@ -28,10 +28,16 @@ export function buildCompactToolGuidance(
     lines.push(
       "Checkpoints: commit each logical stage separately; stage only that stage's files; minimal documented config patches.",
     );
-  if (has("codemode"))
+  if (has("codemode")) {
+    const evidenceTools = ["task_checklist", "goal_status"].filter((name) => has(name));
     lines.push(
-      "Codemode: 3+ dependent steps/loops/Promise.allSettled; 1–2 independent calls→native parallel; no task_checklist/goal_status inside script—top-level evidence; injected tools/store/load/ALL_TOOLS + globals searchTools/describeTool/describeNamespace/image; never redeclare names const/let/var; failure→inspect applied changes.",
+      `Codemode: 3+ dependent steps/loops/Promise.allSettled; 1–2 independent calls→native parallel; ${
+        evidenceTools.length
+          ? `no ${evidenceTools.join("/")} inside script—top-level evidence; `
+          : ""
+      }injected tools/store/load/ALL_TOOLS + globals searchTools/describeTool/describeNamespace/image; never redeclare names const/let/var; failure→inspect applied changes.`,
     );
+  }
   if (has("read"))
     lines.push(
       "Known paths: read(path,offset,limit), not shell reads; skip tree enumeration; preserve scope/restrictions; edit/write for changes.",
@@ -59,7 +65,9 @@ export function buildCompactToolGuidance(
     lines.push("Unknown code: project_pointers→read range; known: read directly.");
   if (has("read") && (has("edit") || has("write")))
     lines.push(
-      "Before code changes state original contract + observable checks with task_checklist; verify from requirements/callers, not implementation; keep contract unchanged.",
+      has("task_checklist")
+        ? "Before code changes state original contract + observable checks with task_checklist; verify from requirements/callers, not implementation; keep contract unchanged."
+        : "Before code changes state original contract + one observable check; verify from requirements/callers, not implementation; keep contract unchanged.",
       "Before editing read affected ranges; keep user changes/unrelated code; edit/write not shell replacement/heredocs; don't shell-probe/re-derive held text.",
       "Docs: use exact example values from existing tests/callers; execute that call, write returned value; never copy expected/test values/percent claims; code/tests conflict: state actual output, name defect wrong/outdated.",
       "Reported bug: reproduce; absent named test with path: add minimal regression test, fix cause; already-correct→verified no-op report; prompt conflicts test/contract: preserve/report conflict; never rewrite for misread prompt. user-fixed test/contract wins: follow it, fix code, report conflicting docs; ask only if instruction ambiguous; never rewrite designated test.",

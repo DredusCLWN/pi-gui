@@ -85,7 +85,7 @@ await test("an ordinary completed edit does not force an extra checklist request
   assert.equal(result, undefined);
 });
 
-await test("a completed assistant reply after edits is nudged even when canContinue is false", async () => {
+await test("a completed assistant reply after edits gets a lightweight fresh-check nudge", async () => {
   const { hooks } = await hooksFor();
   const branch = [
     user,
@@ -100,7 +100,8 @@ await test("a completed assistant reply after edits is nudged even when canConti
     ctx(undefined, branch),
   ) as { continue?: boolean; entries?: { content?: string }[] } | undefined;
   assert.equal(result?.continue, true);
-  assert.match(result?.entries?.[0]?.content ?? "", /task_checklist/);
+  assert.match(result?.entries?.[0]?.content ?? "", /successful check after the last edit/i);
+  assert.doesNotMatch(result?.entries?.[0]?.content ?? "", /task_checklist/);
 });
 
 await test("completion gates do not continue past a pending user decision", async () => {
@@ -119,7 +120,7 @@ await test("completion gates do not continue past a pending user decision", asyn
   );
 });
 
-await test("a source change without a checklist gets one bounded completion nudge", async () => {
+await test("a source change without a successful check gets one bounded completion nudge", async () => {
   const { hooks, entries } = await hooksFor();
   const settle = hooks.get("agent_before_settle")!;
   const loopback = ctx();
@@ -130,13 +131,56 @@ await test("a source change without a checklist gets one bounded completion nudg
   };
 
   assert.equal(first.continue, true);
-  assert.match(first.entries?.[0]?.content ?? "", /task_checklist/);
+  assert.match(first.entries?.[0]?.content ?? "", /successful check after the last edit/i);
+  assert.doesNotMatch(first.entries?.[0]?.content ?? "", /task_checklist/);
   assert.equal(entries.length, 0, "a nudge must not render a checklist card");
   assert.equal(
     settle({ outcome: "completed", context: { canContinue: true } }, loopback),
     undefined,
     "the nudge is bounded to one per user request",
   );
+});
+
+await test("a fresh successful check satisfies the light gate and a later edit re-arms it", async () => {
+  const { hooks } = await hooksFor();
+  const settle = hooks.get("agent_before_settle")!;
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "check-1", name: "bash", arguments: { command: "node --test" } },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "check-1",
+      isError: false,
+      content: [{ type: "text", text: "tests passed" }],
+    },
+  };
+  const done = {
+    type: "message",
+    message: { role: "assistant", content: [{ type: "text", text: "Done." }] },
+  };
+  const branch: unknown[] = [user, write, checkCall, checkResult, done];
+  const completed = { outcome: "completed", context: { canContinue: false } };
+  assert.equal(settle(completed, ctx(undefined, branch)), undefined);
+
+  branch.push(
+    {
+      type: "message",
+      message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit-2" },
+    },
+    done,
+  );
+  const rearmed = settle(completed, ctx(undefined, branch)) as { continue?: boolean } | undefined;
+  assert.equal(rearmed?.continue, true, "a later edit requires another fresh check");
+  assert.equal(settle(completed, ctx(undefined, branch)), undefined);
 });
 
 await test("completion is bounded and waits for user decisions on both provider profiles", async () => {

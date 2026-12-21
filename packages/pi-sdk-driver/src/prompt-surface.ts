@@ -110,13 +110,10 @@ export function collectPromptSurface(): PromptSurface {
     ...pigui.map((tool) => toSurfaceTool(tool, "pigui")),
   ].sort((left, right) => left.name.localeCompare(right.name));
 
-  // task_checklist stays deferred in the schema but its concise workflow guidance is
-  // present before the first edit; auto-activation surfaces the schema without search.
+  // task_checklist stays deferred and its guidance appears only when the tool is
+  // explicitly activated (an explicit user request or /goal).
   const activeNames = tools
-    .filter(
-      (tool) =>
-        (tool.exposure === "active" && tool.defaultActive) || tool.name === "task_checklist",
-    )
+    .filter((tool) => tool.exposure === "active" && tool.defaultActive)
     .map((tool) => tool.name)
     .sort();
 

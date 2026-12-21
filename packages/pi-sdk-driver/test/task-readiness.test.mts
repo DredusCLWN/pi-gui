@@ -1848,10 +1848,10 @@ await test("vague performance requests require clarification before edits", asyn
   assert.match(blocked?.reason ?? "", /pending|wait for the user/i);
 });
 
-await test("successful source edits surface task_checklist without retracting it from the registry", async () => {
+await test("source edits use the light fresh-check nudge without activating task_checklist; an explicit request activates it", async () => {
   const hooks = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
   let tool: { name?: string; exposure?: string; defaultActive?: boolean } | undefined;
-  let active = ["read", "edit", "tool_search"];
+  let active = ["read", "edit", "bash", "tool_search"];
   const applied: string[][] = [];
   await taskReadinessExtension({
     on(name: string, handler: (event: unknown, ctx: unknown) => unknown) {
@@ -1895,10 +1895,21 @@ await test("successful source edits surface task_checklist without retracting it
   };
   const first = settle() as { continue?: boolean; entries?: { content?: string }[] };
   assert.equal(first.continue, true);
-  assert.match(first.entries?.[0]?.content ?? "", /task_checklist/);
-  assert.deepEqual(applied, [["read", "edit", "tool_search", "task_checklist"]]);
+  assert.match(first.entries?.[0]?.content ?? "", /successful check after the last edit/);
+  assert.doesNotMatch(first.entries?.[0]?.content ?? "", /task_checklist/);
+  assert.deepEqual(applied, [], "ordinary source edits must not activate task_checklist");
   assert.equal(settle(), undefined, "one bounded completion nudge per request");
-  assert.equal(applied.length, 1);
+  for (const handler of hooks.get("before_agent_start") ?? [])
+    await handler(
+      {
+        messageType: "user",
+        prompt: "Используй task_checklist для критериев приёмки",
+        systemPromptOptions: { appendSystemPrompt: "" },
+      },
+      ctx,
+    );
+  assert.deepEqual(applied, [["read", "edit", "bash", "tool_search", "task_checklist"]]);
+  assert.equal(active.includes("task_checklist"), true);
 });
 
 await test("failed first checklist validation persists pending criteria for an id-only retry", async () => {

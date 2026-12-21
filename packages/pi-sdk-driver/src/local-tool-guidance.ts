@@ -47,10 +47,16 @@ export function buildLocalToolGuidance(
     lines.push(
       "Coverage: test new agent behavior on loopback and non-loopback providers; include the agent's own tool/time cost in optimization reports.",
     );
-  if (has("codemode"))
+  if (has("codemode")) {
+    const evidenceTools = ["task_checklist", "goal_status"].filter((name) => has(name));
     lines.push(
-      "Codemode: 3+ dependent steps/loops/Promise.allSettled; 1–2 independent calls→native parallel. Do not call task_checklist or goal_status inside a codemode script—call top-level for evidence. Use injected bindings (tools, store, load, ALL_TOOLS, searchTools, describeTool, describeNamespace, image); describeNamespace, searchTools, describeTool and ALL_TOOLS are globals, not members of tools; never redeclare those names with const/let/var. Failure→inspect what was already applied before retry.",
+      `Codemode: 3+ dependent steps/loops/Promise.allSettled; 1–2 independent calls→native parallel. ${
+        evidenceTools.length
+          ? `Do not call ${evidenceTools.join(" or ")} inside a codemode script—call top-level for evidence. `
+          : ""
+      }Use injected bindings (tools, store, load, ALL_TOOLS, searchTools, describeTool, describeNamespace, image); describeNamespace, searchTools, describeTool and ALL_TOOLS are globals, not members of tools; never redeclare those names with const/let/var. Failure→inspect what was already applied before retry.`,
     );
+  }
   if (has("read"))
     lines.push(
       "Known file: read(path,offset,limit), not shell reads; whole files via few ranges, not 50-line pages; path error→list parent once, use returned path.",
@@ -74,7 +80,9 @@ export function buildLocalToolGuidance(
     lines.push("Unknown location: project_pointers→read range; known location: read directly.");
   if (has("read") && (has("edit") || has("write")))
     lines.push(
-      "Before code changes state public contract; save observable checks with task_checklist; verify from requirements/callers, not implementation; keep contract.",
+      has("task_checklist")
+        ? "Before code changes state public contract; save observable checks with task_checklist; verify from requirements/callers, not implementation; keep contract."
+        : "Before code changes state public contract; plan one observable verification; verify from requirements/callers, not implementation; keep contract.",
       "Before edit read affected ranges; keep user changes/unrelated code; edit/write only, not shell string replacement/heredocs; don't re-derive text you already hold.",
       "Large files: read only the ranges you will change; after an edit re-read the exact affected range; oldText miss→smaller unique fragment.",
     );
@@ -189,7 +197,7 @@ export const localToolGuidanceExtension: ExtensionFactory = (pi) => {
     const active = pi.getActiveTools?.();
     const activeSet = active ? new Set(active) : undefined;
     const tools = allTools
-      .filter((tool) => !activeSet || activeSet.has(tool.name) || tool.name === "task_checklist")
+      .filter((tool) => !activeSet || activeSet.has(tool.name))
       .map((tool) => tool.name);
     const grepDeferred = allTools.find((tool) => tool.name === "grep")?.exposure === "deferred";
     const compact = isSmallContextWindow(ctx.model.contextWindow);

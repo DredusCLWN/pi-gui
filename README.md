@@ -35,13 +35,14 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 
 | Work                                                                                                                               | Stay in control                                                                                                           |
 | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **Read, search and edit code.** Project search, file tools and real shell commands.                                                | **Inspect the evidence.** Tool inputs and outputs, verification checklists and recovery hints for local-model workflows.  |
+| **Read, search and edit code.** Project search, file tools and real shell commands.                                                | **Inspect the evidence.** Tool inputs and outputs, verification checks and recovery hints for local-model workflows.      |
 | **Run tasks side by side.** Separate threads, optional worktrees and explicitly delegated child threads.                           | **Review the changes.** Compare working changes, branches or turns; stage hunks and send line comments back to the agent. |
 | **Work with images.** Attach screenshots to vision models; use an on-demand OCR/vision helper for text-only setups on Windows x64. | **Choose permissions.** Ask permission, workspace sandbox or explicit host access; stop a run from the UI.                |
 
 ### Built for day-to-day work
 
 - **Native Pi history:** persistent sessions, fork, rewind, session-tree navigation and deferred transcript search.
+- **Lightweight verification:** normal tasks require one fresh check after the last edit and a short command/result report; the optional `task_checklist` is activated only for `/goal` or an explicit request.
 - **A complete workbench:** file tree and editor, terminal tabs, Review, extension views, and a full Browser panel where the user and the agent share one page (any http(s) URL, batched `browser` runs, compact snapshots and diffable `outline` output).
 - **Code navigation without LSP:** the deferred `code` tool maps a repository and answers outline/def/refs/related queries using on-demand ripgrep or a bounded Node fallback, with compact output and no persistent index.
 - **A practical composer:** file mentions, image paste/drop, screenshot annotation, queued follow-ups and steering; the sidebar has thread search and All/Active/Pinned filters.

@@ -6,10 +6,12 @@ import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-fr
 import { messageText } from "./session-supervisor-utils.js";
 import {
   checkCommand,
+  isBuildOrVerificationScript,
   isCustomNodeCheck,
   isTemporaryVerificationPath,
   isVerificationCommand,
   runsTestCommand,
+  runsVerificationCommand,
   shellChangesOnlyTemporaryArtifacts,
 } from "./verification-command.js";
 import { describeFileChecks } from "./project-verification.js";
@@ -1542,6 +1544,20 @@ function installTaskReadinessExtension(
       pathRequestForLastUser = PATH_REQUEST.test(event.prompt);
       clarifyBeforeEditForLastUser = needsClarificationBeforeEdit(event.prompt);
       clarificationRequestedForLastUser = false;
+      // task_checklist is optional. An explicit request (or /goal) activates it;
+      // ordinary source edits no longer force the checklist workflow.
+      if (
+        /(?:task_checklist|checklist|чек[\s-]?лист|критери[йи]\s+при[её]мки|acceptance criteria)/i.test(
+          event.prompt,
+        ) &&
+        typeof pi.getActiveTools === "function" &&
+        typeof pi.setActiveTools === "function" &&
+        typeof pi.getAllTools === "function" &&
+        pi.getAllTools().some((tool) => tool.name === "task_checklist")
+      ) {
+        const active = pi.getActiveTools();
+        if (!active.includes("task_checklist")) pi.setActiveTools([...active, "task_checklist"]);
+      }
     }
     if (!ctx.model) return;
     let checkpoint = "";
@@ -1703,9 +1719,35 @@ function installTaskReadinessExtension(
   let lastUserId: string | undefined;
   let taskActiveForLastUser = false;
   let sourcesChangedForLastUser = false;
+  let checkSatisfiedForLastUser = false;
   let completionNudgedForLastUser = false;
   let checklistNudgedForLastUser = false;
   let mutationClaim = false;
+  const assistantToolCalls = new Map<
+    string,
+    { name: string; arguments?: Record<string, unknown> }
+  >();
+  const isFreshCheckResult = (
+    toolName: string,
+    message: Record<string, unknown>,
+    call: { name: string; arguments?: Record<string, unknown> } | undefined,
+  ): boolean => {
+    if (toolName === "project_verify") return true;
+    if (toolName === "computer_use") {
+      const verification = object(object(message.details)?.verification);
+      return verification?.success === true;
+    }
+    if (!["bash", "powershell"].includes(toolName)) return false;
+    const command = typeof call?.arguments?.command === "string" ? call.arguments.command : "";
+    if (!command || shellChangesOnlyTemporaryArtifacts(command)) return false;
+    if (toolConfirmedSourceChange(message.details)) return false;
+    return (
+      isVerificationCommand(command) ||
+      runsVerificationCommand(command) ||
+      isCustomNodeCheck(command) ||
+      isBuildOrVerificationScript(command)
+    );
+  };
   pi.on("agent_before_settle", (event, ctx) => {
     if (awaitingUser) return;
     const branch = ctx.sessionManager.getBranch();
@@ -1716,9 +1758,11 @@ function installTaskReadinessExtension(
         lastUserId = typeof entry.id === "string" ? entry.id : lastUserId;
         taskActiveForLastUser = false;
         sourcesChangedForLastUser = false;
+        checkSatisfiedForLastUser = false;
         completionNudgedForLastUser = false;
         checklistNudgedForLastUser = false;
         mutationClaim = false;
+        assistantToolCalls.clear();
         continue;
       }
       if (entry.type === "message" && entry.message.role === "assistant") {
@@ -1728,17 +1772,41 @@ function installTaskReadinessExtension(
           /(?:^|[.!?\n]\s*|\bЯ\s+)(?:исправил|изменил|обновил|заменил|добавил|удалил)(?:а)?\s+(?:ссылк|файл|код|тест|импорт)|\bI (?:fixed|changed|updated|replaced|added|removed) (?:the )?(?:link|file|code|test|import)\b/i.test(
             text,
           );
+        if (Array.isArray(entry.message.content)) {
+          for (const part of entry.message.content) {
+            const call = object(part);
+            if (call?.type !== "toolCall" || typeof call.id !== "string") continue;
+            const args = object(call.arguments);
+            assistantToolCalls.set(
+              call.id,
+              args
+                ? { name: String(call.name ?? ""), arguments: args }
+                : { name: String(call.name ?? "") },
+            );
+          }
+        }
       }
       if (entry.type === "message" && entry.message.role === "toolResult") {
-        const toolName = entry.message.toolName;
-        if (
-          !entry.message.isError &&
-          (toolName === "write" ||
-            toolName === "edit" ||
-            toolName === "apply_patch" ||
-            toolConfirmedSourceChange(entry.message.details))
-        )
-          sourcesChangedForLastUser = true;
+        const toolName = String(entry.message.toolName ?? "");
+        if (entry.message.isError === false) {
+          const message = entry.message as unknown as Record<string, unknown>;
+          const call =
+            typeof message.toolCallId === "string"
+              ? assistantToolCalls.get(message.toolCallId)
+              : undefined;
+          const sourceTool =
+            toolName === "write" || toolName === "edit" || toolName === "apply_patch";
+          const resultPath = typeof call?.arguments?.path === "string" ? call.arguments.path : "";
+          if (sourceTool && !(resultPath && isTemporaryVerificationPath(resultPath))) {
+            sourcesChangedForLastUser = true;
+            checkSatisfiedForLastUser = false;
+          } else if (isFreshCheckResult(toolName, message, call)) {
+            checkSatisfiedForLastUser = true;
+          } else if (!sourceTool && toolConfirmedSourceChange(entry.message.details)) {
+            sourcesChangedForLastUser = true;
+            checkSatisfiedForLastUser = false;
+          }
+        }
         continue;
       }
       if (entry.type === "custom" && entry.customType === ENTRY) {
@@ -1833,29 +1901,22 @@ function installTaskReadinessExtension(
     }
     const completedAssistantReply = object(lastMessageEntry?.message)?.role === "assistant";
     const activeTools = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : undefined;
-    const taskChecklistReachable =
-      !activeTools || activeTools.includes("task_checklist") || activeTools.includes("tool_search");
-    // A source change without any recorded criteria can settle with no evidence at all.
-    // One bounded nudge keeps the workflow honest without turning completion into a loop.
+    const verificationReachable =
+      !activeTools ||
+      activeTools.some((name) =>
+        ["bash", "powershell", "project_verify", "computer_use"].includes(name),
+      );
+    // Light completion barrier: one fresh check after the last source edit is required.
+    // task_checklist remains optional and is never auto-activated by ordinary edits.
     if (
       event.outcome === "completed" &&
       (event.context.canContinue || completedAssistantReply) &&
-      taskChecklistReachable &&
+      verificationReachable &&
       sourcesChangedForLastUser &&
+      !checkSatisfiedForLastUser &&
       !completionNudgedForLastUser &&
       ctx.model
     ) {
-      // Keep the checklist out of the initial prompt, but surface it without a search once
-      // source work needs criteria. The native registry and tool_search remain intact.
-      if (
-        typeof pi.getActiveTools === "function" &&
-        typeof pi.setActiveTools === "function" &&
-        typeof pi.getAllTools === "function" &&
-        pi.getAllTools().some((tool) => tool.name === "task_checklist")
-      ) {
-        const active = pi.getActiveTools();
-        if (!active.includes("task_checklist")) pi.setActiveTools([...active, "task_checklist"]);
-      }
       completionNudgedForLastUser = true;
       return {
         continue: true,
@@ -1865,8 +1926,7 @@ function installTaskReadinessExtension(
             customType: "pi-gui.completion-gate",
             display: true,
             content:
-              "You changed source files without recording a task_checklist. Record the observable " +
-              "criteria and cite successful check calls before finishing, or state why no check applies.",
+              "You changed source files without a successful check after the last edit. Run one targeted standalone test, build, typecheck, or executable probe now and report its command and result. Do not finish on an unchecked change or merely restate it.",
           },
         ],
       };
