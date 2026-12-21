@@ -190,11 +190,13 @@ await test(
     delete process.env.NODE_TEST_CONTEXT;
     try {
       await mkdir(join(root, "test"));
+      await writeFile(join(root, "input.txt"), "fail\n");
       const failing = [
         'import test from "node:test";',
-        'import { appendFileSync } from "node:fs";',
+        'import { appendFileSync, readFileSync } from "node:fs";',
         'test("fails visibly", () => {',
         `  appendFileSync(${JSON.stringify(marker)}, "x");`,
+        '  if (readFileSync("input.txt", "utf8").trim() === "pass") return;',
         '  throw new Error("EXPECTED_FAILURE_MARKER");',
         "});",
         "",
@@ -300,17 +302,23 @@ await test(
       assert.doesNotMatch(JSON.stringify(envChanged.content), /Cached failure/);
       assert.equal(await readFile(marker, "utf8"), "xx", "environment change runs fresh");
 
-      await writeFile(
-        join(root, "test", "fail.test.js"),
-        [
-          'import test from "node:test";',
-          'import { appendFileSync } from "node:fs";',
-          'test("now passes", () => {',
-          `  appendFileSync(${JSON.stringify(marker)}, "x");`,
-          "});",
-          "",
-        ].join("\n"),
+      await writeFile(join(root, "test", "fail.test.js"), `${failing}\n// edited source\n`);
+      const sourceChanged = await shell.execute(
+        "fail-source",
+        { command, timeout: 20 },
+        undefined,
+        undefined,
+        ctx,
       );
+      assert.equal(sourceChanged.isError, true);
+      assert.doesNotMatch(JSON.stringify(sourceChanged.content), /Cached failure/);
+      assert.equal(
+        await readFile(marker, "utf8"),
+        "xxx",
+        "a source edit runs a failed check fresh",
+      );
+
+      await writeFile(join(root, "input.txt"), "pass\n");
       const fresh = await shell.execute(
         "pass-1",
         { command, timeout: 20 },
@@ -321,7 +329,7 @@ await test(
       assert.notEqual(fresh.isError, true);
       assert.equal((fresh.structuredContent as { exit_code?: number })?.exit_code, 0);
       assert.doesNotMatch(JSON.stringify(fresh.content), /Cached failure/);
-      assert.equal(await readFile(marker, "utf8"), "xxx", "source edit allows a fresh run");
+      assert.equal(await readFile(marker, "utf8"), "xxxx", "changed input data runs fresh");
     } finally {
       if (inheritedTestContext === undefined) delete process.env.NODE_TEST_CONTEXT;
       else process.env.NODE_TEST_CONTEXT = inheritedTestContext;

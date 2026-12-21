@@ -1179,12 +1179,13 @@ const REQUEST_INPUT =
   /\bsearchParams\b|\.(?:query|params|pathname)\b|\breq(?:uest)?\.(?:url|path)\b/i;
 const PATH_DERIVATION = /\b(?:join|resolve|relative|normalize)\s*\(/;
 /**
- * A request about which files may be read or where they live. Only such a request opens
- * the path review; an unrelated edit in the same file keeps its scope. Deliberately
- * generous: a miss would skip a review, a false match only keeps it.
+ * A request about escaping the root or link containment. Only such a request opens the
+ * path review; an unrelated edit in the same file keeps its scope. A plain missing-file/404
+ * or an endpoint that happens to mention "file" (T09) is not a path-traversal request and
+ * must not trigger the containment review after the requested fix is green.
  */
 const PATH_REQUEST =
-  /\b(?:files?|paths?|folders?|director(?:y|ies)|resources?|traversal|symlinks?|junctions?|realpath|404|500|download|upload|outside|escape|containment|missing|not found|security|vulnerab\w*)\b|\.\.[\\/]|etc\/passwd|[a-z]:\\|[а-яё]*(?:файл|пут|папк|каталог|директор|ресурс|траверс|ссылк|симлинк|джанкшн|корн|вложен|отсутств|несуществ|не найден|за пределам|наруж|безопас|уязвим|защищ|защит)/i;
+  /\b(?:path\s+traversal|directory\s+traversal|traversal|containment|realpath|symlinks?|junctions?|arbitrary\s+(?:file|path)|outside\s+(?:the\s+)?(?:root|workspace|folder|directory)|escape\s+(?:the\s+)?(?:root|workspace|folder|directory)|security|vulnerab\w*)\b|\.\.[\\/]|%2e(?:%2e|\.)|etc[\\/]passwd|[a-z]:\\|(?:^|\W)(?:вне|за\s+пределами)\s+(?:корня|папки|каталога|рабоч\w*\s+(?:папки|каталога|области))|чужи[ех]\s+файл|траверс|симлинк|джанкшн|realpath|безопасн\w*|уязвим\w*|защи(?:т|щ)\w*|абсолютн\w*\s+пут/i;
 
 const VAGUE_PERFORMANCE_REQUEST =
   /(?:приложение\s+работает\s+медленно|работает\s+медленно|слишком\s+медлен\w*|медленно\s+работает|тормозит|сделай(?:\s+его)?\s+быстрее|ускорь|оптимизир\w*|\bmake\s+(?:it|this|the\s+app|app)\s+faster\b|\bspeed\s+(?:it|this|the\s+app|app)\s+up\b|\boptimi[sz]e\s+(?:it|this|the\s+app|app)\b)/i;
@@ -1911,7 +1912,7 @@ function installTaskReadinessExtension(
     const baselineHint =
       /(?:✖|failing tests?|ℹ fail [1-9]|\btests? failed\b)/i.test(text) &&
       /\b(?:npm|pnpm|yarn|bun|node\s+--test|playwright\s+test|vitest|jest)\b/i.test(command)
-        ? `If this failure is in a file you did not change and reproduces before your edits, name it as a pre-existing baseline in the final report; do not fix it or rerun the whole suite. Otherwise fix the cause.${
+        ? `If this failure is in a file you did not change and reproduces before your edits, name it as a pre-existing baseline in the final report; do not fix it or rerun the whole suite. Otherwise fix the cause. After a fix, rerun only the failing test file or pattern while iterating; run the full suite once when it is green.${
             // R7 T04: the model named the baseline and left "10%" in the README although
             // this failure had just shown that the code returns 80.
             documentationReviewForLastUser === "edited"
@@ -1930,8 +1931,8 @@ function installTaskReadinessExtension(
     const hint =
       testPathHint ??
       inlineJsHint ??
-      baselineHint ??
       timeoutHint ??
+      baselineHint ??
       (/ENOENT|no such file|cannot find.*path/i.test(text)
         ? `List existing workspace paths with ${process.platform === "win32" ? "powershell (Get-ChildItem -Force)" : "bash"} before retrying; do not guess the same missing path again.`
         : event.toolName === "edit" && /not find|not match|multiple|exact/i.test(text)

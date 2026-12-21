@@ -436,6 +436,8 @@ await test("test-runner failures get an on-demand package-script correction", as
     "✖ cart total applies discount once\nℹ tests 2\nℹ pass 1\nℹ fail 1",
   );
   assert.match(baseline, /pre-existing baseline/i);
+  assert.match(baseline, /rerun only the failing test file or pattern/i);
+  assert.match(baseline, /run the full suite once when it is green/i);
   // R8 T12: the red test never finished. The deadline must point at the cause, not at a
   // larger timeout.
   const hung = await hintFor(
@@ -444,6 +446,14 @@ await test("test-runner failures get an on-demand package-script correction", as
   );
   assert.match(hung, /A test did not finish/);
   assert.match(hung, /before raising the timeout/);
+  // A timed-out run can still print ✖ failures before its open servers/timers keep it alive.
+  // The timeout guidance must win over the generic failure guidance so the model closes handles.
+  const failedAndHung = await hintFor(
+    "node --test test/server.test.js",
+    "✖ serves a legitimate nested file\nℹ tests 2\nℹ fail 1\nCommand timed out after 90 seconds",
+  );
+  assert.match(failedAndHung, /A test did not finish/);
+  assert.match(failedAndHung, /before raising the timeout/);
   assert.equal(
     await hintFor("node src/server.js", "Command timed out after 120 seconds"),
     "",
@@ -582,6 +592,7 @@ try { content = await readFile(resolve(rootReal, requested), "utf8"); } catch { 
     "Добавь логирование запросов",
     "Исправь опечатку в комментарии",
     "Add a health check endpoint",
+    "Если `GET /files/:id` не находит файл, сервер падает. Верни 404 JSON, не логируй это как 500.",
   ])
     assert.equal(await edit("src/server.js", uncaughtSource, prompt), "unchanged");
 });
@@ -649,6 +660,16 @@ const content = await readFile(target, "utf8");`;
   assert.match(pathNudge?.entries?.[0]?.content ?? "", /realpath/);
   assert.match(pathNudge?.entries?.[0]?.content ?? "", /missing file/);
   assert.equal(settle(), undefined, "the nudge is bounded to one per request");
+
+  // T09: a missing-file 404 request is not a containment review and cannot nudge.
+  hooks.get("before_agent_start")!(
+    userRequest(
+      "Если `GET /files/:id` не находит файл, сервер падает. Верни 404 JSON, не логируй это как 500.",
+    ),
+    readinessCtx,
+  );
+  assert.equal(await lastHint(hook, editEvent("src/server.js", server)), "unchanged");
+  assert.equal(settle(), undefined);
 
   // A request that is not about file paths never opens the review, so it cannot nudge.
   hooks.get("before_agent_start")!(userRequest("Поменяй порт на 8081"), readinessCtx);
