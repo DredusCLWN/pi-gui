@@ -3350,3 +3350,607 @@ await test("a successful ask_user pauses every tool until the next user message"
     undefined,
   );
 });
+
+await test("T11 compound DOM probe with exit report and temp cleanup verifies evidence", () => {
+  const user = {
+    id: "t11-request",
+    type: "message",
+    message: { role: "user", content: "Add modal focus trap" },
+  };
+  const editCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-app", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const editResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "edit",
+      toolCallId: "edit-app",
+      isError: false,
+      content: [],
+    },
+  };
+  const stubCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "write-stub",
+          name: "write",
+          arguments: {
+            path: ".modal-check.mjs",
+            content:
+              "// checks Escape closes modal and focus restored to opener via window.__boardDiagnostics",
+          },
+        },
+      ],
+    },
+  };
+  const stubResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "write",
+      toolCallId: "write-stub",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+      content: [],
+    },
+  };
+  const probeCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "modal-check",
+          name: "bash",
+          arguments: {
+            command:
+              "node .modal-check.mjs; echo \"EXIT=$LASTEXITCODE\"; Remove-Item -LiteralPath (Join-Path $PWD '.modal-check.mjs') -Force",
+          },
+        },
+      ],
+    },
+  };
+  const probeResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "modal-check",
+      isError: false,
+      details: {
+        piGuiWorkspace: { changed: true, changeState: "changed", fingerprint: "fp-after" },
+      },
+      content: [
+        {
+          type: "text",
+          text: "ok: modal opens ok: Escape closes modal ok: focus restored to opener EXIT=0",
+        },
+      ],
+    },
+  };
+  const state = updateTaskReadiness(
+    [user, editCall, editResult, stubCall, stubResult, probeCall, probeResult],
+    {
+      criteria: [
+        {
+          id: "modal-escape-restore",
+          check: "Escape closes the modal and restores focus to the element that opened it",
+          status: "verified",
+          evidence: "latest",
+          reason:
+            "Custom DOM-stub run (node .modal-check.mjs) exercised src/app.js modal open/Escape/close paths directly",
+        },
+      ],
+    },
+  );
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.equal(state.criteria[0]?.evidence, "modal-check");
+});
+
+await test("T16 guarded probe and temp cleanup verify evidence with helper-script relevance", () => {
+  const user = {
+    id: "t16-request",
+    type: "message",
+    message: { role: "user", content: "Fix panel leak" },
+  };
+  const editCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-app", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const editResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "edit",
+      toolCallId: "edit-app",
+      isError: false,
+      content: [],
+    },
+  };
+  const helperCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "write-leak",
+          name: "write",
+          arguments: {
+            path: "leak-check.js",
+            content:
+              "// global.window.__boardDiagnostics; open/close uses showModal and hideModal 20 cycles; checks timers/listeners 0",
+          },
+        },
+      ],
+    },
+  };
+  const helperResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "write",
+      toolCallId: "write-leak",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+      content: [],
+    },
+  };
+  const leakCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "leak-check",
+          name: "bash",
+          arguments: {
+            command:
+              "node leak-check.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Remove-Item -LiteralPath (Join-Path $PWD 'leak-check.js')",
+          },
+        },
+      ],
+    },
+  };
+  const leakResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "leak-check",
+      isError: false,
+      details: {
+        piGuiWorkspace: { changed: true, changeState: "changed", fingerprint: "fp-leak" },
+      },
+      content: [
+        {
+          type: "text",
+          text: 'before: {"timers":0,"listeners":0} activeListeners: 0 activeTimers: 0 after 20 open/close: {"timers":0,"listeners":0} activeListeners: 0 activeTimers: 0 PASS',
+        },
+      ],
+    },
+  };
+  const syntaxCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "syntax",
+          name: "bash",
+          arguments: {
+            command: "node --check src/app.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+          },
+        },
+      ],
+    },
+  };
+  const syntaxResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "syntax",
+      isError: false,
+      details: {
+        piGuiWorkspace: { changed: false, changeState: "unchanged", fingerprint: "fp-leak" },
+      },
+      content: [{ type: "text", text: "" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness(
+        [user, editCall, editResult, helperCall, helperResult, leakCall, leakResult],
+        {
+          criteria: [
+            {
+              id: "syntax",
+              check: "node --check src/app.js exits 0",
+              status: "verified",
+              evidence: "latest",
+            },
+          ],
+        },
+      ),
+    /EVIDENCE_STALE|NO_EVIDENCE|No matching eligible check/,
+  );
+  const state = updateTaskReadiness(
+    [
+      user,
+      editCall,
+      editResult,
+      helperCall,
+      helperResult,
+      leakCall,
+      leakResult,
+      syntaxCall,
+      syntaxResult,
+    ],
+    {
+      criteria: [
+        {
+          id: "syntax",
+          check: "node --check src/app.js exits 0",
+          status: "verified",
+          evidence: "syntax",
+        },
+        {
+          id: "leak-free",
+          check:
+            "Stub harness: 20 showModal/hideModal cycles leave window.__boardDiagnostics timers=0 listeners=0 and no active timers/listeners",
+          status: "verified",
+          evidence: "latest",
+          reason:
+            "Dependency-free node stub re-run after final edit printed PASS with diag timers 0 and listeners 0; harness file deleted afterwards",
+        },
+      ],
+    },
+  );
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.equal(state.criteria[1]?.status, "verified");
+  assert.equal(state.criteria[1]?.evidence, "leak-check");
+});
+
+await test("T07 conditional temp cleanup does not stale evidence", () => {
+  const user = {
+    id: "t07-request",
+    type: "message",
+    message: { role: "user", content: "Add pagination" },
+  };
+  const editCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-app", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const editResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "edit",
+      toolCallId: "edit-app",
+      isError: false,
+      content: [],
+    },
+  };
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tmp-check",
+          name: "bash",
+          arguments: { command: 'node test-pagination.tmp.mjs; Write-Output "EXIT=$LASTEXITCODE"' },
+        },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "tmp-check",
+      isError: false,
+      details: {
+        piGuiWorkspace: { changed: false, changeState: "unchanged", fingerprint: "fp-a" },
+      },
+      content: [{ type: "text", text: "PASS: pagination resets after filter change ALL OK" }],
+    },
+  };
+  const state = updateTaskReadiness([user, editCall, editResult, checkCall, checkResult], {
+    criteria: [
+      {
+        id: "pagination",
+        check: "Pagination resets to page 1 after filter change",
+        status: "verified",
+        evidence: "tmp-check",
+        reason: "DOM stub asserts pagination resets after filter change",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  const cleanupCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "cleanup",
+          name: "bash",
+          arguments: {
+            command:
+              "Remove-Item -LiteralPath (Join-Path $PWD.ProviderPath 'test-pagination.tmp.mjs'); if (-not (Test-Path test-pagination.tmp.mjs)) { Write-Output \"cleaned\" }",
+          },
+        },
+      ],
+    },
+  };
+  const cleanupResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "cleanup",
+      isError: false,
+      details: { piGuiWorkspace: { changed: true, changeState: "changed", fingerprint: "fp-b" } },
+      content: [{ type: "text", text: "cleaned" }],
+    },
+  };
+  const buildStateCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "build-state", name: "build_state", arguments: {} }],
+    },
+  };
+  const buildStateResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "build_state",
+      toolCallId: "build-state",
+      isError: false,
+      content: [{ type: "text", text: "Build serving this chat: unknown" }],
+    },
+  };
+  const saved = { type: "custom", customType: "pi-gui.readiness.v1", data: state };
+  assert.equal(
+    updateTaskReadiness(
+      [
+        user,
+        editCall,
+        editResult,
+        checkCall,
+        checkResult,
+        saved,
+        cleanupCall,
+        cleanupResult,
+        buildStateCall,
+        buildStateResult,
+      ],
+      {},
+    ).criteria[0]?.status,
+    "verified",
+  );
+});
+
+await test("T08 project-wide typecheck rejection names the required reason; unrelated test is still rejected", () => {
+  const user = {
+    id: "t08-request",
+    type: "message",
+    message: { role: "user", content: "Fix types" },
+  };
+  const typeCheckCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "typecheck",
+          name: "bash",
+          arguments: { command: "pnpm typecheck" },
+        },
+      ],
+    },
+  };
+  const typeCheckResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "typecheck",
+      isError: false,
+      content: [{ type: "text", text: "tsc --noEmit" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([user, typeCheckCall, typeCheckResult], {
+        criteria: [
+          {
+            id: "typecheck",
+            check: "pnpm typecheck exits 0 (fixes in src/create.ts, src/label.ts, src/missing.ts)",
+            status: "verified",
+            evidence: "typecheck",
+          },
+        ],
+      }),
+    /EVIDENCE_RELEVANCE[\s\S]*Add reason naming that coverage, for example: "pnpm typecheck covers src\/create\.ts, src\/label\.ts, src\/missing\.ts"/,
+  );
+  const state = updateTaskReadiness([user, typeCheckCall, typeCheckResult], {
+    criteria: [
+      {
+        id: "typecheck",
+        check: "pnpm typecheck exits 0 (fixes in src/create.ts, src/label.ts, src/missing.ts)",
+        status: "verified",
+        evidence: "typecheck",
+        reason: "pnpm typecheck covers src/create.ts, src/label.ts, src/missing.ts",
+      },
+    ],
+  });
+  assert.equal(state.criteria[0]?.status, "verified");
+  const testCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "tests", name: "bash", arguments: { command: "pnpm test" } },
+      ],
+    },
+  };
+  const testResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "tests",
+      isError: false,
+      content: [{ type: "text", text: "1 pass" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([user, testCall, testResult], {
+        criteria: [
+          { id: "modal", check: "Modal focus trap works", status: "verified", evidence: "tests" },
+        ],
+      }),
+    /EVIDENCE_RELEVANCE|does not mention/,
+  );
+});
+
+await test("T13 guarded chain with quoted absolute probe verifies after final edit", () => {
+  const user = {
+    id: "t13-request",
+    type: "message",
+    message: { role: "user", content: "Add search" },
+  };
+  const editCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "edit-app", name: "edit", arguments: { path: "src/app.js" } },
+      ],
+    },
+  };
+  const editResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "edit",
+      toolCallId: "edit-app",
+      isError: false,
+      content: [],
+    },
+  };
+  const probePath =
+    "C:\\Users\\Idel\\AppData\\Local\\Temp\\pi-gui-eval\\scratchpad\\search-test.mjs";
+  const writeCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "write-probe",
+          name: "write",
+          arguments: {
+            path: probePath,
+            content:
+              "// asserts debounce 200ms, mark highlighting, empty state and escaped HTML on src/app.js",
+          },
+        },
+      ],
+    },
+  };
+  const writeResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "write",
+      toolCallId: "write-probe",
+      isError: false,
+      content: [],
+    },
+  };
+  const chainCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "chain",
+          name: "bash",
+          arguments: {
+            command: `node --check src/app.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; node "${probePath}"`,
+          },
+        },
+      ],
+    },
+  };
+  const chainResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "chain",
+      isError: false,
+      details: {
+        piGuiWorkspace: { changed: false, changeState: "unchanged", fingerprint: "fp-chain" },
+      },
+      content: [
+        {
+          type: "text",
+          text: "PASS: no render before 200ms debounce; matches highlighted with <mark>; HTML escaped; empty state shown",
+        },
+      ],
+    },
+  };
+  const state = updateTaskReadiness(
+    [user, editCall, editResult, writeCall, writeResult, chainCall, chainResult],
+    {
+      criteria: [
+        {
+          id: "search_debounce_200ms",
+          check: "Search input applies query only once after 200ms (rapid typing uses last value)",
+          status: "verified",
+          evidence: "chain",
+          reason:
+            "Stub-DOM test loaded actual src/app.js and asserted no render before 200ms + single application of last value",
+        },
+      ],
+    },
+  );
+  assert.equal(state.criteria[0]?.status, "verified");
+  assert.equal(state.criteria[0]?.evidence, "chain");
+});

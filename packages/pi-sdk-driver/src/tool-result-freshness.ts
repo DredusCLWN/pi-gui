@@ -34,6 +34,12 @@ export function toolMayChangeSource(toolName: string, details: unknown): boolean
       "tool_search",
       "transcript_output",
       "analyze_image",
+      "build_state",
+      "ask_user",
+      "goal_status",
+      "session_handoff",
+      "delegate_research",
+      "project_docs",
     ].includes(toolName)
   )
     return false;

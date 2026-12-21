@@ -34,4 +34,6 @@ await test("unknown workspace effects continue to invalidate verification", () =
     toolMayChangeSource("bash", { piGuiWorkspace: { changed: false, changeState: "unchanged" } }),
     false,
   );
+  for (const tool of ["build_state", "ask_user", "goal_status", "project_docs"])
+    assert.equal(toolMayChangeSource(tool, undefined), false, tool);
 });

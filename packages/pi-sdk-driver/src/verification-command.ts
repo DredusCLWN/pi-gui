@@ -86,7 +86,7 @@ export function stripShellQuotedText(command: string, preserveQuotedNewlines = t
  * after the runner (pipes, mutations, extra commands) remains rejected.
  */
 const EXIT_REPORT_TAIL =
-  /^(?:\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9_-]+[\s_-]+)?(?:EXIT|STATUS|SYNTAX|RESULT|CODE)\s*(?:=|:)\s*\$(?:LASTEXITCODE|\?)["']?\s*|\s*if\s*\(\s*(?:\$LASTEXITCODE\s+(?:-eq|==)\s+0|\$\?)\s*\)\s*\{\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["'][^"']*["']\s*\}\s*)$/i;
+  /^(?:\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["']?(?:[A-Za-z0-9_-]+[\s_-]+)?(?:EXIT|STATUS|SYNTAX|RESULT|CODE)\s*(?:=|:)\s*\$(?:LASTEXITCODE|\?)["']?\s*|\s*if\s*\(\s*(?:\$LASTEXITCODE\s+(?:-eq|==)\s+0|\$\?)\s*\)\s*\{\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["'][^"']*["']\s*(?:\}\s*else\s*\{\s*(?:(?:echo|Write-Output|Write-Host)\s+)?["'][^"']*["']\s*)?\}\s*)$/i;
 
 export function withoutExitReportTail(command: string): string {
   const separator = stripShellQuotedText(command).lastIndexOf(";");
@@ -126,6 +126,35 @@ function statementSegments(command: string): string[] {
   return segments;
 }
 
+const FAILURE_GUARD_SEGMENT =
+  /^if\s*\(\s*\$LASTEXITCODE\s+(?:-ne|!=)\s*0\s*\)\s*\{\s*exit\s+(?:\$LASTEXITCODE|1)\s*\}$/i;
+
+function isFailureGuardSegment(segment: string): boolean {
+  return FAILURE_GUARD_SEGMENT.test(segment.trim());
+}
+
+function isExitReportSegment(segment: string): boolean {
+  return EXIT_REPORT_TAIL.test(segment.trim());
+}
+
+function isConditionalTemporaryCleanupReportSegment(segment: string): boolean {
+  const trimmed = segment.trim();
+  const match =
+    /^if\s*\(\s*-not\s*\(\s*Test-Path\s+(?:"([^"]+)"|'([^']+)'|([^()\s{}]+))\s*\)\s*\)\s*\{\s*(?:Write-Output|Write-Host|echo)(?:\s+(?:"[^"]*"|'[^']*'|[^\s{};]+))?\s*\}$/i.exec(
+      trimmed,
+    );
+  const target = match?.[1] ?? match?.[2] ?? match?.[3] ?? "";
+  return Boolean(match && isTemporaryVerificationPath(target));
+}
+
+function isTemporaryCleanupSegment(segment: string): boolean {
+  return (
+    isTemporaryCleanupSegmentBase(segment) ||
+    isTemporaryNodeCleanupSegment(segment) ||
+    isConditionalTemporaryCleanupReportSegment(segment)
+  );
+}
+
 /**
  * Temporary verification helpers (scratch scripts, dotfiles, *.tmp probes) are not
  * project source. Creating or deleting one must not stale a check of the product code.
@@ -157,7 +186,7 @@ export function isTemporaryVerificationPath(value: string): boolean {
   return helper;
 }
 
-function isTemporaryCleanupSegment(segment: string): boolean {
+function isTemporaryCleanupSegmentBase(segment: string): boolean {
   const trimmed = segment.trim();
   if (!/^(?:Remove-Item|Remove-ChildItem|ri|rm|del|erase)\b/i.test(trimmed)) return false;
   const syntax = stripShellQuotedText(trimmed);
@@ -201,7 +230,7 @@ function isTemporaryNodeCleanupSegment(segment: string): boolean {
 export function shellChangesOnlyTemporaryArtifacts(command: string): boolean {
   let removed = false;
   for (const segment of statementSegments(command)) {
-    if (isTemporaryCleanupSegment(segment) || isTemporaryNodeCleanupSegment(segment)) {
+    if (isTemporaryCleanupSegment(segment)) {
       removed = true;
       continue;
     }
@@ -225,11 +254,34 @@ export function shellChangesOnlyTemporaryArtifacts(command: string): boolean {
 function stripVerificationEpilogue(command: string): string {
   let text = withoutExitReportTail(command.trim());
   let segments = statementSegments(text);
-  if (segments.length < 2) return text;
-  if (/^exit\s+\$LASTEXITCODE\s*$/i.test(segments.at(-1)!)) {
-    text = segments.slice(0, -1).join("; ");
-    segments = statementSegments(text);
+  if (!segments.length) return text;
+  // Leading temporary cleanup cannot change the product tree or the final check status.
+  let first = 0;
+  while (first < segments.length - 1 && isTemporaryCleanupSegment(segments[first]!)) first += 1;
+  if (first > 0) {
+    segments = segments.slice(first);
+    text = segments.join("; ");
   }
+  if (segments.length < 2) return text;
+  // A trailing cleanup is only safe when a failure-preserving exit guard/report follows the
+  // check. A bare `check; rm tmp` can mask a failed check on shells without our wrapper.
+  let end = segments.length;
+  let cleanupStart = end;
+  while (cleanupStart > 0 && isTemporaryCleanupSegment(segments[cleanupStart - 1]!))
+    cleanupStart -= 1;
+  if (cleanupStart > 0 && cleanupStart < end) {
+    const previous = segments[cleanupStart - 1]!;
+    if (isExitReportSegment(previous) || isFailureGuardSegment(previous)) end = cleanupStart;
+  }
+  segments = segments.slice(0, end);
+  if (segments.length < 2) return segments.join("; ").trim();
+  while (
+    segments.length > 1 &&
+    (isExitReportSegment(segments.at(-1)!) || isFailureGuardSegment(segments.at(-1)!))
+  )
+    segments = segments.slice(0, -1);
+  if (segments.length < 2) return segments.join("; ").trim();
+  if (/^exit\s+\$LASTEXITCODE\s*$/i.test(segments.at(-1)!)) segments = segments.slice(0, -1);
   if (segments.length >= 3) {
     const exit = /^exit\s+\$([A-Za-z_]\w*)\s*$/i.exec(segments.at(-1)!);
     if (exit) {
@@ -238,16 +290,21 @@ function stripVerificationEpilogue(command: string): string {
       let assignIndex = -1;
       for (let index = segments.length - 2; index >= 0; index -= 1) {
         const segment = segments[index]!;
-        if (isTemporaryCleanupSegment(segment)) continue;
+        if (isTemporaryCleanupSegment(segment) || isExitReportSegment(segment)) continue;
         if (assignment.test(segment)) assignIndex = index;
         break;
       }
-      if (assignIndex > 0 && segments.slice(assignIndex + 1, -1).every(isTemporaryCleanupSegment)) {
-        return segments.slice(0, assignIndex).join("; ");
+      if (
+        assignIndex > 0 &&
+        segments
+          .slice(assignIndex + 1, -1)
+          .every((segment) => isTemporaryCleanupSegment(segment) || isExitReportSegment(segment))
+      ) {
+        return segments.slice(0, assignIndex).join("; ").trim();
       }
     }
   }
-  return text;
+  return segments.join("; ").trim();
 }
 
 /** Commands whose exit status is a verification result, not a source change. */
@@ -365,11 +422,7 @@ export function runsVerificationCommand(command: string): boolean {
 }
 
 /** A whitelisted check, or any standalone custom command explained by a reason. */
-export function checkCommand(command: string, reason?: string): boolean {
-  const standalone = stripVerificationEpilogue(withoutWorkingDirectory(command.trim())).replace(
-    /\s+2>&1$/,
-    "",
-  );
+function checkCommandSegment(standalone: string, reason?: string): boolean {
   const syntax = stripShellQuotedText(standalone, false);
   if (
     !standalone ||
@@ -381,12 +434,31 @@ export function checkCommand(command: string, reason?: string): boolean {
   )
     return false;
   if (CHECK_COMMAND.test(standalone)) return true;
-  return (
-    Boolean(reason?.trim()) &&
+  return Boolean(
+    reason?.trim() &&
     !/^(?:echo|printf|Write-Output|pwd|ls|cat|Get-Content|git\s+(?:status|log|show))\b/i.test(
       standalone,
-    )
+    ),
   );
+}
+
+export function checkCommand(command: string, reason?: string): boolean {
+  const standalone = stripVerificationEpilogue(withoutWorkingDirectory(command.trim())).replace(
+    /\s+2>&1$/,
+    "",
+  );
+  const segments = statementSegments(standalone);
+  if (!segments.length) return false;
+  if (segments.length === 1) return checkCommandSegment(segments[0]!, reason);
+  // Multiple checks are safe only with an explicit failure guard between every adjacent pair.
+  if (segments.length % 2 === 0) return false;
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]!;
+    if (index % 2 === 0) {
+      if (!checkCommandSegment(segment, reason)) return false;
+    } else if (!isFailureGuardSegment(segment)) return false;
+  }
+  return true;
 }
 
 const CUSTOM_NODE_CHECK =

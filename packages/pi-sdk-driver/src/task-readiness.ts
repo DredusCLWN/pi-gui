@@ -138,7 +138,7 @@ const RUNTIME_EVIDENCE =
 
 /** Executable test/script commands exercise a flow even when their output omits runtime words. */
 const EXECUTABLE_FLOW =
-  /\b(?:node(?:\.exe)?\s+(?:--test\b|-e\b|[\w./\\-]+\.(?:[cm]?js|ts)\b)|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|pytest\b|python(?:3|\.exe)?\s+-m\s+(?:pytest|unittest)\b|cargo\s+test\b|go\s+test\b|dotnet\s+test\b)/i;
+  /\b(?:node(?:\.exe)?\s+(?:(?:--test\b|-e\b|--input-type(?:=|\s+)\S+\s+(?:-e\b|--eval\b))|["']?(?:[A-Za-z]:)?[\w./\\-]+\.(?:[cm]?js|ts)\b)|(?:npx\s+)?(?:playwright\s+test|vitest|jest)\b|pytest\b|python(?:3|\.exe)?\s+-m\s+(?:pytest|unittest)\b|cargo\s+test\b|go\s+test\b|dotnet\s+test\b)/i;
 
 /**
  * Behavior a user can see. A file assertion proves the source contains text; it cannot prove
@@ -321,9 +321,75 @@ function commandEvidencePaths(command: string): string[] {
   return [...paths];
 }
 
+/** Normalize a model-written test/probe script path for evidence-content lookup. */
+function normalizedScriptPath(value: string): string {
+  return value
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/\\/g, "/")
+    .replace(/^\.\/+/, "")
+    .toLowerCase();
+}
+
+/** Only model-written test/probe scripts, never production source, may explain evidence. */
+function isEvidenceScriptPath(value: string): boolean {
+  const normalized = normalizedScriptPath(value);
+  if (!normalized || !/\.(?:[cm]?[jt]sx?)$/i.test(normalized)) return false;
+  if (
+    /(?:^|\/)(?:src|lib|apps|packages|scripts)\//i.test(normalized) &&
+    !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(normalized)
+  )
+    return false;
+  const base = normalized.split("/").pop() ?? "";
+  return (
+    isTemporaryVerificationPath(value) ||
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(base) ||
+    /(?:^|\/)(?:test|tests|__tests__)\//i.test(normalized) ||
+    /(?:^|[-_.])(?:test|check|verify|probe|stub|smoke)(?:[-_.]|$)/i.test(base)
+  );
+}
+
+function rememberScriptContent(
+  scripts: Map<string, string>,
+  path: string,
+  content: string,
+  append = false,
+): void {
+  const key = normalizedScriptPath(path);
+  const next = append ? `${scripts.get(key) ?? ""}\n${content}` : content;
+  scripts.set(key, next.slice(-8000));
+}
+
+/** A referenced test/probe script's assertions are part of what the check actually proves. */
+function scriptContentForCommand(command: string, scripts: Map<string, string>): string {
+  if (!scripts.size) return "";
+  const found: string[] = [];
+  for (const match of command.matchAll(
+    /["']?((?:[A-Za-z]:)?[A-Za-z0-9_./\\-]+\.(?:[cm]?[jt]sx?))["']?/g,
+  )) {
+    const normalized = normalizedScriptPath(match[1] ?? "");
+    if (!normalized) continue;
+    let content = scripts.get(normalized);
+    if (!content) {
+      for (const [key, value] of scripts) {
+        if (key.endsWith(`/${normalized}`) || normalized.endsWith(`/${key}`)) {
+          content = value;
+          break;
+        }
+      }
+    }
+    if (content && !found.includes(content)) found.push(content);
+  }
+  return found.join("\n").slice(0, 5000);
+}
+
 /** Whole-project scripts whose success covers edited source files even when stdout lists no paths. */
 const PROJECT_WIDE_CHECKER =
   /^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?(?:typecheck|build|test[\w:-]*)|.*\btsc\b[^\n]*--noEmit)\b/i;
+
+/** A check must be about the criterion, not merely a successful command with a nice reason. */
+const STATIC_CHECK_CRITERION =
+  /\b(?:node\s+--check|syntax|parses?|typecheck|\btsc\b|\bbuild\b|compile|lint)\b/i;
 
 /** A check must be about the criterion, not merely a successful command with a nice reason. */
 function evidenceMatchesCriterion(
@@ -331,9 +397,15 @@ function evidenceMatchesCriterion(
   command: string,
   resultText: string,
   check: string | undefined,
+  scriptText = "",
 ): boolean {
   const tokens = criterionTokens(row.check);
-  const haystack = `${command}\n${resultText}`.toLowerCase().replace(/\\/g, "/");
+  const baseHaystack = `${command}\n${resultText}`.toLowerCase().replace(/\\/g, "/");
+  const allowScript = !STATIC_CHECK_CRITERION.test(row.check);
+  const haystack =
+    allowScript && scriptText
+      ? `${baseHaystack}\n${scriptText.toLowerCase().replace(/\\/g, "/")}`
+      : baseHaystack;
   const reasonText = (row.reason ?? "").toLowerCase();
   if (
     reasonText.trim() &&
@@ -345,11 +417,10 @@ function evidenceMatchesCriterion(
         : /\bbuild\b|\bcompile\b/i.test(row.check))
   )
     return true;
-  // An executable flow or a recognized verification command (for example a custom
-  // Node test that imports src/app.js, or pnpm typecheck covering create.ts) may
+  // An executable flow (for example a custom Node test that imports src/app.js) may
   // explain in its reason which concrete file/id it exercises even when stdout omits it.
-  // Non-flow commands such as csc still cannot override path anchors with prose.
-  const explainedFlow = EXECUTABLE_FLOW.test(command) || checkCommand(command);
+  // A static check such as node --check or csc cannot claim behavior through prose.
+  const explainedFlow = EXECUTABLE_FLOW.test(command);
   const tokenHaystack = explainedFlow && reasonText ? `${haystack}\n${reasonText}` : haystack;
   if (tokens.length && tokens.some((token) => evidenceTokenMatches(token, tokenHaystack)))
     return true;
@@ -530,6 +601,8 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
   const calls = new Map<string, string>();
   const editedPaths = new Map<string, string>();
   const evidenceTexts = new Map<string, string>();
+  const scriptEvidenceTexts = new Map<string, string>();
+  const scriptContents = new Map<string, string>();
   const projectFiles = new Map<string, string[]>();
   const latestGuiChecks = new Map<string, number>();
   const guiDiscoveryCalls = new Set<string>();
@@ -554,6 +627,22 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const call = object(value);
         if (call?.type !== "toolCall" || typeof call.id !== "string") continue;
         const args = object(call.arguments);
+        if (call.name === "write") {
+          const scriptPath = typeof args?.path === "string" ? args.path : "";
+          if (scriptPath && typeof args?.content === "string" && isEvidenceScriptPath(scriptPath))
+            rememberScriptContent(scriptContents, scriptPath, args.content);
+        }
+        if (
+          call.name === "edit" &&
+          typeof args?.path === "string" &&
+          isEvidenceScriptPath(args.path)
+        ) {
+          const edits = Array.isArray(args.edits) ? args.edits.map(object) : [];
+          const appended = edits
+            .map((edit) => (typeof edit?.newText === "string" ? edit.newText : ""))
+            .join("\n");
+          if (appended.trim()) rememberScriptContent(scriptContents, args.path, appended, true);
+        }
         if (["edit", "write"].includes(String(call.name)) && typeof args?.path === "string")
           editedPaths.set(call.id, args.path);
         if (call.name === "computer_use" && ["list", "release"].includes(String(args?.action)))
@@ -561,7 +650,9 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
         const command = args?.command;
         if (["bash", "powershell"].includes(String(call.name)) && typeof command === "string") {
           calls.set(call.id, command);
+          const scriptContent = scriptContentForCommand(command, scriptContents);
           evidenceTexts.set(call.id, command.slice(0, 3000));
+          if (scriptContent) scriptEvidenceTexts.set(call.id, scriptContent);
           continue;
         }
         if (call.name === "project_verify") {
@@ -785,6 +876,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           evidenceTexts.get(id) ?? calls.get(id) ?? "",
           result.text ?? "",
           result.check,
+          scriptEvidenceTexts.get(id) ?? "",
         ),
       )
       .sort((left, right) => right[1].index - left[1].index);
@@ -885,6 +977,7 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
             evidenceTexts.get(row.evidence ?? "") ?? calls.get(row.evidence ?? "") ?? "",
             result.text ?? "",
             result.check,
+            scriptEvidenceTexts.get(row.evidence ?? "") ?? "",
           ) ||
           (!result.verified &&
             !(result.readOnlyWorkspace && isCustomNodeCheck(calls.get(row.evidence ?? "") ?? "")) &&
@@ -1057,12 +1150,19 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
               evidenceTexts.get(row.evidence) ?? calls.get(row.evidence) ?? "",
               result.text ?? "",
               result.check,
+              scriptEvidenceTexts.get(row.evidence) ?? "",
             )
           ) {
             const tokens = criterionTokens(row.check);
+            const ranCommand = calls.get(row.evidence) ?? "";
+            const pathTokens = tokens.filter((token) => /[\\/]/.test(token));
+            const wideReason =
+              pathTokens.length > 0 && PROJECT_WIDE_CHECKER.test(ranCommand.trim())
+                ? ` Add reason naming that coverage, for example: "${ranCommand.replace(/\s+/g, " ").trim()} covers ${pathTokens.slice(0, 4).join(", ")}".`
+                : "";
             throw new Error(
               tokens.length
-                ? `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Next: cite a matching check whose command/output names it, add reason naming what it proves, or use evidence "latest" after that check.${criterionEvidenceHint(row)}`
+                ? `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not mention anything this criterion is about (${tokens.join(", ")}). Next: cite a matching check whose command/output names it, add reason naming what it proves, or use evidence "latest" after that check.${wideReason}${criterionEvidenceHint(row)}`
                 : `[EVIDENCE_RELEVANCE] Criterion "${row.id}": evidence call ${row.evidence} does not match this criterion (evidence relevance is unclear). Add reason naming what it proves or run a matching check.${criterionEvidenceHint(row)}`,
             );
           }

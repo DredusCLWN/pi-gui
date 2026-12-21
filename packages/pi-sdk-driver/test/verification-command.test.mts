@@ -236,3 +236,54 @@ await test("npx package-pinned TypeScript and module inline checks are standalon
     true,
   );
 });
+
+await test("safe verification epilogues, guards and leading temp cleanup are accepted", () => {
+  const t11 =
+    "node .modal-check.mjs; echo \"EXIT=$LASTEXITCODE\"; Remove-Item -LiteralPath (Join-Path $PWD '.modal-check.mjs') -Force";
+  assert.equal(checkCommand(t11, "DOM stub proves modal focus and Escape"), true);
+  assert.equal(
+    isVerificationCommand(
+      'node --check src/app.js; if ($LASTEXITCODE -eq 0) { "SYNTAX OK" } else { "SYNTAX FAIL" }',
+    ),
+    true,
+  );
+  const t16Guard =
+    "node leak-check.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Remove-Item -LiteralPath (Join-Path $PWD 'leak-check.js')";
+  assert.equal(checkCommand(t16Guard, "stub proves timers and listeners are released"), true);
+  const syntaxGuard = "node --check src/app.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }";
+  assert.equal(checkCommand(syntaxGuard), true);
+  assert.equal(isVerificationCommand(syntaxGuard), true);
+  const guardedChain =
+    'node --check src/app.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; node "C:\\Temp\\scratchpad\\search-test.mjs"';
+  assert.equal(
+    checkCommand(guardedChain, "DOM stub proves debounce and search highlighting"),
+    true,
+  );
+  const leadingCleanup =
+    'Remove-Item -LiteralPath "C:\\Temp\\_discount_behavior_check.mjs"; node --test --test-isolation=none test/cart.test.js test/csv.test.js';
+  assert.equal(isVerificationCommand(leadingCleanup), true);
+  assert.equal(checkCommand(leadingCleanup), true);
+  // Unsafe compounds, source cleanup and extra non-check steps stay ineligible.
+  assert.equal(checkCommand('node --test test/a.js; node -e "console.log(1)"'), false);
+  assert.equal(checkCommand("Remove-Item src/app.js; node --test test/a.js"), false);
+  assert.equal(checkCommand("node --test test/a.js; Remove-Item test/a.js"), false);
+  assert.equal(checkCommand("node --test test/a.js; Remove-Item test/a.js", "tests"), false);
+});
+
+await test("conditional temporary cleanup is recognized without accepting source cleanup", () => {
+  const conditional =
+    "Remove-Item -LiteralPath (Join-Path $PWD.ProviderPath 'test-pagination.tmp.mjs'); if (-not (Test-Path test-pagination.tmp.mjs)) { Write-Output \"cleaned\" }";
+  assert.equal(shellChangesOnlyTemporaryArtifacts(conditional), true);
+  assert.equal(
+    shellChangesOnlyTemporaryArtifacts(
+      conditional.replaceAll("test-pagination.tmp.mjs", "src/app.js"),
+    ),
+    false,
+  );
+  assert.equal(
+    shellChangesOnlyTemporaryArtifacts(
+      "Remove-Item -LiteralPath (Join-Path $PWD.ProviderPath 'test-pagination.tmp.mjs'); if (-not (Test-Path src/app.js)) { Write-Output \"cleaned\" }",
+    ),
+    false,
+  );
+});
