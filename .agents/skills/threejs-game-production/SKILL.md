@@ -15,6 +15,10 @@ Selected upstream skills from `gamedev-skills/awesome-gamedev-agent-skills` @ `2
 - Shared craft/workflow: `web-game-playtest`, `game-loop`, `create-game-assets`, `shader-programming`, `audio-design`, `game-ui-ux`, `game-feel`, `input-systems`, `save-systems`, `camera-systems`, `game-visuals`, `game-docs`, `performance-optimization`.
 - Priority: project `AGENTS.md` + this skill + `references/agent-stack.md` override any upstream advice in imported skills. Unity-only imported skills are not used in web projects; paid AI generation, FMOD/Wwise, new Input System, voice/dialogue are excluded. Do not edit the Noobik VS Monsters stack.
 
+## Tool search triggers (when all skills are deferred)
+
+If PIGUI exposes skills through `tool_search` / On demand, their descriptions are hidden from the system prompt. The project `AGENTS.md` must tell the model to call `tool_search("threejs game production")` or exact `tool_search("skill_threejs_game_production")`, load `skill_threejs_game_production`, and read `references/agent-stack.md`. Use the task triggers there for imported skills (`skill_web_game_playtest`, `skill_game_loop`, `skill_threejs_scene_setup`, `skill_threejs_gltf_loading`, `skill_threejs_materials_lighting`, `skill_create_game_assets`, `skill_shader_programming`, etc.). If `tool_search` misses, read `.agents/skills/<name>/SKILL.md` directly; if Manual only, use `/skill:<name>`.
+
 ## Start a new project
 
 Run the web bootstrap from the PIGUI repository:

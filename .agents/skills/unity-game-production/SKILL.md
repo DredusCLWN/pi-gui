@@ -21,6 +21,10 @@ Selected upstream skills from `gamedev-skills/awesome-gamedev-agent-skills` @ `2
 - Shared craft/workflow: `game-loop`, `web-game-playtest`, `create-game-assets`, `shader-programming`, `audio-design`, `game-ui-ux`, `game-feel`, `input-systems`, `save-systems`, `camera-systems`, `game-visuals`, `game-docs`, `performance-optimization`.
 - Priority: project `AGENTS.md` + this skill + `references/agent-stack.md` override any upstream advice in imported skills. Conflicting upstream skills (`unity-input-system`, Addressables/headless-CI, FMOD/Wwise, paid AI generation, coroutines, PlayerPrefs saves) are not imported or are explicitly disabled by their PIGUI override blocks. Do not edit the Noobik VS Monsters stack.
 
+## Tool search triggers (when all skills are deferred)
+
+If PIGUI exposes skills through `tool_search` / On demand, their descriptions are hidden from the system prompt. The project `AGENTS.md` must tell the model to call `tool_search("unity game production")` or exact `tool_search("skill_unity_game_production")`, load `skill_unity_game_production`, and read `references/agent-stack.md`. Use the task triggers there for imported skills (`skill_game_loop`, `skill_web_game_playtest`, `skill_unity_build_size`, `skill_unity_mcp_orchestrator`, `skill_unity_animation`, `skill_unity_physics`, `skill_unity_scriptableobjects`, `skill_unity_tilemap_2d`, `skill_unity_navmesh`, etc.). If `tool_search` misses, read `.agents/skills/<name>/SKILL.md` directly; if Manual only, use `/skill:<name>`.
+
 ## Start a new game project
 
 Run the bootstrap from the PIGUI repository; it creates a standalone Unity project (default `6000.3.24f1`) with pinned packages (including URP/uGUI, old Input Manager), `unity-game-production` skill, `agent-stack.md`, root `AGENTS.md`, `Tools/GamePipeline`, `GameDesign/`, and the reusable `GameKit` starter. Then complete the stack activation checklist from `agent-stack.md` (MemoryPack/GamePush/URP assets/AudioMixer/scopes) before gameplay:

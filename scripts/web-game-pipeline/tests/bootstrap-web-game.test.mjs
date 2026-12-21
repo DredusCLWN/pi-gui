@@ -60,6 +60,10 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     const agents = readFileSync(join(target, "AGENTS.md"), "utf8");
     assert.match(agents, /threejs-game-production\/references\/agent-stack\.md/);
     assert.match(agents, /npm run test:e2e/);
+    assert.match(agents, /skill_threejs_game_production/);
+    assert.match(agents, /skill_threejs_scene_setup/);
+    assert.match(agents, /skill_web_game_playtest/);
+    assert.match(agents, /read \.agents\/skills\/<name>\/SKILL\.md/);
     assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /universal web/);
     for (const tool of [
       "asset-broker.mjs",

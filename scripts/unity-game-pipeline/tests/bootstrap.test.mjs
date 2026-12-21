@@ -52,6 +52,14 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.match(agents, /agent-stack\.md/);
     assert.match(agents, /WebGL/);
     assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /agent-stack\.md/);
+    assert.match(
+      agents,
+      /tool_search\("skill_unity_game_production"\)|skill_unity_game_production/,
+    );
+    assert.match(agents, /skill_unity_build_size/);
+    assert.match(agents, /skill_unity_mcp_orchestrator/);
+    assert.match(agents, /read \.agents\/skills\/<name>\/SKILL\.md/);
+    assert.ok(existsSync(join(target, ".agents/skills/unity-mcp-skill/SKILL.md")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/asset-broker.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-visuals.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));
