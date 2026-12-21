@@ -21,7 +21,7 @@ npm run dev
 
 ## Asset pipeline
 
-**Search free resources before generating.** Log at least 2 real sources and at least 3 candidates/rejections per gap in `GameDesign/asset-gaps.md` (semicolon-separated). `generate-sprites.mjs` and `generate-sfx.mjs` are placeholder-only and marked `source.placeholder=true`; replace them with real CC0/OFL/MIT/CC-BY assets or restyled derivatives before release. Accepted licenses: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `OFL-1.1`, `MIT`, `ISC`, `Apache-2.0`; non-CC0 assets need `license.attribution`.
+**Search free resources before generating.** Fill `style-bible.json` `theme`, `genre`, `mood` and `motifs.allowed/forbidden` first; select every asset by style AND theme AND genre (reject free assets from another theme/genre/style). Log at least 2 real sources and at least 3 candidates/rejections per gap in `GameDesign/asset-gaps.md` with concrete style/theme/genre constraints and mismatch reasons (semicolon-separated). Every final asset in `asset-manifest.json` needs `fit: { style, theme, genre }` explaining why it matches. `generate-sprites.mjs` and `generate-sfx.mjs` are placeholder-only and marked `source.placeholder=true`; replace them with real CC0/OFL/MIT/CC-BY assets or restyled derivatives before release. Accepted licenses: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `OFL-1.1`, `MIT`, `ISC`, `Apache-2.0`; non-CC0 assets need `license.attribution`.
 
 Shared free-only tools are in `Tools/GamePipeline/`:
 

@@ -11,6 +11,10 @@ import { checkProductionAssets } from "../check-production-assets.mjs";
 const styleBase = {
   version: 1,
   title: "Production Gate",
+  theme: "dark-fantasy arena",
+  genre: "top-down roguelike shooter",
+  mood: "tense arcade",
+  motifs: { allowed: ["lantern", "rune", "stone"], forbidden: ["sci-fi"] },
   palette: ["#F2EAD9", "#243642", "#2A9D8F", "#E9C46A", "#E76F51"],
   camera: { projection: "perspective", position: [0, 2.7, 6.2], lookAt: [0, 0.85, 0], fov: 50 },
   budgets: { modelTriangles: 5000, textureSize: 1024, spriteSize: 128, sfxSeconds: 0.8 },
@@ -19,7 +23,7 @@ const styleBase = {
 
 const goodGaps = `# Asset Gaps
 
-| ID | Нужный ассет | Ограничения стиля | Что искали (источники/запросы) | Кандидаты/отказы | Решение | Лицензия/происхождение | Превью | Статус |
+| ID | Нужный ассет | Ограничения стиля / тематики / жанра | Что искали (источники/запросы) | Кандидаты/отказы | Решение | Лицензия/происхождение | Превью | Статус |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 `;
 
@@ -68,6 +72,11 @@ function downloadedAudio(root, buffer = synthesizeSfx("collect")) {
       url: "https://kenney.nl/assets/interface-sounds",
     },
     license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
+    fit: {
+      style: "matches palette and chunky retro audio timbre",
+      theme: "ember pickup in a dark-fantasy arena",
+      genre: "top-down roguelike arcade SFX",
+    },
   };
 }
 
@@ -87,6 +96,11 @@ function downloadedSprite(root, spritePng, id, kind = "sprite") {
       url: "https://kenney.nl/assets/ui-pack",
     },
     license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
+    fit: {
+      style: "chunky pixel-friendly UI shape and palette",
+      theme: "runic dark-fantasy interface",
+      genre: "top-down arcade HUD icon",
+    },
   };
 }
 
@@ -101,6 +115,11 @@ function generatedCustomSprite(root, spritePng) {
     source: { type: "generated", provider: "aseprite", url: null, placeholder: false },
     license: { spdx: "Project-Internal", author: "Test project", attribution: "" },
     generator: { tool: "aseprite", version: "1", script: "Tools/make-sprite.lua" },
+    fit: {
+      style: "custom pixel silhouette matched to style anchors",
+      theme: "arena enemy with rune motif",
+      genre: "top-down roguelike enemy sprite",
+    },
   };
 }
 
@@ -115,6 +134,11 @@ function placeholderSprite(root, spritePng) {
     source: { type: "generated", provider: "procedural-sprites", url: null, placeholder: true },
     license: { spdx: "Project-Internal", author: "PIGUI game pipeline", attribution: "" },
     generator: { tool: "procedural-sprites", version: "1" },
+    fit: {
+      style: "placeholder palette only",
+      theme: "generic placeholder",
+      genre: "prototype sprite",
+    },
   };
 }
 
@@ -131,7 +155,7 @@ test("production gate rejects generated placeholders and unproven search", () =>
     writeManifest(f.root, [placeholderSprite(f.root, f.spritePng)]);
     writeFileSync(
       join(f.root, "GameDesign/asset-gaps.md"),
-      `${goodGaps}| GAP-001 | HUD icons | pixel style | shared generate-sprites.mjs | внешние паки не требуются | generate: 7 sprites | Project-Internal | public/assets/sprites/*.png | generated |\n`,
+      `${goodGaps}| GAP-001 | HUD icons | pixel style / rune theme / roguelike HUD | shared generate-sprites.mjs | внешние паки не требуются | generate: 7 sprites | Project-Internal | public/assets/sprites/*.png | generated |\n`,
     );
     const result = checkProductionAssets({ projectRoot: f.root });
     assert.equal(result.ok, false);
@@ -175,7 +199,7 @@ test("generated final assets require full search log and are accepted when evide
     writeManifest(f.root, assets);
     writeFileSync(
       join(f.root, "GameDesign/asset-gaps.md"),
-      `${goodGaps}| GAP-001 | Enemy sprite | 32px palette | Kenney; OpenGameArt | Kenney knight — wrong silhouette; OGA mage — wrong scale; itch.io pack — palette mismatch | generate: Aseprite custom sprite | Project-Internal, aseprite 1 | GameDesign/previews/gap-001.png | generated |\n`,
+      `${goodGaps}| GAP-001 | Enemy sprite | 32px pixel palette / dark-fantasy rune theme / top-down roguelike | Kenney; OpenGameArt | Kenney knight — wrong silhouette; OGA mage — wrong theme; itch.io pack — wrong genre and palette | generate: Aseprite custom sprite | Project-Internal, aseprite 1 | GameDesign/previews/gap-001.png | generated |\n`,
     );
     const valid = checkProductionAssets({ projectRoot: f.root });
     assert.equal(valid.ok, true, valid.errors.join("\n"));
@@ -183,11 +207,47 @@ test("generated final assets require full search log and are accepted when evide
 
     writeFileSync(
       join(f.root, "GameDesign/asset-gaps.md"),
-      `${goodGaps}| GAP-001 | Enemy sprite | 32px palette | Kenney | Kenney knight — tried | generate: Aseprite custom sprite | Project-Internal | preview | generated |\n`,
+      `${goodGaps}| GAP-001 | Enemy sprite | 32px palette / theme / genre | Kenney | Kenney knight — tried | generate: Aseprite custom sprite | Project-Internal | preview | generated |\n`,
     );
     const weak = checkProductionAssets({ projectRoot: f.root });
     assert.equal(weak.ok, false);
     assert.match(weak.errors.join("\n"), /GAP-001.*at least 3 search candidates/i);
+
+    writeFileSync(
+      join(f.root, "GameDesign/asset-gaps.md"),
+      `# Asset Gaps\n\n| ID | Нужный ассет | Ограничения стиля | Что искали | Кандидаты/отказы | Решение | Лицензия/происхождение | Превью | Статус |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| GAP-001 | Enemy sprite | 32px palette | Kenney; OpenGameArt | Kenney knight — wrong silhouette; OGA mage — wrong theme; itch.io pack — wrong genre | generate: Aseprite custom sprite | Project-Internal | preview | generated |\n`,
+    );
+    const oldHeader = checkProductionAssets({ projectRoot: f.root });
+    assert.equal(oldHeader.ok, false);
+    assert.match(oldHeader.errors.join("\n"), /style, theme and genre|тематики \/ жанра/i);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("production gate requires style identity and fit metadata for every asset", () => {
+  const f = makeFixture();
+  try {
+    const assets = [
+      downloadedAudio(f.root),
+      downloadedSprite(f.root, f.spritePng, "sprite/ui-card"),
+      downloadedSprite(f.root, generateSprites().core_icon.png, "icon/hud-core", "icon"),
+    ];
+    delete assets[0].fit;
+    assets[1].fit.genre = "";
+    writeManifest(f.root, assets);
+    const stylePath = join(f.root, "GameDesign/style-bible.json");
+    const style = JSON.parse(readFileSync(stylePath, "utf8"));
+    style.theme = "";
+    style.motifs = { allowed: [], forbidden: [] };
+    writeFileSync(stylePath, JSON.stringify(style));
+    const result = checkProductionAssets({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /style\.theme/);
+    assert.match(errors, /motifs\.allowed/);
+    assert.match(errors, /audio\/coin: fit metadata required/);
+    assert.match(errors, /sprite\/ui-card: fit\.genre/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

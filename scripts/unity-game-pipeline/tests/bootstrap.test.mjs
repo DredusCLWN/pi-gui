@@ -77,7 +77,16 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     const style = JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8"));
     assert.equal(style.title, "My Game");
     assert.equal(style.assetPolicy.requireExternalResources, true);
+    assert.equal(style.assetPolicy.requireFitMetadata, true);
+    assert.equal(style.theme, "");
+    assert.equal(style.genre, "");
+    assert.equal(style.mood, "");
+    assert.deepEqual(style.motifs, { allowed: [], forbidden: [] });
     assert.deepEqual(style.anchors, []);
+    const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
+    assert.match(gaps, /Ограничения стиля \/ тематики \/ жанра/);
+    assert.match(agents, /style.*theme.*genre/i);
+    assert.match(agents, /fit metadata|fit \{style, theme, genre\}/i);
     assert.deepEqual(
       JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),
       {

@@ -47,8 +47,8 @@ It resolves packages once in batchmode during creation (so the project opens cle
 
 ## Order
 
-1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist; add `styleId`/`traits`/`gapPolicy` per `references/style-continuity.md` when producing assets).
-2. Search approved free sources first (`references/sources-catalog.md`) with `Tools/GamePipeline/asset-broker.mjs`; log ≥2 sources and ≥3 candidates/rejections per gap in `GameDesign/asset-gaps.md` (semicolon-separated) before generating anything:
+1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist; mandatory `styleId`/`traits`/`gapPolicy`, `theme`, `genre`, `mood`, `motifs.allowed`/`forbidden` per `references/style-continuity.md`). Every asset must match style + theme + genre simultaneously; free outliers from another theme/genre/style are rejected.
+2. Search approved free sources first (`references/sources-catalog.md`) with `Tools/GamePipeline/asset-broker.mjs`; log ≥2 sources and ≥3 candidates/rejections per gap with concrete style/theme/genre constraints and mismatch reasons in `GameDesign/asset-gaps.md` (semicolon-separated) before generating anything:
    - Poly Haven: textures/materials, HDRI (`kind hdri`), models (`kind model`, reads glTF include files);
    - ambientCG: CC0 materials (`kind material`);
    - Kenney: CC0 packs (`kind pack`, search downloads signed ZIP and extracts under `Assets/`);
@@ -59,7 +59,7 @@ It resolves packages once in batchmode during creation (so the project opens cle
    - 2D sprites with deterministic `generate-sprites.mjs` are **placeholder-only** (`source.placeholder=true`) — replace with real CC0/OFL/restyled assets for production (local Aseprite MCP optional);
    - SFX with deterministic `generate-sfx.mjs` are **placeholder-only** (`source.placeholder=true`) — replace with real CC0/restyled/audacity-prepared sounds for production;
    - particles as Unity prefabs using generated textures.
-4. Register every asset in `GameDesign/asset-manifest.json` and run `check-assets.mjs` plus `check-production-assets.mjs --project .` until both exit 0. Validation enforces hashes/bytes, licenses/author/attribution (non-CC0 needs attribution), generated previews, model/sprite/texture/audio budgets, real downloaded resources, no placeholder generators, search evidence in `asset-gaps.md`, and 4+ real anchors. Production readiness requires the production asset gate to pass.
+4. Register every asset in `GameDesign/asset-manifest.json` (including `fit: { style, theme, genre }`) and run `check-assets.mjs` plus `check-production-assets.mjs --project .` until both exit 0. Validation enforces hashes/bytes, licenses/author/attribution (non-CC0 needs attribution), generated previews, model/sprite/texture/audio budgets, real downloaded resources, no placeholder generators, search evidence in `asset-gaps.md`, 4+ real anchors, complete style identity (`theme`/`genre`/`mood`/`motifs.allowed`), and per-asset fit metadata. Production readiness requires the production asset gate to pass.
 5. Use the existing `unity-mcp-skill` (CoplayDev MCP for Unity) to import assets, edit scripts/scenes, run EditMode/PlayMode tests, read console, and capture Game View evidence. The official CLI path works when MCP tools are not exposed as direct agent tools.
 6. Prove behavior with real EditMode + PlayMode tests and a clean console; include `SceneQuality.Validate()` in a PlayMode test to catch missing materials, invalid/pink shaders, and non-finite transforms. Capture start/pause/win/lost (or feature-specific) screenshots. For stack projects the release proof is a High-stripping WebGL build plus browser run/screenshots; Windows capture is dev evidence only.
 7. Run the visual and anti-slop gates:
@@ -112,7 +112,7 @@ Rules learned on this host:
 
 ## Anti-slop gate
 
-- One approved palette/camera/silhouette language; reject assets that clash even if they are free.
+- One approved palette/camera/silhouette language plus matching theme and genre; reject assets that clash by style, theme, or genre even if they are free. Every final asset carries `fit: { style, theme, genre }`.
 - Every downloaded/generated asset has provenance, license, SHA-256, and required attribution in the manifest.
 - No missing materials, pink shaders, empty previews, placeholder art, clipped audio, or unreadable gameplay from the fixed camera.
 - A real built-player screenshot set plus contact sheet is mandatory; unit tests alone do not prove visual quality.

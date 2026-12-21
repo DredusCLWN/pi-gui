@@ -6,6 +6,8 @@ import { loadManifest, resolveInsideProject, validateManifest } from "./asset-ma
 
 export const DEFAULT_ASSET_POLICY = {
   requireExternalResources: true,
+  requireFitMetadata: true,
+  approvedFitExceptions: [],
   minDownloadedAssets: 3,
   requiredDownloadedKinds: ["audio"],
   requiredDownloadedKindGroups: [
@@ -50,6 +52,7 @@ export function parseAssetGaps(markdown) {
   let columns = null;
   for (const line of lines) {
     const trimmed = line.trim();
+    if (!trimmed) continue;
     if (!trimmed.startsWith("|")) {
       header = null;
       columns = null;
@@ -64,8 +67,11 @@ export function parseAssetGaps(markdown) {
     if (!header) {
       header = cells;
       const find = (...patterns) => cells.findIndex((cell) => patterns.some((p) => p.test(cell)));
+      const constraints = find(/ограничения/i, /constraints/i);
       columns = {
         id: find(/^id$/i, /^gap/i),
+        constraints,
+        constraintsHeader: constraints >= 0 ? (cells[constraints] ?? "") : "",
         search: find(/что искали/i, /searched/i, /search/i),
         candidates: find(/кандидаты/i, /candidates/i),
         solution: find(/решение/i, /solution/i, /decision/i),
@@ -76,20 +82,28 @@ export function parseAssetGaps(markdown) {
     const get = (index) => (index >= 0 ? (cells[index] ?? "") : "");
     rows.push({
       id: get(columns.id) || `row-${rows.length + 1}`,
+      constraints: get(columns.constraints),
       search: get(columns.search),
       candidates: get(columns.candidates),
       solution: get(columns.solution),
       status: get(columns.status),
+      hasConstraintsColumn: columns.constraints >= 0,
       hasSearchColumn: columns.search >= 0,
       hasCandidatesColumn: columns.candidates >= 0,
     });
   }
-  return rows;
+  return { rows, columns };
 }
 
 function validateSearchEvidence(markdown, policy) {
   const errors = [];
-  const rows = parseAssetGaps(markdown);
+  const { rows, columns } = parseAssetGaps(markdown);
+  const constraintsHeader = columns?.constraintsHeader ?? "";
+  const headerCoversFit =
+    Boolean(columns && columns.constraints >= 0) &&
+    /стил|style/i.test(constraintsHeader) &&
+    /тематик|theme/i.test(constraintsHeader) &&
+    /жанр|genre/i.test(constraintsHeader);
   let generatedRows = 0;
   let validatedGaps = 0;
   for (const row of rows) {
@@ -102,6 +116,11 @@ function validateSearchEvidence(markdown, policy) {
     if (!row.hasSearchColumn) rowErrors.push("missing search column (Что искали / Searched)");
     if (!row.hasCandidatesColumn) {
       rowErrors.push("missing candidates column (Кандидаты / Candidates)");
+    }
+    if (!row.hasConstraintsColumn) {
+      rowErrors.push("missing constraints column (Ограничения стиля / тематики / жанра)");
+    } else if (!row.constraints.trim()) {
+      rowErrors.push("constraints column must specify style, theme and genre requirements");
     }
     if (
       PLACEHOLDER_SHORTCUT_PATTERN.test(row.search) ||
@@ -129,6 +148,11 @@ function validateSearchEvidence(markdown, policy) {
       validatedGaps += 1;
     }
   }
+  if (generatedRows > 0 && !headerCoversFit) {
+    errors.push(
+      "GameDesign/asset-gaps.md constraints column must explicitly cover style, theme and genre (Ограничения стиля / тематики / жанра)",
+    );
+  }
   return { errors, generatedRows, validatedGaps };
 }
 
@@ -149,6 +173,50 @@ export function checkProductionAssets(options = {}) {
   };
   const errors = validateManifest(manifest, { projectRoot, style });
   const assets = manifest.assets;
+  if (policy.requireFitMetadata) {
+    for (const key of ["theme", "genre", "mood"]) {
+      if (typeof style[key] !== "string" || !style[key].trim()) {
+        errors.push(
+          `style.${key} is required for style/theme/genre asset selection (fill GameDesign/style-bible.json)`,
+        );
+      }
+    }
+    const motifs = style.motifs;
+    if (
+      !motifs ||
+      typeof motifs !== "object" ||
+      !Array.isArray(motifs.allowed) ||
+      motifs.allowed.length === 0
+    ) {
+      errors.push(
+        "style.motifs.allowed must list at least one allowed theme motif for style/theme/genre asset selection",
+      );
+    }
+    if (
+      motifs &&
+      motifs.forbidden !== undefined &&
+      (!Array.isArray(motifs.forbidden) ||
+        motifs.forbidden.some((item) => typeof item !== "string" || !item.trim()))
+    ) {
+      errors.push("style.motifs.forbidden must be an array of non-empty strings");
+    }
+    const fitExceptions = new Set(policy.approvedFitExceptions ?? []);
+    for (const asset of assets) {
+      if (!asset || fitExceptions.has(asset.id)) continue;
+      const fit = asset.fit;
+      if (!fit || typeof fit !== "object" || Array.isArray(fit)) {
+        errors.push(`${asset.id}: fit metadata required: { style, theme, genre }`);
+        continue;
+      }
+      for (const key of ["style", "theme", "genre"]) {
+        if (typeof fit[key] !== "string" || !fit[key].trim()) {
+          errors.push(
+            `${asset.id}: fit.${key} must explain why the asset matches the game's style, theme and genre`,
+          );
+        }
+      }
+    }
+  }
   const downloaded = assets.filter((asset) => asset?.source?.type === "downloaded");
   const generated = assets.filter((asset) => asset?.source?.type === "generated");
   const forbidden = new Set(policy.forbidPlaceholderGenerators ?? []);

@@ -9,6 +9,10 @@
 ```json
 {
   "styleId": "pixel-dungeon-16",
+  "theme": "dark-fantasy crypt crawl around a dying lantern",
+  "genre": "top-down roguelike shooter",
+  "mood": "tense, moody, hopeful",
+  "motifs": { "allowed": ["lantern", "rune", "stone"], "forbidden": ["sci-fi", "modern UI"] },
   "traits": {
     "medium": "pixel-art",
     "grid": { "tile": 16, "sprite": 32, "pixelSnap": true },
@@ -35,6 +39,16 @@
 - Для 3D-стиля фиксировать дополнительные признаки: low-poly budget, flat/smooth shading, palette/атлас, outline (inverted hull), масштаб тайла, плотность текстур.
 - Для 3D/2D-анимаций фиксировать fps, число кадров и цикл.
 
+### 1.1. Критерий соответствия: стиль + тематика + жанр
+
+Каждый ассет (UI, шрифт, иконка, модель, текстура, звук, эффект) обязан одновременно подходить игре по **стилю, тематике и жанру**. Бесплатный или лицензионно чистый ассет из другого мира/жанра/настроения отклоняется.
+
+- До поиска заполнить в `style-bible.json`: `styleId`, `traits`, `theme`, `genre`, `mood`, `motifs.allowed` и `motifs.forbidden`. Пустые значения = production-гейт не пройден.
+- Искать по ключевым словам стиля + тематики + жанра (например `dark fantasy lantern arena roguelike pixel UI`), а не только по общему названию ассета.
+- Каждого кандидата оценивать по трём критериям; в `asset-gaps.md` писать конкретную причину отказа (не тот стиль / тематика / жанр).
+- В `asset-manifest.json` у каждого финального ассета обязательно поле `fit: { "style": "...", "theme": "...", "genre": "..." }` с объяснением соответствия.
+- `check-production-assets.mjs` проверяет заполненность `theme`/`genre`/`mood`/`motifs.allowed`, `fit` у каждого ассета, колонку ограничений и доказательства поиска. Исключения — только через `assetPolicy.approvedFitExceptions` после явного одобрения пользователя и записи в `decisions.md`.
+
 ## 2. Asset gap register (`GameDesign/asset-gaps.md`)
 
 Как только нужного ассета нет в стиле — завести строку в `GameDesign/asset-gaps.md` (шаблон):
@@ -42,9 +56,9 @@
 ```md
 # Asset Gaps
 
-| ID      | Нужный ассет              | Ограничения стиля                        | Что искали (источники/запросы) | Кандидаты/отказы                           | Решение                                           | Лицензия/происхождение | Превью                    | Статус   |
-| ------- | ------------------------- | ---------------------------------------- | ------------------------------ | ------------------------------------------ | ------------------------------------------------- | ---------------------- | ------------------------- | -------- |
-| GAP-001 | Boss idle, 32×32, 4 кадра | pixel 16px, 5 цветов, 1px outline, 8 fps | Kenney/OpenGameArt/itch CC0    | Kenney knight — не тот силуэт; OGA — 64×64 | restyle: Kenney knight → palette + 32px + outline | CC0, derivedFrom URL   | previews/gaps/gap-001.png | approved |
+| ID      | Нужный ассет              | Ограничения стиля / тематики / жанра                                                      | Что искали (источники/запросы) | Кандидаты/отказы                                                            | Решение                                           | Лицензия/происхождение | Превью                    | Статус   |
+| ------- | ------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------- | ---------------------- | ------------------------- | -------- |
+| GAP-001 | Boss idle, 32×32, 4 кадра | pixel 16px, 5 цветов, 1px outline, 8 fps; theme: dungeon crypt; genre: top-down roguelike | Kenney/OpenGameArt/itch CC0    | Kenney knight — не тот силуэт; OGA — 64×64; itch mage — не та тематика/жанр | restyle: Kenney knight → palette + 32px + outline | CC0, derivedFrom URL   | previews/gaps/gap-001.png | approved |
 ```
 
 Правила:
@@ -125,7 +139,7 @@
 
 - Side-by-side contact sheet: новый ассет рядом с 2–4 anchors **в целевом игровом размере** (не в 4× увеличении).
 - `check-visuals.mjs`: палитра/яркость/magenta/уникальность; дополнительно глазами: silhouette readability, контраст на фоне, толщина outline, плотность пикселей, отсутствие «мыла»/сглаживания.
-- `check-production-assets.mjs --project .`: минимум 3 скачанных внешних ассета (включая audio и visual/UI), никаких placeholder-генераторов, ≥4 реальных anchors, доказанный поиск в `asset-gaps.md`. Запускать до заявления о готовности (в web: `npm run check:final`).
+- `check-production-assets.mjs --project .`: минимум 3 скачанных внешних ассета (включая audio и visual/UI), никаких placeholder-генераторов, ≥4 реальных anchors, доказанный поиск в `asset-gaps.md`, заполненные `theme`/`genre`/`mood`/`motifs.allowed` и `fit { style, theme, genre }` у каждого ассета. Дополнительно глазами: каждый ассет подходит по стилю, тематике и жанру. Запускать до заявления о готовности (в web: `npm run check:final`).
 - Для анимаций — превью последовательности кадров/loop; для звука — прослушать/проверить loop и громкость; для шейдера/VFX — скриншот в сцене и замер overdraw.
 - Не интегрировать, пока превью не одобрено; после интеграции обновить `contact-sheet.png`, `asset-manifest.json`, `asset-gaps.md`, `ATTRIBUTION.md`.
 

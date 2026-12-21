@@ -87,6 +87,9 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
     assert.match(gaps, /Что искали/);
     assert.match(gaps, /Кандидаты/);
+    assert.match(gaps, /Ограничения стиля \/ тематики \/ жанра/);
+    assert.match(agents, /style.*theme.*genre/i);
+    assert.match(agents, /fit metadata|fit \{style, theme, genre\}/i);
     for (const tool of [
       "asset-broker.mjs",
       "asset-manifest.mjs",
@@ -104,10 +107,15 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     const style = JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8"));
     assert.equal(style.title, "My Web Game");
     assert.equal(style.assetPolicy.requireExternalResources, true);
+    assert.equal(style.assetPolicy.requireFitMetadata, true);
     assert.equal(
       style.assetPolicy.forbidPlaceholderGenerators.includes("procedural-sprites"),
       true,
     );
+    assert.equal(style.theme, "");
+    assert.equal(style.genre, "");
+    assert.equal(style.mood, "");
+    assert.deepEqual(style.motifs, { allowed: [], forbidden: [] });
     assert.deepEqual(style.anchors, []);
     assert.deepEqual(
       JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),

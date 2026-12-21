@@ -15,9 +15,17 @@
 - Reference-only sources (ArtStation, Behance, Game UI Database, museum collections, Shadertoy ideas, etc.) must never enter `public/assets/` or the manifest as shippable assets; keep them as references in `GameDesign/decisions.md`/`style-bible.json`.
 - `https://sounds.spriters-resource.com/` is a **user-approved manual-only exception**: free to access but fan-ripped game audio with rights held by original game owners, not CC0/CC-BY. Use only on explicit user instruction, never auto-download, record the source URL, and do not take voice/dialogue clips.
 
+## Fit contract: style + theme + genre
+
+- Every final asset (UI, font, icon, sprite, model, texture, audio, VFX) must match the game's **style, theme, and genre simultaneously**. A free/CC0 asset from another theme, genre, or mood is rejected even if technically valid.
+- Before asset work fill `GameDesign/style-bible.json`: `styleId`, `traits`, `theme`, `genre`, `mood`, `motifs.allowed`, `motifs.forbidden`. Empty `theme`/`genre`/`mood` or empty `motifs.allowed` fail the production gate.
+- Search queries and candidate reviews must combine style + theme + genre keywords. In `GameDesign/asset-gaps.md` the required column is `Ограничения стиля / тематики / жанра`; candidate rejections must state the style/theme/genre mismatch.
+- Every asset entry in `GameDesign/asset-manifest.json` needs `fit: { "style": "...", "theme": "...", "genre": "..." }` explaining why it fits. `check-production-assets.mjs` rejects missing or empty fit fields; manual review still checks silhouette, mood, motifs, UI tone, and audio timbre against anchors.
+- Only explicit user-approved exceptions may skip fit metadata via `style-bible.json -> assetPolicy.approvedFitExceptions` plus a `decisions.md` record.
+
 ## Mandatory search-first workflow (no placeholder shipping)
 
-- **Search before generating.** For every missing visual, UI, font, icon, model, or audio asset, search at least 2 approved free sources and evaluate at least 3 candidates/rejections before choosing `generate` or `substitute`. Record the sources, candidates, and decision in `GameDesign/asset-gaps.md` using `;` as the item separator.
+- **Search before generating.** For every missing visual, UI, font, icon, model, or audio asset, search at least 2 approved free sources and evaluate at least 3 candidates/rejections against style + theme + genre before choosing `generate` or `substitute`. Record the sources, candidates, mismatch reasons, and decision in `GameDesign/asset-gaps.md` using `;` as the item separator.
 - A row whose status/solution is `generate` must list at least 2 real sources in `Что искали` and at least 3 candidates/rejections in `Кандидаты/отказы`. Generator scripts are not search results, and `внешние паки не требуются` / `not required` is invalid evidence.
 - `generate-sprites.mjs` and `generate-sfx.mjs` produce **placeholder assets only** and mark them `source.placeholder = true`. They may be used for early prototyping, but must not ship as final UI/SFX; replace them with downloaded external assets or restyled derivatives in the target style.
 - Before any UI/audio/model work, load the relevant craft skills (`game-ui-ux`, `audio-design`, `game-visuals`, `create-game-assets`, `web-game-playtest`). Use real fonts/icons/UI references from `sources-catalog.md` and approved free assets — do not improvise generic system-font panels as final interface art.
@@ -27,9 +35,10 @@
   - `minDownloadedAssets: 3`
   - `requiredDownloadedKinds: ["audio"]`
   - `requiredDownloadedKindGroups: [["sprite","icon","model","texture","material","hdri","font"]]`
+  - `requireFitMetadata: true`, `approvedFitExceptions: []`
   - `forbidPlaceholderGenerators: ["procedural-sprites","procedural-sfx"]`
   - `approvedPlaceholderAssets: []` (only explicit user-approved exceptions)
   - `requireSearchEvidence: true`, `minSearchSources: 2`, `minSearchCandidates: 3`
   - `requireAnchors: true`, `minAnchors: 4`
-- Run `node Tools/GamePipeline/check-production-assets.mjs --project .` (or `npm run check:production-assets`) before claiming a production-ready slice. It fails generated-only/placeholder manifests, missing downloaded resources, weak search logs, and missing/legacy anchors. `npm run check:final` runs it together with `npm run check` and `npm run check:assets`.
+- Run `node Tools/GamePipeline/check-production-assets.mjs --project .` (or `npm run check:production-assets`) before claiming a production-ready slice. It fails generated-only/placeholder manifests, missing downloaded resources, weak search logs, missing/legacy anchors, incomplete style identity, and missing/incomplete per-asset `fit` metadata. `npm run check:final` runs it together with `npm run check` and `npm run check:assets`.
 - Imported third-party craft skills are Apache-2.0; keep their LICENSE/NOTICE and PIGUI adaptation override blocks; when upstream guidance conflicts with our stack/asset policy, PIGUI rules win (`docs/third-party/awesome-gamedev-agent-skills/UPSTREAM.md`).
