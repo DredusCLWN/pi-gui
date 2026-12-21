@@ -1,0 +1,539 @@
+#!/usr/bin/env node
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
+import { collectUiSourceText } from "./check-ui-contract.mjs";
+
+export const REQUIRED_INTAKE_TOPICS = [
+  "genre",
+  "theme",
+  "mood",
+  "gameplay",
+  "screen-flow",
+  "ui",
+  "audio",
+  "scope",
+];
+export const REQUIRED_COPY_SCREENS = ["menu", "win", "lose", "controls", "credits"];
+export const REQUIRED_VOLUME_BUSES = ["master", "music", "sfx"];
+
+function parseArgs(argv) {
+  const args = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const key = argv[i];
+    if (!key.startsWith("--")) continue;
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith("--")) throw new Error(`missing value for ${key}`);
+    args[key.slice(2)] = value;
+    i += 1;
+  }
+  return args;
+}
+
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function nonEmptyStringArray(value, min = 1) {
+  return Array.isArray(value) && value.length >= min && value.every((item) => nonEmptyString(item));
+}
+
+function isPositiveNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function projectFile(projectRoot, relativePath) {
+  if (!nonEmptyString(relativePath)) return null;
+  try {
+    return resolveInsideProject(projectRoot, relativePath);
+  } catch {
+    return null;
+  }
+}
+
+function checkFile(projectRoot, relativePath, label, errors) {
+  const absolute = projectFile(projectRoot, relativePath);
+  if (!absolute) {
+    errors.push(`${label} is missing: ${relativePath}`);
+    return null;
+  }
+  const content = readFileSync(absolute);
+  if (content.length === 0) {
+    errors.push(`${label} is empty: ${relativePath}`);
+    return null;
+  }
+  return absolute;
+}
+
+export function checkGameContracts(options = {}) {
+  const projectRoot = resolve(options.projectRoot ?? ".");
+  const manifestPath = resolve(
+    options.manifestPath ?? join(projectRoot, "GameDesign/asset-manifest.json"),
+  );
+  const stylePath = resolve(options.stylePath ?? join(projectRoot, "GameDesign/style-bible.json"));
+  const contractsPath = resolve(
+    options.contractsPath ?? join(projectRoot, "GameDesign/contracts.json"),
+  );
+  const errors = [];
+  if (!existsSync(contractsPath)) {
+    return {
+      ok: false,
+      errors: ["GameDesign/contracts.json is required (all game contracts + intake answers)"],
+      stats: {},
+    };
+  }
+  const contracts = JSON.parse(readFileSync(contractsPath, "utf8"));
+  const manifest = loadManifest(manifestPath);
+  const style = JSON.parse(readFileSync(stylePath, "utf8"));
+  errors.push(...validateManifest(manifest, { projectRoot, style }));
+  const sourceText = collectUiSourceText(projectRoot);
+  const readmePath = join(projectRoot, "README.md");
+  const readmeText = existsSync(readmePath) ? readFileSync(readmePath, "utf8") : "";
+  const searchableText = `${sourceText}\n${readmeText}`;
+  const assets = Array.isArray(manifest.assets) ? manifest.assets : [];
+
+  if (!contracts || typeof contracts !== "object" || contracts.version !== 1) {
+    errors.push("contracts.version must be 1");
+  }
+
+  // Intake: agent must ask the user before TZ/implementation.
+  const intake = contracts.intake;
+  if (!intake || typeof intake !== "object") {
+    errors.push(
+      "contracts.intake is required (user answers for genre/theme/mood/gameplay/screen-flow/ui/audio/scope)",
+    );
+  } else {
+    const asked = Array.isArray(intake.askedTopics) ? intake.askedTopics : [];
+    for (const topic of REQUIRED_INTAKE_TOPICS) {
+      if (!asked.includes(topic)) {
+        errors.push(`contracts.intake.askedTopics is missing required topic "${topic}"`);
+      }
+    }
+    if (intake.userConfirmed !== true) {
+      errors.push(
+        "contracts.intake.userConfirmed must be true after the user confirms the TZ answers",
+      );
+    }
+    if (!nonEmptyString(intake.summary)) {
+      errors.push("contracts.intake.summary must record the user's confirmed answers");
+    }
+  }
+
+  // Gameplay / screen-flow.
+  const gameplay = contracts.gameplay;
+  const states = [];
+  if (!gameplay || typeof gameplay !== "object") {
+    errors.push("contracts.gameplay is required");
+  } else {
+    if (!nonEmptyStringArray(gameplay.coreVerbs, 2)) {
+      errors.push("contracts.gameplay.coreVerbs must list at least 2 player verbs");
+    }
+    if (!nonEmptyStringArray(gameplay.states, 3)) {
+      errors.push("contracts.gameplay.states must list at least 3 screen/state names");
+    } else {
+      states.push(...gameplay.states.map((s) => s.trim()));
+      for (const state of ["menu", "playing", "gameover"]) {
+        if (!states.includes(state)) {
+          errors.push(`contracts.gameplay.states must include "${state}"`);
+        }
+      }
+    }
+    for (const key of ["winCondition", "loseCondition", "restart"]) {
+      if (!nonEmptyString(gameplay[key])) {
+        errors.push(`contracts.gameplay.${key} is required`);
+      }
+    }
+    if (!isPositiveNumber(gameplay.targetSessionSeconds)) {
+      errors.push("contracts.gameplay.targetSessionSeconds must be > 0");
+    }
+    if (!Array.isArray(gameplay.transitions) || gameplay.transitions.length === 0) {
+      errors.push("contracts.gameplay.transitions must list reachable state transitions");
+    } else {
+      for (const [index, transition] of gameplay.transitions.entries()) {
+        const label = `contracts.gameplay.transitions[${index}]`;
+        if (!transition || typeof transition !== "object") {
+          errors.push(`${label} must be an object`);
+          continue;
+        }
+        if (!nonEmptyString(transition.from) || !nonEmptyString(transition.to)) {
+          errors.push(`${label} requires from/to state names`);
+          continue;
+        }
+        if (
+          states.length > 0 &&
+          (!states.includes(transition.from) || !states.includes(transition.to))
+        ) {
+          errors.push(`${label} references unknown state ${transition.from} -> ${transition.to}`);
+        }
+        if (!nonEmptyString(transition.trigger)) {
+          errors.push(`${label}.trigger is required`);
+        }
+      }
+    }
+  }
+
+  // Audio contract.
+  const audio = contracts.audio;
+  const cueIds = new Set();
+  if (!audio || typeof audio !== "object") {
+    errors.push("contracts.audio is required");
+  } else {
+    if (audio.autoplayUnlock !== true) {
+      errors.push("contracts.audio.autoplayUnlock must be true (unlock after first gesture)");
+    }
+    const buses = Array.isArray(audio.volumeControls) ? audio.volumeControls : [];
+    for (const bus of REQUIRED_VOLUME_BUSES) {
+      if (!buses.includes(bus)) {
+        errors.push(`contracts.audio.volumeControls must include "${bus}"`);
+      }
+    }
+    if (!Array.isArray(audio.cues) || audio.cues.length === 0) {
+      errors.push("contracts.audio.cues must list required game audio cues");
+    } else {
+      for (const [index, cue] of audio.cues.entries()) {
+        const label = `contracts.audio.cues[${index}]`;
+        if (!cue || typeof cue !== "object") {
+          errors.push(`${label} must be an object`);
+          continue;
+        }
+        if (!nonEmptyString(cue.id)) {
+          errors.push(`${label}.id is required`);
+          continue;
+        }
+        if (cueIds.has(cue.id)) errors.push(`${label}.id duplicates ${cue.id}`);
+        cueIds.add(cue.id);
+        if (!nonEmptyString(cue.intent)) errors.push(`${label}.intent is required`);
+        if (!["music", "sfx", "ui", "ambient"].includes(cue.bus)) {
+          errors.push(`${label}.bus must be music, sfx, ui or ambient`);
+        }
+        const asset = assets.find((item) => item?.id === cue.assetId);
+        if (!asset || asset.kind !== "audio") {
+          errors.push(`${label}.assetId must reference an audio asset in asset-manifest.json`);
+        } else if (
+          asset.source?.placeholder === true ||
+          asset.source?.provider === "procedural-sfx" ||
+          asset.generator?.tool === "procedural-sfx"
+        ) {
+          errors.push(
+            `${label} uses a placeholder audio asset; replace it with a real/restyled sound`,
+          );
+        }
+        if (!sourceText.includes(cue.id)) {
+          errors.push(`${label} (${cue.id}) is not referenced by AudioService/source code`);
+        }
+      }
+    }
+  }
+
+  // Copy / content contract.
+  const copy = contracts.copy;
+  if (!copy || typeof copy !== "object") {
+    errors.push("contracts.copy is required");
+  } else {
+    for (const key of ["language", "title", "tone"]) {
+      if (!nonEmptyString(copy[key])) errors.push(`contracts.copy.${key} is required`);
+    }
+    if (nonEmptyString(copy.title) && nonEmptyString(style.title)) {
+      if (copy.title.trim().toLowerCase() !== style.title.trim().toLowerCase()) {
+        errors.push("contracts.copy.title must match style-bible.title");
+      }
+    }
+    if (
+      !sourceText.toLowerCase().includes(
+        String(copy.title ?? "")
+          .trim()
+          .toLowerCase(),
+      )
+    ) {
+      errors.push("contracts.copy.title is not rendered in src/ or index.html");
+    }
+    const requiredStrings = copy.requiredStrings;
+    if (!requiredStrings || typeof requiredStrings !== "object") {
+      errors.push("contracts.copy.requiredStrings is required");
+    } else {
+      for (const screen of REQUIRED_COPY_SCREENS) {
+        if (!nonEmptyStringArray(requiredStrings[screen], 1)) {
+          errors.push(`contracts.copy.requiredStrings.${screen} must list at least one UI string`);
+          continue;
+        }
+        for (const text of requiredStrings[screen]) {
+          if (!sourceText.includes(text)) {
+            errors.push(`copy string for ${screen} is not rendered in src/index.html: "${text}"`);
+          }
+        }
+      }
+    }
+    const forbidden = [
+      "{{TITLE}}",
+      ...(Array.isArray(copy.forbidden) ? copy.forbidden : []),
+    ].filter(nonEmptyString);
+    for (const banned of forbidden) {
+      if (searchableText.toLowerCase().includes(banned.toLowerCase())) {
+        errors.push(`contracts.copy.forbidden string is still present in UI/README: "${banned}"`);
+      }
+    }
+  }
+
+  // Feedback / game-feel contract.
+  const feel = contracts.feel;
+  if (!feel || typeof feel !== "object") {
+    errors.push("contracts.feel is required");
+  } else if (!Array.isArray(feel.events) || feel.events.length === 0) {
+    errors.push("contracts.feel.events must map key gameplay events to feedback");
+  } else {
+    const eventIds = new Set();
+    for (const [index, event] of feel.events.entries()) {
+      const label = `contracts.feel.events[${index}]`;
+      if (!event || typeof event !== "object" || !nonEmptyString(event.id)) {
+        errors.push(`${label}.id is required`);
+        continue;
+      }
+      if (eventIds.has(event.id)) errors.push(`${label}.id duplicates ${event.id}`);
+      eventIds.add(event.id);
+      if (!sourceText.includes(event.id)) {
+        errors.push(`${label} (${event.id}) is not referenced in gameplay/source code`);
+      }
+      if (!nonEmptyString(event.reducedMotion)) {
+        errors.push(`${label}.reducedMotion is required`);
+      }
+      const feedback = Array.isArray(event.feedback) ? event.feedback : [];
+      if (feedback.length < 2 || !feedback.every(nonEmptyString)) {
+        errors.push(`${label}.feedback must list at least 2 feedback channels (sfx + visual/UI)`);
+      }
+      const sfxItems = feedback.filter((item) => String(item).startsWith("sfx:"));
+      if (sfxItems.length === 0) {
+        errors.push(`${label}.feedback must include an sfx:<cueId> channel`);
+      }
+      for (const item of sfxItems) {
+        const cue = String(item).slice(4).trim();
+        if (!cueIds.has(cue)) errors.push(`${label} references unknown audio cue "${cue}"`);
+      }
+    }
+  }
+
+  // Save / progression contract.
+  const save = contracts.save;
+  if (!save || typeof save !== "object") {
+    errors.push("contracts.save is required");
+  } else {
+    if (!Number.isInteger(save.version) || save.version < 1) {
+      errors.push("contracts.save.version must be a positive integer");
+    }
+    for (const key of ["storage", "key", "migration", "corruptionFallback"]) {
+      if (!nonEmptyString(save[key])) errors.push(`contracts.save.${key} is required`);
+    }
+    if (!save.fields || typeof save.fields !== "object" || Object.keys(save.fields).length === 0) {
+      errors.push("contracts.save.fields must describe at least one persisted field");
+    }
+    if (save.reset !== true)
+      errors.push("contracts.save.reset must be true (explicit reset supported)");
+    if (nonEmptyString(save.key) && !sourceText.includes(save.key)) {
+      errors.push("contracts.save.key is not referenced by SaveStore/source code");
+    }
+  }
+
+  // Controls / accessibility / responsive contract.
+  const controls = contracts.controls;
+  if (!controls || typeof controls !== "object") {
+    errors.push("contracts.controls is required");
+  } else {
+    if (!nonEmptyStringArray(controls.devices, 1)) {
+      errors.push("contracts.controls.devices must list supported input devices");
+    }
+    if (!Array.isArray(controls.inputMap) || controls.inputMap.length === 0) {
+      errors.push("contracts.controls.inputMap must map actions to keys/pointer");
+    } else {
+      for (const [index, binding] of controls.inputMap.entries()) {
+        const label = `contracts.controls.inputMap[${index}]`;
+        if (!binding || typeof binding !== "object" || !nonEmptyString(binding.action)) {
+          errors.push(`${label}.action is required`);
+          continue;
+        }
+        const keys = Array.isArray(binding.keys) ? binding.keys : [binding.keys];
+        if (!nonEmptyStringArray(keys, 1)) errors.push(`${label}.keys must not be empty`);
+      }
+    }
+    if (!nonEmptyString(controls.focusManagement)) {
+      errors.push("contracts.controls.focusManagement is required");
+    }
+    if (!isPositiveNumber(controls.touchTargetPx) || controls.touchTargetPx < 44) {
+      errors.push("contracts.controls.touchTargetPx must be >= 44");
+    }
+    if (!Array.isArray(controls.viewports) || controls.viewports.length < 2) {
+      errors.push("contracts.controls.viewports must list at least desktop and mobile test sizes");
+    } else {
+      for (const [index, viewport] of controls.viewports.entries()) {
+        if (
+          !viewport ||
+          !Number.isInteger(viewport.width) ||
+          !Number.isInteger(viewport.height) ||
+          viewport.width < 1 ||
+          viewport.height < 1
+        ) {
+          errors.push(
+            `contracts.controls.viewports[${index}] requires positive integer width/height`,
+          );
+        }
+      }
+    }
+    if (controls.reducedMotion !== true) {
+      errors.push("contracts.controls.reducedMotion must be true");
+    }
+  }
+
+  // Performance / QA evidence contract.
+  const perfQa = contracts.perfQa;
+  if (!perfQa || typeof perfQa !== "object") {
+    errors.push("contracts.perfQa is required");
+  } else {
+    if (!nonEmptyString(perfQa.browser)) errors.push("contracts.perfQa.browser is required");
+    const metrics = perfQa.metrics;
+    if (!metrics || typeof metrics !== "object") {
+      errors.push("contracts.perfQa.metrics is required");
+    } else {
+      for (const key of ["frameMs", "heapMB", "drawCalls", "triangles", "initialBundleBytes"]) {
+        if (!isPositiveNumber(metrics[key])) {
+          errors.push(`contracts.perfQa.metrics.${key} must be > 0`);
+        }
+      }
+    }
+    const screenshots = Array.isArray(perfQa.screenshots) ? perfQa.screenshots : [];
+    if (screenshots.length < 2) {
+      errors.push(
+        "contracts.perfQa.screenshots must list at least 2 UI/gameplay evidence screenshots",
+      );
+    }
+    for (const screenshot of screenshots) {
+      if (!nonEmptyString(screenshot)) {
+        errors.push("contracts.perfQa.screenshots entries must be non-empty paths");
+        continue;
+      }
+      const rel = screenshot.startsWith("GameDesign/")
+        ? screenshot
+        : `GameDesign/previews/${screenshot}`;
+      checkFile(projectRoot, rel, "perfQa screenshot", errors);
+    }
+    if (!nonEmptyString(perfQa.perfReport)) {
+      errors.push("contracts.perfQa.perfReport path is required");
+    } else {
+      const reportFile = checkFile(projectRoot, perfQa.perfReport, "perf report", errors);
+      if (reportFile) {
+        try {
+          const report = JSON.parse(readFileSync(reportFile, "utf8"));
+          for (const key of ["avgFrameMs", "drawCalls", "triangles", "heapMB"]) {
+            if (!isPositiveNumber(report[key])) {
+              errors.push(`perf report missing numeric ${key}`);
+            }
+          }
+          if (isPositiveNumber(report.drawCalls) && isPositiveNumber(metrics?.drawCalls)) {
+            if (report.drawCalls > metrics.drawCalls) {
+              errors.push(
+                `perf report drawCalls ${report.drawCalls} exceeds contract ${metrics.drawCalls}`,
+              );
+            }
+          }
+          if (isPositiveNumber(report.triangles) && isPositiveNumber(metrics?.triangles)) {
+            if (report.triangles > metrics.triangles) {
+              errors.push(
+                `perf report triangles ${report.triangles} exceeds contract ${metrics.triangles}`,
+              );
+            }
+          }
+          if (isPositiveNumber(report.heapMB) && isPositiveNumber(metrics?.heapMB)) {
+            if (report.heapMB > metrics.heapMB) {
+              errors.push(`perf report heapMB ${report.heapMB} exceeds contract ${metrics.heapMB}`);
+            }
+          }
+          if (isPositiveNumber(report.avgFrameMs) && isPositiveNumber(metrics?.frameMs)) {
+            if (report.avgFrameMs > metrics.frameMs && !nonEmptyString(report.deviationReason)) {
+              errors.push(
+                `perf report avgFrameMs ${report.avgFrameMs} exceeds contract ${metrics.frameMs} without deviationReason`,
+              );
+            }
+          }
+        } catch (error) {
+          errors.push(`perf report is not valid JSON: ${error.message}`);
+        }
+      }
+    }
+    if (!nonEmptyString(perfQa.evidence)) {
+      errors.push("contracts.perfQa.evidence path is required");
+    } else {
+      checkFile(projectRoot, perfQa.evidence, "QA evidence", errors);
+    }
+  }
+
+  // Attribution / credits contract.
+  const attribution = contracts.attribution;
+  if (!attribution || typeof attribution !== "object") {
+    errors.push("contracts.attribution is required");
+  } else {
+    if (!nonEmptyString(attribution.file)) {
+      errors.push("contracts.attribution.file is required");
+    } else {
+      const attributionFile = checkFile(projectRoot, attribution.file, "attribution file", errors);
+      if (attributionFile) {
+        const attributionText = readFileSync(attributionFile, "utf8");
+        for (const asset of assets) {
+          const spdx = asset?.license?.spdx;
+          if (!spdx || spdx === "CC0-1.0" || spdx === "Project-Internal") continue;
+          const requiredAttribution = asset?.license?.attribution;
+          if (!nonEmptyString(requiredAttribution)) {
+            errors.push(`asset ${asset.id}: non-CC0 license requires license.attribution`);
+          } else if (!attributionText.includes(requiredAttribution)) {
+            errors.push(
+              `attribution file ${attribution.file} is missing required attribution for ${asset.id}`,
+            );
+          }
+        }
+      }
+    }
+    if (attribution.includeInCredits !== true) {
+      errors.push("contracts.attribution.includeInCredits must be true");
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    stats: {
+      intakeTopics: Array.isArray(contracts.intake?.askedTopics)
+        ? contracts.intake.askedTopics.length
+        : 0,
+      audioCues: cueIds.size,
+      feelEvents: Array.isArray(contracts.feel?.events) ? contracts.feel.events.length : 0,
+      screenshots: Array.isArray(contracts.perfQa?.screenshots)
+        ? contracts.perfQa.screenshots.length
+        : 0,
+    },
+  };
+}
+
+export function runCheckGameContracts(argv) {
+  const args = parseArgs(argv);
+  if (!args.project) throw new Error("--project is required");
+  const result = checkGameContracts({
+    projectRoot: resolve(args.project),
+    manifestPath: args.manifest ? resolve(args.manifest) : undefined,
+    stylePath: args.style ? resolve(args.style) : undefined,
+    contractsPath: args.contracts ? resolve(args.contracts) : undefined,
+  });
+  if (!result.ok) {
+    for (const error of result.errors) console.error(`ERROR: ${error}`);
+    return result;
+  }
+  console.log(
+    `OK: game contracts verified (${result.stats.intakeTopics} intake topics, ${result.stats.audioCues} cues, ${result.stats.feelEvents} feel events, ${result.stats.screenshots} screenshots)`,
+  );
+  return result;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    process.exitCode = runCheckGameContracts(process.argv.slice(2)).ok ? 0 : 1;
+  } catch (error) {
+    console.error(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}

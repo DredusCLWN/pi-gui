@@ -19,7 +19,8 @@
     "check:assets": "node Tools/GamePipeline/check-assets.mjs --project . --manifest GameDesign/asset-manifest.json --style GameDesign/style-bible.json",
     "check:production-assets": "node Tools/GamePipeline/check-production-assets.mjs --project .",
     "check:ui": "node Tools/GamePipeline/check-ui-contract.mjs --project .",
-    "check:final": "npm run check && npm run check:assets && npm run check:production-assets && npm run check:ui",
+    "check:contracts": "node Tools/GamePipeline/check-game-contracts.mjs --project .",
+    "check:final": "npm run check && npm run check:assets && npm run check:production-assets && npm run check:ui && npm run check:contracts",
     "check": "npm run typecheck && npm run test && npm run build && npm run check:build"
   },
   "dependencies": {

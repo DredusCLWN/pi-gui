@@ -1,0 +1,317 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { synthesizeSfx } from "../generate-sfx.mjs";
+import { checkGameContracts } from "../check-game-contracts.mjs";
+
+function sha256(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+function writeAsset(root, relativePath, buffer) {
+  const absolute = join(root, relativePath);
+  mkdirSync(join(absolute, ".."), { recursive: true });
+  writeFileSync(absolute, buffer);
+  return { path: relativePath, sha256: sha256(buffer), bytes: buffer.length };
+}
+
+function writeJson(root, relativePath, value) {
+  const absolute = join(root, relativePath);
+  mkdirSync(join(absolute, ".."), { recursive: true });
+  writeFileSync(absolute, JSON.stringify(value, null, 2));
+}
+
+function makeContracts() {
+  return {
+    version: 1,
+    intake: {
+      askedTopics: ["genre", "theme", "mood", "gameplay", "screen-flow", "ui", "audio", "scope"],
+      userConfirmed: true,
+      summary: "User confirmed tense top-down horror arcade in an abandoned lighthouse.",
+    },
+    gameplay: {
+      title: "Test Game",
+      coreVerbs: ["move", "shoot", "dash"],
+      states: ["menu", "playing", "paused", "gameover", "victory"],
+      transitions: [
+        { from: "menu", to: "playing", trigger: "start" },
+        { from: "playing", to: "gameover", trigger: "hp <= 0" },
+        { from: "gameover", to: "menu", trigger: "restart" },
+      ],
+      winCondition: "clear the final wave",
+      loseCondition: "hp reaches zero",
+      restart: "restart run with fresh state",
+      targetSessionSeconds: 180,
+    },
+    audio: {
+      autoplayUnlock: true,
+      volumeControls: ["master", "music", "sfx"],
+      cues: [
+        {
+          id: "pickup",
+          intent: "collectible ember pickup",
+          assetId: "audio/collect",
+          bus: "sfx",
+          loop: false,
+        },
+      ],
+    },
+    copy: {
+      language: "en",
+      title: "Test Game",
+      tone: "tense arcade",
+      requiredStrings: {
+        menu: ["Play"],
+        win: ["Victory"],
+        lose: ["Game Over"],
+        controls: ["WASD to move"],
+        credits: ["Made with free assets"],
+      },
+      forbidden: ["TODO", "lorem ipsum", "{{TITLE}}"],
+    },
+    feel: {
+      events: [
+        {
+          id: "pickup",
+          feedback: ["sfx:pickup", "vfx:spark burst"],
+          reducedMotion: "static icon pulse without particles",
+        },
+      ],
+    },
+    save: {
+      version: 1,
+      storage: "localStorage",
+      key: "test-game.save.v1",
+      fields: { bestScore: 0 },
+      reset: true,
+      migration: "v1 initial schema; no migration yet",
+      corruptionFallback: "reset to defaults",
+    },
+    controls: {
+      devices: ["keyboard-mouse"],
+      inputMap: [
+        { action: "move", keys: ["KeyW", "KeyA", "KeyS", "KeyD"] },
+        { action: "shoot", keys: ["Mouse0"] },
+      ],
+      focusManagement: "visible focus ring, modal focus trap, Escape closes overlays",
+      touchTargetPx: 44,
+      viewports: [
+        { width: 1280, height: 720 },
+        { width: 390, height: 844 },
+      ],
+      reducedMotion: true,
+    },
+    perfQa: {
+      browser: "Chromium",
+      metrics: {
+        frameMs: 16.7,
+        heapMB: 256,
+        drawCalls: 150,
+        triangles: 500000,
+        initialBundleBytes: 5242880,
+      },
+      screenshots: ["ui-menu.png", "ui-hud.png"],
+      perfReport: "GameDesign/perf-report.json",
+      evidence: "GameDesign/qa-evidence.md",
+    },
+    attribution: {
+      file: "ATTRIBUTION.md",
+      includeInCredits: true,
+    },
+  };
+}
+
+function makeFixture() {
+  const root = mkdtempSync(join(tmpdir(), "pigui-game-contracts-"));
+  const style = {
+    version: 1,
+    title: "Test Game",
+    theme: "abandoned lighthouse",
+    genre: "top-down horror arcade",
+    mood: "tense and lonely",
+    motifs: { allowed: ["lantern"], forbidden: ["neon"] },
+    palette: ["#0E161B", "#243642", "#2A9D8F", "#E9C46A", "#E76F51", "#F2EAD9"],
+    camera: { projection: "perspective", position: [0, 14, 10], lookAt: [0, 0, 0], fov: 45 },
+    budgets: { modelTriangles: 5000, textureSize: 1024, spriteSize: 128, sfxSeconds: 0.8 },
+    licenseAllowlist: ["CC0-1.0", "OFL-1.1"],
+  };
+  writeJson(root, "GameDesign/style-bible.json", style);
+  const wav = synthesizeSfx("collect");
+  const audioFile = writeAsset(root, "public/assets/audio/collect.wav", wav);
+  const audioEntry = {
+    id: "audio/collect",
+    kind: "audio",
+    ...audioFile,
+    seconds: 0.18,
+    source: {
+      type: "downloaded",
+      provider: "kenney",
+      title: "Interface Sounds",
+      url: "https://kenney.nl/assets/interface-sounds",
+    },
+    license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
+    fit: { style: "retro SFX", theme: "lighthouse pickup", genre: "arcade" },
+  };
+  const fontFile = writeAsset(
+    root,
+    "public/assets/fonts/test-display.woff2",
+    Buffer.from("wOF2-test-font"),
+  );
+  const fontEntry = {
+    id: "font/test-display",
+    kind: "font",
+    ...fontFile,
+    source: {
+      type: "downloaded",
+      provider: "google-fonts",
+      title: "Test Display",
+      url: "https://fonts.google.com/specimen/Test",
+    },
+    license: { spdx: "OFL-1.1", author: "Test Author", attribution: "OFL-1.1 Test Author" },
+    fit: { style: "display face", theme: "maritime horror", genre: "horror UI" },
+  };
+  writeJson(root, "GameDesign/asset-manifest.json", {
+    version: 1,
+    assets: [audioEntry, fontEntry],
+  });
+  const contracts = makeContracts();
+  writeJson(root, "GameDesign/contracts.json", contracts);
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(
+    join(root, "src/ui.ts"),
+    `export const title = "Test Game";
+export const strings = ["Play", "Victory", "Game Over", "WASD to move", "Made with free assets"];
+export const audioCue = "pickup";
+export const feelEvent = "pickup";
+export const saveKey = "test-game.save.v1";
+`,
+  );
+  writeFileSync(join(root, "index.html"), "<!doctype html><title>Test Game</title>");
+  writeFileSync(join(root, "README.md"), "# Test Game\n\nPipeline contract fixture.\n");
+  mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
+  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), "menu-png");
+  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), "hud-png");
+  writeJson(root, "GameDesign/perf-report.json", {
+    environment: "Chromium production preview",
+    avgFrameMs: 8,
+    p95FrameMs: 9,
+    drawCalls: 20,
+    triangles: 1000,
+    heapMB: 50,
+  });
+  writeFileSync(join(root, "GameDesign/qa-evidence.md"), "# QA evidence\n\nE2E passed.\n");
+  writeFileSync(
+    join(root, "ATTRIBUTION.md"),
+    "# Attribution\n\n- OFL-1.1 Test Author (Test Display)\n",
+  );
+  return { root, contracts };
+}
+
+test("game contracts gate accepts a complete, user-confirmed contract set", () => {
+  const f = makeFixture();
+  try {
+    const result = checkGameContracts({ projectRoot: f.root });
+    assert.equal(result.ok, true, result.errors.join("\n"));
+    assert.equal(result.stats.intakeTopics, 8);
+    assert.equal(result.stats.audioCues, 1);
+    assert.equal(result.stats.feelEvents, 1);
+    assert.equal(result.stats.screenshots, 2);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate requires user-confirmed intake topics before TZ", () => {
+  const f = makeFixture();
+  try {
+    const contracts = structuredClone(f.contracts);
+    contracts.intake.userConfirmed = false;
+    contracts.intake.askedTopics = contracts.intake.askedTopics.filter(
+      (topic) => topic !== "ui" && topic !== "audio",
+    );
+    writeJson(f.root, "GameDesign/contracts.json", contracts);
+    const result = checkGameContracts({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /intake\.userConfirmed/);
+    assert.match(errors, /intake\.askedTopics.*"ui"/);
+    assert.match(errors, /intake\.askedTopics.*"audio"/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate rejects broken gameplay, audio cue and feel links", () => {
+  const f = makeFixture();
+  try {
+    const contracts = structuredClone(f.contracts);
+    contracts.gameplay.states = contracts.gameplay.states.filter((state) => state !== "playing");
+    contracts.gameplay.transitions.push({ from: "menu", to: "unknown", trigger: "x" });
+    contracts.audio.cues[0].assetId = "audio/missing";
+    contracts.feel.events[0].feedback = ["vfx:spark"];
+    contracts.feel.events[0].reducedMotion = "";
+    writeJson(f.root, "GameDesign/contracts.json", contracts);
+    const result = checkGameContracts({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /states must include "playing"/);
+    assert.match(errors, /references unknown state/);
+    assert.match(errors, /audio\.cues\[0\]\.assetId must reference an audio asset/);
+    assert.match(errors, /feedback must include an sfx:<cueId>/);
+    assert.match(errors, /reducedMotion is required/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate rejects copy placeholders, unused copy and bad save/controls", () => {
+  const f = makeFixture();
+  try {
+    const contracts = structuredClone(f.contracts);
+    contracts.copy.requiredStrings.win = ["Unrendered Win String"];
+    contracts.copy.forbidden = ["TODO"];
+    contracts.save.key = "different-unused-save-key";
+    contracts.controls.touchTargetPx = 24;
+    writeJson(f.root, "GameDesign/contracts.json", contracts);
+    writeFileSync(
+      join(f.root, "src/ui.ts"),
+      `${readFileSync(join(f.root, "src/ui.ts"), "utf8")}\nconst debug = "TODO";\n`,
+    );
+    const result = checkGameContracts({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /copy string for win is not rendered/);
+    assert.match(errors, /forbidden string is still present.*TODO/);
+    assert.match(errors, /save\.key is not referenced/);
+    assert.match(errors, /touchTargetPx must be >= 44/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate rejects missing perf evidence and incomplete attribution", () => {
+  const f = makeFixture();
+  try {
+    rmSync(join(f.root, "GameDesign/previews/ui-hud.png"));
+    writeJson(f.root, "GameDesign/perf-report.json", {
+      environment: "Chromium production preview",
+      avgFrameMs: 30,
+      p95FrameMs: 33,
+      drawCalls: 20,
+      triangles: 1000,
+      heapMB: 50,
+    });
+    writeFileSync(join(f.root, "ATTRIBUTION.md"), "# Attribution\n\nNo fonts listed.\n");
+    const result = checkGameContracts({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /perfQa screenshot is missing: GameDesign\/previews\/ui-hud\.png/);
+    assert.match(errors, /avgFrameMs 30 exceeds contract 16\.7 without deviationReason/);
+    assert.match(errors, /missing required attribution for font\/test-display/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});

@@ -18,7 +18,12 @@ npm run dev
 - `npm run check:assets` — asset manifest hashes, licenses, dimensions, WAV budgets.
 - `npm run check:production-assets` — final release gate: rejects generated-only/placeholder assets, requires downloaded external resources and search evidence in `GameDesign/asset-gaps.md`; run before claiming done.
 - `npm run check:ui` — UI contract gate: requires `style-bible.json -> uiContract` (references, downloaded OFL font, icon pack, palette roles, layout, forbidden), actually used font/icons in source, and `GameDesign/previews/ui-menu.png` + `ui-hud.png`.
-- `npm run check:final` — `check` + `check:assets` + `check:production-assets` + `check:ui`.
+- `npm run check:contracts` — validates user-confirmed intake and gameplay/screen-flow, audio cues, copy, feel, save, controls/accessibility, perf/QA evidence and attribution in `GameDesign/contracts.json`.
+- `npm run check:final` — `check` + `check:assets` + `check:production-assets` + `check:ui` + `check:contracts`.
+
+## Game contracts and intake
+
+Before TZ or code, ask the user the mandatory intake questions in `GameDesign/intake.md` (genre/theme/mood, gameplay/screen-flow, UI references/tone, audio style/cues, scope), record confirmed answers in `GameDesign/contracts.json -> intake` (`userConfirmed: true`), then fill gameplay, audio, copy, feel, save, controls, perfQa and attribution contracts. `npm run check:contracts` fails unconfirmed intake, placeholder/unknown audio cues, missing copy strings, missing feel mappings, unused save keys, touch targets <44px, missing perf/QA/screenshot evidence, or missing non-CC0 attribution.
 
 ## Asset pipeline
 
@@ -39,6 +44,7 @@ node Tools/GamePipeline/generate-sprites.mjs --project . --out public/assets/spr
 node Tools/GamePipeline/check-assets.mjs --project . --manifest GameDesign/asset-manifest.json --style GameDesign/style-bible.json
 node Tools/GamePipeline/check-production-assets.mjs --project .
 node Tools/GamePipeline/check-ui-contract.mjs --project .
+node Tools/GamePipeline/check-game-contracts.mjs --project .
 node Tools/GamePipeline/check-visuals.mjs --dir GameDesign/previews --style GameDesign/style-bible.json --names web-start.png,web-collected.png
 node Tools/GamePipeline/contact-sheet.mjs --dir GameDesign/previews --names web-start.png,web-collected.png --out GameDesign/previews/contact-sheet.png
 node Tools/GamePipeline/license-report.mjs --manifest GameDesign/asset-manifest.json --out GameDesign/license-report.md

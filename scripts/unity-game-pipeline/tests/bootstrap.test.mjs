@@ -42,6 +42,9 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.ok(
       existsSync(join(target, ".agents/skills/unity-game-production/references/agent-stack.md")),
     );
+    assert.ok(
+      existsSync(join(target, ".agents/skills/unity-game-production/references/contracts.md")),
+    );
     assert.ok(existsSync(join(target, ".agents/skills/game-loop/SKILL.md")));
     assert.ok(existsSync(join(target, ".agents/skills/unity-animation/SKILL.md")));
     assert.equal(existsSync(join(target, ".agents/skills/threejs-scene-setup/SKILL.md")), false);
@@ -66,11 +69,18 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.match(agents, /check-ui-contract/);
     assert.match(agents, /Game UI Database/);
     assert.match(agents, /system font/i);
+    assert.match(agents, /GameDesign\/contracts\.json/);
+    assert.match(agents, /GameDesign\/intake\.md/);
+    assert.match(agents, /ask the user/i);
+    assert.match(agents, /check-game-contracts/);
+    assert.match(agents, /screen-flow/);
+    assert.match(agents, /userConfirmed/);
     assert.ok(existsSync(join(target, "GameDesign/asset-gaps.md")));
     assert.ok(existsSync(join(target, ".agents/skills/unity-mcp-skill/SKILL.md")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/asset-broker.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-production-assets.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-ui-contract.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-game-contracts.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-visuals.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameProgress.cs")));
@@ -93,6 +103,18 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.equal(style.assetPolicy.requireUiContract, true);
     assert.ok(style.assetPolicy.requiredDownloadedKinds.includes("font"));
     assert.deepEqual(style.anchors, []);
+    assert.ok(existsSync(join(target, "GameDesign/contracts.json")));
+    assert.ok(existsSync(join(target, "GameDesign/intake.md")));
+    assert.ok(existsSync(join(target, "GameDesign/qa-evidence.md")));
+    assert.ok(existsSync(join(target, "ATTRIBUTION.md")));
+    const contracts = JSON.parse(readFileSync(join(target, "GameDesign/contracts.json"), "utf8"));
+    assert.equal(contracts.version, 1);
+    assert.equal(contracts.intake.userConfirmed, false);
+    const intake = readFileSync(join(target, "GameDesign/intake.md"), "utf8");
+    assert.match(intake, /Gameplay/);
+    assert.match(intake, /UI/);
+    assert.match(intake, /Audio|audio/);
+    assert.match(intake, /screen-flow|screen flow/i);
     const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
     assert.match(gaps, /Ограничения стиля \/ тематики \/ жанра/);
     assert.match(agents, /style.*theme.*genre/i);

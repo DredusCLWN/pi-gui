@@ -1,0 +1,51 @@
+# Game Contracts & Intake Workflow
+
+Every production game project keeps machine-readable contracts in `GameDesign/contracts.json` and a human-readable intake log in `GameDesign/intake.md` / `GameDesign/decisions.md`. The gate `Tools/GamePipeline/check-game-contracts.mjs` validates them together with `GameDesign/style-bible.json`, `GameDesign/asset-manifest.json`, source code, screenshots, `GameDesign/perf-report.json`, QA evidence and `ATTRIBUTION.md`.
+
+## 1. Mandatory intake before TZ/code (ask the user)
+
+Before writing the TZ, filling contracts, or implementing gameplay/UI/audio, the agent must ask the user and **wait for answers** about:
+
+1. **Genre / theme / mood** — genre, setting/theme, mood, audience, visual tone, forbidden motifs (gore, humor, modern/sci-fi, etc.).
+2. **Gameplay / screen-flow** — core player verbs, win/lose/restart, target session length, required states/screens (`menu`, `playing`, `paused`, `gameover`, `victory`, settings, etc.) and transitions.
+3. **UI** — 2–3 reference screens (Game UI Database / Interface In Game etc; references only), font/icon/UI-kit preferences, must-have screens, forbidden UI clichés. The confirmed choice fills `style-bible.json -> uiContract`.
+4. **Audio** — sound style/timbre, required cues (music, ambient, footsteps, actions, hurt, win/lose, UI), mute/volume expectations, licensing constraints.
+5. **Scope / platform** — target devices/viewports, must-have features, stretch vs out-of-scope, explicit exceptions.
+
+Record the user's answers in `GameDesign/contracts.json -> intake`:
+
+```json
+{
+  "askedTopics": ["genre", "theme", "mood", "gameplay", "screen-flow", "ui", "audio", "scope"],
+  "userConfirmed": true,
+  "summary": "User-confirmed summary of the answers..."
+}
+```
+
+Also log the questions/answers in `GameDesign/intake.md` and `GameDesign/decisions.md`. Never invent the user's answers; do not start implementation until `userConfirmed` is true. Small implementation defaults can be chosen only after the intake topics are answered.
+
+## 2. Contract sections in `GameDesign/contracts.json`
+
+- **gameplay** — `title`, `coreVerbs` (≥2), `states` (must include `menu`, `playing`, `gameover`), `transitions` (valid states + trigger), `winCondition`, `loseCondition`, `restart`, `targetSessionSeconds > 0`. E2E must prove reachable menu → playing → win/lose → restart.
+- **audio** — `autoplayUnlock: true`, `volumeControls` includes `master`/`music`/`sfx`, `cues: [{ id, intent, assetId, bus: music|sfx|ui|ambient, loop }]`. Every cue must reference a non-placeholder `audio` asset in the manifest and appear in source/AudioService; real downloaded audio is required by the production asset gate. Test gesture unlock, mute/volume persistence.
+- **copy** — `language`, `title` (matches `style-bible.title`), `tone`, `requiredStrings` for `menu`/`win`/`lose`/`controls`/`credits` (each string must be rendered in `src/` or `index.html`), `forbidden` strings (default `TODO`, `lorem ipsum`, `{{TITLE}}`). No placeholder copy or banned strings in UI/README.
+- **feel** — `events: [{ id, feedback: ["sfx:<cueId>", "vfx:..."], reducedMotion }]`. Every event must be referenced in gameplay code, include an `sfx` cue and a second channel, and define a reduced-motion fallback.
+- **save** — `version`, `storage`, `key` (must appear in source), `fields` (non-empty object), `reset: true`, `migration`, `corruptionFallback`. Unit/e2e tests cover corruption fallback, reset and reload persistence.
+- **controls** — `devices`, `inputMap` (`action`/`keys`), `focusManagement`, `touchTargetPx >= 44`, `viewports` (desktop + mobile), `reducedMotion: true`. E2E covers keyboard-only navigation, focus/Escape behavior, and viewport screenshots.
+- **perfQa** — `browser`, numeric `metrics` (`frameMs`, `heapMB`, `drawCalls`, `triangles`, `initialBundleBytes`), `screenshots` (≥2 existing non-empty files under `GameDesign/previews/`), `perfReport` (JSON with `avgFrameMs`, `drawCalls`, `triangles`, `heapMB`; draw calls/triangles/heap must fit contract; frame overage requires explicit `deviationReason`), and `evidence` (`GameDesign/qa-evidence.md` with commands/results/screenshots/unverified limits).
+- **attribution** — `file` exists and contains `license.attribution` for every non-CC0 asset in the manifest; `includeInCredits: true`.
+
+Existing contracts also remain required: `style-bible.json` style/theme/genre/mood/motifs, `uiContract`, `assetPolicy`, `anchors`, production asset/search evidence and UI contract (`check-production-assets.mjs`, `check-ui-contract.mjs`).
+
+## 3. Gates and evidence
+
+Run before claiming readiness:
+
+```powershell
+node Tools/GamePipeline/check-game-contracts.mjs --project .
+# web projects:
+npm run check:contracts
+npm run check:final   # check + check:assets + check:production-assets + check:ui + check:contracts
+```
+
+The gate fails unconfirmed intake, invalid/empty sections, unknown states/transitions, placeholder/unknown audio cues, missing copy strings or banned placeholders, unmapped feel events, unused save keys, touch targets below 44px, missing screenshots/perf report/evidence, over-budget metrics without a documented deviation, and missing non-CC0 attribution. Gates are a minimum bar — screenshots, audio and gameplay still need human review for taste and fun.

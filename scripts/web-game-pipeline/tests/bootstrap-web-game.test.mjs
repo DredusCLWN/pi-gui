@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import { bootstrapWebProject } from "../bootstrap-web-game.mjs";
+
 import { checkWebBuild } from "../check-web-build.mjs";
 
 function run(command, args, cwd) {
@@ -38,8 +39,10 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(pkg.scripts["check:assets"], /check-assets\.mjs/);
     assert.match(pkg.scripts["check:production-assets"], /check-production-assets\.mjs/);
     assert.match(pkg.scripts["check:ui"], /check-ui-contract\.mjs/);
+    assert.match(pkg.scripts["check:contracts"], /check-game-contracts\.mjs/);
     assert.match(pkg.scripts["check:final"], /check:production-assets/);
     assert.match(pkg.scripts["check:final"], /check:ui/);
+    assert.match(pkg.scripts["check:final"], /check:contracts/);
     const tsconfig = JSON.parse(readFileSync(join(target, "tsconfig.json"), "utf8"));
     assert.equal(tsconfig.compilerOptions.strict, true);
     assert.equal(tsconfig.compilerOptions.noUncheckedIndexedAccess, true);
@@ -67,6 +70,9 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.ok(
       existsSync(join(target, ".agents/skills/threejs-game-production/references/agent-stack.md")),
     );
+    assert.ok(
+      existsSync(join(target, ".agents/skills/threejs-game-production/references/contracts.md")),
+    );
     assert.ok(existsSync(join(target, ".agents/skills/game-loop/SKILL.md")));
     assert.ok(existsSync(join(target, ".agents/skills/threejs-scene-setup/SKILL.md")));
     assert.equal(existsSync(join(target, ".agents/skills/unity-animation/SKILL.md")), false);
@@ -88,6 +94,12 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(agents, /check:ui/);
     assert.match(agents, /Game UI Database/);
     assert.match(agents, /system font/i);
+    assert.match(agents, /GameDesign\/contracts\.json/);
+    assert.match(agents, /GameDesign\/intake\.md/);
+    assert.match(agents, /ask the user/i);
+    assert.match(agents, /check:contracts/);
+    assert.match(agents, /screen-flow/);
+    assert.match(agents, /userConfirmed/);
     assert.match(agents, /read \.agents\/skills\/<name>\/SKILL\.md/);
     assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /universal web/);
     const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
@@ -100,6 +112,7 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
       "asset-broker.mjs",
       "asset-manifest.mjs",
       "check-assets.mjs",
+      "check-game-contracts.mjs",
       "check-production-assets.mjs",
       "check-ui-contract.mjs",
       "check-visuals.mjs",
@@ -130,6 +143,20 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.ok(style.assetPolicy.requiredDownloadedKinds.includes("font"));
     assert.ok(style.assetPolicy.requiredDownloadedKinds.includes("icon"));
     assert.deepEqual(style.anchors, []);
+    assert.ok(existsSync(join(target, "GameDesign/contracts.json")));
+    assert.ok(existsSync(join(target, "GameDesign/intake.md")));
+    assert.ok(existsSync(join(target, "GameDesign/qa-evidence.md")));
+    assert.ok(existsSync(join(target, "ATTRIBUTION.md")));
+    const contracts = JSON.parse(readFileSync(join(target, "GameDesign/contracts.json"), "utf8"));
+    assert.equal(contracts.version, 1);
+    assert.equal(contracts.intake.userConfirmed, false);
+    assert.deepEqual(contracts.intake.askedTopics, []);
+    assert.ok(Array.isArray(contracts.audio.cues));
+    const intake = readFileSync(join(target, "GameDesign/intake.md"), "utf8");
+    assert.match(intake, /Gameplay/);
+    assert.match(intake, /UI/);
+    assert.match(intake, /Audio|audio/);
+    assert.match(intake, /screen-flow|screen flow/i);
     assert.deepEqual(
       JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),
       { version: 1, assets: [] },
@@ -211,6 +238,13 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.equal(productionGate.status, 1, "fresh scaffold is not production-ready");
     assert.match(productionGate.stderr, /downloaded external assets/i);
     assert.match(productionGate.stderr, /style\.anchors/i);
+    const contractsGate = run(
+      process.execPath,
+      ["Tools/GamePipeline/check-game-contracts.mjs", "--project", "."],
+      target,
+    );
+    assert.equal(contractsGate.status, 1, "fresh scaffold has unconfirmed intake/contracts");
+    assert.match(contractsGate.stderr, /contracts\.intake\.userConfirmed/);
 
     const sprites = run(
       process.execPath,
