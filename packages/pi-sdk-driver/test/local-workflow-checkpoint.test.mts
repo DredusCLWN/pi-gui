@@ -1354,3 +1354,129 @@ await test("the same failing test target is blocked after two runs and resets af
     );
   }
 });
+
+await test("a green check that fails after edits returns the first new failure and changed paths", async () => {
+  for (const baseUrl of ["http://127.0.0.1:47831/v1", "https://api.example.com/v1"]) {
+    const h = await setup(baseUrl);
+    const command = "node --test test/server.test.js";
+    const green = h.result({
+      toolCallId: "green-1",
+      toolName: "bash",
+      isError: false,
+      input: { command },
+      details: { piGuiShell: { exitCode: 0, cwd: process.cwd() } },
+      content: [{ type: "text", text: "✔ passes" }],
+    });
+    assert.equal(green, undefined);
+    h.result({
+      toolCallId: "edit-1",
+      toolName: "edit",
+      isError: false,
+      input: {
+        path: "src/server.js",
+        edits: [{ oldText: "const id = old;", newText: "const id = fixed;" }],
+      },
+      content: [{ type: "text", text: "Successfully replaced 1 block(s) in src/server.js." }],
+    });
+    const failed = h.result({
+      toolCallId: "fail-after-green",
+      toolName: "bash",
+      isError: true,
+      input: { command },
+      details: { piGuiShell: { exitCode: 1, cwd: process.cwd() } },
+      content: [
+        {
+          type: "text",
+          text: "✔ passes\n✖ nested path regressed\nAssertionError: 404 !== 200\nCommand exited with code 1",
+        },
+      ],
+    });
+    const text = JSON.stringify(failed?.content);
+    assert.match(text, /New failure after last green check green-1/, baseUrl);
+    assert.match(text, /First failure:/, baseUrl);
+    assert.match(text, /nested path regressed/, baseUrl);
+    assert.match(text, /AssertionError: 404 !== 200/, baseUrl);
+    assert.match(text, /src\/server\.js: 1 edit\(s\)/, baseUrl);
+    assert.match(text, /finish instead of refactoring or adding probes/i, baseUrl);
+  }
+});
+
+await test("an initial red test stays a normal expected failure without a new-failure summary", async () => {
+  const h = await setup();
+  const command = "node --test test/server.test.js";
+  const red = h.result({
+    toolCallId: "red-1",
+    toolName: "bash",
+    isError: true,
+    input: { command },
+    details: { piGuiShell: { exitCode: 1, cwd: process.cwd() } },
+    content: [{ type: "text", text: "✖ initial defect reproduced\nAssertionError: 500 !== 404" }],
+  });
+  assert.equal(red, undefined);
+});
+
+await test("a reused cached failure does not consume another failed target attempt", async () => {
+  const h = await setup();
+  const command = "node --test test/server.test.js";
+  const failureInput = { command };
+  assert.equal(h.call({ toolCallId: "f1", toolName: "bash", input: failureInput }), undefined);
+  h.result({
+    toolCallId: "f1",
+    toolName: "bash",
+    isError: true,
+    input: failureInput,
+    details: { piGuiShell: { exitCode: 1 }, piGuiWorkspace: { changed: false } },
+    content: [{ type: "text", text: "✖ first failure" }],
+  });
+  for (let index = 0; index < 2; index += 1) {
+    const toolCallId = `f1-reuse-${index}`;
+    assert.equal(
+      h.call({ toolCallId, toolName: "bash", input: failureInput }),
+      undefined,
+      "cached failure reuse stays available without tripping the two-run guard",
+    );
+    h.result({
+      toolCallId,
+      toolName: "bash",
+      isError: true,
+      input: failureInput,
+      details: {
+        piGuiShell: { exitCode: 1, reusedFailure: true },
+        piGuiVerificationFailureReuse: { hit: true, sourceCallId: "f1", exitCode: 1 },
+        piGuiWorkspace: { changed: false },
+      },
+      content: [{ type: "text", text: `[Cached failing verification result: call f1]` }],
+    });
+  }
+  assert.equal(
+    h.call({ toolCallId: "f1-diagnostic", toolName: "bash", input: failureInput }),
+    undefined,
+  );
+});
+
+await test("a successful edit returns a bounded current context around the change", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-gui-edit-context-"));
+  try {
+    writeFileSync(
+      join(root, "server.js"),
+      "line1\nfunction handle() {\n  const id = fixed;\n  return id;\n}\nline6\n",
+    );
+    const h = await setup("http://127.0.0.1:47831/v1", ["read"], ["read"], [], root);
+    const updated = h.result({
+      toolCallId: "edit-context",
+      toolName: "edit",
+      isError: false,
+      input: {
+        path: "server.js",
+        edits: [{ oldText: "const id = old;", newText: "const id = fixed;" }],
+      },
+      content: [{ type: "text", text: "Successfully replaced 1 block(s) in server.js." }],
+    });
+    const text = JSON.stringify(updated?.content);
+    assert.match(text, /Current edit context server\.js:1-5/);
+    assert.match(text, /3:   const id = fixed;/);
+    assert.match(text, /4:   return id;/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

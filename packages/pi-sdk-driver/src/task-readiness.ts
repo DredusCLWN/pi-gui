@@ -817,7 +817,19 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
       .map(([id]) => `${id} (${quote(calls.get(id) ?? "", 80)})`);
     if (custom.length)
       return ` No matching standard check after the last edit for this criterion. Recent standalone custom Node checks need a criterion reason naming what they prove: ${custom.join("; ")}. Add reason and cite one ID (or use "latest" with that reason).`;
-    return ` No matching eligible check for this criterion after the last edit. Next: run one standalone check that proves it (for static/file assertions use a read-only custom node -e check with reason), then cite its call ID or use evidence "latest".`;
+    const tokens = criterionTokens(row.check).slice(0, 3);
+    const target = tokens.length ? ` covering ${tokens.join(", ")}` : "";
+    if (criterionNeedsRuntimeEvidence(row.check))
+      return ` No matching eligible check for this criterion after the last edit. Needed check type: visible behavior — run one standalone browser/GUI check (Playwright/DOM test or computer_use) after the last edit that proves ${quote(row.check, 100)}${target}; static file checks cannot prove visible behavior. Then cite its call ID or use evidence "latest" with a reason naming what it proves.`;
+    const kind = /\b(build|builds?|test|tests?|lint|typecheck|files?)\b/i
+      .exec(row.check)?.[1]
+      ?.toLowerCase()
+      .replace(/s$/, "");
+    if (kind === "build" || kind === "test" || kind === "lint" || kind === "typecheck")
+      return ` No matching eligible check for this criterion after the last edit. Needed check type: ${kind} — run one standalone ${kind} command after the last edit${target}, then cite its call ID or use evidence "latest".`;
+    if (kind === "file")
+      return ` No matching eligible check for this criterion after the last edit. Needed check type: file assertion — run project_verify {"check":"files"} for static file presence/content${target}, or a standalone behavior check when the criterion requires runtime behavior; then cite its call ID or use evidence "latest".`;
+    return ` No matching eligible check for this criterion after the last edit. Needed check type: standalone verification — run one test/typecheck/build command, or for static content a read-only custom node -e check with reason${target}; then cite its call ID or use evidence "latest".`;
   };
   if (Array.isArray(saved)) {
     for (const value of saved) {

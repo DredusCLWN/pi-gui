@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import {
   cachedVerificationMessage,
+  failedVerificationCacheKey,
+  firstVerificationFailure,
   truncateCachedOutput,
   VerificationCheckCache,
+  VerificationFailureCache,
   verificationCacheKey,
 } from "../dist/verification-check-cache.js";
 import {
@@ -105,6 +108,187 @@ await test("cached output is bounded and the message names the cached result", (
   assert.match(message, /no shell rerun was performed/);
   assert.match(message, /test result: ok\. 2 passed/);
 });
+
+await test("the first failure extractor returns the first failing test and assertion within bounds", () => {
+  const sample = [
+    "✔ passes first (1ms)",
+    "✖ fails visibly (2ms)",
+    "ℹ tests 2",
+    "ℹ pass 1",
+    "ℹ fail 1",
+    "",
+    "✖ failing tests:",
+    "",
+    "test at test\\card.test.js:5:1",
+    "✖ fails visibly (2ms)",
+    "  AssertionError [ERR_ASSERTION]: 404 !== 200",
+    "    at TestContext.<anonymous> (test/card.test.js:7:5)",
+    "  {",
+    "    actual: 404,",
+    "    expected: 200",
+    "  }",
+    "",
+    "test at test\\other.test.js:9:1",
+    "✖ second failure",
+    "Command exited with code 1",
+  ].join("\n");
+  const excerpt = firstVerificationFailure(sample);
+  assert.match(excerpt, /fails visibly/);
+  assert.match(excerpt, /AssertionError/);
+  assert.doesNotMatch(excerpt, /second failure|Command exited/);
+  assert.ok(excerpt.length <= 900);
+  const long = firstVerificationFailure(`✖ ${"x".repeat(5000)}\n  Error: cause`);
+  assert.ok(long.length <= 900);
+});
+
+await test("failed verification cache is bounded and keyed by target, fingerprint and generation", () => {
+  const cache = new VerificationFailureCache();
+  const command = "node --test test/card.test.js";
+  const key = failedVerificationCacheKey(command, "C:/work")!;
+  assert.equal(key, failedVerificationCacheKey(command + " --test-reporter=spec", "C:/work"));
+  assert.notEqual(
+    key,
+    failedVerificationCacheKey("$env:MODE='alt'; " + command, "C:/work"),
+    "environment change is a fresh diagnostic",
+  );
+  cache.set(key, {
+    fingerprint: "fp-1",
+    output: "✖ fails",
+    literalOutputLength: 7,
+    firstFailure: "✖ fails",
+    cachedAt: "2026-12-21T00:00:00.000Z",
+    exitCode: 1,
+    callId: "call-a",
+    sourceGeneration: 1,
+  });
+  assert.equal(cache.get(key, "fp-1", 1)?.callId, "call-a");
+  assert.equal(cache.get(key, "fp-1", 2), undefined);
+  assert.equal(cache.size, 0);
+});
+
+await test(
+  "a repeated failing verification returns the prior call, exit code and first failure without rerunning",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "pi-gui-fail-cache-"));
+    const marker = join(tmpdir(), `pi-gui-fail-marker-${process.pid}-${Date.now()}.txt`);
+    const inheritedTestContext = process.env.NODE_TEST_CONTEXT;
+    // The parent node --test sets NODE_TEST_CONTEXT; a nested node --test would skip its files.
+    delete process.env.NODE_TEST_CONTEXT;
+    try {
+      await mkdir(join(root, "test"));
+      const failing = [
+        'import test from "node:test";',
+        'import { appendFileSync } from "node:fs";',
+        'test("fails visibly", () => {',
+        `  appendFileSync(${JSON.stringify(marker)}, "x");`,
+        '  throw new Error("EXPECTED_FAILURE_MARKER");',
+        "});",
+        "",
+      ].join("\n");
+      await writeFile(join(root, "test", "fail.test.js"), failing);
+      const tools = new Map<string, ToolDefinition>();
+      const handlers = new Map<string, (event: unknown) => unknown>();
+      const policy = createAgentPermissionPolicy(root, { getMode: () => "full" });
+      installPermissionShellTools(
+        {
+          on(name: string, handler: (event: unknown) => unknown) {
+            handlers.set(name, handler);
+          },
+          registerTool(tool: ToolDefinition) {
+            tools.set(tool.name, tool);
+          },
+        } as never,
+        policy,
+      );
+      const shell = tools.get("powershell")!;
+      const ctx = {
+        cwd: root,
+        hasUI: false,
+        sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined },
+      } as never;
+      const command = "node --test test/fail.test.js";
+      const first = await shell.execute(
+        "fail-1",
+        { command, timeout: 20 },
+        undefined,
+        undefined,
+        ctx,
+      );
+      assert.equal(first.isError, true);
+      assert.equal((first.structuredContent as { exit_code?: number })?.exit_code, 1);
+      assert.equal(
+        (first.details as { piGuiShell?: { exitCode?: number } }).piGuiShell?.exitCode,
+        1,
+      );
+      assert.equal(await readFile(marker, "utf8"), "x");
+
+      const cached = await shell.execute(
+        "fail-2",
+        { command: "node --test --test-reporter=spec test/fail.test.js", timeout: 20 },
+        undefined,
+        undefined,
+        ctx,
+      );
+      const cachedText = JSON.stringify(cached.content);
+      assert.equal(cached.isError, true);
+      assert.match(cachedText, /Cached failing verification result: call fail-1/);
+      assert.match(cachedText, /exit code 1/);
+      assert.match(cachedText, /EXPECTED_FAILURE_MARKER/);
+      assert.match(cachedText, /no shell rerun was performed/);
+      assert.equal((cached.structuredContent as { exit_code?: number })?.exit_code, 1);
+      assert.equal(
+        (cached.details as { piGuiShell?: { exitCode?: number } }).piGuiShell?.exitCode,
+        1,
+      );
+      assert.equal(
+        (cached.details as { piGuiVerificationFailureReuse?: { sourceCallId?: string } })
+          .piGuiVerificationFailureReuse?.sourceCallId,
+        "fail-1",
+      );
+      assert.equal(await readFile(marker, "utf8"), "x", "cache hit must not execute the test");
+
+      const envChanged = await shell.execute(
+        "fail-env",
+        { command: "$env:FAIL_MODE='alt'; node --test test/fail.test.js", timeout: 20 },
+        undefined,
+        undefined,
+        ctx,
+      );
+      assert.equal(envChanged.isError, true);
+      assert.doesNotMatch(JSON.stringify(envChanged.content), /Cached failing verification result/);
+      assert.equal(await readFile(marker, "utf8"), "xx", "environment change runs fresh");
+
+      await writeFile(
+        join(root, "test", "fail.test.js"),
+        [
+          'import test from "node:test";',
+          'import { appendFileSync } from "node:fs";',
+          'test("now passes", () => {',
+          `  appendFileSync(${JSON.stringify(marker)}, "x");`,
+          "});",
+          "",
+        ].join("\n"),
+      );
+      const fresh = await shell.execute(
+        "pass-1",
+        { command, timeout: 20 },
+        undefined,
+        undefined,
+        ctx,
+      );
+      assert.notEqual(fresh.isError, true);
+      assert.equal((fresh.structuredContent as { exit_code?: number })?.exit_code, 0);
+      assert.doesNotMatch(JSON.stringify(fresh.content), /Cached failing verification result/);
+      assert.equal(await readFile(marker, "utf8"), "xxx", "source edit allows a fresh run");
+    } finally {
+      if (inheritedTestContext === undefined) delete process.env.NODE_TEST_CONTEXT;
+      else process.env.NODE_TEST_CONTEXT = inheritedTestContext;
+      await rm(root, { recursive: true, force: true });
+      await rm(marker, { force: true });
+    }
+  },
+);
 
 await test("a repeated successful check does not rerun the shell until files change", async () => {
   if (process.platform !== "win32") return; // uses the real PowerShell tool path

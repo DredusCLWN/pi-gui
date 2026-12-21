@@ -1,12 +1,13 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { isOmissionNotice } from "./context-assets.js";
 import { DeadEndTracker, deadEndReason, searchIntents, searchLiterals } from "./local-dead-end.js";
 import { isLoopbackModel } from "./local-only.js";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { successfulSourceCalls } from "./transcript-assets.js";
 import { RecoveryTracker } from "./recovery-state.js";
+import { firstVerificationFailure } from "./verification-check-cache.js";
 import {
   isBuildOrVerificationScript,
   checkCommand,
@@ -15,28 +16,8 @@ import {
   normalizedVerificationCommand,
   runsVerificationCommand,
   shellChangesOnlyTemporaryArtifacts,
+  verificationTargetKey,
 } from "./verification-command.js";
-
-/**
- * Identity of a verification target for repeat-failure protection. Reporter flags, redirects and
- * path spelling do not make a rerun of the same failing test a new diagnostic.
- */
-function verificationTargetKey(command: string): string | undefined {
-  if (!runsVerificationCommand(command)) return undefined;
-  const files = new Set<string>();
-  const filePattern = /(?:^|[\s"'`(=,;])((?:[\w.-]+[\\/])*[\w.-]+\.(?:test|spec)\.[cm]?[jt]sx?)/gi;
-  for (const match of command.replace(/\\/g, "/").matchAll(filePattern)) {
-    const file = (match[1] ?? "").replace(/^\.\//, "").toLowerCase();
-    if (file) files.add(file);
-  }
-  if (files.size) return `test:${[...files].sort().join(",")}`;
-  const normalized = normalizedVerificationCommand(command);
-  const script = normalized.match(
-    /^(?:(?:npm|pnpm|yarn|bun)\s+(?:--filter\s+\S+\s+)?(?:run\s+)?(?:test|typecheck|build|lint)[\w:-]*)/i,
-  );
-  if (script) return `script:${(script[1] ?? script[0]).toLowerCase()}`;
-  return normalized ? `cmd:${normalized.toLowerCase().slice(0, 160)}` : undefined;
-}
 
 /** Criterion ids in a task_checklist call that ask for "latest" evidence. */
 function checklistLatestIds(input: unknown): string[] {
@@ -93,6 +74,88 @@ function designDocRead(branch: unknown[]): boolean {
       return true;
   }
   return false;
+}
+
+const EDIT_CONTEXT_MAX_BYTES = 512 * 1024;
+const EDIT_CONTEXT_MAX_CHARS = 800;
+
+function compactOneLine(value: unknown, max = 100): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+/** Current bounded file excerpt around the first replacement; avoids a full re-read after edit. */
+function currentEditContext(
+  cwd: string,
+  input: Record<string, unknown>,
+  path?: string,
+): string | undefined {
+  const editPath = path ?? (typeof input.path === "string" ? input.path : "");
+  if (!editPath) return undefined;
+  const rows = Array.isArray(input.edits) ? input.edits : [input];
+  const first = rows.find(
+    (row): row is Record<string, unknown> =>
+      !!row &&
+      typeof row === "object" &&
+      typeof (row as Record<string, unknown>).newText === "string",
+  );
+  const newText = typeof first?.newText === "string" ? first.newText : "";
+  if (!newText.trim()) return undefined;
+  try {
+    const file = resolve(cwd, editPath);
+    const info = statSync(file);
+    if (!info.isFile() || info.size > EDIT_CONTEXT_MAX_BYTES) return undefined;
+    const content = readFileSync(file, "utf8");
+    let index = content.indexOf(newText);
+    let anchor = newText;
+    if (index < 0) {
+      const firstLine = newText.split(/\r?\n/).find((line) => line.trim());
+      if (!firstLine) return undefined;
+      anchor = firstLine;
+      index = content.indexOf(anchor);
+    }
+    if (index < 0) return undefined;
+    const lines = content.split(/\r?\n/);
+    const startLine = content.slice(0, index).split(/\r?\n/).length - 1;
+    const endLine = startLine + anchor.split(/\r?\n/).length - 1;
+    const from = Math.max(0, startLine - 2);
+    const to = Math.min(lines.length - 1, endLine + 2, from + 7);
+    const shown = lines.slice(from, to + 1).map((line, offset) => {
+      const number = from + offset + 1;
+      const clipped = line.length > 160 ? `${line.slice(0, 159)}…` : line;
+      return `${number}: ${clipped}`;
+    });
+    const snippet = `[Current edit context ${editPath}:${from + 1}-${to + 1}]\n${shown.join("\n")}`;
+    return snippet.length > EDIT_CONTEXT_MAX_CHARS
+      ? `${snippet.slice(0, EDIT_CONTEXT_MAX_CHARS - 1)}…`
+      : snippet;
+  } catch {
+    return undefined;
+  }
+}
+
+function editChangeSummary(toolName: string, input: Record<string, unknown>, path: string): string {
+  if (toolName === "edit") {
+    const rows = Array.isArray(input.edits) ? input.edits : [input];
+    const changed = rows.filter(
+      (row): row is Record<string, unknown> =>
+        !!row &&
+        typeof row === "object" &&
+        typeof (row as Record<string, unknown>).newText === "string",
+    );
+    if (!changed.length) return `${path}: edited`;
+    const previews = changed.slice(0, 2).map((row) => {
+      const oldLine = compactOneLine(row.oldText, 70);
+      const newLine = compactOneLine(row.newText, 70);
+      return `-${JSON.stringify(oldLine)} +${JSON.stringify(newLine)}`;
+    });
+    return `${path}: ${changed.length} edit(s)${previews.length ? ` ${previews.join("; ")}` : ""}`;
+  }
+  const content = typeof input.content === "string" ? input.content : "";
+  const clue = compactOneLine(
+    content.split(/\r?\n/).find((line) => line.trim()),
+    80,
+  );
+  return `${path}: rewritten (${content.length} chars)${clue ? ` starting ${JSON.stringify(clue)}` : ""}`;
 }
 
 const STYLE_PATH =
@@ -257,6 +320,12 @@ export function createLocalWorkflowCheckpointExtension(
     const failedVerificationTargets = new Map<string, number>();
     const pendingVerificationKeys = new Map<string, string>();
     const pendingVerificationTargets = new Map<string, string>();
+    const lastGreenVerifications = new Map<
+      string,
+      { callId: string; command: string; editSeq: number }
+    >();
+    const verificationEdits: { seq: number; summary: string }[] = [];
+    let verificationEditSeq = 0;
     const deadEnds = new DeadEndTracker();
     const failures = new Map<string, { message: string; count: number; toolName?: string }>();
     const pending = new Set<string>();
@@ -305,6 +374,9 @@ export function createLocalWorkflowCheckpointExtension(
       redirectedReads.clear();
       cloudRedirectedReads.clear();
       suppressed.clear();
+      lastGreenVerifications.clear();
+      verificationEdits.length = 0;
+      verificationEditSeq = 0;
     });
     // Long silent runs (session 01a25608: 37 minutes without a user-visible update) get a
     // visible status card, so the user can see the run is alive and what it last touched.
@@ -623,6 +695,13 @@ export function createLocalWorkflowCheckpointExtension(
       const sourceCommand = typeof resultInput.command === "string" ? resultInput.command : "";
       const temporaryWrite =
         ["edit", "write"].includes(event.toolName) && isTemporaryVerificationPath(sourcePath);
+      const resultDetails =
+        event.details && typeof event.details === "object" && !Array.isArray(event.details)
+          ? (event.details as Record<string, unknown>)
+          : undefined;
+      const reusedFailure =
+        (resultDetails?.piGuiVerificationFailureReuse as { hit?: unknown } | undefined)?.hit ===
+        true;
       const sourceChanged =
         !event.isError &&
         !temporaryWrite &&
@@ -634,13 +713,96 @@ export function createLocalWorkflowCheckpointExtension(
         consecutiveChecklistFailures = 0;
       }
       if (pendingVerificationTarget) {
-        if (event.isError) {
+        if (reusedFailure) {
+          // Reusing a stored failure performs no new execution and is not another failed run.
+        } else if (event.isError) {
           failedVerificationTargets.set(
             pendingVerificationTarget,
             (failedVerificationTargets.get(pendingVerificationTarget) ?? 0) + 1,
           );
         } else {
           failedVerificationTargets.delete(pendingVerificationTarget);
+        }
+      }
+      if (
+        !event.isError &&
+        ["edit", "write"].includes(event.toolName) &&
+        !temporaryWrite &&
+        sourcePath
+      ) {
+        verificationEditSeq += 1;
+        verificationEdits.push({
+          seq: verificationEditSeq,
+          summary: editChangeSummary(event.toolName, resultInput, sourcePath),
+        });
+        if (verificationEdits.length > 64) verificationEdits.shift();
+      } else if (
+        !event.isError &&
+        ["bash", "powershell"].includes(event.toolName) &&
+        !runsVerificationCommand(sourceCommand) &&
+        !shellChangesOnlyTemporaryArtifacts(sourceCommand) &&
+        toolConfirmedSourceChange(event.details)
+      ) {
+        verificationEditSeq += 1;
+        verificationEdits.push({
+          seq: verificationEditSeq,
+          summary: `shell edit: ${sourceCommand.replace(/\s+/g, " ").slice(0, 150)}`,
+        });
+        if (verificationEdits.length > 64) verificationEdits.shift();
+      }
+      const rawResultText = Array.isArray(event.content)
+        ? event.content
+            .filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
+        : "";
+      const editContext =
+        !event.isError && event.toolName === "edit"
+          ? currentEditContext(ctx.cwd, resultInput, sourcePath)
+          : undefined;
+      let verificationDiagnostic: string | undefined;
+      const diagnosticCommand =
+        typeof resultInput.command === "string" ? resultInput.command : undefined;
+      const diagnosticTarget = diagnosticCommand
+        ? verificationTargetKey(diagnosticCommand)
+        : undefined;
+      const shellExitCode =
+        typeof (resultDetails?.piGuiShell as { exitCode?: unknown } | undefined)?.exitCode ===
+        "number"
+          ? ((resultDetails?.piGuiShell as { exitCode: number }).exitCode ?? undefined)
+          : undefined;
+      if (
+        diagnosticTarget &&
+        diagnosticCommand &&
+        ["bash", "powershell"].includes(event.toolName)
+      ) {
+        const shellCwd =
+          typeof resultDetails?.piGuiShell === "object" &&
+          resultDetails.piGuiShell &&
+          "cwd" in resultDetails.piGuiShell &&
+          typeof (resultDetails.piGuiShell as { cwd?: unknown }).cwd === "string"
+            ? (resultDetails.piGuiShell as { cwd: string }).cwd
+            : ctx.cwd;
+        const greenKey = `${shellCwd}\0${diagnosticTarget}`;
+        if (reusedFailure) {
+          // Cached failure already names its original call and first failure.
+        } else if (!event.isError && shellExitCode === 0) {
+          lastGreenVerifications.set(greenKey, {
+            callId: String(event.toolCallId ?? ""),
+            command: diagnosticCommand,
+            editSeq: verificationEditSeq,
+          });
+        } else if (typeof shellExitCode === "number" && shellExitCode !== 0) {
+          const green = lastGreenVerifications.get(greenKey);
+          const edits = green ? verificationEdits.filter((entry) => entry.seq > green.editSeq) : [];
+          if (green && edits.length) {
+            const firstFailure = firstVerificationFailure(rawResultText, 650);
+            const changes = edits
+              .slice(-4)
+              .map((entry) => `- ${entry.summary.slice(0, 180)}`)
+              .join("\n");
+            verificationDiagnostic = `[New failure after last green check ${green.callId}]\nFirst failure:\n${firstFailure}\nChanges since that green check:\n${changes}\nNext: inspect this first failure and the changes since the green run, make one targeted fix, then rerun once. If the minimal fix already passes and closes the task criteria, finish instead of refactoring or adding probes.`;
+          }
         }
       }
       if (event.toolName === "task_checklist") {
@@ -730,7 +892,22 @@ export function createLocalWorkflowCheckpointExtension(
         }
       }
       maybeShowLongRunCard(ctx.model);
-      if (!ctx.model || !local) return;
+      if (!ctx.model || !local) {
+        const additions = [editContext, verificationDiagnostic].filter((entry): entry is string =>
+          Boolean(entry),
+        );
+        return additions.length
+          ? {
+              content: [
+                ...event.content,
+                ...additions.map((text) => ({ type: "text" as const, text })),
+              ],
+              ...(event.structuredContent !== undefined
+                ? { structuredContent: event.structuredContent }
+                : {}),
+            }
+          : undefined;
+      }
       const signature =
         signatures.get(event.toolCallId) ??
         callSignature(event.toolName, (event.input ?? {}) as Record<string, unknown>);
@@ -738,19 +915,21 @@ export function createLocalWorkflowCheckpointExtension(
       pending.delete(event.toolCallId);
       const verification = verificationCalls.delete(event.toolCallId);
       if (event.isError) {
-        const text = event.content
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join("\n")
-          .replace(/\s+/g, " ")
-          .trim()
-          .slice(0, 240);
-        const previous = failures.get(signature);
-        failures.set(signature, {
-          message: text || previous?.message || "the call failed",
-          count: (previous?.count ?? 0) + 1,
-          toolName: event.toolName,
-        });
+        if (!reusedFailure) {
+          const text = event.content
+            .filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 240);
+          const previous = failures.get(signature);
+          failures.set(signature, {
+            message: text || previous?.message || "the call failed",
+            count: (previous?.count ?? 0) + 1,
+            toolName: event.toolName,
+          });
+        }
       } else {
         failures.delete(signature);
       }
@@ -783,7 +962,16 @@ export function createLocalWorkflowCheckpointExtension(
         }
       }
       if (EXPLORATION.has(event.toolName) && !verification) exploration++;
-      if (!["bash", "powershell"].includes(event.toolName)) return;
+      if (!["bash", "powershell"].includes(event.toolName)) {
+        return editContext
+          ? {
+              content: [...event.content, { type: "text" as const, text: editContext }],
+              ...(event.structuredContent !== undefined
+                ? { structuredContent: event.structuredContent }
+                : {}),
+            }
+          : undefined;
+      }
       const text = event.content
         .filter((part) => part.type === "text")
         .map((part) => part.text)
@@ -801,9 +989,19 @@ export function createLocalWorkflowCheckpointExtension(
           /NativeCommandError|RemoteException/i.test(text)
             ? "The structured exit code is 0: NativeCommandError here came from PowerShell treating stderr progress as an error record, not from a failed build. Do not report the check as failed or rerun it unchanged."
             : undefined;
-        if (!note || text.includes(`[Workflow repair] ${note}`)) return;
+        const freshNote =
+          note && !text.includes(`[Workflow repair] ${note}`)
+            ? `[Workflow repair] ${note}`
+            : undefined;
+        if (!freshNote && !verificationDiagnostic) return;
         return {
-          content: [...event.content, { type: "text" as const, text: `[Workflow repair] ${note}` }],
+          content: [
+            ...event.content,
+            ...(freshNote ? [{ type: "text" as const, text: freshNote }] : []),
+            ...(verificationDiagnostic
+              ? [{ type: "text" as const, text: verificationDiagnostic }]
+              : []),
+          ],
           ...(event.structuredContent !== undefined
             ? { structuredContent: event.structuredContent }
             : {}),
@@ -817,7 +1015,7 @@ export function createLocalWorkflowCheckpointExtension(
       const fresh = lessons
         .filter((note): note is string => Boolean(note))
         .filter((note) => !text.includes(`[Workflow repair] ${note}`));
-      if (!fresh.length) return;
+      if (!fresh.length && !verificationDiagnostic) return;
       return {
         content: [
           ...event.content,
@@ -825,6 +1023,9 @@ export function createLocalWorkflowCheckpointExtension(
             type: "text" as const,
             text: `[Workflow repair] ${note}`,
           })),
+          ...(verificationDiagnostic
+            ? [{ type: "text" as const, text: verificationDiagnostic }]
+            : []),
         ],
         ...(event.structuredContent !== undefined
           ? { structuredContent: event.structuredContent }

@@ -3086,3 +3086,51 @@ await test("a temp helper cleanup with the checked workspace fingerprint keeps e
     "pending",
   );
 });
+
+await test("checklist refusal names the needed check type and criterion target", () => {
+  const request = {
+    id: "hint-request",
+    type: "message",
+    message: { role: "user", content: "Fix layout and tests" },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request], {
+        criteria: [
+          {
+            id: "footer",
+            check: "Card layout: footer does not overlap a long title in src/styles.css",
+            status: "verified",
+            evidence: "latest",
+          },
+        ],
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /Needed check type: visible behavior/i);
+      assert.match(error.message, /browser\/GUI/);
+      assert.match(error.message, /src\/styles\.css/);
+      assert.match(error.message, /static file checks cannot prove visible behavior/i);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      updateTaskReadiness([request], {
+        criteria: [
+          {
+            id: "tests",
+            check: "node --test passes",
+            status: "verified",
+            evidence: "latest",
+          },
+        ],
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /Needed check type: test/i);
+      assert.match(error.message, /standalone test command/i);
+      return true;
+    },
+  );
+});

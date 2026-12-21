@@ -302,6 +302,45 @@ export function normalizedVerificationCommand(command: string): string {
   return stripVerificationEpilogue(withoutWorkingDirectory(command.trim())).replace(/\s+/g, " ");
 }
 
+/**
+ * Identity of a verification target for repeat protection and cached failures. Reporter flags,
+ * redirects and path spelling do not make a rerun of the same failing test a new diagnostic.
+ */
+/** Leading environment assignments make a check a different diagnostic from the same runner. */
+function environmentChangeKey(command: string): string {
+  let rest = command.trim();
+  const parts: string[] = [];
+  for (let count = 0; count < 8; count += 1) {
+    const match =
+      /^(?:\$env:[A-Za-z_]\w*\s*=\s*(?:"[^"]*"|'[^']*'|[^;\s]+)\s*;\s*|[A-Za-z_]\w*=\s*(?:"[^"]*"|'[^']*'|[^\s;]+)\s+|set\s+[A-Za-z_]\w*\s*=\s*[^;&\r\n]+?\s*&&\s*)/i.exec(
+        rest,
+      );
+    if (!match) break;
+    parts.push(match[0].replace(/\s+/g, " ").trim().toLowerCase());
+    rest = rest.slice(match[0].length);
+  }
+  return parts.join("|");
+}
+
+export function verificationTargetKey(command: string): string | undefined {
+  if (!runsVerificationCommand(command)) return undefined;
+  const env = environmentChangeKey(command);
+  const envSuffix = env ? `|env:${env}` : "";
+  const files = new Set<string>();
+  const filePattern = /(?:^|[\s"'`(=,;])((?:[\w.-]+[\\/])*[\w.-]+\.(?:test|spec)\.[cm]?[jt]sx?)/gi;
+  for (const match of command.replace(/\\/g, "/").matchAll(filePattern)) {
+    const file = (match[1] ?? "").replace(/^\.\//, "").toLowerCase();
+    if (file) files.add(file);
+  }
+  if (files.size) return `test:${[...files].sort().join(",")}${envSuffix}`;
+  const normalized = normalizedVerificationCommand(command);
+  const script = normalized.match(
+    /^(?:(?:npm|pnpm|yarn|bun)\s+(?:--filter\s+\S+\s+)?(?:run\s+)?(?:test|typecheck|build|lint)[\w:-]*)/i,
+  );
+  if (script) return `script:${(script[1] ?? script[0]).toLowerCase()}${envSuffix}`;
+  return normalized ? `cmd:${normalized.toLowerCase().slice(0, 160)}${envSuffix}` : undefined;
+}
+
 /** A standalone command that can be cited as evidence: no chaining or shell syntax. */
 export function isVerificationCommand(command: string): boolean {
   const standalone = stripVerificationEpilogue(withoutWorkingDirectory(command.trim())).replace(

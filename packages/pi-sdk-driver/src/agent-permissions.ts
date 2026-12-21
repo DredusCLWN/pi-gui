@@ -31,9 +31,13 @@ import {
 } from "./shell-result-metadata.js";
 import { workspaceSourceFingerprint } from "./workspace-source-fingerprint.js";
 import {
+  cachedVerificationFailureMessage,
   cachedVerificationMessage,
+  failedVerificationCacheKey,
+  firstVerificationFailure,
   truncateCachedOutput,
   VerificationCheckCache,
+  VerificationFailureCache,
   verificationCacheKey,
 } from "./verification-check-cache.js";
 import { hashForAudit, type LifecycleAudit } from "./lifecycle-audit.js";
@@ -526,9 +530,11 @@ export function installPermissionShellTools(
     policy.dispose();
   });
   const verificationCache = new VerificationCheckCache();
+  const verificationFailureCache = new VerificationFailureCache();
   pi.on("before_agent_start", (event) => {
     if (event.messageType === "custom") return;
     verificationCache.clear();
+    verificationFailureCache.clear();
     policy.clearWorkspaceSnapshots();
   });
   pi.on("user_bash", (_event, ctx) => ({
@@ -573,15 +579,17 @@ export function installPermissionShellTools(
         let commandCwd = policy.root;
         const baseCwdForKey = effectiveShellCwd(params.command, policy.root);
         const cacheKey = verificationCacheKey(params.command, baseCwdForKey);
+        const failureKey = failedVerificationCacheKey(params.command, baseCwdForKey);
         const sourceGenerationBefore = policy.sourceMutationGeneration;
-        if (cacheKey) {
-          const fingerprint = policy.hasToolBeforeWorkspace(id)
+        let fingerprintBefore: string | undefined;
+        if (cacheKey || failureKey) {
+          fingerprintBefore = policy.hasToolBeforeWorkspace(id)
             ? policy.takeToolBeforeWorkspace(id)
             : await workspaceSourceFingerprint(policy.root);
-          const cached = fingerprint
-            ? verificationCache.get(cacheKey, fingerprint, sourceGenerationBefore)
-            : undefined;
-          if (cached && fingerprint) {
+        }
+        if (cacheKey && fingerprintBefore) {
+          const cached = verificationCache.get(cacheKey, fingerprintBefore, sourceGenerationBefore);
+          if (cached) {
             const cwd = effectiveShellCwd(params.command, policy.root);
             const background = shellBackgroundKind(params.command);
             const hint = shellResultHint({
@@ -604,11 +612,54 @@ export function installPermissionShellTools(
                 },
                 piGuiVerificationCache: {
                   hit: true,
-                  fingerprint,
+                  fingerprint: fingerprintBefore,
                   cachedAt: cached.cachedAt,
                 },
               },
               structuredContent: { exit_code: 0 },
+            };
+          }
+        }
+        if (failureKey && fingerprintBefore) {
+          const reused = verificationFailureCache.get(
+            failureKey,
+            fingerprintBefore,
+            sourceGenerationBefore,
+          );
+          if (reused) {
+            const cwd = effectiveShellCwd(params.command, policy.root);
+            const background = shellBackgroundKind(params.command);
+            const hint = shellResultHint({
+              cwd,
+              baseCwd: policy.root,
+              ...(background ? { background } : {}),
+            });
+            return {
+              content: [
+                {
+                  type: "text" as const,
+                  text: cachedVerificationFailureMessage(reused, params.command),
+                },
+                ...(hint ? [{ type: "text" as const, text: hint }] : []),
+              ],
+              isError: true,
+              details: {
+                piGuiShell: {
+                  exitCode: reused.exitCode,
+                  cwd,
+                  ...(cwd !== policy.root ? { baseCwd: policy.root } : {}),
+                  durationMs: 0,
+                  reusedFailure: true,
+                },
+                piGuiVerificationFailureReuse: {
+                  hit: true,
+                  sourceCallId: reused.callId,
+                  fingerprint: fingerprintBefore,
+                  cachedAt: reused.cachedAt,
+                  exitCode: reused.exitCode,
+                },
+              },
+              structuredContent: { exit_code: reused.exitCode },
             };
           }
         }
@@ -646,28 +697,58 @@ export function installPermissionShellTools(
         // Pi's native ToolResultMessage keeps details, but not structuredContent.
         const exitCode = (result.structuredContent as { exit_code?: unknown } | undefined)
           ?.exit_code;
-        if (cacheKey) {
+        const output = result.content
+          .filter((part) => part.type === "text")
+          .map((part) => (part as { text?: unknown }).text)
+          .filter((part): part is string => typeof part === "string")
+          .join("\n");
+        if (cacheKey || failureKey) {
           const success = exitCode === 0 && (result as { isError?: boolean }).isError !== true;
           if (success) {
-            const fingerprint = await policy.workspaceAfterFingerprint(id, policy.root);
-            const output = result.content
-              .filter((part) => part.type === "text")
-              .map((part) => (part as { text?: unknown }).text)
-              .filter((part): part is string => typeof part === "string")
-              .join("\n");
-            if (fingerprint && policy.sourceMutationGeneration === sourceGenerationBefore) {
-              const truncated = truncateCachedOutput(output);
-              verificationCache.set(cacheKey, {
-                fingerprint,
-                output: truncated.text,
-                literalOutputLength: truncated.literalLength,
-                cachedAt: new Date().toISOString(),
-                exitCode: 0,
-                sourceGeneration: sourceGenerationBefore,
-              });
+            if (failureKey) verificationFailureCache.delete(failureKey);
+            if (cacheKey) {
+              const fingerprint = await policy.workspaceAfterFingerprint(id, policy.root);
+              if (fingerprint && policy.sourceMutationGeneration === sourceGenerationBefore) {
+                const truncated = truncateCachedOutput(output);
+                verificationCache.set(cacheKey, {
+                  fingerprint,
+                  output: truncated.text,
+                  literalOutputLength: truncated.literalLength,
+                  cachedAt: new Date().toISOString(),
+                  exitCode: 0,
+                  sourceGeneration: sourceGenerationBefore,
+                });
+              }
             }
           } else {
-            verificationCache.delete(cacheKey);
+            if (cacheKey) verificationCache.delete(cacheKey);
+            if (
+              failureKey &&
+              fingerprintBefore &&
+              typeof exitCode === "number" &&
+              Number.isFinite(exitCode) &&
+              exitCode !== 0
+            ) {
+              const fingerprintAfter = await policy.workspaceAfterFingerprint(id, policy.root);
+              if (
+                fingerprintAfter === fingerprintBefore &&
+                policy.sourceMutationGeneration === sourceGenerationBefore
+              ) {
+                const truncated = truncateCachedOutput(output);
+                verificationFailureCache.set(failureKey, {
+                  fingerprint: fingerprintBefore,
+                  output: truncated.text,
+                  literalOutputLength: truncated.literalLength,
+                  firstFailure: firstVerificationFailure(output),
+                  cachedAt: new Date().toISOString(),
+                  exitCode,
+                  callId: id,
+                  sourceGeneration: sourceGenerationBefore,
+                });
+              } else {
+                verificationFailureCache.delete(failureKey);
+              }
+            }
           }
         }
         const baseCwd = commandCwd;

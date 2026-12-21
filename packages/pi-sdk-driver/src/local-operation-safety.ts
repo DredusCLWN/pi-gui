@@ -248,7 +248,9 @@ export function createLocalOperationSafetyExtension(
         sourceBefore.delete(event.toolCallId);
         const cacheHit =
           (prior as { piGuiVerificationCache?: { hit?: unknown } }).piGuiVerificationCache?.hit ===
-          true;
+            true ||
+          (prior as { piGuiVerificationFailureReuse?: { hit?: unknown } })
+            .piGuiVerificationFailureReuse?.hit === true;
         if (cacheHit) {
           workspace = {
             changed: false,
