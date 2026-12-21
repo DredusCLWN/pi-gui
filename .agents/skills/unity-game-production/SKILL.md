@@ -1,15 +1,21 @@
 ---
 name: unity-game-production
-description: "Use when PIGUI creates or extends a Unity game: bootstrap a free-only project, gather CC0 assets, generate models/sprites/SFX/particles deterministically, assemble and test in Unity via MCP, review visuals, and produce a Windows build."
+description: "Use when PIGUI creates or extends a Unity game: bootstrap a free-only project on the default agent stack, gather CC0 assets, generate models/sprites/SFX/particles deterministically, assemble and test in Unity via MCP, review visuals, and produce a verified WebGL release build."
 ---
 
 # Unity Game Production
 
 Use this skill for agent-driven Unity game work where the result must stay free, reproducible, and reviewed instead of becoming generic AI slop.
 
+## Default stack for every new project
+
+All new projects use the combined PIGUI agent stack in `references/agent-stack.md`: the optimized Noobik WebGL/GamePush stack plus our free-asset/QA automation. Read it before bootstrap or gameplay changes. Existing projects with their own `.ai-memory/STACK.md` keep their local stack (never edit Noobik VS Monsters from here).
+
+The agent stack fixes: Unity `6000.3.24f1`, URP `17.3.0` (Renderer2D for 2D, Forward for 3D), uGUI + TMP static atlases, LitMotion `2.0.2`, UniTask `2.5.11` (no runtime coroutines), VContainer `1.19.0` with Project → Scene scopes, ZString `2.6.0`, MemoryPack `1.21.4` + GamePush save field `saveDataBase64`, old Input Manager (`activeInputHandler: 0`, no Input System), custom camera, Unity Audio + AudioMixer, `UnityEngine.Pool.ObjectPool<T>`, GamePush SDK `2.02.0`, ProBuilder. WebGL High-stripping release build is the required proof; Windows capture is dev-only.
+
 ## Start a new game project
 
-Run the bootstrap from the PIGUI repository; it creates a standalone Unity project (default `6000.3.24f1`) with pinned packages, `unity-game-production` skill, `Tools/GamePipeline`, `GameDesign/`, and the reusable `GameKit` starter:
+Run the bootstrap from the PIGUI repository; it creates a standalone Unity project (default `6000.3.24f1`) with pinned packages (including URP/uGUI, old Input Manager), `unity-game-production` skill, `agent-stack.md`, root `AGENTS.md`, `Tools/GamePipeline`, `GameDesign/`, and the reusable `GameKit` starter. Then complete the stack activation checklist from `agent-stack.md` (MemoryPack/GamePush/URP assets/AudioMixer/scopes) before gameplay:
 
 ```powershell
 node scripts/unity-game-pipeline/bootstrap-unity-project.mjs `
@@ -19,7 +25,7 @@ node scripts/unity-game-pipeline/bootstrap-unity-project.mjs `
   --git-init
 ```
 
-It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, `GameSettings`, `SceneQuality`, `GameBuild`, and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
+It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, storage-agnostic `GameSettings`, `SceneQuality`, `GameBuild`, and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
 
 ## Order
 
@@ -37,12 +43,12 @@ It resolves packages once in batchmode during creation (so the project opens cle
    - particles as Unity prefabs using generated textures.
 4. Register every asset in `GameDesign/asset-manifest.json` and run `check-assets.mjs` until it exits 0. Validation now enforces file hashes/bytes, license/author/attribution, generated previews, model triangle budgets, sprite dimensions, texture dimensions, and WAV header/duration/peak/silence budgets.
 5. Use the existing `unity-mcp-skill` (CoplayDev MCP for Unity) to import assets, edit scripts/scenes, run EditMode/PlayMode tests, read console, and capture Game View evidence. The official CLI path works when MCP tools are not exposed as direct agent tools.
-6. Prove behavior with real EditMode + PlayMode tests and a clean console; include `SceneQuality.Validate()` in a PlayMode test to catch missing materials, invalid/pink shaders, and non-finite transforms. Capture start/pause/win/lost (or feature-specific) screenshots from the built player.
+6. Prove behavior with real EditMode + PlayMode tests and a clean console; include `SceneQuality.Validate()` in a PlayMode test to catch missing materials, invalid/pink shaders, and non-finite transforms. Capture start/pause/win/lost (or feature-specific) screenshots. For stack projects the release proof is a High-stripping WebGL build plus browser run/screenshots; Windows capture is dev evidence only.
 7. Run the visual and anti-slop gates:
    - `check-visuals.mjs` decodes PNGs and checks minimum size, brightness range, palette coverage, magenta/missing-shader pixels, unique colors, and distinct files;
    - `contact-sheet.mjs` composes the preview set into `GameDesign/previews/contact-sheet.png` for human review;
    - `license-report.mjs` writes `GameDesign/license-report.md` with downloaded obligations and generated sources.
-8. Build `StandaloneWindows64` through the live Editor CLI; run the exe with the capture driver, verify exit/marker and screenshots, and review them visually. Keep `runInBackground` at baseline and reset Editor test settings after PlayMode.
+8. Build the release target through the live Editor CLI. For stack projects this is WebGL with Brotli/WebGL2/ETC2/High stripping and `link.xml`; verify it in a browser and measure budgets on that build. Windows Standalone + capture driver is optional dev smoke only. Keep `runInBackground` at baseline and reset Editor test settings after PlayMode.
 
 ## Keep the Editor open during local tests and builds
 
@@ -79,6 +85,12 @@ Rules learned on this host:
 - Unity Asset Store is not an unattended source (no public API and manual/account constraints).
 - Sketchfab downloads require a token from the process environment only; never write tokens or credentials into the repository, manifest, or logs.
 - Read `references/asset-policy.md` before adding an asset source.
+
+## Agent stack and legacy boundary
+
+- New projects: follow `references/agent-stack.md` strictly (DI scopes, UniTask + CancellationToken, uGUI+TMP, old Input Manager, URP, GamePush/MemoryPack save, ObjectPool, LitMotion/ZString rules, WebGL settings/budgets).
+- Existing projects keep their own stack; do not modify `Noobik VS Monsters` from this skill.
+- `AgentArenaSlice` and `LumenMemory` are legacy automation proofs (Input System, UI Toolkit, coroutines, Built-in Standard, Windows capture). Reuse their asset/QA automation ideas, never their old stack choices.
 
 ## Anti-slop gate
 

@@ -23,20 +23,29 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     const settings = readFileSync(join(target, "ProjectSettings/ProjectSettings.asset"), "utf8");
     assert.match(settings, /^  productName: My Game$/m);
     assert.match(settings, /^  companyName: PIGUI$/m);
-    assert.match(settings, /^  activeInputHandler: 1$/m);
+    assert.match(settings, /^  activeInputHandler: 0$/m);
     const manifest = JSON.parse(readFileSync(join(target, "Packages/manifest.json"), "utf8"));
     assert.match(
       manifest.dependencies["com.coplaydev.unity-mcp"],
       /CoplayDev\/unity-mcp\.git\?path=\/MCPForUnity#v10\.3\.0/,
     );
     assert.match(manifest.dependencies["com.atteneder.gltfast"], /6\.20\.0/);
-    assert.equal(manifest.dependencies["com.unity.inputsystem"], "1.20.0");
+    assert.equal(manifest.dependencies["com.unity.inputsystem"], undefined);
+    assert.equal(manifest.dependencies["com.unity.render-pipelines.universal"], "17.3.0");
+    assert.equal(manifest.dependencies["com.unity.ugui"], "2.0.0");
     assert.equal(manifest.dependencies["com.unity.test-framework"], "1.6.0");
     assert.match(
       readFileSync(join(target, "ProjectSettings/EditorBuildSettings.asset"), "utf8"),
       /m_Scenes: \[\]/,
     );
     assert.ok(existsSync(join(target, ".agents/skills/unity-game-production/SKILL.md")));
+    assert.ok(
+      existsSync(join(target, ".agents/skills/unity-game-production/references/agent-stack.md")),
+    );
+    const agents = readFileSync(join(target, "AGENTS.md"), "utf8");
+    assert.match(agents, /agent-stack\.md/);
+    assert.match(agents, /WebGL/);
+    assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /agent-stack\.md/);
     assert.ok(existsSync(join(target, "Tools/GamePipeline/asset-broker.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-visuals.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));

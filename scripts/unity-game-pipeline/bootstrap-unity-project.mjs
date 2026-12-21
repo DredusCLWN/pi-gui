@@ -88,7 +88,12 @@ export function bootstrapProject({
   );
   writeFileSync(
     join(gameDesign, "decisions.md"),
-    `# ${title} decisions\n\n- Bootstrapped from PIGUI unity-game-pipeline.\n- Unity: 6000.3.24f1.\n- Free-only: CC0/CC-BY only; no paid providers or Asset Store automation.\n- Keep the local Unity Editor open; run tests/build through unity-mcp against the live Editor.\n`,
+    `# ${title} decisions\n\n- Bootstrapped from PIGUI unity-game-pipeline.\n- Unity: 6000.3.24f1.\n- Stack: .agents/skills/unity-game-production/references/agent-stack.md (PIGUI automation + optimized Noobik stack); apply the stack activation checklist before gameplay.\n- Free-only: CC0/CC-BY only; no paid providers or Asset Store automation.\n- Keep the local Unity Editor open; run tests/build through unity-mcp against the live Editor.\n`,
+    "utf8",
+  );
+  writeFileSync(
+    join(projectRoot, "AGENTS.md"),
+    `# ${title} — Agent Context\n\n- Engine: Unity 6000.3.24f1 (pinned).\n- Default stack: \`.agents/skills/unity-game-production/references/agent-stack.md\` — read before changing packages, code, scenes, saves, render/UI/input, or build settings.\n- Asset policy: \`.agents/skills/unity-game-production/references/asset-policy.md\` (free-only CC0/CC-BY + provenance).\n- Workflow: \`.agents/skills/unity-game-production/SKILL.md\`; pipeline tools live in \`Tools/GamePipeline/\`.\n- Project decisions/overrides: \`GameDesign/decisions.md\`.\n- Release proof requires a High-stripping WebGL build; Windows capture is dev-only. Keep the live Unity Editor open; edit scenes/prefabs through Unity MCP.\n`,
     "utf8",
   );
 
@@ -97,7 +102,7 @@ export function bootstrapProject({
   settings = settings.replace(/^  productName:.*$/m, `  productName: ${title}`);
   settings = settings.replace(/^  companyName:.*$/m, "  companyName: PIGUI");
   settings = settings.replace(/^  runInBackground:.*$/m, "  runInBackground: 0");
-  settings = settings.replace(/^  activeInputHandler:.*$/m, "  activeInputHandler: 1");
+  settings = settings.replace(/^  activeInputHandler:.*$/m, "  activeInputHandler: 0");
   writeFileSync(settingsPath, settings, "utf8");
 
   const buildSettingsPath = join(projectRoot, "ProjectSettings", "EditorBuildSettings.asset");

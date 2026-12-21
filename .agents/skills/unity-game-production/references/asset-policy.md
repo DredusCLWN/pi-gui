@@ -10,3 +10,4 @@
 - Visual QA (`check-visuals.mjs`) requires non-empty distinct PNGs with minimum size, readable brightness, style palette coverage, no magenta/missing-shader pixels, and enough distinct colors. Compose previews with `contact-sheet.mjs` for human review.
 - Not allowed: Unity Asset Store scraping, paid API providers, unlicensed internet images, generated assets without previews, missing attribution, or storing secrets in manifest/decisions/logs.
 - The style bible is the visual authority; budget exceptions are failures unless explicitly recorded and justified.
+- For stack projects (see `agent-stack.md`) the asset pipeline stays mandatory, but import/build rules follow the optimized stack: textures ≤2048/ETC2/Read-Write off, UI sprites in Sprite Atlas, meshes readable off + High compression, mono SFX/stereo music with Vorbis/streaming rules, and release proof via High-stripping WebGL. Generated WAV files are source assets; import/compression is part of Unity setup.
