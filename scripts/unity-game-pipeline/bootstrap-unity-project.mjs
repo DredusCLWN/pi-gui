@@ -8,6 +8,29 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SCRIPT_DIR, "..", "..");
 const TEMPLATE_DIR = join(SCRIPT_DIR, "templates", "unity-project");
 const STARTER_ASSETS = join(SCRIPT_DIR, "templates", "unity-starter", "Assets");
+const THIRD_PARTY_DOCS = join(REPO_ROOT, "docs", "third-party", "awesome-gamedev-agent-skills");
+const PROJECT_SKILLS = [
+  "unity-game-production",
+  "game-loop",
+  "web-game-playtest",
+  "unity-build-size",
+  "create-game-assets",
+  "shader-programming",
+  "audio-design",
+  "game-ui-ux",
+  "game-feel",
+  "input-systems",
+  "save-systems",
+  "camera-systems",
+  "game-visuals",
+  "game-docs",
+  "performance-optimization",
+  "unity-animation",
+  "unity-physics",
+  "unity-scriptableobjects",
+  "unity-tilemap-2d",
+  "unity-navmesh",
+];
 
 const DEFAULT_STYLE = {
   version: 1,
@@ -44,16 +67,31 @@ export function bootstrapProject({
   for (const required of [
     TEMPLATE_DIR,
     STARTER_ASSETS,
-    join(REPO_ROOT, ".agents", "skills", "unity-game-production"),
+    THIRD_PARTY_DOCS,
+    join(REPO_ROOT, ".agents", "skills", "THIRD_PARTY_NOTICES.md"),
+    ...PROJECT_SKILLS.map((name) => join(REPO_ROOT, ".agents", "skills", name)),
   ]) {
     if (!existsSync(required)) fail(`missing bootstrap source: ${required}`);
   }
   mkdirSync(projectRoot, { recursive: true });
 
+  for (const name of PROJECT_SKILLS) {
+    cpSync(
+      join(REPO_ROOT, ".agents", "skills", name),
+      join(projectRoot, ".agents", "skills", name),
+      { recursive: true },
+    );
+  }
   cpSync(
-    join(REPO_ROOT, ".agents", "skills", "unity-game-production"),
-    join(projectRoot, ".agents", "skills", "unity-game-production"),
-    { recursive: true },
+    join(REPO_ROOT, ".agents", "skills", "THIRD_PARTY_NOTICES.md"),
+    join(projectRoot, ".agents", "skills", "THIRD_PARTY_NOTICES.md"),
+  );
+  cpSync(
+    THIRD_PARTY_DOCS,
+    join(projectRoot, "docs", "third-party", "awesome-gamedev-agent-skills"),
+    {
+      recursive: true,
+    },
   );
   cpSync(STARTER_ASSETS, join(projectRoot, "Assets"), { recursive: true });
   cpSync(join(TEMPLATE_DIR, "ProjectSettings"), join(projectRoot, "ProjectSettings"), {
@@ -93,7 +131,7 @@ export function bootstrapProject({
   );
   writeFileSync(
     join(projectRoot, "AGENTS.md"),
-    `# ${title} — Agent Context\n\n- Engine: Unity 6000.3.24f1 (pinned).\n- Default stack: \`.agents/skills/unity-game-production/references/agent-stack.md\` — read before changing packages, code, scenes, saves, render/UI/input, or build settings.\n- Asset policy: \`.agents/skills/unity-game-production/references/asset-policy.md\` (free-only CC0/CC-BY + provenance).\n- Workflow: \`.agents/skills/unity-game-production/SKILL.md\`; pipeline tools live in \`Tools/GamePipeline/\`.\n- Project decisions/overrides: \`GameDesign/decisions.md\`.\n- Release proof requires a High-stripping WebGL build; Windows capture is dev-only. Keep the live Unity Editor open; edit scenes/prefabs through Unity MCP.\n`,
+    `# ${title} — Agent Context\n\n- Engine: Unity 6000.3.24f1 (pinned).\n- Default stack: \`.agents/skills/unity-game-production/references/agent-stack.md\` — read before changing packages, code, scenes, saves, render/UI/input, or build settings.\n- Asset policy: \`.agents/skills/unity-game-production/references/asset-policy.md\` (free-only + provenance).\n- Workflow: \`.agents/skills/unity-game-production/SKILL.md\`; pipeline tools live in \`Tools/GamePipeline/\`.\n- Imported craft skills live in \`.agents/skills/\` with PIGUI adaptation overrides; Apache-2.0 attribution is in \`docs/third-party/awesome-gamedev-agent-skills/\` and \`.agents/skills/THIRD_PARTY_NOTICES.md\`.\n- Project decisions/overrides: \`GameDesign/decisions.md\`.\n- Release proof requires a High-stripping WebGL build; Windows capture is dev-only. Keep the live Unity Editor open; edit scenes/prefabs through Unity MCP.\n`,
     "utf8",
   );
 

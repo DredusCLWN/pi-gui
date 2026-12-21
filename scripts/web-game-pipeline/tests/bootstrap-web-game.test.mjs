@@ -51,6 +51,12 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.ok(
       existsSync(join(target, ".agents/skills/threejs-game-production/references/agent-stack.md")),
     );
+    assert.ok(existsSync(join(target, ".agents/skills/game-loop/SKILL.md")));
+    assert.ok(existsSync(join(target, ".agents/skills/threejs-scene-setup/SKILL.md")));
+    assert.equal(existsSync(join(target, ".agents/skills/unity-animation/SKILL.md")), false);
+    assert.ok(existsSync(join(target, ".agents/skills/THIRD_PARTY_NOTICES.md")));
+    assert.ok(existsSync(join(target, "docs/third-party/awesome-gamedev-agent-skills/LICENSE")));
+    assert.ok(existsSync(join(target, "docs/third-party/awesome-gamedev-agent-skills/NOTICE")));
     const agents = readFileSync(join(target, "AGENTS.md"), "utf8");
     assert.match(agents, /threejs-game-production\/references\/agent-stack\.md/);
     assert.match(agents, /npm run test:e2e/);

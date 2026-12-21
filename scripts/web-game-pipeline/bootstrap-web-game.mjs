@@ -9,6 +9,26 @@ const REPO_ROOT = resolve(SCRIPT_DIR, "..", "..");
 const TEMPLATE_DIR = join(SCRIPT_DIR, "templates", "web-project");
 const UNITY_PIPELINE_DIR = resolve(SCRIPT_DIR, "..", "unity-game-pipeline");
 const SKILL_DIR = join(REPO_ROOT, ".agents", "skills", "threejs-game-production");
+const THIRD_PARTY_DOCS = join(REPO_ROOT, "docs", "third-party", "awesome-gamedev-agent-skills");
+const PROJECT_SKILLS = [
+  "threejs-game-production",
+  "game-loop",
+  "web-game-playtest",
+  "threejs-scene-setup",
+  "threejs-gltf-loading",
+  "threejs-materials-lighting",
+  "create-game-assets",
+  "shader-programming",
+  "audio-design",
+  "game-ui-ux",
+  "game-feel",
+  "input-systems",
+  "save-systems",
+  "camera-systems",
+  "game-visuals",
+  "game-docs",
+  "performance-optimization",
+];
 
 const SHARED_TOOLS = [
   "asset-broker.mjs",
@@ -58,16 +78,36 @@ export function bootstrapWebProject({ target, title, gitInit = false, installPac
   for (const required of [
     TEMPLATE_DIR,
     SKILL_DIR,
+    THIRD_PARTY_DOCS,
+    join(REPO_ROOT, ".agents", "skills", "THIRD_PARTY_NOTICES.md"),
     ...SHARED_TOOLS.map((file) => join(UNITY_PIPELINE_DIR, file)),
+    ...PROJECT_SKILLS.map((name) => join(REPO_ROOT, ".agents", "skills", name)),
   ]) {
     if (!existsSync(required)) fail(`missing bootstrap source: ${required}`);
   }
   mkdirSync(projectRoot, { recursive: true });
 
   cpSync(TEMPLATE_DIR, projectRoot, { recursive: true });
-  cpSync(SKILL_DIR, join(projectRoot, ".agents", "skills", "threejs-game-production"), {
-    recursive: true,
-  });
+  for (const name of PROJECT_SKILLS) {
+    cpSync(
+      join(REPO_ROOT, ".agents", "skills", name),
+      join(projectRoot, ".agents", "skills", name),
+      {
+        recursive: true,
+      },
+    );
+  }
+  cpSync(
+    join(REPO_ROOT, ".agents", "skills", "THIRD_PARTY_NOTICES.md"),
+    join(projectRoot, ".agents", "skills", "THIRD_PARTY_NOTICES.md"),
+  );
+  cpSync(
+    THIRD_PARTY_DOCS,
+    join(projectRoot, "docs", "third-party", "awesome-gamedev-agent-skills"),
+    {
+      recursive: true,
+    },
+  );
 
   const packagePath = join(projectRoot, "package.json");
   const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
@@ -110,7 +150,7 @@ export function bootstrapWebProject({ target, title, gitInit = false, installPac
   );
   writeFileSync(
     join(projectRoot, "AGENTS.md"),
-    `# ${title.trim()} - Agent Context\n\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Default stack: \`.agents/skills/threejs-game-production/references/agent-stack.md\` - read before changing dependencies, rendering, input, saves, or build.\n- Asset policy: \`.agents/skills/threejs-game-production/references/asset-policy.md\`.\n- Workflow: \`.agents/skills/threejs-game-production/SKILL.md\`; shared asset tools live in \`Tools/GamePipeline/\`.\n- Commands: \`npm run dev\`, \`npm run check\` (typecheck + unit + production build + bundle budget), \`npm run test:e2e\` (Playwright smoke + screenshots).\n- Free-only assets with provenance in \`GameDesign/asset-manifest.json\`; previews in \`GameDesign/previews/\`; decisions/overrides in \`GameDesign/decisions.md\`.\n- Production build and browser smoke are required before claiming done; \`node_modules/\` and \`dist/\` are generated.\n`,
+    `# ${title.trim()} - Agent Context\n\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Default stack: \`.agents/skills/threejs-game-production/references/agent-stack.md\` - read before changing dependencies, rendering, input, saves, or build.\n- Asset policy: \`.agents/skills/threejs-game-production/references/asset-policy.md\`.\n- Workflow: \`.agents/skills/threejs-game-production/SKILL.md\`; shared asset tools live in \`Tools/GamePipeline/\`.\n- Imported craft skills live in \`.agents/skills/\` with PIGUI adaptation overrides; Apache-2.0 attribution is in \`docs/third-party/awesome-gamedev-agent-skills/\` and \`.agents/skills/THIRD_PARTY_NOTICES.md\`.\n- Commands: \`npm run dev\`, \`npm run check\` (typecheck + unit + production build + bundle budget), \`npm run test:e2e\` (Playwright smoke + screenshots).\n- Free-only assets with provenance in \`GameDesign/asset-manifest.json\`; previews in \`GameDesign/previews/\`; decisions/overrides in \`GameDesign/decisions.md\`.\n- Production build and browser smoke are required before claiming done; \`node_modules/\` and \`dist/\` are generated.\n`,
     "utf8",
   );
 

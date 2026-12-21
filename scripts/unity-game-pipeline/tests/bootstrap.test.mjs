@@ -42,6 +42,12 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.ok(
       existsSync(join(target, ".agents/skills/unity-game-production/references/agent-stack.md")),
     );
+    assert.ok(existsSync(join(target, ".agents/skills/game-loop/SKILL.md")));
+    assert.ok(existsSync(join(target, ".agents/skills/unity-animation/SKILL.md")));
+    assert.equal(existsSync(join(target, ".agents/skills/threejs-scene-setup/SKILL.md")), false);
+    assert.ok(existsSync(join(target, ".agents/skills/THIRD_PARTY_NOTICES.md")));
+    assert.ok(existsSync(join(target, "docs/third-party/awesome-gamedev-agent-skills/LICENSE")));
+    assert.ok(existsSync(join(target, "docs/third-party/awesome-gamedev-agent-skills/NOTICE")));
     const agents = readFileSync(join(target, "AGENTS.md"), "utf8");
     assert.match(agents, /agent-stack\.md/);
     assert.match(agents, /WebGL/);

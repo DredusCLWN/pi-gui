@@ -13,6 +13,14 @@ All new projects use the combined PIGUI agent stack in `references/agent-stack.m
 
 The agent stack fixes: Unity `6000.3.24f1`, URP `17.3.0` (Renderer2D for 2D, Forward for 3D), uGUI + TMP static atlases, LitMotion `2.0.2`, UniTask `2.5.11` (no runtime coroutines), VContainer `1.19.0` with Project → Scene scopes, ZString `2.6.0`, MemoryPack `1.21.4` + GamePush save field `saveDataBase64`, old Input Manager (`activeInputHandler: 0`, no Input System), custom camera, Unity Audio + AudioMixer, `UnityEngine.Pool.ObjectPool<T>`, GamePush SDK `2.02.0`, ProBuilder. WebGL High-stripping release build is the required proof; Windows capture is dev-only.
 
+## Imported craft skills (Apache-2.0)
+
+Selected upstream skills from `gamedev-skills/awesome-gamedev-agent-skills` @ `2edd54a2` are installed in `.agents/skills/` with mandatory PIGUI overrides in each `SKILL.md` (see `docs/third-party/awesome-gamedev-agent-skills/UPSTREAM.md`, `LICENSE`, `NOTICE` and `.agents/skills/THIRD_PARTY_NOTICES.md`).
+
+- Use for Unity work: `unity-build-size`, `unity-animation`, `unity-physics`, `unity-scriptableobjects`, `unity-tilemap-2d`; `unity-navmesh` only with opt-in `com.unity.ai.navigation` package approval.
+- Shared craft/workflow: `game-loop`, `web-game-playtest`, `create-game-assets`, `shader-programming`, `audio-design`, `game-ui-ux`, `game-feel`, `input-systems`, `save-systems`, `camera-systems`, `game-visuals`, `game-docs`, `performance-optimization`.
+- Priority: project `AGENTS.md` + this skill + `references/agent-stack.md` override any upstream advice in imported skills. Conflicting upstream skills (`unity-input-system`, Addressables/headless-CI, FMOD/Wwise, paid AI generation, coroutines, PlayerPrefs saves) are not imported or are explicitly disabled by their PIGUI override blocks. Do not edit the Noobik VS Monsters stack.
+
 ## Start a new game project
 
 Run the bootstrap from the PIGUI repository; it creates a standalone Unity project (default `6000.3.24f1`) with pinned packages (including URP/uGUI, old Input Manager), `unity-game-production` skill, `agent-stack.md`, root `AGENTS.md`, `Tools/GamePipeline`, `GameDesign/`, and the reusable `GameKit` starter. Then complete the stack activation checklist from `agent-stack.md` (MemoryPack/GamePush/URP assets/AudioMixer/scopes) before gameplay:

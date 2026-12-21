@@ -7,6 +7,14 @@ description: "Use when PIGUI creates or extends a universal web game with TypeSc
 
 Default stack for new universal web games. Read `references/agent-stack.md` and `references/asset-policy.md` before bootstrap or gameplay changes. Unity/Unity MCP is not used here; this is a separate browser runtime stack.
 
+## Imported craft skills (Apache-2.0)
+
+Selected upstream skills from `gamedev-skills/awesome-gamedev-agent-skills` @ `2edd54a2` are installed in `.agents/skills/` with mandatory PIGUI overrides in each `SKILL.md` (see `docs/third-party/awesome-gamedev-agent-skills/UPSTREAM.md`, `LICENSE`, `NOTICE` and `.agents/skills/THIRD_PARTY_NOTICES.md`).
+
+- Use for Three.js work: `threejs-scene-setup`, `threejs-gltf-loading`, `threejs-materials-lighting` (adapted to our pinned `three 0.188.0`, Vite bundling, WebGL2 baseline and `GameLoop`).
+- Shared craft/workflow: `web-game-playtest`, `game-loop`, `create-game-assets`, `shader-programming`, `audio-design`, `game-ui-ux`, `game-feel`, `input-systems`, `save-systems`, `camera-systems`, `game-visuals`, `game-docs`, `performance-optimization`.
+- Priority: project `AGENTS.md` + this skill + `references/agent-stack.md` override any upstream advice in imported skills. Unity-only imported skills are not used in web projects; paid AI generation, FMOD/Wwise, new Input System, voice/dialogue are excluded. Do not edit the Noobik VS Monsters stack.
+
 ## Start a new project
 
 Run the web bootstrap from the PIGUI repository:
