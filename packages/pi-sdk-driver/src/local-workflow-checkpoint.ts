@@ -7,7 +7,7 @@ import { isLoopbackModel } from "./local-only.js";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { successfulSourceCalls } from "./transcript-assets.js";
 import { RecoveryTracker } from "./recovery-state.js";
-import { firstVerificationFailure } from "./verification-check-cache.js";
+import { firstVerificationFailure, newFailureDiagnostic } from "./verification-check-cache.js";
 import {
   isBuildOrVerificationScript,
   checkCommand,
@@ -79,11 +79,7 @@ function designDocRead(branch: unknown[]): boolean {
 const EDIT_CONTEXT_MAX_BYTES = 512 * 1024;
 const EDIT_CONTEXT_MAX_CHARS = 800;
 
-function compactOneLine(value: unknown, max = 100): string {
-  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-}
-
-/** Current bounded file excerpt around the first replacement; avoids a full re-read after edit. */
+/** Bounded file excerpt around a replacement; used only on edit conflicts. */
 function currentEditContext(
   cwd: string,
   input: Record<string, unknown>,
@@ -96,29 +92,36 @@ function currentEditContext(
     (row): row is Record<string, unknown> =>
       !!row &&
       typeof row === "object" &&
-      typeof (row as Record<string, unknown>).newText === "string",
+      typeof (row as Record<string, unknown>).oldText === "string",
   );
-  const newText = typeof first?.newText === "string" ? first.newText : "";
-  if (!newText.trim()) return undefined;
+  const oldText = typeof first?.oldText === "string" ? first.oldText : "";
+  if (!oldText.trim()) return undefined;
   try {
     const file = resolve(cwd, editPath);
     const info = statSync(file);
     if (!info.isFile() || info.size > EDIT_CONTEXT_MAX_BYTES) return undefined;
     const content = readFileSync(file, "utf8");
-    let index = content.indexOf(newText);
-    let anchor = newText;
+    let index = content.indexOf(oldText);
+    let anchor = oldText;
     if (index < 0) {
-      const firstLine = newText.split(/\r?\n/).find((line) => line.trim());
-      if (!firstLine) return undefined;
-      anchor = firstLine;
-      index = content.indexOf(anchor);
+      const firstLine = oldText.split(/\r?\n/).find((line) => line.trim());
+      if (firstLine) {
+        anchor = firstLine;
+        index = content.indexOf(anchor);
+      }
     }
-    if (index < 0) return undefined;
     const lines = content.split(/\r?\n/);
-    const startLine = content.slice(0, index).split(/\r?\n/).length - 1;
-    const endLine = startLine + anchor.split(/\r?\n/).length - 1;
-    const from = Math.max(0, startLine - 2);
-    const to = Math.min(lines.length - 1, endLine + 2, from + 7);
+    let from: number;
+    let to: number;
+    if (index < 0) {
+      from = 0;
+      to = Math.min(lines.length - 1, 5);
+    } else {
+      const startLine = content.slice(0, index).split(/\r?\n/).length - 1;
+      const endLine = startLine + anchor.split(/\r?\n/).length - 1;
+      from = Math.max(0, startLine - 2);
+      to = Math.min(lines.length - 1, endLine + 2, from + 7);
+    }
     const shown = lines.slice(from, to + 1).map((line, offset) => {
       const number = from + offset + 1;
       const clipped = line.length > 160 ? `${line.slice(0, 159)}…` : line;
@@ -131,31 +134,6 @@ function currentEditContext(
   } catch {
     return undefined;
   }
-}
-
-function editChangeSummary(toolName: string, input: Record<string, unknown>, path: string): string {
-  if (toolName === "edit") {
-    const rows = Array.isArray(input.edits) ? input.edits : [input];
-    const changed = rows.filter(
-      (row): row is Record<string, unknown> =>
-        !!row &&
-        typeof row === "object" &&
-        typeof (row as Record<string, unknown>).newText === "string",
-    );
-    if (!changed.length) return `${path}: edited`;
-    const previews = changed.slice(0, 2).map((row) => {
-      const oldLine = compactOneLine(row.oldText, 70);
-      const newLine = compactOneLine(row.newText, 70);
-      return `-${JSON.stringify(oldLine)} +${JSON.stringify(newLine)}`;
-    });
-    return `${path}: ${changed.length} edit(s)${previews.length ? ` ${previews.join("; ")}` : ""}`;
-  }
-  const content = typeof input.content === "string" ? input.content : "";
-  const clue = compactOneLine(
-    content.split(/\r?\n/).find((line) => line.trim()),
-    80,
-  );
-  return `${path}: rewritten (${content.length} chars)${clue ? ` starting ${JSON.stringify(clue)}` : ""}`;
 }
 
 const STYLE_PATH =
@@ -324,7 +302,8 @@ export function createLocalWorkflowCheckpointExtension(
       string,
       { callId: string; command: string; editSeq: number }
     >();
-    const verificationEdits: { seq: number; summary: string }[] = [];
+    const verificationEdits: { seq: number; path: string }[] = [];
+    const newFailureStates = new Set<string>();
     let verificationEditSeq = 0;
     const deadEnds = new DeadEndTracker();
     const failures = new Map<string, { message: string; count: number; toolName?: string }>();
@@ -376,6 +355,7 @@ export function createLocalWorkflowCheckpointExtension(
       suppressed.clear();
       lastGreenVerifications.clear();
       verificationEdits.length = 0;
+      newFailureStates.clear();
       verificationEditSeq = 0;
     });
     // Long silent runs (session 01a25608: 37 minutes without a user-visible update) get a
@@ -731,10 +711,7 @@ export function createLocalWorkflowCheckpointExtension(
         sourcePath
       ) {
         verificationEditSeq += 1;
-        verificationEdits.push({
-          seq: verificationEditSeq,
-          summary: editChangeSummary(event.toolName, resultInput, sourcePath),
-        });
+        verificationEdits.push({ seq: verificationEditSeq, path: sourcePath });
         if (verificationEdits.length > 64) verificationEdits.shift();
       } else if (
         !event.isError &&
@@ -746,7 +723,7 @@ export function createLocalWorkflowCheckpointExtension(
         verificationEditSeq += 1;
         verificationEdits.push({
           seq: verificationEditSeq,
-          summary: `shell edit: ${sourceCommand.replace(/\s+/g, " ").slice(0, 150)}`,
+          path: `shell edit: ${sourceCommand.replace(/\s+/g, " ").slice(0, 80)}`,
         });
         if (verificationEdits.length > 64) verificationEdits.shift();
       }
@@ -757,7 +734,7 @@ export function createLocalWorkflowCheckpointExtension(
             .join("\n")
         : "";
       const editContext =
-        !event.isError && event.toolName === "edit"
+        event.isError && event.toolName === "edit"
           ? currentEditContext(ctx.cwd, resultInput, sourcePath)
           : undefined;
       let verificationDiagnostic: string | undefined;
@@ -796,12 +773,22 @@ export function createLocalWorkflowCheckpointExtension(
           const green = lastGreenVerifications.get(greenKey);
           const edits = green ? verificationEdits.filter((entry) => entry.seq > green.editSeq) : [];
           if (green && edits.length) {
-            const firstFailure = firstVerificationFailure(rawResultText, 650);
-            const changes = edits
-              .slice(-4)
-              .map((entry) => `- ${entry.summary.slice(0, 180)}`)
-              .join("\n");
-            verificationDiagnostic = `[New failure after last green check ${green.callId}]\nFirst failure:\n${firstFailure}\nChanges since that green check:\n${changes}\nNext: inspect this first failure and the changes since the green run, make one targeted fix, then rerun once. If the minimal fix already passes and closes the task criteria, finish instead of refactoring or adding probes.`;
+            const workspace = resultDetails?.piGuiWorkspace as
+              { fingerprint?: unknown } | undefined;
+            const failedState =
+              typeof workspace?.fingerprint === "string"
+                ? workspace.fingerprint
+                : `seq:${verificationEditSeq}`;
+            const stateKey = `${greenKey}\0${failedState}`;
+            if (!newFailureStates.has(stateKey)) {
+              newFailureStates.add(stateKey);
+              verificationDiagnostic = newFailureDiagnostic({
+                greenCallId: green.callId,
+                firstFailure: firstVerificationFailure(rawResultText, 500),
+                changedFiles: edits.map((entry) => entry.path),
+                ...(typeof event.toolCallId === "string" ? { logCallId: event.toolCallId } : {}),
+              });
+            }
           }
         }
       }

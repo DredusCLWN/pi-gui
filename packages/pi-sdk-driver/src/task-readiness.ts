@@ -459,25 +459,33 @@ function criterion(value: unknown, knownCheck?: unknown): Criterion {
   const row = object(value);
   const status = row?.status ?? "pending";
   const check = row?.check === undefined ? knownCheck : row?.check;
-  if (
-    !row ||
-    typeof row.id !== "string" ||
-    !/^[\w-]{1,48}$/.test(row.id) ||
-    typeof check !== "string" ||
-    !check.trim() ||
-    check.length > 180 ||
-    typeof status !== "string" ||
-    !STATES.includes(status)
-  ) {
+  if (!row || typeof row.id !== "string" || !/^[\w-]{1,48}$/.test(row.id)) {
     throw new Error(
-      "Each criterion needs id (1–48 letters/digits), check (1–180 characters), and a valid status. For a new criterion include check; after a rejected first update list each check again.",
+      "Criterion needs a valid id (1–48 letters, digits, _ or -). For a new criterion include id and check; after a rejected first update include them again.",
+    );
+  }
+  if (typeof check !== "string" || !check.trim()) {
+    throw new Error(
+      `[SCHEMA] Criterion "${row.id}": missing check. Include check (1–180 characters) for this ${
+        knownCheck === undefined ? "new" : "saved"
+      } criterion, then retry.`,
+    );
+  }
+  if (check.length > 180) {
+    throw new Error(
+      `[SCHEMA] Criterion "${row.id}": check is ${check.length} characters; shorten it to 180 or fewer.`,
+    );
+  }
+  if (typeof status !== "string" || !STATES.includes(status)) {
+    throw new Error(
+      `[SCHEMA] Criterion "${row.id}": status must be one of pending, verified, blocked, not_applicable.`,
     );
   }
   if (
     (status === "blocked" || status === "not_applicable") &&
     (typeof row.reason !== "string" || !row.reason.trim())
   )
-    throw new Error("A blocked or not_applicable criterion needs a reason.");
+    throw new Error(`Criterion "${row.id}": ${status} needs a reason.`);
   return {
     id: row.id,
     check: check.trim(),
@@ -810,26 +818,43 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           }`;
         })
         .join("; ");
-      return ` Eligible checks after the last edit: ${formatted}. Copy an exact ID from this list; never synthesize IDs such as call_bash_1. Use evidence "latest" instead of guessing an ID.`;
+      return ` Use evidence "${matches[0]![0]}" directly. Eligible checks after the last edit: ${formatted}. Do not run another check; never synthesize IDs such as call_bash_1.`;
     }
     const custom = customCheckCandidates()
       .slice(0, 3)
       .map(([id]) => `${id} (${quote(calls.get(id) ?? "", 80)})`);
     if (custom.length)
-      return ` No matching standard check after the last edit for this criterion. Recent standalone custom Node checks need a criterion reason naming what they prove: ${custom.join("; ")}. Add reason and cite one ID (or use "latest" with that reason).`;
-    const tokens = criterionTokens(row.check).slice(0, 3);
-    const target = tokens.length ? ` covering ${tokens.join(", ")}` : "";
+      return ` No matching standard check after the last edit for this criterion. Recent standalone custom Node checks need a criterion reason naming what they prove: ${custom.join("; ")}. Add reason naming what it proves and cite that exact ID.`;
+    const rawTokens = criterionTokens(row.check);
+    const pathTokens = rawTokens.filter((token) => /[\\/]/.test(token));
+    const targetToken = pathTokens[0] ?? rawTokens[0];
+    const target = targetToken ? ` covering ${targetToken}` : "";
     if (criterionNeedsRuntimeEvidence(row.check))
-      return ` No matching eligible check for this criterion after the last edit. Needed check type: visible behavior — run one standalone browser/GUI check (Playwright/DOM test or computer_use) after the last edit that proves ${quote(row.check, 100)}${target}; static file checks cannot prove visible behavior. Then cite its call ID or use evidence "latest" with a reason naming what it proves.`;
+      return ` No matching eligible check for this criterion after the last edit. Needed check type: visible behavior — run one standalone browser/GUI check (Playwright/DOM test or computer_use) after the last edit that proves ${quote(row.check, 100)}${target}; static file checks cannot prove visible behavior. Then cite its new call ID or use evidence "latest" with a reason naming what it proves.`;
+    const explicit =
+      /\bnode(?:\.exe)?\s+--check\s+[^\s;,]+|\bnode(?:\.exe)?\s+--test\s+(?:--[\w-]+(?:=\S+)?\s+)*[^\s;,]+\.[cm]?[jt]sx?\b|\b(?:pnpm|npm|yarn|bun)\s+(?:run\s+)?(?:test[\w:-]*|typecheck|build|lint)\b/i.exec(
+        row.check,
+      )?.[0];
+    if (explicit)
+      return ` No matching eligible check for this criterion after the last edit. Needed check: run ${quote(explicit.replace(/\s+/g, " "))} as its own standalone call after the last edit, then cite its new call ID.`;
     const kind = /\b(build|builds?|test|tests?|lint|typecheck|files?)\b/i
       .exec(row.check)?.[1]
       ?.toLowerCase()
       .replace(/s$/, "");
     if (kind === "build" || kind === "test" || kind === "lint" || kind === "typecheck")
-      return ` No matching eligible check for this criterion after the last edit. Needed check type: ${kind} — run one standalone ${kind} command after the last edit${target}, then cite its call ID or use evidence "latest".`;
+      return ` No matching eligible check for this criterion after the last edit. Needed check type: ${kind} — run one standalone ${kind} command after the last edit${target}, then cite its new call ID.`;
     if (kind === "file")
-      return ` No matching eligible check for this criterion after the last edit. Needed check type: file assertion — run project_verify {"check":"files"} for static file presence/content${target}, or a standalone behavior check when the criterion requires runtime behavior; then cite its call ID or use evidence "latest".`;
-    return ` No matching eligible check for this criterion after the last edit. Needed check type: standalone verification — run one test/typecheck/build command, or for static content a read-only custom node -e check with reason${target}; then cite its call ID or use evidence "latest".`;
+      return ` No matching eligible check for this criterion after the last edit. Needed check type: file assertion — run project_verify {"check":"files"} for static file presence/content${target}, then cite its new call ID.`;
+    const staticFile =
+      pathTokens.find((token) =>
+        /\.(?:css|scss|sass|less|html?|jsonc?|mdx?|markdown|ya?ml|toml|txt|xml)$/i.test(token),
+      ) ??
+      rawTokens.find((token) =>
+        /\.(?:css|scss|sass|less|html?|jsonc?|mdx?|markdown|ya?ml|toml|txt|xml)$/i.test(token),
+      );
+    if (staticFile)
+      return ` No matching eligible check for this criterion after the last edit. Needed check: run one standalone read-only custom Node check (node -e) after the last edit that reads ${staticFile} and asserts this criterion, then cite its new call ID.`;
+    return ` No matching eligible check for this criterion after the last edit. Needed check type: standalone verification — run one test/typecheck/build command, or for static content a read-only custom node -e check with reason${target}; then cite its new call ID.`;
   };
   if (Array.isArray(saved)) {
     for (const value of saved) {
@@ -970,16 +995,21 @@ export function updateTaskReadiness(branch: readonly unknown[], input: unknown):
           ) {
             const ran = calls.get(row.evidence);
             const candidates = standaloneVerificationCandidates(ran ?? "");
+            const existing = matchingEvidence(row)[0];
             throw new Error(
               `[NON_STANDALONE] Criterion "${row.id}": evidence call ${row.evidence} ran ${
                 ran ? quote(ran) : "no command"
               }, which is not a standalone verification command (compound commands, listings and file reads do not count). A successful check must be one command run after the last edit; cite its ID.${
-                candidates.length
-                  ? ` Run ${candidates.map((candidate) => quote(candidate, 120)).join(" or ")} as its own standalone call, then cite that new call ID.`
-                  : ""
+                existing
+                  ? ` Use existing standalone evidence "${existing[0]}" directly; do not rerun.`
+                  : candidates.length
+                    ? ` Run ${candidates.map((candidate) => quote(candidate, 120)).join(" or ")} as its own standalone call, then cite that new call ID.`
+                    : ""
               }${
-                row.reason ? "" : " For a custom command, add reason explaining what it checks."
-              }${criterionEvidenceHint(row)}`,
+                row.reason || existing
+                  ? ""
+                  : " For a custom command, add reason explaining what it checks."
+              }${existing || candidates.length ? "" : criterionEvidenceHint(row)}`,
             );
           }
           if (

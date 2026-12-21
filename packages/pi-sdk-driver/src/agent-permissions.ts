@@ -32,6 +32,7 @@ import {
 import { workspaceSourceFingerprint } from "./workspace-source-fingerprint.js";
 import {
   cachedVerificationFailureMessage,
+  cachedVerificationFailureRepeatMessage,
   cachedVerificationMessage,
   failedVerificationCacheKey,
   firstVerificationFailure,
@@ -627,6 +628,7 @@ export function installPermissionShellTools(
             sourceGenerationBefore,
           );
           if (reused) {
+            const reuseCount = verificationFailureCache.noteReuse(failureKey);
             const cwd = effectiveShellCwd(params.command, policy.root);
             const background = shellBackgroundKind(params.command);
             const hint = shellResultHint({
@@ -638,7 +640,10 @@ export function installPermissionShellTools(
               content: [
                 {
                   type: "text" as const,
-                  text: cachedVerificationFailureMessage(reused, params.command),
+                  text:
+                    reuseCount > 1
+                      ? cachedVerificationFailureRepeatMessage(reused, params.command)
+                      : cachedVerificationFailureMessage(reused, params.command),
                 },
                 ...(hint ? [{ type: "text" as const, text: hint }] : []),
               ],
@@ -657,6 +662,7 @@ export function installPermissionShellTools(
                   fingerprint: fingerprintBefore,
                   cachedAt: reused.cachedAt,
                   exitCode: reused.exitCode,
+                  reuseCount,
                 },
               },
               structuredContent: { exit_code: reused.exitCode },

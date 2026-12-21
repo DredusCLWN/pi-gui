@@ -347,6 +347,7 @@ await test("rejected evidence names the checks that are eligible after the last 
         error.message,
         /Eligible checks after the last edit: check1 \("npm run build"\)/,
       );
+      assert.match(error.message, /Use evidence "check1" directly/);
       assert.match(error.message, /never synthesize IDs such as call_bash_1/);
       return true;
     },
@@ -3130,6 +3131,145 @@ await test("checklist refusal names the needed check type and criterion target",
       assert.ok(error instanceof Error);
       assert.match(error.message, /Needed check type: test/i);
       assert.match(error.message, /standalone test command/i);
+      return true;
+    },
+  );
+});
+
+await test("relevance refusal names the matching eligible check directly", () => {
+  const user = {
+    id: "relevance-direct",
+    type: "message",
+    message: { role: "user", content: "Fix race" },
+  };
+  const edit = {
+    type: "message",
+    message: { role: "toolResult", toolName: "edit", isError: false, toolCallId: "edit" },
+  };
+  const testCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "race-test",
+          name: "bash",
+          arguments: { command: "node --test tests/filter-race.test.js" },
+        },
+      ],
+    },
+  };
+  const testResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "race-test",
+      isError: false,
+      details: { piGuiWorkspace: { changed: false, changeState: "unchanged" } },
+      content: [{ type: "text", text: "regression test passes 2/2" }],
+    },
+  };
+  const probeCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "probe",
+          name: "bash",
+          arguments: { command: "node tmp-race-probe.js" },
+        },
+      ],
+    },
+  };
+  const probeResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "probe",
+      isError: false,
+      details: { piGuiWorkspace: { changed: false, changeState: "unchanged" } },
+      content: [{ type: "text", text: "stale done rendered (bug present): true" }],
+    },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([user, edit, testCall, testResult, probeCall, probeResult], {
+        criteria: [
+          {
+            id: "regression_test",
+            check: "Regression test fails on the original buggy logic and passes on the fix",
+            status: "verified",
+            evidence: "probe",
+          },
+        ],
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /\[EVIDENCE_RELEVANCE\]/);
+      assert.match(error.message, /Use evidence "race-test" directly/);
+      return true;
+    },
+  );
+});
+
+await test("missing evidence names one exact check or the missing schema field", () => {
+  const request = {
+    id: "one-check-request",
+    type: "message",
+    message: { role: "user", content: "Verify syntax and catalog styles" },
+  };
+  assert.throws(
+    () =>
+      updateTaskReadiness([request], {
+        criteria: [
+          {
+            id: "syntax",
+            check: "node --check src/app.js exits 0",
+            status: "verified",
+            evidence: "latest",
+          },
+        ],
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /Needed check: run "node --check src\/app\.js"/);
+      assert.match(error.message, /as its own standalone call/);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      updateTaskReadiness([request], {
+        criteria: [
+          {
+            id: "footer",
+            check: "src/styles.css: .card__footer is static with margin-top:auto",
+            status: "verified",
+            evidence: "latest",
+          },
+        ],
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /Needed check: run one standalone read-only custom Node check/);
+      assert.match(error.message, /reads src\/styles\.css/);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      updateTaskReadiness([request], {
+        criteria: [{ id: "search", status: "verified", evidence: "call_real", reason: "DOM" }],
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /\[SCHEMA\] Criterion "search": missing check/);
+      assert.match(error.message, /Include check \(1–180 characters\)/);
       return true;
     },
   );

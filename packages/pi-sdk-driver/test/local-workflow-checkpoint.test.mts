@@ -1378,26 +1378,55 @@ await test("a green check that fails after edits returns the first new failure a
       },
       content: [{ type: "text", text: "Successfully replaced 1 block(s) in src/server.js." }],
     });
-    const failed = h.result({
+    const failureEvent = {
       toolCallId: "fail-after-green",
       toolName: "bash",
       isError: true,
       input: { command },
-      details: { piGuiShell: { exitCode: 1, cwd: process.cwd() } },
+      details: {
+        piGuiShell: { exitCode: 1, cwd: process.cwd() },
+        piGuiWorkspace: { fingerprint: "fp-failed-1" },
+      },
       content: [
         {
           type: "text",
           text: "✔ passes\n✖ nested path regressed\nAssertionError: 404 !== 200\nCommand exited with code 1",
         },
       ],
-    });
+    };
+    const failed = h.result(failureEvent);
     const text = JSON.stringify(failed?.content);
-    assert.match(text, /New failure after last green check green-1/, baseUrl);
-    assert.match(text, /First failure:/, baseUrl);
-    assert.match(text, /nested path regressed/, baseUrl);
+    assert.match(text, /New failure after green green-1/, baseUrl);
+    assert.match(text, /First error: .*nested path regressed/, baseUrl);
     assert.match(text, /AssertionError: 404 !== 200/, baseUrl);
-    assert.match(text, /src\/server\.js: 1 edit\(s\)/, baseUrl);
-    assert.match(text, /finish instead of refactoring or adding probes/i, baseUrl);
+    assert.match(text, /Changed files: src\/server\.js/, baseUrl);
+    assert.match(text, /Log: call fail-after-green/, baseUrl);
+    assert.match(text, /fix this first failure and rerun once/, baseUrl);
+    assert.ok(text.length < 700, `new-failure hint stays concise (${text.length})`);
+    assert.equal(
+      h.result({ ...failureEvent, toolCallId: "fail-same-state" }),
+      undefined,
+      `same target and tree state does not repeat the summary (${baseUrl})`,
+    );
+    h.result({
+      toolCallId: "edit-2",
+      toolName: "edit",
+      isError: false,
+      input: { path: "test/server.test.js", edits: [{ oldText: "a", newText: "b" }] },
+      content: [{ type: "text", text: "Successfully replaced 1 block(s)." }],
+    });
+    const secondState = h.result({
+      ...failureEvent,
+      toolCallId: "fail-new-state",
+      details: {
+        ...failureEvent.details,
+        piGuiWorkspace: { fingerprint: "fp-failed-2" },
+      },
+    });
+    assert.match(
+      JSON.stringify(secondState?.content),
+      /Changed files: src\/server\.js, test\/server\.test\.js/,
+    );
   }
 });
 
@@ -1454,7 +1483,7 @@ await test("a reused cached failure does not consume another failed target attem
   );
 });
 
-await test("a successful edit returns a bounded current context around the change", async () => {
+await test("edit context is omitted on success and returned on a conflict", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-gui-edit-context-"));
   try {
     writeFileSync(
@@ -1472,7 +1501,18 @@ await test("a successful edit returns a bounded current context around the chang
       },
       content: [{ type: "text", text: "Successfully replaced 1 block(s) in server.js." }],
     });
-    const text = JSON.stringify(updated?.content);
+    assert.equal(updated, undefined, "successful edit keeps only the normal confirmation");
+    const conflict = h.result({
+      toolCallId: "edit-conflict",
+      toolName: "edit",
+      isError: true,
+      input: {
+        path: "server.js",
+        edits: [{ oldText: "const id = fixed;\n  return broken;", newText: "const id = fixed;" }],
+      },
+      content: [{ type: "text", text: "Could not find the exact text to replace." }],
+    });
+    const text = JSON.stringify(conflict?.content);
     assert.match(text, /Current edit context server\.js:1-5/);
     assert.match(text, /3:   const id = fixed;/);
     assert.match(text, /4:   return id;/);

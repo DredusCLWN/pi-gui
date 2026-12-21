@@ -38,6 +38,7 @@ export function failedVerificationCacheKey(command: string, cwd: string): string
 
 export class VerificationFailureCache {
   private readonly entries = new Map<string, FailedVerificationCheck>();
+  private readonly reused = new Map<string, number>();
 
   get(
     key: string,
@@ -53,26 +54,38 @@ export class VerificationFailureCache {
         entry.sourceGeneration !== sourceGeneration)
     ) {
       this.entries.delete(key);
+      this.reused.delete(key);
       return undefined;
     }
     return entry;
   }
 
+  /** Count cached reuse hits for one still-unchanged failure state. */
+  noteReuse(key: string): number {
+    const count = (this.reused.get(key) ?? 0) + 1;
+    this.reused.set(key, count);
+    return count;
+  }
+
   set(key: string, entry: FailedVerificationCheck): void {
     this.entries.set(key, entry);
+    this.reused.delete(key);
     while (this.entries.size > MAX_ENTRIES) {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
       this.entries.delete(oldest);
+      this.reused.delete(oldest);
     }
   }
 
   delete(key: string): void {
     this.entries.delete(key);
+    this.reused.delete(key);
   }
 
   clear(): void {
     this.entries.clear();
+    this.reused.clear();
   }
 
   get size(): number {
@@ -131,16 +144,65 @@ export function firstVerificationFailure(text: string, maxChars = 900): string {
     : "(no failure output captured)";
 }
 
+function compactFailureLine(entry: FailedVerificationCheck): string {
+  const lines = entry.firstFailure
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const signal =
+    lines.find((line) =>
+      /(?:AssertionError|TypeError|ReferenceError|SyntaxError|\bError:|\berror TS\d+\b|\bERR_[A-Z_]+\b|\bnot ok\b)/i.test(
+        line,
+      ),
+    ) ??
+    lines.find((line) => /✖/.test(line)) ??
+    lines[0] ??
+    "failure";
+  return signal.replace(/\s+/g, " ").slice(0, 180);
+}
+
+function failureLogQuery(entry: FailedVerificationCheck): string {
+  const query = compactFailureLine(entry)
+    .replace(/^\s*✖\s+/, "")
+    .replace(/\s+\(\d+(?:\.\d+)?ms\)$/, "")
+    .slice(0, 96);
+  return query.length >= 4 ? query : "Error";
+}
+
+function failureLogCall(entry: FailedVerificationCheck): string {
+  return `transcript_output(${JSON.stringify({ id: entry.callId, query: failureLogQuery(entry) })})`;
+}
+
+/** First cache hit: a short link to the known failure instead of another shell run. */
 export function cachedVerificationFailureMessage(
   entry: FailedVerificationCheck,
-  command: string,
+  _command: string,
 ): string {
-  return [
-    `[Cached failing verification result: call ${entry.callId} already failed with exit code ${entry.exitCode} on an unchanged workspace at ${entry.cachedAt}; no shell rerun was performed.]`,
-    `Command: ${command.replace(/\s+/g, " ").trim().slice(0, 200)}`,
-    `First failure:\n${entry.firstFailure}`,
-    `Next: inspect or filter the stored output from call ${entry.callId} with transcript_output (id ${entry.callId}, query for a phrase from the first failure, or id+offset; load it with tool_search if deferred). Fix that first failure or report the blocker. After a relevant source edit or environment change, the same check runs fresh.`,
-  ].join("\n");
+  return `[Cached failure: call ${entry.callId}, exit ${entry.exitCode}; no rerun. First error: ${compactFailureLine(entry)}. Open log: ${failureLogCall(entry)}. Next: open that fragment, edit the source, or report blocker; an edit runs fresh.]`;
+}
+
+/** Later hits for the same unchanged failure: no repeated explanation, one action. */
+export function cachedVerificationFailureRepeatMessage(
+  entry: FailedVerificationCheck,
+  _command: string,
+): string {
+  return `[Cached failure unchanged: call ${entry.callId}, exit ${entry.exitCode}. Open log fragment: ${failureLogCall(entry)}. Next: open it, edit source, or report blocker; no rerun.]`;
+}
+
+/** Concise once-per-target-state summary of a fresh failure after a green run. */
+export function newFailureDiagnostic(params: {
+  readonly greenCallId: string;
+  readonly firstFailure: string;
+  readonly changedFiles: readonly string[];
+  readonly logCallId?: string;
+}): string {
+  const first = params.firstFailure.replace(/\s+/g, " ").trim().slice(0, 320);
+  const files =
+    [...new Set(params.changedFiles.filter(Boolean))].slice(0, 6).join(", ") || "(unknown)";
+  const log = params.logCallId
+    ? `Log: call ${params.logCallId} (transcript_output id/offset/query).`
+    : "Log: this tool result.";
+  return `[New failure after green ${params.greenCallId}] First error: ${first}. Changed files: ${files}. ${log} Next: fix this first failure and rerun once; finish if it closes the criteria.`;
 }
 
 /** Identical normalized check + effective cwd only; non-verification commands are never cached. */

@@ -162,6 +162,19 @@ await test("failed verification cache is bounded and keyed by target, fingerprin
     sourceGeneration: 1,
   });
   assert.equal(cache.get(key, "fp-1", 1)?.callId, "call-a");
+  assert.equal(cache.noteReuse(key), 1);
+  assert.equal(cache.noteReuse(key), 2);
+  cache.set(key, {
+    fingerprint: "fp-1",
+    output: "new failure",
+    literalOutputLength: 11,
+    firstFailure: "Error: new failure",
+    cachedAt: "2026-12-21T00:00:01.000Z",
+    exitCode: 1,
+    callId: "call-b",
+    sourceGeneration: 1,
+  });
+  assert.equal(cache.noteReuse(key), 1, "a fresh failure resets the repeated-hit counter");
   assert.equal(cache.get(key, "fp-1", 2), undefined);
   assert.equal(cache.size, 0);
 });
@@ -232,21 +245,49 @@ await test(
       );
       const cachedText = JSON.stringify(cached.content);
       assert.equal(cached.isError, true);
-      assert.match(cachedText, /Cached failing verification result: call fail-1/);
-      assert.match(cachedText, /exit code 1/);
+      assert.match(cachedText, /Cached failure: call fail-1, exit 1; no rerun/);
       assert.match(cachedText, /EXPECTED_FAILURE_MARKER/);
-      assert.match(cachedText, /no shell rerun was performed/);
+      assert.match(cachedText, /Open log: transcript_output\(/);
+      assert.match(cachedText, /edit the source, or report blocker/);
+      assert.ok(cachedText.length < 700, `first cached hit is short (${cachedText.length})`);
       assert.equal((cached.structuredContent as { exit_code?: number })?.exit_code, 1);
       assert.equal(
         (cached.details as { piGuiShell?: { exitCode?: number } }).piGuiShell?.exitCode,
         1,
       );
       assert.equal(
-        (cached.details as { piGuiVerificationFailureReuse?: { sourceCallId?: string } })
-          .piGuiVerificationFailureReuse?.sourceCallId,
+        (
+          cached.details as {
+            piGuiVerificationFailureReuse?: { sourceCallId?: string; reuseCount?: number };
+          }
+        ).piGuiVerificationFailureReuse?.sourceCallId,
         "fail-1",
       );
+      assert.equal(
+        (cached.details as { piGuiVerificationFailureReuse?: { reuseCount?: number } })
+          .piGuiVerificationFailureReuse?.reuseCount,
+        1,
+      );
       assert.equal(await readFile(marker, "utf8"), "x", "cache hit must not execute the test");
+
+      const cachedAgain = await shell.execute(
+        "fail-3",
+        { command: "node --test test/fail.test.js", timeout: 20 },
+        undefined,
+        undefined,
+        ctx,
+      );
+      const repeatText = JSON.stringify(cachedAgain.content);
+      assert.equal(cachedAgain.isError, true);
+      assert.match(repeatText, /Cached failure unchanged: call fail-1, exit 1/);
+      assert.doesNotMatch(repeatText, /First error:/);
+      assert.ok(repeatText.length < cachedText.length, "repeat hit drops the repeated explanation");
+      assert.equal(
+        (cachedAgain.details as { piGuiVerificationFailureReuse?: { reuseCount?: number } })
+          .piGuiVerificationFailureReuse?.reuseCount,
+        2,
+      );
+      assert.equal(await readFile(marker, "utf8"), "x", "repeat cache hit does not execute");
 
       const envChanged = await shell.execute(
         "fail-env",
@@ -256,7 +297,7 @@ await test(
         ctx,
       );
       assert.equal(envChanged.isError, true);
-      assert.doesNotMatch(JSON.stringify(envChanged.content), /Cached failing verification result/);
+      assert.doesNotMatch(JSON.stringify(envChanged.content), /Cached failure/);
       assert.equal(await readFile(marker, "utf8"), "xx", "environment change runs fresh");
 
       await writeFile(
@@ -279,7 +320,7 @@ await test(
       );
       assert.notEqual(fresh.isError, true);
       assert.equal((fresh.structuredContent as { exit_code?: number })?.exit_code, 0);
-      assert.doesNotMatch(JSON.stringify(fresh.content), /Cached failing verification result/);
+      assert.doesNotMatch(JSON.stringify(fresh.content), /Cached failure/);
       assert.equal(await readFile(marker, "utf8"), "xxx", "source edit allows a fresh run");
     } finally {
       if (inheritedTestContext === undefined) delete process.env.NODE_TEST_CONTEXT;
