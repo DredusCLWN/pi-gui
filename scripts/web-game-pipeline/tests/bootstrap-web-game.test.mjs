@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import ts from "typescript";
+import { bootstrapWebProject } from "../bootstrap-web-game.mjs";
+import { checkWebBuild } from "../check-web-build.mjs";
+
+function run(command, args, cwd) {
+  return spawnSync(command, args, { cwd, encoding: "utf8" });
+}
+
+test("web bootstrap creates a self-contained TS + Vite + Three.js project", () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-web-bootstrap-"));
+  const target = join(root, "My Web Game");
+  try {
+    const result = bootstrapWebProject({
+      target,
+      title: "My Web Game",
+      gitInit: false,
+      installPackages: false,
+    });
+    assert.equal(result.projectRoot, target);
+    const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
+    assert.equal(pkg.name, "my-web-game");
+    assert.equal(pkg.type, "module");
+    assert.equal(pkg.dependencies.three, "0.188.0");
+    assert.equal(pkg.devDependencies["@types/three"], "0.188.0");
+    assert.equal(pkg.devDependencies["@playwright/test"], "1.66.1");
+    assert.equal(pkg.devDependencies.typescript, "5.9.3");
+    assert.equal(pkg.devDependencies.vite, "8.4.5");
+    assert.equal(pkg.devDependencies.vitest, "5.1.2");
+    assert.match(pkg.scripts["check:build"], /check-web-build\.mjs/);
+    assert.match(pkg.scripts.check, /npm run check:build/);
+    const tsconfig = JSON.parse(readFileSync(join(target, "tsconfig.json"), "utf8"));
+    assert.equal(tsconfig.compilerOptions.strict, true);
+    assert.equal(tsconfig.compilerOptions.noUncheckedIndexedAccess, true);
+    assert.match(readFileSync(join(target, "index.html"), "utf8"), /<title>My Web Game<\/title>/);
+    assert.match(readFileSync(join(target, "README.md"), "utf8"), /^# My Web Game/m);
+    assert.ok(existsSync(join(target, "src/main.ts")));
+    assert.ok(existsSync(join(target, "src/game/GameApp.ts")));
+    assert.ok(existsSync(join(target, "src/game/GameLoop.ts")));
+    assert.ok(existsSync(join(target, "src/game/GameState.ts")));
+    assert.ok(existsSync(join(target, "tests/unit/game-state.test.ts")));
+    assert.ok(existsSync(join(target, "tests/e2e/smoke.spec.ts")));
+    assert.ok(existsSync(join(target, "playwright.config.ts")));
+    assert.ok(existsSync(join(target, "vite.config.ts")));
+    assert.ok(
+      existsSync(join(target, ".agents/skills/threejs-game-production/references/agent-stack.md")),
+    );
+    const agents = readFileSync(join(target, "AGENTS.md"), "utf8");
+    assert.match(agents, /threejs-game-production\/references\/agent-stack\.md/);
+    assert.match(agents, /npm run test:e2e/);
+    assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /universal web/);
+    for (const tool of [
+      "asset-broker.mjs",
+      "asset-manifest.mjs",
+      "check-assets.mjs",
+      "check-visuals.mjs",
+      "contact-sheet.mjs",
+      "generate-sfx.mjs",
+      "generate-sprites.mjs",
+      "license-report.mjs",
+      "check-web-build.mjs",
+    ]) {
+      assert.ok(existsSync(join(target, "Tools/GamePipeline", tool)), `${tool} copied`);
+    }
+    assert.equal(
+      JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8")).title,
+      "My Web Game",
+    );
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),
+      { version: 1, assets: [] },
+    );
+
+    for (const relativePath of [
+      "src/main.ts",
+      "src/game/GameApp.ts",
+      "src/game/GameLoop.ts",
+      "src/game/GameState.ts",
+      "tests/unit/game-state.test.ts",
+      "tests/e2e/smoke.spec.ts",
+      "vite.config.ts",
+      "playwright.config.ts",
+    ]) {
+      const source = readFileSync(join(target, relativePath), "utf8");
+      const transpiled = ts.transpileModule(source, {
+        fileName: relativePath,
+        reportDiagnostics: true,
+        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+      });
+      const errors = (transpiled.diagnostics ?? []).filter(
+        (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error,
+      );
+      assert.deepEqual(
+        errors.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")),
+        [],
+        `${relativePath} has TS syntax diagnostics`,
+      );
+    }
+
+    const program = ts.createProgram(
+      [join(target, "src/game/GameState.ts"), join(target, "src/game/GameLoop.ts")],
+      {
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        noUnusedLocals: true,
+        noUnusedParameters: true,
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ESNext,
+        lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+        types: [],
+        noEmit: true,
+        skipLibCheck: true,
+      },
+    );
+    const semanticDiagnostics = ts
+      .getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+    assert.deepEqual(
+      semanticDiagnostics.map((diagnostic) =>
+        ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+      ),
+      [],
+      "pure starter modules must typecheck under strict TS",
+    );
+
+    const assetCheck = run(
+      process.execPath,
+      [
+        "Tools/GamePipeline/check-assets.mjs",
+        "--project",
+        ".",
+        "--manifest",
+        "GameDesign/asset-manifest.json",
+        "--style",
+        "GameDesign/style-bible.json",
+      ],
+      target,
+    );
+    assert.equal(assetCheck.status, 0, assetCheck.stderr || assetCheck.stdout);
+    assert.match(assetCheck.stdout, /OK: 0 assets verified/);
+
+    const sprites = run(
+      process.execPath,
+      [
+        "Tools/GamePipeline/generate-sprites.mjs",
+        "--project",
+        ".",
+        "--out",
+        "public/assets/sprites",
+        "--manifest",
+        "GameDesign/asset-manifest.json",
+      ],
+      target,
+    );
+    assert.equal(sprites.status, 0, sprites.stderr || sprites.stdout);
+    const sfx = run(
+      process.execPath,
+      [
+        "Tools/GamePipeline/generate-sfx.mjs",
+        "--project",
+        ".",
+        "--out",
+        "public/assets/audio",
+        "--manifest",
+        "GameDesign/asset-manifest.json",
+      ],
+      target,
+    );
+    assert.equal(sfx.status, 0, sfx.stderr || sfx.stdout);
+    const assetCheckAfter = run(
+      process.execPath,
+      [
+        "Tools/GamePipeline/check-assets.mjs",
+        "--project",
+        ".",
+        "--manifest",
+        "GameDesign/asset-manifest.json",
+        "--style",
+        "GameDesign/style-bible.json",
+      ],
+      target,
+    );
+    assert.equal(assetCheckAfter.status, 0, assetCheckAfter.stderr || assetCheckAfter.stdout);
+    assert.match(assetCheckAfter.stdout, /OK: 14 assets verified/);
+    const manifest = JSON.parse(
+      readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8"),
+    );
+    assert.equal(manifest.assets.length, 14);
+    assert.ok(manifest.assets.every((asset) => asset.path.startsWith("public/assets/")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("web bootstrap refuses a non-empty target and missing required args", () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-web-bootstrap-busy-"));
+  try {
+    assert.throws(
+      () => bootstrapWebProject({ target: join(root, "x"), title: "", installPackages: false }),
+      /title is required/,
+    );
+    bootstrapWebProject({ target: join(root, "ok"), title: "Ok", installPackages: false });
+    assert.throws(
+      () =>
+        bootstrapWebProject({ target: join(root, "ok"), title: "Again", installPackages: false }),
+      /not empty/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-web-build validates dist presence, bundle and total budgets", () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-web-build-"));
+  try {
+    const dist = join(root, "dist");
+    const missing = checkWebBuild({ distDir: dist });
+    assert.equal(missing.ok, false);
+    assert.match(missing.errors[0], /missing/);
+
+    mkdirSync(join(dist, "assets"), { recursive: true });
+    writeFileSync(
+      join(dist, "index.html"),
+      '<script type="module" src="./assets/app.js"></script>',
+    );
+    writeFileSync(join(dist, "assets/app.js"), "console.log('ok');\n");
+    const ok = checkWebBuild({ distDir: dist });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.stats.files, 2);
+    assert.ok(ok.stats.initialBytes > 0);
+
+    writeFileSync(join(dist, "assets/big.css"), "x".repeat(200));
+    const tooBig = checkWebBuild({ distDir: dist, maxInitialBytes: 100 });
+    assert.equal(tooBig.ok, false);
+    assert.match(tooBig.errors.join("\n"), /exceeds budget/);
+
+    writeFileSync(join(dist, "index.html"), "<html></html>");
+    assert.match(checkWebBuild({ distDir: dist }).errors.join("\n"), /no script tag/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

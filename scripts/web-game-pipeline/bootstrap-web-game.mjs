@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(SCRIPT_DIR, "..", "..");
+const TEMPLATE_DIR = join(SCRIPT_DIR, "templates", "web-project");
+const UNITY_PIPELINE_DIR = resolve(SCRIPT_DIR, "..", "unity-game-pipeline");
+const SKILL_DIR = join(REPO_ROOT, ".agents", "skills", "threejs-game-production");
+
+const SHARED_TOOLS = [
+  "asset-broker.mjs",
+  "asset-manifest.mjs",
+  "check-assets.mjs",
+  "check-visuals.mjs",
+  "contact-sheet.mjs",
+  "generate-sfx.mjs",
+  "generate-sprites.mjs",
+  "license-report.mjs",
+];
+
+const DEFAULT_STYLE = {
+  version: 1,
+  title: "Game",
+  palette: ["#F2EAD9", "#243642", "#2A9D8F", "#E9C46A", "#E76F51"],
+  camera: { projection: "perspective", position: [0, 2.7, 6.2], lookAt: [0, 0.85, 0], fov: 50 },
+  budgets: {
+    modelTriangles: 15000,
+    textureSize: 2048,
+    spriteSize: 256,
+    sfxSeconds: 1.0,
+    audioPeak: 0.98,
+  },
+  licenseAllowlist: ["CC0-1.0", "CC-BY-4.0"],
+};
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function slugify(title) {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "web-game";
+}
+
+export function bootstrapWebProject({ target, title, gitInit = false, installPackages = false }) {
+  if (!target) fail("target is required");
+  if (!title || !title.trim()) fail("title is required");
+  const projectRoot = resolve(target);
+  if (existsSync(projectRoot) && readdirSync(projectRoot).length > 0) {
+    fail(`target directory is not empty: ${projectRoot}`);
+  }
+  for (const required of [
+    TEMPLATE_DIR,
+    SKILL_DIR,
+    ...SHARED_TOOLS.map((file) => join(UNITY_PIPELINE_DIR, file)),
+  ]) {
+    if (!existsSync(required)) fail(`missing bootstrap source: ${required}`);
+  }
+  mkdirSync(projectRoot, { recursive: true });
+
+  cpSync(TEMPLATE_DIR, projectRoot, { recursive: true });
+  cpSync(SKILL_DIR, join(projectRoot, ".agents", "skills", "threejs-game-production"), {
+    recursive: true,
+  });
+
+  const packagePath = join(projectRoot, "package.json");
+  const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
+  pkg.name = slugify(title);
+  writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+  for (const relativePath of ["index.html", "README.md"]) {
+    const filePath = join(projectRoot, relativePath);
+    if (!existsSync(filePath)) continue;
+    writeFileSync(
+      filePath,
+      readFileSync(filePath, "utf8").replaceAll("{{TITLE}}", title.trim()),
+      "utf8",
+    );
+  }
+
+  const toolsDir = join(projectRoot, "Tools", "GamePipeline");
+  mkdirSync(toolsDir, { recursive: true });
+  for (const file of SHARED_TOOLS) {
+    cpSync(join(UNITY_PIPELINE_DIR, file), join(toolsDir, file));
+  }
+  cpSync(join(SCRIPT_DIR, "check-web-build.mjs"), join(toolsDir, "check-web-build.mjs"));
+
+  const gameDesign = join(projectRoot, "GameDesign");
+  mkdirSync(join(gameDesign, "previews"), { recursive: true });
+  const style = { ...DEFAULT_STYLE, title: title.trim() };
+  writeFileSync(
+    join(gameDesign, "style-bible.json"),
+    `${JSON.stringify(style, null, 2)}\n`,
+    "utf8",
+  );
+  writeFileSync(
+    join(gameDesign, "asset-manifest.json"),
+    `${JSON.stringify({ version: 1, assets: [] }, null, 2)}\n`,
+    "utf8",
+  );
+  writeFileSync(
+    join(gameDesign, "decisions.md"),
+    `# ${title.trim()} decisions\n\n- Bootstrapped from PIGUI web-game-pipeline.\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Stack: .agents/skills/threejs-game-production/references/agent-stack.md.\n- Free-only: CC0/CC-BY only; assets registered in GameDesign/asset-manifest.json with provenance.\n- Production proof: npm run check + npm run test:e2e (Playwright smoke/screenshots).\n`,
+    "utf8",
+  );
+  writeFileSync(
+    join(projectRoot, "AGENTS.md"),
+    `# ${title.trim()} - Agent Context\n\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Default stack: \`.agents/skills/threejs-game-production/references/agent-stack.md\` - read before changing dependencies, rendering, input, saves, or build.\n- Asset policy: \`.agents/skills/threejs-game-production/references/asset-policy.md\`.\n- Workflow: \`.agents/skills/threejs-game-production/SKILL.md\`; shared asset tools live in \`Tools/GamePipeline/\`.\n- Commands: \`npm run dev\`, \`npm run check\` (typecheck + unit + production build + bundle budget), \`npm run test:e2e\` (Playwright smoke + screenshots).\n- Free-only assets with provenance in \`GameDesign/asset-manifest.json\`; previews in \`GameDesign/previews/\`; decisions/overrides in \`GameDesign/decisions.md\`.\n- Production build and browser smoke are required before claiming done; \`node_modules/\` and \`dist/\` are generated.\n`,
+    "utf8",
+  );
+
+  if (gitInit) {
+    const git = spawnSync("git", ["init", projectRoot], { encoding: "utf8" });
+    if (git.status !== 0) fail(`git init failed: ${git.stderr || git.stdout}`);
+  }
+  if (installPackages) {
+    const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+    const result = spawnSync(npm, ["install"], { cwd: projectRoot, stdio: "inherit" });
+    if (result.status !== 0) fail(`npm install failed (exit ${result.status})`);
+  }
+  return { projectRoot, title: title.trim(), installed: installPackages };
+}
+
+function parseArgs(argv) {
+  const args = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const key = argv[i];
+    if (!key.startsWith("--")) continue;
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith("--")) {
+      args[key.slice(2)] = true;
+    } else {
+      args[key.slice(2)] = value;
+      i += 1;
+    }
+  }
+  return args;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const args = parseArgs(process.argv.slice(2));
+    if (!args.target || !args.title) throw new Error("--target and --title are required");
+    const result = bootstrapWebProject({
+      target: args.target,
+      title: args.title,
+      gitInit: Boolean(args["git-init"]),
+      installPackages: Boolean(args.install),
+    });
+    console.log(JSON.stringify(result));
+  } catch (error) {
+    console.error(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}

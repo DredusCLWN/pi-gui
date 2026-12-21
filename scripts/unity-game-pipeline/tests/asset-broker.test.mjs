@@ -345,6 +345,47 @@ test("Poly Haven model and HDRI fetch write include files and valid manifest ent
   }
 });
 
+test("custom destRoot allows public/assets destinations for web projects", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-broker-web-"));
+  try {
+    mkdirSync(join(root, "GameDesign"), { recursive: true });
+    const manifestPath = join(root, "GameDesign/asset-manifest.json");
+    const fetchImpl = fakeFetch([
+      ["https://api.polyhaven.com/info/webmat", response({ name: "WebMat", authors: { A: "All" } })],
+      [
+        "https://api.polyhaven.com/files/webmat",
+        response({ Diffuse: { "1k": { jpg: { url: "https://dl.test/webmat_diff_1k.jpg" } } } }),
+      ],
+      ["https://dl.test/webmat_diff_1k.jpg", response("web-jpg")],
+    ]);
+    const broker = createAssetBroker({ fetchImpl, destRoot: "public/assets" });
+    const result = await broker.fetch({
+      source: "polyhaven",
+      kind: "material",
+      id: "webmat",
+      dest: "public/assets/materials/WebMat",
+      manifestPath,
+      projectRoot: root,
+    });
+    assert.equal(result.entry.path, "public/assets/materials/WebMat/webmat_Diffuse_1k.jpg");
+    assert.equal(readFileSync(result.filePath, "utf8"), "web-jpg");
+    await assert.rejects(
+      () =>
+        broker.fetch({
+          source: "polyhaven",
+          kind: "material",
+          id: "webmat",
+          dest: "Assets/wrong",
+          manifestPath,
+          projectRoot: root,
+        }),
+      /dest must be under public\/assets\//,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("local cache reuses downloaded bytes on repeated fetch", async () => {
   const root = mkdtempSync(join(tmpdir(), "pigui-broker-cache-"));
   try {

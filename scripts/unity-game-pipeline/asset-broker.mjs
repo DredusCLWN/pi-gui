@@ -125,6 +125,12 @@ export function createAssetBroker(options = {}) {
   const env = options.env ?? process.env;
   const maxBytes = options.maxBytes ?? 64 * 1024 * 1024;
   const cacheDir = options.cacheDir ? resolve(options.cacheDir) : null;
+  const destRoot = String(options.destRoot ?? "Assets")
+    .replaceAll("\\", "/")
+    .replace(/^\/+|\/+$/g, "");
+  if (!destRoot || destRoot.split("/").some((part) => part === "" || part === "." || part === "..")) {
+    throw new Error(`invalid destRoot: ${options.destRoot}`);
+  }
 
   async function fetchResponse(url, init) {
     const response = await fetchImpl(url, { headers: API_HEADERS, ...init });
@@ -281,8 +287,8 @@ export function createAssetBroker(options = {}) {
     if (!dest) throw new Error("dest is required");
     const destDir = insideProject(projectRoot, dest, "dest");
     const destRel = relative(resolve(projectRoot), destDir).replaceAll("\\", "/");
-    if (!destRel.startsWith("Assets") && destRel !== "Assets")
-      throw new Error("dest must be under Assets/");
+    if (!destRel.startsWith(`${destRoot}/`) && destRel !== destRoot)
+      throw new Error(`dest must be under ${destRoot}/`);
     if (!manifestPath) throw new Error("manifestPath is required");
 
     if (source === "kenney") {
@@ -537,6 +543,7 @@ export async function runCli(argv) {
   const projectRoot = resolve(args.project ?? process.cwd());
   const broker = createAssetBroker({
     cacheDir: args.cache ?? join(projectRoot, "Library", "AssetCache"),
+    destRoot: args["dest-root"] ?? "Assets",
   });
   if (command === "search") {
     const results = await broker.search({
