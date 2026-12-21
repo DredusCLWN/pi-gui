@@ -274,7 +274,12 @@ export function writeSprites({ outDir, manifestPath, projectRoot }) {
       bytes: sprite.png.length,
       width: sprite.width,
       height: sprite.height,
-      source: { type: "generated", provider: "procedural-sprites", url: null },
+      source: {
+        type: "generated",
+        provider: "procedural-sprites",
+        url: null,
+        placeholder: true,
+      },
       license: { spdx: "Project-Internal", author: "PIGUI game pipeline", attribution: "" },
       generator: {
         tool: "procedural-sprites",
@@ -312,7 +317,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       manifestPath: resolve(args.manifest),
       projectRoot,
     });
-    console.log(`OK: wrote ${entries.length} sprites`);
+    console.log(
+      `OK: wrote ${entries.length} placeholder sprites (replace before production; not final assets)`,
+    );
   } catch (error) {
     console.error(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

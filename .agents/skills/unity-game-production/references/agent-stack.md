@@ -86,7 +86,7 @@
 ### 3.1. Bootstrap и структура проекта
 
 - Создание проекта: `node scripts/unity-game-pipeline/bootstrap-unity-project.mjs --target "<path>" --title "<Title>" --unity "<Unity.exe>" --git-init`.
-- Обязательные артефакты проекта: `AGENTS.md`, `.agents/skills/unity-game-production/`, `Tools/GamePipeline/`, `GameDesign/style-bible.json`, `GameDesign/asset-manifest.json`, `GameDesign/previews/`, `GameDesign/decisions.md`.
+- Обязательные артефакты проекта: `AGENTS.md`, `.agents/skills/unity-game-production/`, `Tools/GamePipeline/`, `GameDesign/style-bible.json`, `GameDesign/asset-manifest.json`, `GameDesign/asset-gaps.md`, `GameDesign/previews/`, `GameDesign/decisions.md`.
 - Игровой код — в `Assets/Game/...` с отдельными asmdef в собственных папках (`GameKit` уже изолирован в `Assets/Game/GameKit/...`; не класть два asmdef в одну папку).
 - `GameKit` starter — только базовая заготовка: `GameProgress`, `GameSettings` (storage-agnostic, без PlayerPrefs), `SceneQuality`, `GameBuild`. Для stack-проекта `GameSettings` подключается к адаптеру сохранения GamePush.
 
@@ -94,15 +94,15 @@
 
 Пайплайн обязателен для всех новых проектов и не отменяется оптимизированным стеком:
 
-1. `asset-broker.mjs`: Poly Haven (модели glTF + include, HDRI, материалы), ambientCG (материалы), Kenney (CC0 ZIP-паки), Sktechfab только token-gated; кэш `Library/AssetCache`; никаких платных провайдеров/Asset Store.
-2. Детерминированные генераторы: `generate-sprites.mjs`, `generate-sfx.mjs`, Sculpta `sculta-3d@0.4.7` для hard-surface 3D; частицы — Unity prefab'ы из сгенерированных текстур.
-3. Каждый ассет — в `GameDesign/asset-manifest.json`: SHA-256, bytes, license, author/attribution, source URL или generator tool/version/script, budgets.
-4. `check-assets.mjs` (бюджеты размеров/треугольников/WAV/лицензий/путей) — exit 0.
+1. `asset-broker.mjs`: Poly Haven (модели glTF + include, HDRI, материалы), ambientCG (материалы), Kenney (CC0 ZIP-паки), Sketchfab только token-gated; кэш `Library/AssetCache`; никаких платных провайдеров/Asset Store. Поиск обязателен до генерации: ≥2 источника и ≥3 кандидата/отказа через `;` на пробел в `GameDesign/asset-gaps.md`.
+2. Детерминированные генераторы: `generate-sprites.mjs`, `generate-sfx.mjs` — только placeholder (`source.placeholder=true`), их нельзя оставлять финальными; Sculpta `sculta-3d@0.4.7` для hard-surface 3D; частицы — Unity prefab'ы из сгенерированных текстур. Финальные UI/SFX/визуал — из скачанных CC0/OFL/MIT/ISC/Apache/CC-BY ресурсов или restyle-производных.
+3. Каждый ассет — в `GameDesign/asset-manifest.json`: SHA-256, bytes, license, author/attribution (обязательно для не-CC0), source URL или generator tool/version/script, budgets.
+4. `check-assets.mjs` (бюджеты размеров/треугольников/WAV/лицензий/путей) и `check-production-assets.mjs` (реальные внешние ресурсы, запрет placeholder-генераторов, доказанный поиск, ≥4 реальных anchor) — exit 0.
 5. `check-visuals.mjs` (PNG decode, размер, яркость, палитра, magenta/missing-shader, уникальность) + `contact-sheet.mjs` → `GameDesign/previews/contact-sheet.png` для человеческого ревью.
 6. `license-report.mjs` → `GameDesign/license-report.md`.
 7. Импортные настройки под стек: текстуры ≤2048, ETC2, Read/Write off, mipmaps только для 3D; UI-спрайты в Sprite Atlas; mesh `isReadable` off, Mesh Compression High, BlendShapes off без нужды; аудио — моно SFX/стерео музыка, OGG/Vorbis-импорт, короткие SFX `DecompressOnLoad`, длинные streaming; WAV генератора — исходник, импорт/сжатие по правилам стека.
 8. Внешние CC0-паки, выходящие за бюджеты WebGL (тяжёлые текстуры/модели/аудио), не импортировать без явного разрешения и записи в `decisions.md`.
-9. Каталог бесплатных источников по всем аспектам (аудио/UI/шрифты/референсы/шейдеры/VFX/3D/2D/PBR/инструменты) — `sources-catalog.md`; озвучка/диалоги исключены; Audacity установлен на ПК; `sounds.spriters-resource.com` — только user-approved/manual. Если под стиль не хватает ассета — `style-continuity.md` (style-lock, `asset-gaps.md`, поиск → restyle → генерация → замена → явное исключение), без молчаливого смешивания стилей.
+9. Каталог бесплатных источников по всем аспектам (аудио/UI/шрифты/референсы/шейдеры/VFX/3D/2D/PBR/инструменты) — `sources-catalog.md`; озвучка/диалоги исключены; Audacity установлен на ПК; `sounds.spriters-resource.com` — только user-approved/manual. Если под стиль не хватает ассета — `style-continuity.md` (style-lock, `asset-gaps.md`, поиск → restyle → генерация → замена → явное исключение), без молчаливого смешивания стилей. Перед UI/audio/визуалом загрузить craft-скиллы `game-ui-ux`, `audio-design`, `game-visuals`, `create-game-assets`; финальный интерфейс не собирать из системного шрифта и самописных заглушек без референсов/UI-ресурсов.
 
 ### 3.3. QA и доказательства
 
@@ -240,7 +240,7 @@ Newtonsoft JSON (конфликт с High stripping) · DOTween · Cinemachine �
 1. Прочитать `AGENTS.md`, этот документ и `asset-policy.md` до изменений.
 2. Создать/проверить `GameDesign/style-bible.json`; зафиксировать бюджет и палитру.
 3. Пройти stack activation checklist; при отсутствии пакета/плагина сначала сообщить пользователю стоимость/альтернативу, не тащить DLL/плагин самостоятельно без разрешения.
-4. Собрать/сгенерировать ассеты через `Tools/GamePipeline`, проверить `check-assets` / `check-visuals` / `contact-sheet` / `license-report`.
+4. Найти/сгенерировать ассеты через `Tools/GamePipeline` (поиск до generate, placeholder-генераторы только для прототипа), проверить `check-assets` / `check-production-assets` / `check-visuals` / `contact-sheet` / `license-report`.
 5. Написать код по правилам выше; тесты EditMode/PlayMode через живой Editor; `SceneQuality`.
 6. Сделать release WebGL build с High stripping, запустить, снять доказательства, измерить бюджеты; только потом сообщать о готовности.
 7. Обновить `GameDesign/decisions.md` при отклонениях; не менять `.ai-memory/STACK.md` проекта Noobik.

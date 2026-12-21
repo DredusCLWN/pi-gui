@@ -34,6 +34,7 @@ const SHARED_TOOLS = [
   "asset-broker.mjs",
   "asset-manifest.mjs",
   "check-assets.mjs",
+  "check-production-assets.mjs",
   "check-visuals.mjs",
   "contact-sheet.mjs",
   "generate-sfx.mjs",
@@ -53,7 +54,23 @@ const DEFAULT_STYLE = {
     sfxSeconds: 1.0,
     audioPeak: 0.98,
   },
-  licenseAllowlist: ["CC0-1.0", "CC-BY-4.0"],
+  licenseAllowlist: ["CC0-1.0", "CC-BY-4.0", "CC-BY-3.0", "OFL-1.1", "MIT", "ISC", "Apache-2.0"],
+  anchors: [],
+  assetPolicy: {
+    requireExternalResources: true,
+    minDownloadedAssets: 3,
+    requiredDownloadedKinds: ["audio"],
+    requiredDownloadedKindGroups: [
+      ["sprite", "icon", "model", "texture", "material", "hdri", "font"],
+    ],
+    forbidPlaceholderGenerators: ["procedural-sprites", "procedural-sfx"],
+    approvedPlaceholderAssets: [],
+    requireSearchEvidence: true,
+    minSearchSources: 2,
+    minSearchCandidates: 3,
+    requireAnchors: true,
+    minAnchors: 4,
+  },
 };
 
 function fail(message) {
@@ -145,12 +162,17 @@ export function bootstrapWebProject({ target, title, gitInit = false, installPac
   );
   writeFileSync(
     join(gameDesign, "decisions.md"),
-    `# ${title.trim()} decisions\n\n- Bootstrapped from PIGUI web-game-pipeline.\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Stack: .agents/skills/threejs-game-production/references/agent-stack.md.\n- Free-only: CC0/CC-BY only; assets registered in GameDesign/asset-manifest.json with provenance.\n- Production proof: npm run check + npm run test:e2e (Playwright smoke/screenshots).\n`,
+    `# ${title.trim()} decisions\n\n- Bootstrapped from PIGUI web-game-pipeline.\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Stack: .agents/skills/threejs-game-production/references/agent-stack.md.\n- Free-only: CC0/CC-BY/OFL/MIT/ISC/Apache with provenance; assets registered in GameDesign/asset-manifest.json.\n- Asset workflow: search free sources first and log candidates in GameDesign/asset-gaps.md; generate-sprites/generate-sfx output is placeholder-only and cannot ship in production.\n- Production proof: npm run check + npm run test:e2e + npm run check:final (includes production asset gate).\n`,
+    "utf8",
+  );
+  writeFileSync(
+    join(gameDesign, "asset-gaps.md"),
+    `# ${title.trim()} — Asset Gaps\n\nSearch approved free sources before generating any asset. Every \`generate\` row needs at least 2 real sources in "Что искали" and at least 3 candidates/rejections in "Кандидаты/отказы" (separate items with \`;\`). Never write "внешние паки не требуются".\n\n| ID | Нужный ассет | Ограничения стиля | Что искали (источники/запросы) | Кандидаты/отказы | Решение | Лицензия/происхождение | Превью | Статус |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n`,
     "utf8",
   );
   writeFileSync(
     join(projectRoot, "AGENTS.md"),
-    `# ${title.trim()} - Agent Context\n\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Default stack: \`.agents/skills/threejs-game-production/references/agent-stack.md\` - read before changing dependencies, rendering, input, saves, or build.\n- Asset policy: \`.agents/skills/threejs-game-production/references/asset-policy.md\`.\n- Workflow: \`.agents/skills/threejs-game-production/SKILL.md\`; shared asset tools live in \`Tools/GamePipeline/\`.\n- Imported craft skills live in \`.agents/skills/\` with PIGUI adaptation overrides; Apache-2.0 attribution is in \`docs/third-party/awesome-gamedev-agent-skills/\` and \`.agents/skills/THIRD_PARTY_NOTICES.md\`.\n- Commands: \`npm run dev\`, \`npm run check\` (typecheck + unit + production build + bundle budget), \`npm run test:e2e\` (Playwright smoke + screenshots).\n- Free-only assets with provenance in \`GameDesign/asset-manifest.json\`; previews in \`GameDesign/previews/\`; decisions/overrides in \`GameDesign/decisions.md\`.\n- Production build and browser smoke are required before claiming done; \`node_modules/\` and \`dist/\` are generated.\n\n## Tool search triggers (all skills may be deferred)\n\nPIGUI may expose skills through tool_search (Tool search / On demand), so descriptions are hidden from the system prompt. Do not guess the stack from memory.\n\n1. Before Three.js game work call tool_search with "threejs game production" or exact tool name "skill_threejs_game_production".\n2. Load the returned skill tool skill_threejs_game_production, or read .agents/skills/threejs-game-production/SKILL.md directly if the deferred tool is unavailable.\n3. Read .agents/skills/threejs-game-production/references/agent-stack.md first, then asset-policy.md, sources-catalog.md and style-continuity.md as needed.\n\nTask triggers (use exact skill_<slug> if a fuzzy query misses):\n- game loop -> skill_game_loop\n- web game playtest -> skill_web_game_playtest\n- threejs scene setup -> skill_threejs_scene_setup\n- threejs gltf loading -> skill_threejs_gltf_loading\n- threejs materials lighting -> skill_threejs_materials_lighting\n- create game assets -> skill_create_game_assets\n- shader programming -> skill_shader_programming\n- audio design -> skill_audio_design\n- game ui ux -> skill_game_ui_ux\n- game feel -> skill_game_feel\n- input systems -> skill_input_systems\n- save systems -> skill_save_systems\n- camera systems -> skill_camera_systems\n- game visuals -> skill_game_visuals\n- game docs -> skill_game_docs\n- performance optimization -> skill_performance_optimization\n\nIf tool_search returns nothing, read .agents/skills/<name>/SKILL.md directly with read; if a skill is Manual only use /skill:<name>. Unity-only skills are not used in web projects. Project AGENTS.md and the Three.js stack override imported skills; never modify the Noobik VS Monsters stack.\n`,
+    `# ${title.trim()} - Agent Context\n\n- Runtime: universal web - TypeScript strict + Vite + Three.js (WebGL2 baseline), no platform SDK by default.\n- Run the agent from this project root so project \`.agents/skills/\` and this file are discovered (Pi searches skills from cwd upward).\n- Default stack: \`.agents/skills/threejs-game-production/references/agent-stack.md\` - read before changing dependencies, rendering, input, saves, or build.\n- Asset policy: \`.agents/skills/threejs-game-production/references/asset-policy.md\`.\n- Workflow: \`.agents/skills/threejs-game-production/SKILL.md\`; shared asset tools live in \`Tools/GamePipeline/\`.\n- Imported craft skills live in \`.agents/skills/\` with PIGUI adaptation overrides; Apache-2.0 attribution is in \`docs/third-party/awesome-gamedev-agent-skills/\` and \`.agents/skills/THIRD_PARTY_NOTICES.md\`.\n- Commands: \`npm run dev\`, \`npm run check\` (typecheck + unit + production build + bundle budget), \`npm run test:e2e\` (Playwright smoke + screenshots), \`npm run check:assets\`, \`npm run check:production-assets\`, \`npm run check:final\` (all release gates).\n- Free-only assets with provenance in \`GameDesign/asset-manifest.json\`; previews in \`GameDesign/previews/\`; decisions/overrides in \`GameDesign/decisions.md\`.\n- Production build, browser smoke, and \`npm run check:final\` are required before claiming done; \`node_modules/\` and \`dist/\` are generated.\n\n## Mandatory asset workflow (anti-slop)\n\n1. Before UI, audio, or model work load craft skills: \`tool_search("skill_game_ui_ux")\`, \`tool_search("skill_audio_design")\`, \`tool_search("skill_game_visuals")\`, \`tool_search("skill_create_game_assets")\`; if deferred tool search misses, read their \`.agents/skills/<name>/SKILL.md\` directly. Use fonts/icons/UI references from \`sources-catalog.md\`, not improvised generic panels.\n2. Search real free resources FIRST with \`Tools/GamePipeline/asset-broker.mjs\` and the approved catalog (Poly Haven, ambientCG, Kenney CC0 packs, plus catalog sources). Log at least 2 sources and at least 3 candidates/rejections per gap in \`GameDesign/asset-gaps.md\` (semicolon-separated) before choosing \`generate\`.\n3. \`generate-sprites.mjs\` and \`generate-sfx.mjs\` produce PLACEHOLDER assets only (\`source.placeholder=true\`); never ship them as final UI/SFX in a production project. Replace placeholders with downloaded CC0/OFL/MIT/CC-BY assets or restyled derivatives, and record real style anchors in \`GameDesign/previews/style-anchors/\` (at least 4).\n4. A production project needs real downloaded external assets (defaults: at least 3, including audio and a visual/UI asset) unless an explicit user-approved exception is recorded in \`style-bible.json -> assetPolicy.approvedPlaceholderAssets\` or analogous policy. The gate \`npm run check:production-assets\` fails generated-only/placeholder manifests and missing search evidence.\n\n## Tool search triggers (all skills may be deferred)\n\nPIGUI may expose skills through tool_search (Tool search / On demand), so descriptions are hidden from the system prompt. Do not guess the stack from memory.\n\n1. Before Three.js game work call tool_search with "threejs game production" or exact tool name "skill_threejs_game_production".\n2. Load the returned skill tool skill_threejs_game_production, or read .agents/skills/threejs-game-production/SKILL.md directly if the deferred tool is unavailable.\n3. Read .agents/skills/threejs-game-production/references/agent-stack.md first, then asset-policy.md, sources-catalog.md and style-continuity.md as needed.\n\nTask triggers (use exact skill_<slug> if a fuzzy query misses):\n- game loop -> skill_game_loop\n- web game playtest -> skill_web_game_playtest\n- threejs scene setup -> skill_threejs_scene_setup\n- threejs gltf loading -> skill_threejs_gltf_loading\n- threejs materials lighting -> skill_threejs_materials_lighting\n- create game assets -> skill_create_game_assets\n- shader programming -> skill_shader_programming\n- audio design -> skill_audio_design\n- game ui ux -> skill_game_ui_ux\n- game feel -> skill_game_feel\n- input systems -> skill_input_systems\n- save systems -> skill_save_systems\n- camera systems -> skill_camera_systems\n- game visuals -> skill_game_visuals\n- game docs -> skill_game_docs\n- performance optimization -> skill_performance_optimization\n\nIf tool_search returns nothing, read .agents/skills/<name>/SKILL.md directly with read; if a skill is Manual only use /skill:<name>. Unity-only skills are not used in web projects. Project AGENTS.md and the Three.js stack override imported skills; never modify the Noobik VS Monsters stack.\n`,
     "utf8",
   );
 

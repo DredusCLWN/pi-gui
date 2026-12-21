@@ -59,8 +59,13 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.match(agents, /skill_unity_build_size/);
     assert.match(agents, /skill_unity_mcp_orchestrator/);
     assert.match(agents, /read \.agents\/skills\/<name>\/SKILL\.md/);
+    assert.match(agents, /check-production-assets/);
+    assert.match(agents, /placeholder/i);
+    assert.match(agents, /asset-gaps\.md/);
+    assert.ok(existsSync(join(target, "GameDesign/asset-gaps.md")));
     assert.ok(existsSync(join(target, ".agents/skills/unity-mcp-skill/SKILL.md")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/asset-broker.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-production-assets.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-visuals.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameProgress.cs")));
@@ -69,10 +74,10 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Tests/EditMode/GameProgressTests.cs")));
     assert.equal(existsSync(join(target, "Tools/GamePipeline/templates")), false);
     assert.equal(existsSync(join(target, "Tools/GamePipeline/bootstrap-unity-project.mjs")), false);
-    assert.equal(
-      JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8")).title,
-      "My Game",
-    );
+    const style = JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8"));
+    assert.equal(style.title, "My Game");
+    assert.equal(style.assetPolicy.requireExternalResources, true);
+    assert.deepEqual(style.anchors, []);
     assert.deepEqual(
       JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),
       {

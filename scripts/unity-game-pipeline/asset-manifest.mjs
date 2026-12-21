@@ -11,9 +11,19 @@ export const ASSET_KINDS = new Set([
   "audio",
   "particle",
   "pack",
+  "font",
+  "icon",
 ]);
 
-export const DOWNLOAD_LICENSES = ["CC0-1.0", "CC-BY-4.0"];
+export const DOWNLOAD_LICENSES = [
+  "CC0-1.0",
+  "CC-BY-4.0",
+  "CC-BY-3.0",
+  "OFL-1.1",
+  "MIT",
+  "ISC",
+  "Apache-2.0",
+];
 
 export function sha256File(filePath) {
   return createHash("sha256").update(readFileSync(filePath)).digest("hex");
@@ -181,17 +191,17 @@ function validateEntry(entry, context) {
       );
     }
   }
-  if (entry.kind === "sprite") {
+  if (entry.kind === "sprite" || entry.kind === "icon") {
     if (
       !Number.isInteger(entry.width) ||
       !Number.isInteger(entry.height) ||
       entry.width < 1 ||
       entry.height < 1
     ) {
-      errors.push(`${label}: sprite requires positive width and height`);
+      errors.push(`${label}: ${entry.kind} requires positive width and height`);
     } else if (budgets?.spriteSize && Math.max(entry.width, entry.height) > budgets.spriteSize) {
       errors.push(
-        `${label}: sprite ${entry.width}x${entry.height} exceeds budget ${budgets.spriteSize}`,
+        `${label}: ${entry.kind} ${entry.width}x${entry.height} exceeds budget ${budgets.spriteSize}`,
       );
     }
   }
@@ -253,10 +263,10 @@ function validateEntry(entry, context) {
         errors.push(`${label}: downloaded asset requires license.author`);
       }
       if (
-        license.spdx === "CC-BY-4.0" &&
+        license.spdx !== "CC0-1.0" &&
         (typeof license.attribution !== "string" || !license.attribution.trim())
       ) {
-        errors.push(`${label}: CC-BY-4.0 requires license.attribution`);
+        errors.push(`${label}: ${license.spdx} requires license.attribution`);
       }
       if (typeof source?.url !== "string") {
         errors.push(`${label}: downloaded asset requires source.url`);
@@ -270,6 +280,9 @@ function validateEntry(entry, context) {
       }
     }
     if (source?.type === "generated") {
+      if (source.placeholder !== undefined && typeof source.placeholder !== "boolean") {
+        errors.push(`${label}: source.placeholder must be a boolean`);
+      }
       const generator = entry.generator;
       if (
         !generator ||

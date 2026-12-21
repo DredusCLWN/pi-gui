@@ -15,16 +15,26 @@ npm run dev
 - `npm run check` — typecheck + Vitest unit tests (`tests/unit`) + production build + `dist` bundle budget.
 - `npm run test:e2e` — Playwright browser smoke that builds and serves `dist` via `vite preview`; writes `GameDesign/previews/web-start.png` and `web-collected.png`.
 - `npm run format:check` / `npm run format` — Prettier.
+- `npm run check:assets` — asset manifest hashes, licenses, dimensions, WAV budgets.
+- `npm run check:production-assets` — final release gate: rejects generated-only/placeholder assets, requires downloaded external resources and search evidence in `GameDesign/asset-gaps.md`; run before claiming done.
+- `npm run check:final` — `check` + `check:assets` + `check:production-assets`.
 
 ## Asset pipeline
+
+**Search free resources before generating.** Log at least 2 real sources and at least 3 candidates/rejections per gap in `GameDesign/asset-gaps.md` (semicolon-separated). `generate-sprites.mjs` and `generate-sfx.mjs` are placeholder-only and marked `source.placeholder=true`; replace them with real CC0/OFL/MIT/CC-BY assets or restyled derivatives before release. Accepted licenses: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `OFL-1.1`, `MIT`, `ISC`, `Apache-2.0`; non-CC0 assets need `license.attribution`.
 
 Shared free-only tools are in `Tools/GamePipeline/`:
 
 ```powershell
+# search approved free sources first (Poly Haven / ambientCG / Kenney CC0 packs, etc.)
+node Tools/GamePipeline/asset-broker.mjs search --source kenney --kind packs --query "UI" --project . --limit 5
+node Tools/GamePipeline/asset-broker.mjs fetch --source kenney --kind pack --id ui-pack --dest public/assets/kenney/ui-pack --dest-root public/assets --manifest GameDesign/asset-manifest.json --project .
 node Tools/GamePipeline/asset-broker.mjs search --source polyhaven --kind models --query "crate" --project . --limit 5
 node Tools/GamePipeline/asset-broker.mjs fetch --source polyhaven --kind model --id <id> --dest public/assets/models/<Name> --dest-root public/assets --manifest GameDesign/asset-manifest.json --project .
+# placeholders only (do not ship in production without real replacements):
 node Tools/GamePipeline/generate-sprites.mjs --project . --out public/assets/sprites --manifest GameDesign/asset-manifest.json
 node Tools/GamePipeline/check-assets.mjs --project . --manifest GameDesign/asset-manifest.json --style GameDesign/style-bible.json
+node Tools/GamePipeline/check-production-assets.mjs --project .
 node Tools/GamePipeline/check-visuals.mjs --dir GameDesign/previews --style GameDesign/style-bible.json --names web-start.png,web-collected.png
 node Tools/GamePipeline/contact-sheet.mjs --dir GameDesign/previews --names web-start.png,web-collected.png --out GameDesign/previews/contact-sheet.png
 node Tools/GamePipeline/license-report.mjs --manifest GameDesign/asset-manifest.json --out GameDesign/license-report.md

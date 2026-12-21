@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
+
+export const DEFAULT_ASSET_POLICY = {
+  requireExternalResources: true,
+  minDownloadedAssets: 3,
+  requiredDownloadedKinds: ["audio"],
+  requiredDownloadedKindGroups: [
+    ["sprite", "icon", "model", "texture", "material", "hdri", "font"],
+  ],
+  forbidPlaceholderGenerators: ["procedural-sprites", "procedural-sfx"],
+  approvedPlaceholderAssets: [],
+  requireSearchEvidence: true,
+  minSearchSources: 2,
+  minSearchCandidates: 3,
+  requireAnchors: true,
+  minAnchors: 4,
+};
+
+const PLACEHOLDER_SHORTCUT_PATTERN =
+  /generate-sprites|generate-sfx|procedural-(?:sprites|sfx)|не требуются|не искали|not required|no search/i;
+
+function parseArgs(argv) {
+  const args = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const key = argv[i];
+    if (!key.startsWith("--")) continue;
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith("--")) throw new Error(`missing value for ${key}`);
+    args[key.slice(2)] = value;
+    i += 1;
+  }
+  return args;
+}
+
+function splitItems(value) {
+  return String(value ?? "")
+    .split(/;\s*|\n+|<br\s*\/?>/i)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export function parseAssetGaps(markdown) {
+  const lines = String(markdown ?? "").split(/\r?\n/);
+  const rows = [];
+  let header = null;
+  let columns = null;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("|")) {
+      header = null;
+      columns = null;
+      continue;
+    }
+    const cells = trimmed
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((cell) => cell.trim());
+    if (cells.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
+    if (!header) {
+      header = cells;
+      const find = (...patterns) => cells.findIndex((cell) => patterns.some((p) => p.test(cell)));
+      columns = {
+        id: find(/^id$/i, /^gap/i),
+        search: find(/что искали/i, /searched/i, /search/i),
+        candidates: find(/кандидаты/i, /candidates/i),
+        solution: find(/решение/i, /solution/i, /decision/i),
+        status: find(/статус/i, /status/i),
+      };
+      continue;
+    }
+    const get = (index) => (index >= 0 ? (cells[index] ?? "") : "");
+    rows.push({
+      id: get(columns.id) || `row-${rows.length + 1}`,
+      search: get(columns.search),
+      candidates: get(columns.candidates),
+      solution: get(columns.solution),
+      status: get(columns.status),
+      hasSearchColumn: columns.search >= 0,
+      hasCandidatesColumn: columns.candidates >= 0,
+    });
+  }
+  return rows;
+}
+
+function validateSearchEvidence(markdown, policy) {
+  const errors = [];
+  const rows = parseAssetGaps(markdown);
+  let generatedRows = 0;
+  let validatedGaps = 0;
+  for (const row of rows) {
+    const solution = row.solution.trim().toLowerCase();
+    const status = row.status.trim().toLowerCase();
+    const isGenerated = status.includes("generated") || /^generate\b/.test(solution);
+    if (!isGenerated) continue;
+    generatedRows += 1;
+    const rowErrors = [];
+    if (!row.hasSearchColumn) rowErrors.push("missing search column (Что искали / Searched)");
+    if (!row.hasCandidatesColumn) {
+      rowErrors.push("missing candidates column (Кандидаты / Candidates)");
+    }
+    if (
+      PLACEHOLDER_SHORTCUT_PATTERN.test(row.search) ||
+      PLACEHOLDER_SHORTCUT_PATTERN.test(row.candidates)
+    ) {
+      rowErrors.push(
+        "search log uses a generator/placeholder shortcut instead of documenting real free-source searches",
+      );
+    }
+    const sources = splitItems(row.search);
+    const candidates = splitItems(row.candidates);
+    if (sources.length < policy.minSearchSources) {
+      rowErrors.push(
+        `requires at least ${policy.minSearchSources} search sources in "Что искали" (semicolon-separated, e.g. Kenney; OpenGameArt); got ${sources.length}`,
+      );
+    }
+    if (candidates.length < policy.minSearchCandidates) {
+      rowErrors.push(
+        `requires at least ${policy.minSearchCandidates} search candidates in "Кандидаты/отказы" (semicolon-separated); got ${candidates.length}`,
+      );
+    }
+    if (rowErrors.length > 0) {
+      for (const error of rowErrors) errors.push(`${row.id}: ${error}`);
+    } else {
+      validatedGaps += 1;
+    }
+  }
+  return { errors, generatedRows, validatedGaps };
+}
+
+export function checkProductionAssets(options = {}) {
+  const projectRoot = resolve(options.projectRoot ?? ".");
+  const manifestPath = resolve(
+    options.manifestPath ?? resolve(projectRoot, "GameDesign/asset-manifest.json"),
+  );
+  const stylePath = resolve(
+    options.stylePath ?? resolve(projectRoot, "GameDesign/style-bible.json"),
+  );
+  const gapsPath = resolve(options.gapsPath ?? resolve(projectRoot, "GameDesign/asset-gaps.md"));
+  const manifest = loadManifest(manifestPath);
+  const style = JSON.parse(readFileSync(stylePath, "utf8"));
+  const policy = {
+    ...DEFAULT_ASSET_POLICY,
+    ...(style.assetPolicy && typeof style.assetPolicy === "object" ? style.assetPolicy : {}),
+  };
+  const errors = validateManifest(manifest, { projectRoot, style });
+  const assets = manifest.assets;
+  const downloaded = assets.filter((asset) => asset?.source?.type === "downloaded");
+  const generated = assets.filter((asset) => asset?.source?.type === "generated");
+  const forbidden = new Set(policy.forbidPlaceholderGenerators ?? []);
+  const approvedPlaceholders = new Set(policy.approvedPlaceholderAssets ?? []);
+  const placeholders = assets.filter((asset) => {
+    if (!asset || approvedPlaceholders.has(asset.id)) return false;
+    return (
+      asset.source?.placeholder === true ||
+      forbidden.has(asset.generator?.tool) ||
+      forbidden.has(asset.source?.provider)
+    );
+  });
+
+  for (const asset of placeholders) {
+    const tool = asset.generator?.tool ?? asset.source?.provider ?? "unknown generator";
+    errors.push(
+      `${asset.id}: placeholder asset cannot ship (${tool}); replace it with a downloaded/restyled free resource or explicitly approve it in style.assetPolicy.approvedPlaceholderAssets`,
+    );
+  }
+
+  if (policy.requireExternalResources) {
+    if (downloaded.length < policy.minDownloadedAssets) {
+      errors.push(
+        `at least ${policy.minDownloadedAssets} downloaded external assets required; found ${downloaded.length}`,
+      );
+    }
+    const downloadedKinds = new Set(downloaded.map((asset) => asset.kind));
+    for (const kind of policy.requiredDownloadedKinds ?? []) {
+      if (!downloadedKinds.has(kind)) {
+        errors.push(`required downloaded asset kind "${kind}" is missing`);
+      }
+    }
+    for (const group of policy.requiredDownloadedKindGroups ?? []) {
+      if (!group.some((kind) => downloadedKinds.has(kind))) {
+        errors.push(`required downloaded asset group [${group.join(", ")}] is missing`);
+      }
+    }
+  }
+
+  let validatedGaps = 0;
+  if (policy.requireSearchEvidence && generated.length > 0) {
+    if (!existsSync(gapsPath)) {
+      errors.push("GameDesign/asset-gaps.md is required when generated assets are present");
+    } else {
+      const gapResult = validateSearchEvidence(readFileSync(gapsPath, "utf8"), policy);
+      errors.push(...gapResult.errors);
+      validatedGaps = gapResult.validatedGaps;
+      if (validatedGaps === 0) {
+        errors.push(
+          "generated assets require at least one generated gap row with documented search evidence in GameDesign/asset-gaps.md",
+        );
+      }
+    }
+  }
+
+  if (policy.requireAnchors) {
+    const anchors = Array.isArray(style.anchors) ? style.anchors : [];
+    if (anchors.length < policy.minAnchors) {
+      errors.push(
+        `style.anchors requires at least ${policy.minAnchors} approved anchors; found ${anchors.length}`,
+      );
+    }
+    if (style.anchors !== undefined && !Array.isArray(style.anchors)) {
+      errors.push("style.anchors must be an array of project-relative image paths");
+    }
+    for (const anchor of Array.isArray(style.anchors) ? style.anchors : []) {
+      if (typeof anchor !== "string" || anchor.includes("legacy-template-anchors")) {
+        errors.push(`${String(anchor)}: legacy/placeholder anchor cannot be used`);
+        continue;
+      }
+      try {
+        resolveInsideProject(projectRoot, anchor);
+      } catch (error) {
+        errors.push(`anchor ${anchor}: ${error.message}`);
+      }
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    stats: {
+      assets: assets.length,
+      downloaded: downloaded.length,
+      generated: generated.length,
+      placeholders: placeholders.length,
+      validatedGaps,
+    },
+  };
+}
+
+export function runCheckProduction(argv) {
+  const args = parseArgs(argv);
+  if (!args.project) throw new Error("--project is required");
+  const result = checkProductionAssets({
+    projectRoot: resolve(args.project),
+    manifestPath: args.manifest ? resolve(args.manifest) : undefined,
+    stylePath: args.style ? resolve(args.style) : undefined,
+    gapsPath: args.gaps ? resolve(args.gaps) : undefined,
+  });
+  if (!result.ok) {
+    for (const error of result.errors) console.error(`ERROR: ${error}`);
+    return result;
+  }
+  console.log(
+    `OK: production assets verified (${result.stats.downloaded} downloaded, ${result.stats.generated} generated, ${result.stats.validatedGaps} search gaps)`,
+  );
+  return result;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    process.exitCode = runCheckProduction(process.argv.slice(2)).ok ? 0 : 1;
+  } catch (error) {
+    console.error(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}

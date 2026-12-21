@@ -145,7 +145,12 @@ export function writeSfx({ outDir, manifestPath, projectRoot }) {
       path: relative(root, filePath).replaceAll("\\", "/"),
       sha256: createHash("sha256").update(wav).digest("hex"),
       bytes: wav.length,
-      source: { type: "generated", provider: "procedural-sfx", url: null },
+      source: {
+        type: "generated",
+        provider: "procedural-sfx",
+        url: null,
+        placeholder: true,
+      },
       license: { spdx: "Project-Internal", author: "PIGUI game pipeline", attribution: "" },
       generator: {
         tool: "procedural-sfx",
@@ -184,7 +189,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       manifestPath: resolve(args.manifest),
       projectRoot,
     });
-    console.log(`OK: wrote ${entries.length} SFX files`);
+    console.log(
+      `OK: wrote ${entries.length} placeholder SFX files (replace before production; not final assets)`,
+    );
   } catch (error) {
     console.error(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

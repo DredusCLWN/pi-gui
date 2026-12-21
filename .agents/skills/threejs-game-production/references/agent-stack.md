@@ -113,11 +113,11 @@ node scripts/web-game-pipeline/bootstrap-web-game.mjs `
 Тот же общий пайплайн, что и в Unity-автоматизации, с web-путями:
 
 1. `Tools/GamePipeline/asset-broker.mjs` — Poly Haven (модели glTF + include, HDRI, материалы), ambientCG (материалы), Kenney (CC0 ZIP-паки), Sketchfab только token-gated; скачивание в `public/assets/...` через `--dest-root public/assets`; локальный кэш `Library/AssetCache`.
-2. `generate-sprites.mjs` / `generate-sfx.mjs` / Sculpta `sculta-3d@0.4.7` — детерминированная генерация; частицы — Three.js/спрайтовые эффекты из сгенерированных текстур.
-3. `GameDesign/asset-manifest.json`: SHA-256, bytes, license, author/attribution, source URL или generator tool/version/script, бюджеты.
-4. `check-assets.mjs` (бюджеты/лицензии/пути/аудио) → `check-visuals.mjs` (PNG-палитра/яркость/magenta/уникальность) → `contact-sheet.mjs` → `license-report.mjs`.
+2. Поиск обязателен до генерации: не менее 2 источников и 3 кандидатов/отказов на пробел в `GameDesign/asset-gaps.md` (через `;`). `generate-sprites.mjs` / `generate-sfx.mjs` — только placeholder (`source.placeholder=true`), их нельзя шиппить как финальные UI/SFX; для финала — скачанные CC0/OFL/MIT/ISC/Apache/CC-BY ресурсы, restyle-производные или style-aware инструменты (Aseprite/Sculpta/Blender/Audacity).
+3. `GameDesign/asset-manifest.json`: SHA-256, bytes, license, author/attribution (обязательно для не-CC0), source URL или generator tool/version/script, бюджеты.
+4. `check-assets.mjs` (бюджеты/лицензии/пути/аудио) → `check-production-assets.mjs` (реальные скачанные ресурсы, запрет placeholder-генераторов, доказанный поиск, ≥4 реальных anchor) → `check-visuals.mjs` (PNG-палитра/яркость/magenta/уникальность) → `contact-sheet.mjs` → `license-report.mjs`.
 5. Web-подготовка: изображения/текстуры ≤2048 (ETC2-бюджет не нужен, но размер/память важны), WebP/KTX2 или PNG; GLB с разумным polycount и без лишних анимаций; аудио OGG/Opus или WAV по бюджету; никаких гигантских CC0-паков без явного разрешения и записи в `decisions.md`.
-6. Арт-контроль остаётся обязательным: без «нейрослопа», placeholder-арта и контента вне style-bible.
+6. Арт-контроль обязателен: без «нейрослопа», placeholder-арта и контента вне style-bible. Перед UI/audio/визуалом загрузить craft-скиллы `game-ui-ux`, `audio-design`, `game-visuals`, `create-game-assets`; финальный интерфейс не собирать из системного шрифта и самописных заглушек без референсов/UI-ресурсов.
 7. Каталог бесплатных источников по всем аспектам (аудио/UI/шрифты/референсы/шейдеры/VFX/3D/2D/PBR/инструменты) — `sources-catalog.md`; озвучка/диалоги исключены; Audacity установлен на ПК; `sounds.spriters-resource.com` — только user-approved/manual. Если под стиль не хватает ассета — `style-continuity.md` (style-lock, `asset-gaps.md`, поиск → restyle → генерация → замена → явное исключение), без молчаливого смешивания стилей.
 
 ### 3.3. QA и доказательства
@@ -138,12 +138,15 @@ npx playwright install chromium
 npm run dev
 npm run check
 npm run test:e2e
+npm run check:final   # check + check:assets + check:production-assets
 
-# ассеты (из корня web-проекта)
+# ассеты (из корня web-проекта; сначала поиск, генераторы — только placeholder)
+node Tools/GamePipeline/asset-broker.mjs search --source kenney --kind packs --query "UI" --project . --limit 5
 node Tools/GamePipeline/asset-broker.mjs search --source polyhaven --kind models --query "crate" --project . --limit 5
 node Tools/GamePipeline/asset-broker.mjs fetch --source polyhaven --kind model --id <id> --dest public/assets/models/<Name> --dest-root public/assets --manifest GameDesign/asset-manifest.json --project .
 node Tools/GamePipeline/generate-sprites.mjs --project . --out public/assets/sprites --manifest GameDesign/asset-manifest.json
 node Tools/GamePipeline/check-assets.mjs --project . --manifest GameDesign/asset-manifest.json --style GameDesign/style-bible.json
+node Tools/GamePipeline/check-production-assets.mjs --project .
 node Tools/GamePipeline/contact-sheet.mjs --dir GameDesign/previews --names web-start.png,web-collected.png --out GameDesign/previews/contact-sheet.png
 ```
 

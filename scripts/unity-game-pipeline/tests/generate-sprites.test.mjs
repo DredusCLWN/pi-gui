@@ -90,6 +90,7 @@ test("writeSprites writes files and valid manifest entries", () => {
     for (const entry of entries) {
       assert.equal(entry.kind, "sprite");
       assert.equal(entry.source.provider, "procedural-sprites");
+      assert.equal(entry.source.placeholder, true);
       const png = readFileSync(join(root, entry.path));
       assert.equal(parsePngHeader(png).width, entry.width);
     }

@@ -13,6 +13,7 @@ Selected upstream skills from `gamedev-skills/awesome-gamedev-agent-skills` @ `2
 
 - Use for Three.js work: `threejs-scene-setup`, `threejs-gltf-loading`, `threejs-materials-lighting` (adapted to our pinned `three 0.188.0`, Vite bundling, WebGL2 baseline and `GameLoop`).
 - Shared craft/workflow: `web-game-playtest`, `game-loop`, `create-game-assets`, `shader-programming`, `audio-design`, `game-ui-ux`, `game-feel`, `input-systems`, `save-systems`, `camera-systems`, `game-visuals`, `game-docs`, `performance-optimization`.
+- Mandatory for final UI/audio/visuals: load `game-ui-ux`, `audio-design`, `game-visuals`, and `create-game-assets` before building those parts; if skills are deferred, use exact `tool_search("skill_<slug>")` or read their `SKILL.md` directly. Do not improvise generic system-font UI or synth-beep SFX as final assets.
 - Priority: project `AGENTS.md` + this skill + `references/agent-stack.md` override any upstream advice in imported skills. Unity-only imported skills are not used in web projects; paid AI generation, FMOD/Wwise, new Input System, voice/dialogue are excluded. Do not edit the Noobik VS Monsters stack.
 
 ## Tool search triggers (when all skills are deferred)
@@ -47,13 +48,14 @@ npm run test:e2e     # Playwright smoke + screenshots into GameDesign/previews/
 
 ## Order
 
-1. Read `AGENTS.md`, `references/agent-stack.md`, `references/asset-policy.md`, `references/sources-catalog.md`; write/approve `GameDesign/style-bible.json` (palette, camera, budgets, licenses; add `styleId`/`traits`/`gapPolicy` per `style-continuity.md` when producing assets).
-2. Reuse free assets via `Tools/GamePipeline/asset-broker.mjs` with `--dest-root public/assets` (Poly Haven models/HDRI/textures, ambientCG materials, Kenney CC0 packs); generate missing sprites/SFX with `generate-sprites.mjs`/`generate-sfx.mjs` and 3D with Sculpta if needed.
-3. Keep provenance in `GameDesign/asset-manifest.json`; run `check-assets.mjs`, `check-visuals.mjs`, `contact-sheet.mjs`, `license-report.mjs` from `Tools/GamePipeline/`.
+0. Run from the project root so project `AGENTS.md` and `.agents/skills/` are discovered. Read `AGENTS.md`, `references/agent-stack.md`, `references/asset-policy.md`, `references/sources-catalog.md`; write/approve `GameDesign/style-bible.json` (palette, camera, budgets, licenses, `anchors`, `assetPolicy`, plus `styleId`/`traits`/`gapPolicy` per `style-continuity.md`).
+1. Load craft skills before UI/audio/visual work (`game-ui-ux`, `audio-design`, `game-visuals`, `create-game-assets`). Search approved free resources FIRST via `Tools/GamePipeline/asset-broker.mjs` with `--dest-root public/assets` (Poly Haven models/HDRI/textures, ambientCG materials, Kenney CC0 packs) and catalog sources; log at least 2 sources and 3 candidates/rejections per gap in `GameDesign/asset-gaps.md`. Real fonts, icons, UI kits, models, and audio must come from downloaded CC0/OFL/MIT/ISC/Apache/CC-BY resources or restyled derivatives.
+2. Only after documented search may you generate in style. `generate-sprites.mjs`/`generate-sfx.mjs` are placeholder-only (`source.placeholder=true`) and must be replaced before release; never ship them as final UI/SFX. Record 4+ real target-style anchors in `GameDesign/previews/style-anchors/`.
+3. Keep provenance in `GameDesign/asset-manifest.json`; run `check-assets.mjs`, `check-production-assets.mjs` (or `npm run check:production-assets` / `npm run check:final`), `check-visuals.mjs`, `contact-sheet.mjs`, `license-report.mjs` from `Tools/GamePipeline/`. The production gate fails generated-only/placeholder manifests and missing search evidence.
 4. Implement the game using the stack rules: strict TS, composition root `GameApp`, pure state modules, DOM/CSS HUD instead of a heavy framework, cached Three.js objects, zero per-frame allocations, clamped rAF delta, resize/visibility handling, explicit disposal, asset reuse/pooling.
 5. Prove behavior with Vitest unit tests + Playwright browser smoke: no console/page errors, canvas visible, real click/keyboard interaction changes state, screenshots captured, production build checked by `check-web-build.mjs`.
-6. Measure budgets on the production build in a real browser; record deviations in `GameDesign/decisions.md`. Never claim readiness from dev server or unit tests alone.
-7. Review the diff for framework/platform drift, paid assets, secrets, unused dependencies, and unrelated edits; commit focused checkpoints.
+6. Measure budgets on the production build in a real browser; record deviations in `GameDesign/decisions.md`. Never claim readiness from dev server, unit tests, or placeholder assets alone.
+7. Review the diff for framework/platform drift, paid assets, placeholders, secrets, unused dependencies, and unrelated edits; commit focused checkpoints.
 
 ## Keep browser runtime proof real
 
@@ -61,6 +63,7 @@ npm run test:e2e     # Playwright smoke + screenshots into GameDesign/previews/
 - Do not replace the smoke test with a stubbed unit test; the rendered WebGL canvas and real DOM interaction must be exercised.
 - If Playwright browsers are not installed, run `npx playwright install chromium` in the project as a deliberate setup step and report it; do not claim browser verification without it.
 - No token/credential is ever written to the repo, manifest, or logs; free-only asset policy applies.
+- Final proof requires `npm run check:final` (includes `check:production-assets`): downloaded external resources present, no placeholder generators, documented search evidence, and real style anchors.
 
 ## Verification status of this scaffold
 

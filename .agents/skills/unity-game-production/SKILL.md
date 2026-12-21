@@ -42,23 +42,24 @@ It resolves packages once in batchmode during creation (so the project opens cle
 ## Sources and style continuity
 
 - Use the approved free sources catalog: `references/sources-catalog.md` — audio, UI/icons, fonts, references, shaders, VFX, 3D characters/animations, 2D, PBR textures and free tools. **Voice/dialogue sources are excluded.** Audacity is installed on the workstation for manual audio preparation; `https://sounds.spriters-resource.com/` is a user-approved, manual-only source (fan-ripped game audio, not CC0/CC-BY).
+- Mandatory asset workflow: load craft skills (`game-ui-ux`, `audio-design`, `game-visuals`, `create-game-assets`) before UI/audio/visual work. Search at least 2 free sources and log at least 3 candidates/rejections per gap in `GameDesign/asset-gaps.md` BEFORE choosing `generate`; never write "внешние паки не требуются". `generate-sprites.mjs`/`generate-sfx.mjs` are placeholder-only (`source.placeholder=true`) and must not ship as final UI/SFX. Real downloaded CC0/OFL/MIT/ISC/Apache/CC-BY resources or restyled derivatives are required for production; store 4+ real target-style anchors (no legacy template anchors).
 - When a style-matching asset is missing, follow `references/style-continuity.md`: style lock in `style-bible.json`, `GameDesign/asset-gaps.md`, and the rescue ladder **search → restyle/derive → generate in style → substitute/scope cut → explicit user-approved exception**. Never silently mix styles.
 
 ## Order
 
 1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist; add `styleId`/`traits`/`gapPolicy` per `references/style-continuity.md` when producing assets).
-2. Search approved free sources first (`references/sources-catalog.md`) with `Tools/GamePipeline/asset-broker.mjs`:
+2. Search approved free sources first (`references/sources-catalog.md`) with `Tools/GamePipeline/asset-broker.mjs`; log ≥2 sources and ≥3 candidates/rejections per gap in `GameDesign/asset-gaps.md` (semicolon-separated) before generating anything:
    - Poly Haven: textures/materials, HDRI (`kind hdri`), models (`kind model`, reads glTF include files);
    - ambientCG: CC0 materials (`kind material`);
    - Kenney: CC0 packs (`kind pack`, search downloads signed ZIP and extracts under `Assets/`);
    - Sketchfab: optional, token-gated (`SKETCHFAB_API_TOKEN` from process env only).
      Downloads are cached in `Library/AssetCache` by default (`--cache <dir>` overrides); fetch writes the manifest entry with SHA-256, license, author, and provider URL. Never pass tokens on the command line or store them in the repo/manifest/logs.
-3. Generate what is missing deterministically:
+3. Generate what is missing deterministically only after documented search:
    - hard-surface 3D with `npx -y sculta-3d@0.4.7 eval --strict --critique` (record version and script in the manifest);
-   - 2D sprites with deterministic `generate-sprites.mjs` (standard set + memory cards; local Aseprite MCP is optional and not required);
-   - SFX with deterministic `generate-sfx.mjs` (collect/hit/win/lose + flip/match/mismatch);
+   - 2D sprites with deterministic `generate-sprites.mjs` are **placeholder-only** (`source.placeholder=true`) — replace with real CC0/OFL/restyled assets for production (local Aseprite MCP optional);
+   - SFX with deterministic `generate-sfx.mjs` are **placeholder-only** (`source.placeholder=true`) — replace with real CC0/restyled/audacity-prepared sounds for production;
    - particles as Unity prefabs using generated textures.
-4. Register every asset in `GameDesign/asset-manifest.json` and run `check-assets.mjs` until it exits 0. Validation now enforces file hashes/bytes, license/author/attribution, generated previews, model triangle budgets, sprite dimensions, texture dimensions, and WAV header/duration/peak/silence budgets.
+4. Register every asset in `GameDesign/asset-manifest.json` and run `check-assets.mjs` plus `check-production-assets.mjs --project .` until both exit 0. Validation enforces hashes/bytes, licenses/author/attribution (non-CC0 needs attribution), generated previews, model/sprite/texture/audio budgets, real downloaded resources, no placeholder generators, search evidence in `asset-gaps.md`, and 4+ real anchors. Production readiness requires the production asset gate to pass.
 5. Use the existing `unity-mcp-skill` (CoplayDev MCP for Unity) to import assets, edit scripts/scenes, run EditMode/PlayMode tests, read console, and capture Game View evidence. The official CLI path works when MCP tools are not exposed as direct agent tools.
 6. Prove behavior with real EditMode + PlayMode tests and a clean console; include `SceneQuality.Validate()` in a PlayMode test to catch missing materials, invalid/pink shaders, and non-finite transforms. Capture start/pause/win/lost (or feature-specific) screenshots. For stack projects the release proof is a High-stripping WebGL build plus browser run/screenshots; Windows capture is dev evidence only.
 7. Run the visual and anti-slop gates:

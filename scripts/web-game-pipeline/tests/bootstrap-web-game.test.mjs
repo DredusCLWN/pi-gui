@@ -35,6 +35,9 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.equal(pkg.devDependencies.vitest, "5.1.2");
     assert.match(pkg.scripts["check:build"], /check-web-build\.mjs/);
     assert.match(pkg.scripts.check, /npm run check:build/);
+    assert.match(pkg.scripts["check:assets"], /check-assets\.mjs/);
+    assert.match(pkg.scripts["check:production-assets"], /check-production-assets\.mjs/);
+    assert.match(pkg.scripts["check:final"], /check:production-assets/);
     const tsconfig = JSON.parse(readFileSync(join(target, "tsconfig.json"), "utf8"));
     assert.equal(tsconfig.compilerOptions.strict, true);
     assert.equal(tsconfig.compilerOptions.noUncheckedIndexedAccess, true);
@@ -74,12 +77,21 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(agents, /skill_threejs_game_production/);
     assert.match(agents, /skill_threejs_scene_setup/);
     assert.match(agents, /skill_web_game_playtest/);
+    assert.match(agents, /skill_game_ui_ux/);
+    assert.match(agents, /skill_audio_design/);
+    assert.match(agents, /check:production-assets/);
+    assert.match(agents, /placeholder/i);
+    assert.match(agents, /asset-gaps\.md/);
     assert.match(agents, /read \.agents\/skills\/<name>\/SKILL\.md/);
     assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /universal web/);
+    const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
+    assert.match(gaps, /Что искали/);
+    assert.match(gaps, /Кандидаты/);
     for (const tool of [
       "asset-broker.mjs",
       "asset-manifest.mjs",
       "check-assets.mjs",
+      "check-production-assets.mjs",
       "check-visuals.mjs",
       "contact-sheet.mjs",
       "generate-sfx.mjs",
@@ -89,10 +101,14 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     ]) {
       assert.ok(existsSync(join(target, "Tools/GamePipeline", tool)), `${tool} copied`);
     }
+    const style = JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8"));
+    assert.equal(style.title, "My Web Game");
+    assert.equal(style.assetPolicy.requireExternalResources, true);
     assert.equal(
-      JSON.parse(readFileSync(join(target, "GameDesign/style-bible.json"), "utf8")).title,
-      "My Web Game",
+      style.assetPolicy.forbidPlaceholderGenerators.includes("procedural-sprites"),
+      true,
     );
+    assert.deepEqual(style.anchors, []);
     assert.deepEqual(
       JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),
       { version: 1, assets: [] },
@@ -166,6 +182,14 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     );
     assert.equal(assetCheck.status, 0, assetCheck.stderr || assetCheck.stdout);
     assert.match(assetCheck.stdout, /OK: 0 assets verified/);
+    const productionGate = run(
+      process.execPath,
+      ["Tools/GamePipeline/check-production-assets.mjs", "--project", "."],
+      target,
+    );
+    assert.equal(productionGate.status, 1, "fresh scaffold is not production-ready");
+    assert.match(productionGate.stderr, /downloaded external assets/i);
+    assert.match(productionGate.stderr, /style\.anchors/i);
 
     const sprites = run(
       process.execPath,

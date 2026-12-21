@@ -76,6 +76,7 @@ test("writeSfx writes all files and upserts valid manifest entries", () => {
     for (const entry of entries) {
       assert.equal(entry.kind, "audio");
       assert.equal(entry.source.provider, "procedural-sfx");
+      assert.equal(entry.source.placeholder, true);
       assert.equal(entry.generator.version, "1");
       const wav = readFileSync(join(root, entry.path));
       assert.equal(

@@ -31,7 +31,7 @@
 }
 ```
 
-- Хранить 4–8 **approved anchors** в `GameDesign/previews/style-anchors/` (готовые спрайты/модели/UI/иконки/звуки в целевом стиле). Любой новый ассет сравнивается с ними.
+- Хранить 4–8 **approved anchors** в `GameDesign/previews/style-anchors/` — только реальные ассеты/кадры целевого стиля (не legacy-иконки шаблона). Любой новый ассет сравнивается с ними; `check-production-assets.mjs` требует минимум 4 anchors и отклоняет `legacy-template-anchors/`.
 - Для 3D-стиля фиксировать дополнительные признаки: low-poly budget, flat/smooth shading, palette/атлас, outline (inverted hull), масштаб тайла, плотность текстур.
 - Для 3D/2D-анимаций фиксировать fps, число кадров и цикл.
 
@@ -52,13 +52,15 @@
 - Не смешивать стили «молча» и не тащить первый попавшийся ассет только потому, что он бесплатный.
 - Статус: `found`, `restyle`, `generated`, `substituted`, `exception-requested`, `approved`, `rejected`.
 - Каждая строка содержит источник/лицензию/происхождение или `generated` + generator/version.
+- Для строки `generated` обязательны доказательства поиска: не менее 2 реальных источников в колонке «Что искали» и не менее 3 кандидатов/отказов в «Кандидаты/отказы» (элементы через `;`). Нельзя писать туда имя генератора или «внешние паки не требуются» — `check-production-assets.mjs` отклонит такую строку.
+- `generate-sprites.mjs`/`generate-sfx.mjs` дают только placeholder (`source.placeholder=true`); их результат нельзя оставлять финальным — после прототипа заменить скачанными CC0/OFL/MIT/CC-BY ассетами или restyle-производными.
 - При исчерпании разумного лимита поиска (например, 10–15 кандидатов/2–3 источника) переходить к следующему шагу лестницы, а не тратить часы.
 
 ## 3. Лестница решений при нехватке ассета
 
-### Шаг 1. Поиск в каталоге источников
+### Шаг 1. Поиск в каталоге источников (обязателен до generate)
 
-Искать в `references/sources-catalog.md` по всем подходящим бесплатным каталогам (Kenney, OpenGameArt, itch.io CC0/CC-BY, Quaternius/KayKit, Game-icons, Lucide/Tabler, Three.js examples, Poly Haven/ambientCG и т.д.) по ключевым словам стиля/силуэта/жанра. Проверять лицензию и разрешение на изменение (**ND/SA** не подходят без отдельного решения).
+Искать в `references/sources-catalog.md` по всем подходящим бесплатным каталогам (Kenney, OpenGameArt, itch.io CC0/CC-BY, Quaternius/KayKit, Game-icons, Lucide/Tabler, Fontsource/Google Fonts, Freesound, Poly Haven/ambientCG и т.д.) по ключевым словам стиля/силуэта/жанра; использовать `asset-broker.mjs` там, где есть API. Проверять лицензию и разрешение на изменение (**ND/SA** не подходят без отдельного решения). Результат поиска (≥2 источника, ≥3 кандидата/отказа через `;`) записать в `GameDesign/asset-gaps.md` до перехода к generate.
 
 ### Шаг 2. Restyle / derive из совместимого бесплатного ассета
 
@@ -92,11 +94,12 @@
 - адаптировать MIT-пример Three.js/URP-шаблон, заменить цвета/текстуры на style anchors;
 - ограничить overdraw/fillrate; сделать превью-скриншот/видео.
 
-### Шаг 3. Сгенерировать в стиле
+### Шаг 3. Сгенерировать в стиле (только после шагов 1–2)
 
-Если restyle недостаточен — сгенерировать детерминированно под параметры style-bible:
+Если поиск и restyle недостаточны — сгенерировать детерминированно под параметры style-bible:
 
-- `generate-sprites`/`generate-sfx` с параметрами палитры/сетки/тайминга (сейчас генераторы фиксированные — расширить или добавить отдельный style-aware генератор);
+- `generate-sprites`/`generate-sfx` — только placeholder для прототипа (`source.placeholder=true`); для финала использовать style-aware генератор/инструмент (Aseprite/LibreSprite, Sculpta/Blender, Audacity/jsfxr) и не оставлять шаблонные ассеты;
+- если финальный ассет всё же генерируется, в `asset-gaps.md` должны быть заполнены реальные источники и кандидаты поиска, иначе `check-production-assets.mjs` завершится ошибкой;
 - Sculpta/Blender для low-poly моделей и анимаций;
 - процедурные частицы/шейдеры/текстуры (noise/gradient/flipbook);
 - записать generator tool/version/script и превью; проверить `check-assets`/`check-visuals`.
@@ -122,6 +125,7 @@
 
 - Side-by-side contact sheet: новый ассет рядом с 2–4 anchors **в целевом игровом размере** (не в 4× увеличении).
 - `check-visuals.mjs`: палитра/яркость/magenta/уникальность; дополнительно глазами: silhouette readability, контраст на фоне, толщина outline, плотность пикселей, отсутствие «мыла»/сглаживания.
+- `check-production-assets.mjs --project .`: минимум 3 скачанных внешних ассета (включая audio и visual/UI), никаких placeholder-генераторов, ≥4 реальных anchors, доказанный поиск в `asset-gaps.md`. Запускать до заявления о готовности (в web: `npm run check:final`).
 - Для анимаций — превью последовательности кадров/loop; для звука — прослушать/проверить loop и громкость; для шейдера/VFX — скриншот в сцене и замер overdraw.
 - Не интегрировать, пока превью не одобрено; после интеграции обновить `contact-sheet.png`, `asset-manifest.json`, `asset-gaps.md`, `ATTRIBUTION.md`.
 

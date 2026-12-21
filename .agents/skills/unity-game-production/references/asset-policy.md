@@ -1,7 +1,9 @@
 # Asset policy for free Unity game slices
 
-- Default downloaded licenses: `CC0-1.0`; `CC-BY-4.0` only with a non-empty `license.attribution`. Reject `Unknown`, `NC`, `ND`, and `SA` in this pipeline.
-- Record for every downloaded asset: provider, URL, title, author, SPDX license, attribution (if required), SHA-256, bytes, and local path under `Assets/`.
+## Free-only sources and licenses
+
+- Downloaded licenses allowed by default: `CC0-1.0`; `CC-BY-4.0`, `CC-BY-3.0`, `OFL-1.1`, `MIT`, `ISC`, `Apache-2.0` only with a non-empty `license.attribution`. Reject `Unknown`, `NC`, `ND`, and `SA` in this pipeline.
+- Record for every downloaded asset: provider, URL, title, author, SPDX license, attribution (required for every non-CC0 license), SHA-256, bytes, and local path under `Assets/`.
 - Record for every generated asset: generator tool/version, source script path, SHA-256, bytes, license `Project-Internal`, and a preview image for generated models.
 - Allowed free sources with public APIs: Poly Haven (models, textures/materials, HDRI; CC0), ambientCG (materials, CC0), Kenney (CC0 ZIP packs via the site's signed download link). Sketchfab is optional and authenticated (`SKETCHFAB_API_TOKEN` from process env, CC0 filter only; never print or write it).
 - Local download cache: CLI uses `Library/AssetCache` keyed by URL hash (`--cache` or `createAssetBroker({ cacheDir })` overrides). Cache hits still produce manifest entries with hashes of the actual extracted/downloaded files.
@@ -14,6 +16,14 @@
 - Full approved free source catalog: `sources-catalog.md` (audio, UI/icons, fonts, references, shaders, VFX, 3D, 2D, PBR, tools). **Voice/dialogue is out of scope.** Audacity is available on the workstation for manual audio prep (trim/loop/loudness/export).
 - Reference-only sources (ArtStation, Behance, Game UI Database, museum collections, Shadertoy ideas, etc.) must never enter `Assets/` or the manifest as shippable assets; record references separately in `GameDesign/decisions.md`/`style-bible.json`.
 - `https://sounds.spriters-resource.com/` is a **user-approved manual-only exception**: free to access but fan-ripped game audio with rights held by original game owners, not CC0/CC-BY. Use only on explicit user instruction, never auto-download, record the source URL, and do not take voice/dialogue clips.
-- New license classes from the catalog (CC-BY-3.0, OFL-1.1, MIT, ISC, Apache-2.0, user-approved exceptions) require an explicit allowlist/attribution policy update before automated manifest/`check-assets` use; until then mark them manual/license-review and record the decision in `GameDesign/decisions.md`.
+
+## Mandatory search-first workflow (no placeholder shipping)
+
+- **Search before generating.** For every missing visual, UI, font, icon, model, or audio asset, search at least 2 approved free sources and evaluate at least 3 candidates/rejections before choosing `generate` or `substitute`. Record the sources, candidates, and decision in `GameDesign/asset-gaps.md` using `;` as the item separator.
+- A row whose status/solution is `generate` must list at least 2 real sources in `Что искали` and at least 3 candidates/rejections in `Кандидаты/отказы`. Generator scripts are not search results, and `внешние паки не требуются` / `not required` is invalid evidence.
+- `generate-sprites.mjs` and `generate-sfx.mjs` produce **placeholder assets only** and mark them `source.placeholder = true`. They may be used for early prototyping, but must not ship as final UI/SFX; replace them with downloaded external assets or restyled derivatives in the target style.
+- Before any UI/audio/model work, load the relevant craft skills (`game-ui-ux`, `audio-design`, `game-visuals`, `create-game-assets`). Use real fonts/icons/UI references from `sources-catalog.md` and approved free assets — do not improvise generic system-font panels as final interface art.
+- Store 4–8 approved anchors in `GameDesign/previews/style-anchors/` using real target-style captures/assets; never reuse legacy template icons or `legacy-template-anchors/`.
+- Run `node Tools/GamePipeline/check-production-assets.mjs --project .` before claiming release readiness. It fails generated-only/placeholder manifests, missing downloaded resources, weak search logs, and missing/legacy anchors. Defaults live in `style-bible.json -> assetPolicy`: at least 3 downloaded external assets (including `audio` and a visual/UI asset), forbidden placeholder generators `procedural-sprites`/`procedural-sfx`, search evidence in `asset-gaps.md`, and at least 4 real anchors. Explicit exceptions go only in `assetPolicy.approvedPlaceholderAssets` after user approval and a `decisions.md` record.
 - Missing style asset workflow: `style-continuity.md` — style lock, `GameDesign/asset-gaps.md`, search → restyle/derive compatible free assets → generate in style → substitute/scope cut → explicit exception. Never silently mix styles.
 - Imported third-party craft skills are Apache-2.0; keep their LICENSE/NOTICE and PIGUI adaptation override blocks; when upstream guidance conflicts with our stack/asset policy, PIGUI rules win (`docs/third-party/awesome-gamedev-agent-skills/UPSTREAM.md`).
