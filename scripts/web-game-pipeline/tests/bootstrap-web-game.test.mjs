@@ -48,6 +48,17 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.ok(existsSync(join(target, "tests/e2e/smoke.spec.ts")));
     assert.ok(existsSync(join(target, "playwright.config.ts")));
     assert.ok(existsSync(join(target, "vite.config.ts")));
+    assert.ok(existsSync(join(target, "vitest.config.ts")));
+    assert.match(
+      readFileSync(join(target, "vitest.config.ts"), "utf8"),
+      /include:\s*\["tests\/unit\/\*\*\/\*\.test\.ts"\]/,
+      ".unit tests only",
+    );
+    assert.match(
+      readFileSync(join(target, "playwright.config.ts"), "utf8"),
+      /command:\s*"npm run build && npm run preview"/,
+      "e2e builds dist before preview",
+    );
     assert.ok(
       existsSync(join(target, ".agents/skills/threejs-game-production/references/agent-stack.md")),
     );
@@ -95,6 +106,7 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
       "tests/unit/game-state.test.ts",
       "tests/e2e/smoke.spec.ts",
       "vite.config.ts",
+      "vitest.config.ts",
       "playwright.config.ts",
     ]) {
       const source = readFileSync(join(target, relativePath), "utf8");

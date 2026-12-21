@@ -12,8 +12,8 @@ npm run dev
 
 ## Commands
 
-- `npm run check` — typecheck + Vitest + production build + `dist` bundle budget.
-- `npm run test:e2e` — Playwright browser smoke against `vite preview`; writes `GameDesign/previews/web-start.png` and `web-collected.png`.
+- `npm run check` — typecheck + Vitest unit tests (`tests/unit`) + production build + `dist` bundle budget.
+- `npm run test:e2e` — Playwright browser smoke that builds and serves `dist` via `vite preview`; writes `GameDesign/previews/web-start.png` and `web-collected.png`.
 - `npm run format:check` / `npm run format` — Prettier.
 
 ## Asset pipeline
