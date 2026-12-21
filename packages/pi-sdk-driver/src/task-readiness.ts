@@ -1407,8 +1407,8 @@ function installTaskReadinessExtension(
   let documentationClaimsForLastUser = new Set<string>();
   let documentationHintForLastUser = false;
   let networkWaitHintForLastUser = false;
-  // A handler reviewed this turn answers every request, so its tests cannot hang on one.
-  let requestPathCleanForLastUser = false;
+  // A clean server handler does not stop a test fetch from hanging on an unread body or
+  // failed assertion, so test network waits are always reviewed independently.
   let backupHintForLastUser = false;
   let pathReviewForLastUser: { path: string; gaps: RequestPathGaps } | undefined;
   let reviewNudgedForLastUser = false;
@@ -1433,7 +1433,6 @@ function installTaskReadinessExtension(
       documentationClaimsForLastUser = new Set();
       documentationHintForLastUser = false;
       networkWaitHintForLastUser = false;
-      requestPathCleanForLastUser = false;
       backupHintForLastUser = false;
       pathReviewForLastUser = undefined;
       reviewNudgedForLastUser = false;
@@ -1865,12 +1864,11 @@ function installTaskReadinessExtension(
       } else if (
         TEST_FILE.test(written.path) &&
         !networkWaitHintForLastUser &&
-        !requestPathCleanForLastUser &&
         hasUnboundedTestWait(written.text)
       ) {
         networkWaitHintForLastUser = true;
         hint =
-          "A test request without a timeout hangs the whole run when the server never answers: pass `signal: AbortSignal.timeout(2000)` or a request `timeout`, so a missing response fails fast.";
+          "A test request without a timeout hangs the whole run when the server never answers or a failed assertion leaves a body/socket open: pass `signal: AbortSignal.timeout(2000)` or a request `timeout`, consume/cancel response bodies, and close connections before `server.close`.";
       } else if (
         !TEST_FILE.test(written.path) &&
         !DOCUMENTATION_FILE.test(written.path) &&
@@ -1890,7 +1888,7 @@ function installTaskReadinessExtension(
         if (gaps?.links || gaps?.missing) {
           pathReviewForLastUser = { path: written.path, gaps };
           hint = requestPathAdvice(gaps, true);
-        } else if (gaps) requestPathCleanForLastUser = true;
+        }
       }
       return hint ? withHint(hint) : undefined;
     }

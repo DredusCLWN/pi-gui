@@ -728,6 +728,8 @@ await test("a test request without a timeout is told to fail fast instead of han
   );
   assert.match(unbounded, /^Hint: A test request without a timeout/);
   assert.match(unbounded, /AbortSignal\.timeout/);
+  assert.match(unbounded, /consume\/cancel response bodies/);
+  assert.match(unbounded, /close connections before `server\.close`/);
   assert.equal(
     await reviewEdit(
       "test/server.test.js",
@@ -745,8 +747,8 @@ await test("a test request without a timeout is told to fail fast instead of han
     await reviewEdit("src/client.js", "export const ping = () => fetch(url);"),
     "unchanged",
   );
-  // A handler reviewed this turn answers every request, so its tests cannot hang on one:
-  // a passing run is not charged an extra edit (R8 T12, second run).
+  // A reviewed server handler does not protect a test fetch: a failed assertion before
+  // reading the body leaves a keep-alive socket open and server.close() hangs (r3 T12).
   const reviewed = await hooksFor(taskReadinessExtension);
   const reviewedHook = (event: unknown) =>
     reviewed.get("tool_result")!(event, readinessCtx) as
@@ -757,10 +759,13 @@ await test("a test request without a timeout is told to fail fast instead of han
       'const requested = url.searchParams.get("path") ?? "";\nconst rootReal = await realpath(root);\ntry { content = await readFile(resolve(rootReal, requested), "utf8"); } catch { return json(404, {}); }',
     ),
   );
-  assert.equal(
-    await lastHint(reviewedHook, editEvent("test/a.test.js", "await fetch(x);")),
-    "unchanged",
+  const stillUnbounded = await lastHint(
+    reviewedHook,
+    editEvent("test/a.test.js", "await fetch(x);"),
   );
+  assert.match(stillUnbounded, /^Hint: A test request without a timeout/);
+  assert.match(stillUnbounded, /AbortSignal\.timeout/);
+  assert.match(stillUnbounded, /close connections before `server\.close`/);
 });
 
 await test("a loader written next to a backup it never reads is asked where recovery belongs", async () => {
