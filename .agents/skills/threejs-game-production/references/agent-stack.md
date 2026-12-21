@@ -126,6 +126,7 @@ node scripts/web-game-pipeline/bootstrap-web-game.mjs `
 - `npm run test:e2e` (Playwright) поднимает `vite preview`, проверяет рендер WebGL-канваса, отсутствие console/page errors, реальный клик по канвасу меняет счёт, сохраняет `GameDesign/previews/web-start.png` и `web-collected.png`.
 - Performance-бюджеты измеряются в production preview в реальном браузере (Chrome Performance/DevTools): frame time, JS heap, draw calls/triangles, bundle size. Editor/dev numbers не являются доказательством.
 - Скриншоты и contact sheet обязательны для визуальных изменений; unit-тесты без браузерного/билд-доказательства не закрывают фичу.
+- **Граница проверки шаблона:** PIGUI self-тесты не устанавливают npm-пакеты; ими проверены scaffold-контракт, TS-семантика/синтаксис чистых модулей, shared asset tools и `check-web-build`. `npm install`, `vite build` и Playwright Chromium-run остаются runtime-unverified до запуска `npm run check` и `npm run test:e2e` в созданном проекте.
 
 ### 3.4. Команды
 

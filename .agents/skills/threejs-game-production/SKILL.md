@@ -45,6 +45,11 @@ npm run test:e2e     # Playwright smoke + screenshots into GameDesign/previews/
 - If Playwright browsers are not installed, run `npx playwright install chromium` in the project as a deliberate setup step and report it; do not claim browser verification without it.
 - No token/credential is ever written to the repo, manifest, or logs; free-only asset policy applies.
 
+## Verification status of this scaffold
+
+- Verified in PIGUI self-tests: bootstrap contract, strict TS semantic/syntax checks for the pure starter modules (`GameState`/`GameLoop`), shared asset tools (`generate-sprites`, `generate-sfx`, `check-assets`, `check-web-build`), and live CLI bootstrap + real Poly Haven fetch into `public/assets`.
+- Not verified in PIGUI self-tests: `npm install`, `vite build`, and the Playwright Chromium run. The bootstrap intentionally does not install packages during self-tests, so browser runtime and production-bundle claims stay unverified until `npm install`, `npx playwright install chromium`, `npm run check`, and `npm run test:e2e` pass in the generated project.
+
 ## Free-only rules
 
 No paid assets, subscriptions, or generation APIs. No Unity Asset Store scraping. Sketchfab stays optional/token-gated only via process env; never print tokens. Reuse the shared asset manifest/license/visual QA scripts.

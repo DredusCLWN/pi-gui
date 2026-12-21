@@ -26,6 +26,7 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
     assert.equal(pkg.name, "my-web-game");
     assert.equal(pkg.type, "module");
+    assert.equal(pkg.engines.node, ">=22.12.0");
     assert.equal(pkg.dependencies.three, "0.188.0");
     assert.equal(pkg.devDependencies["@types/three"], "0.188.0");
     assert.equal(pkg.devDependencies["@playwright/test"], "1.66.1");
