@@ -37,7 +37,9 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(pkg.scripts.check, /npm run check:build/);
     assert.match(pkg.scripts["check:assets"], /check-assets\.mjs/);
     assert.match(pkg.scripts["check:production-assets"], /check-production-assets\.mjs/);
+    assert.match(pkg.scripts["check:ui"], /check-ui-contract\.mjs/);
     assert.match(pkg.scripts["check:final"], /check:production-assets/);
+    assert.match(pkg.scripts["check:final"], /check:ui/);
     const tsconfig = JSON.parse(readFileSync(join(target, "tsconfig.json"), "utf8"));
     assert.equal(tsconfig.compilerOptions.strict, true);
     assert.equal(tsconfig.compilerOptions.noUncheckedIndexedAccess, true);
@@ -82,6 +84,10 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(agents, /check:production-assets/);
     assert.match(agents, /placeholder/i);
     assert.match(agents, /asset-gaps\.md/);
+    assert.match(agents, /uiContract/);
+    assert.match(agents, /check:ui/);
+    assert.match(agents, /Game UI Database/);
+    assert.match(agents, /system font/i);
     assert.match(agents, /read \.agents\/skills\/<name>\/SKILL\.md/);
     assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /universal web/);
     const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
@@ -95,6 +101,7 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
       "asset-manifest.mjs",
       "check-assets.mjs",
       "check-production-assets.mjs",
+      "check-ui-contract.mjs",
       "check-visuals.mjs",
       "contact-sheet.mjs",
       "generate-sfx.mjs",
@@ -116,6 +123,12 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.equal(style.genre, "");
     assert.equal(style.mood, "");
     assert.deepEqual(style.motifs, { allowed: [], forbidden: [] });
+    assert.deepEqual(style.uiContract.references, []);
+    assert.equal(style.uiContract.fontAsset, "");
+    assert.ok(style.uiContract.forbidden.includes("system-font"));
+    assert.equal(style.assetPolicy.requireUiContract, true);
+    assert.ok(style.assetPolicy.requiredDownloadedKinds.includes("font"));
+    assert.ok(style.assetPolicy.requiredDownloadedKinds.includes("icon"));
     assert.deepEqual(style.anchors, []);
     assert.deepEqual(
       JSON.parse(readFileSync(join(target, "GameDesign/asset-manifest.json"), "utf8")),

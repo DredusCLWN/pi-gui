@@ -3,16 +3,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
+import { validateUiContract } from "./check-ui-contract.mjs";
 
 export const DEFAULT_ASSET_POLICY = {
   requireExternalResources: true,
   requireFitMetadata: true,
+  requireUiContract: true,
   approvedFitExceptions: [],
-  minDownloadedAssets: 3,
-  requiredDownloadedKinds: ["audio"],
-  requiredDownloadedKindGroups: [
-    ["sprite", "icon", "model", "texture", "material", "hdri", "font"],
-  ],
+  minDownloadedAssets: 4,
+  requiredDownloadedKinds: ["audio", "font", "icon"],
+  requiredDownloadedKindGroups: [["sprite", "model", "texture", "material", "hdri", "ui"]],
   forbidPlaceholderGenerators: ["procedural-sprites", "procedural-sfx"],
   approvedPlaceholderAssets: [],
   requireSearchEvidence: true,
@@ -172,6 +172,7 @@ export function checkProductionAssets(options = {}) {
     ...(style.assetPolicy && typeof style.assetPolicy === "object" ? style.assetPolicy : {}),
   };
   const errors = validateManifest(manifest, { projectRoot, style });
+  errors.push(...validateUiContract(style, manifest));
   const assets = manifest.assets;
   if (policy.requireFitMetadata) {
     for (const key of ["theme", "genre", "mood"]) {

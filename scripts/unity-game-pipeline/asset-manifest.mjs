@@ -13,6 +13,7 @@ export const ASSET_KINDS = new Set([
   "pack",
   "font",
   "icon",
+  "ui",
 ]);
 
 export const DOWNLOAD_LICENSES = [

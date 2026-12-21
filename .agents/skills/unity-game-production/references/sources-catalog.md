@@ -43,7 +43,7 @@
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------ |
 | [Kenney UI Packs](https://kenney.nl/assets/category:UI)                          | UI Pack, UI Pack Adventure/Pixel Adventure, Fantasy UI Borders, Input Prompts, Cursor Pack, Icon Packs | **[CC0]**                                                   | **[AUTO]** через Kenney `pack`                   |
 | [OpenGameArt → UI/GUI/Icons](https://opengameart.org/)                           | панели, кнопки, рамки, HUD-киты, курсоры                                                               | **[CC0]/[CC-BY]**                                           | **[MANUAL]**                                     |
-| [Game-icons.net](https://game-icons.net/)                                        | 4000+ SVG-иконок: оружие, магия, предметы, статусы, способности                                        | **[CC-BY 3.0]** (нужна атрибуция)                           | **[MANUAL]**; добавить CC-BY-3.0 в allowlist     |
+| [Game-icons.net](https://game-icons.net/)                                        | 4000+ SVG-иконок: оружие, магия, предметы, статусы, способности                                        | **[CC-BY 3.0]** (нужна атрибуция)                           | **[MANUAL]**; CC-BY-3.0 в allowlist, нужна атрибуция     |
 | [Lucide](https://lucide.dev/) / [GitHub](https://github.com/lucide-icons/lucide) | SVG-иконки интерфейса                                                                                  | **[ISC]**                                                   | **[MANUAL/AUTO через npm/GitHub]**               |
 | [Tabler Icons](https://tabler.io/icons)                                          | SVG-иконки UI/настроек/управления                                                                      | **[MIT]**                                                   | **[MANUAL/AUTO через npm/GitHub]**               |
 | [Heroicons](https://heroicons.com/)                                              | SVG-иконки меню/кнопок/статусов                                                                        | **[MIT]**                                                   | **[MANUAL/AUTO через npm/GitHub]**               |
@@ -51,7 +51,7 @@
 | [Font Awesome Free](https://fontawesome.com/license/free)                        | иконки/шрифты                                                                                          | иконки **[CC-BY 4.0]**, шрифты **[OFL-1.1]**, код **[MIT]** | **[LICENSE-REVIEW/MANUAL]** — смешанные лицензии |
 | [itch.io Free UI](https://itch.io/game-assets/free/tag-interface)                | рамки, панели, кнопки, HUD-киты                                                                        | лицензия пака; только явные **[CC0]/[CC-BY]**               | **[MANUAL]**                                     |
 
-Бесплатные инструменты UI: Penpot (open-source), Figma free tier, Inkscape (GPL), Krita/GIMP. В пайплайне пока нет kind `font`/`icon`/`ui` и проверки 9-slice/контраста — добавить при интеграции.
+Бесплатные инструменты UI: Penpot (open-source), Figma free tier, Inkscape (GPL), Krita/GIMP. В пайплайне есть kind `font`/`icon`/`ui`, UI-контракт в `style-bible.json` и гейт `check-ui-contract.mjs`; проверка 9-slice/контраста остаётся в ручном visual QA.
 
 ## 3. Шрифты
 
@@ -177,7 +177,7 @@ Public domain / CC0-коллекции для референсов и иллюс
 
 ## Что уже автоматизировано, а что пока вручную
 
-- **Уже есть:** Poly Haven (models/HDRI/textures), ambientCG (materials), Kenney (search + signed ZIP + `pack`), Sketchfab (token-gated CC0), общий manifest/license/visual QA, генераторы спрайтов и SFX.
+- **Уже есть:** Poly Haven (models/HDRI/textures), ambientCG (materials), Kenney (search + signed ZIP + `pack`), Sketchfab (token-gated CC0), общий manifest/license/visual QA, генераторы спрайтов и SFX, kind `font`/`icon`/`ui`, production-гейт и UI-контракт `check-ui-contract.mjs`.
 - **Можно быстро подключить:** Kenney Audio/UI/2D/3D pack индексацию; GitHub raw/npm для Lucide/Tabler/Heroicons/Google Fonts; Freesound API (отдельный токен); glTF Sample Assets/Quaternius/KayKit при появлении API/архивов.
 - **Пока вручную:** OpenGameArt, itch.io, Wikimedia, музеи, Game-icons, Godot Shaders, Shadertoy-референсы, The Sounds Resource (только с разрешения пользователя).
 - **Озвучка/диалоги:** не покрываются и не добавляются.

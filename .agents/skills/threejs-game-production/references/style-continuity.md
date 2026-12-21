@@ -49,6 +49,16 @@
 - В `asset-manifest.json` у каждого финального ассета обязательно поле `fit: { "style": "...", "theme": "...", "genre": "..." }` с объяснением соответствия.
 - `check-production-assets.mjs` проверяет заполненность `theme`/`genre`/`mood`/`motifs.allowed`, `fit` у каждого ассета, колонку ограничений и доказательства поиска. Исключения — только через `assetPolicy.approvedFitExceptions` после явного одобрения пользователя и записи в `decisions.md`.
 
+### 1.2. UI-контракт (анти-слоп интерфейса)
+
+Интерфейс — такая же часть стиля, как модели и звук. Не писать UI «по памяти» из системного шрифта, эмодзи-иконок и типовых тёмных панелей.
+
+- До кода UI загрузить `game-ui-ux`, `create-game-assets`, `game-visuals`; собрать 2–3 референса из **Game UI Database** / **Interface In Game** / Dribbble (только reference, не шиппить) и записать в `style-bible.json -> uiContract.references` минимум 2 референса с конкретным выводом (типографика, сетка, панели, иерархия).
+- Заполнить `uiContract`: `fontAsset` (id скачанного OFL-шрифта в манифесте), `iconPack`, `paletteRoles` (background/surface/text/primary/accent/danger — цвета только из `style.palette`), `layout.menu/hud/cards` (конкретная композиция), `forbidden` (например `system-font`, `emoji-icons`, `generic-dark-panels`).
+- В манифест добавить скачанные `font`, `icon`/`ui` ассеты с `fit`; подключить шрифт через `@font-face`/`font-family` и использовать реальные файлы иконок в `src/`/`index.html`.
+- Снять `GameDesign/previews/ui-menu.png` и `ui-hud.png` в реальном разрешении и сравнить с референсами/anchors.
+- `check-ui-contract.mjs` (в web: `npm run check:ui`, входит в `check:final`) падает на пустом/слабом `uiContract`, неиспользуемом шрифте/иконках, неверных ролях палитры или отсутствии UI-скриншотов.
+
 ## 2. Asset gap register (`GameDesign/asset-gaps.md`)
 
 Как только нужного ассета нет в стиле — завести строку в `GameDesign/asset-gaps.md` (шаблон):

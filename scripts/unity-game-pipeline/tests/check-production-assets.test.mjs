@@ -19,6 +19,28 @@ const styleBase = {
   camera: { projection: "perspective", position: [0, 2.7, 6.2], lookAt: [0, 0.85, 0], fov: 50 },
   budgets: { modelTriangles: 5000, textureSize: 1024, spriteSize: 128, sfxSeconds: 0.8 },
   licenseAllowlist: ["CC0-1.0", "CC-BY-4.0", "OFL-1.1", "ISC", "MIT", "Apache-2.0"],
+  uiContract: {
+    references: [
+      "Game UI Database — Resident Evil HUD — corner health + minimal inventory",
+      "Interface In Game — Darkest Dungeon menu — framed panels and bold display type",
+    ],
+    fontAsset: "font/test-display",
+    iconPack: "Kenney UI Pack",
+    paletteRoles: {
+      background: "#243642",
+      surface: "#F2EAD9",
+      text: "#F2EAD9",
+      primary: "#2A9D8F",
+      accent: "#E9C46A",
+      danger: "#E76F51",
+    },
+    layout: {
+      menu: "centered framed title card with side action rail",
+      hud: "top-left vitals, top-right inventory, bottom interact prompt",
+      cards: "3-column framed choice cards with real icon sprites",
+    },
+    forbidden: ["system-font", "emoji-icons", "generic-dark-panels"],
+  },
 };
 
 const goodGaps = `# Asset Gaps
@@ -76,6 +98,31 @@ function downloadedAudio(root, buffer = synthesizeSfx("collect")) {
       style: "matches palette and chunky retro audio timbre",
       theme: "ember pickup in a dark-fantasy arena",
       genre: "top-down roguelike arcade SFX",
+    },
+  };
+}
+
+function downloadedFont(root) {
+  const file = writeAsset(
+    root,
+    "public/assets/fonts/test-display.woff2",
+    Buffer.from("wOF2-test-font"),
+  );
+  return {
+    id: "font/test-display",
+    kind: "font",
+    ...file,
+    source: {
+      type: "downloaded",
+      provider: "google-fonts",
+      title: "Test Display",
+      url: "https://fonts.google.com/specimen/Test",
+    },
+    license: { spdx: "OFL-1.1", author: "Test Author", attribution: "OFL-1.1 Test Author" },
+    fit: {
+      style: "condensed OFL display face matches style anchors",
+      theme: "maritime horror signage",
+      genre: "survival horror UI typography",
     },
   };
 }
@@ -174,13 +221,14 @@ test("production gate accepts real downloaded CC0 assets and valid anchors", () 
   try {
     const assets = [
       downloadedAudio(f.root),
+      downloadedFont(f.root),
       downloadedSprite(f.root, f.spritePng, "sprite/ui-card"),
       downloadedSprite(f.root, generateSprites().core_icon.png, "icon/hud-core", "icon"),
     ];
     writeManifest(f.root, assets);
     const result = checkProductionAssets({ projectRoot: f.root });
     assert.equal(result.ok, true, result.errors.join("\n"));
-    assert.equal(result.stats.downloaded, 3);
+    assert.equal(result.stats.downloaded, 4);
     assert.equal(result.stats.placeholders, 0);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
@@ -192,6 +240,7 @@ test("generated final assets require full search log and are accepted when evide
   try {
     const assets = [
       downloadedAudio(f.root),
+      downloadedFont(f.root),
       downloadedSprite(f.root, f.spritePng, "sprite/ui-card"),
       downloadedSprite(f.root, generateSprites().core_icon.png, "icon/hud-core", "icon"),
       generatedCustomSprite(f.root, f.spritePng),
@@ -225,16 +274,47 @@ test("generated final assets require full search log and are accepted when evide
   }
 });
 
+test("production gate enforces the UI contract fields", () => {
+  const f = makeFixture();
+  try {
+    writeManifest(f.root, [
+      downloadedAudio(f.root),
+      downloadedFont(f.root),
+      downloadedSprite(f.root, f.spritePng, "sprite/ui-card"),
+      downloadedSprite(f.root, generateSprites().core_icon.png, "icon/hud-core", "icon"),
+    ]);
+    const stylePath = join(f.root, "GameDesign/style-bible.json");
+    const style = JSON.parse(readFileSync(stylePath, "utf8"));
+    style.uiContract.references = ["one ref only"];
+    style.uiContract.fontAsset = "font/missing";
+    style.uiContract.paletteRoles.accent = "#000000";
+    style.uiContract.layout.hud = "";
+    style.uiContract.forbidden = [];
+    writeFileSync(stylePath, JSON.stringify(style));
+    const result = checkProductionAssets({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /uiContract\.references/);
+    assert.match(errors, /fontAsset must reference a downloaded font asset/);
+    assert.match(errors, /paletteRoles\.accent/);
+    assert.match(errors, /layout\.hud/);
+    assert.match(errors, /forbidden/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
 test("production gate requires style identity and fit metadata for every asset", () => {
   const f = makeFixture();
   try {
     const assets = [
       downloadedAudio(f.root),
+      downloadedFont(f.root),
       downloadedSprite(f.root, f.spritePng, "sprite/ui-card"),
       downloadedSprite(f.root, generateSprites().core_icon.png, "icon/hud-core", "icon"),
     ];
     delete assets[0].fit;
-    assets[1].fit.genre = "";
+    assets[2].fit.genre = "";
     writeManifest(f.root, assets);
     const stylePath = join(f.root, "GameDesign/style-bible.json");
     const style = JSON.parse(readFileSync(stylePath, "utf8"));
@@ -258,6 +338,7 @@ test("production gate rejects missing or legacy style anchors", () => {
   try {
     writeManifest(f.root, [
       downloadedAudio(f.root),
+      downloadedFont(f.root),
       downloadedSprite(f.root, f.spritePng, "sprite/ui-card"),
       downloadedSprite(f.root, generateSprites().core_icon.png, "icon/hud-core", "icon"),
     ]);

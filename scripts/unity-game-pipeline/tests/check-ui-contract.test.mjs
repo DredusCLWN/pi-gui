@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { generateSprites } from "../generate-sprites.mjs";
+import { checkUiContract } from "../check-ui-contract.mjs";
+
+function sha256(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+function writeAsset(root, relativePath, buffer) {
+  const absolute = join(root, relativePath);
+  mkdirSync(join(absolute, ".."), { recursive: true });
+  writeFileSync(absolute, buffer);
+  return { path: relativePath, sha256: sha256(buffer), bytes: buffer.length };
+}
+
+function makeUiFixture() {
+  const root = mkdtempSync(join(tmpdir(), "pigui-ui-contract-"));
+  const style = {
+    version: 1,
+    title: "UI Contract",
+    theme: "abandoned lighthouse night shift",
+    genre: "top-down survival horror",
+    mood: "lonely and tense",
+    motifs: { allowed: ["lantern", "fog", "rust"], forbidden: ["neon cyberpunk"] },
+    palette: ["#0E161B", "#243642", "#2A9D8F", "#E9C46A", "#E76F51", "#F2EAD9"],
+    camera: { projection: "perspective", position: [0, 14, 10], lookAt: [0, 0, 0], fov: 45 },
+    budgets: { modelTriangles: 5000, textureSize: 1024, spriteSize: 128, sfxSeconds: 0.8 },
+    licenseAllowlist: ["CC0-1.0", "OFL-1.1"],
+    uiContract: {
+      references: [
+        "Game UI Database — horror HUD — corner vitals and minimal inventory",
+        "Interface In Game — framed menu — bold display type and restrained borders",
+      ],
+      fontAsset: "font/lighthouse-display",
+      iconPack: "Kenney UI Pack",
+      paletteRoles: {
+        background: "#0E161B",
+        surface: "#243642",
+        text: "#F2EAD9",
+        primary: "#2A9D8F",
+        accent: "#E9C46A",
+        danger: "#E76F51",
+      },
+      layout: {
+        menu: "framed title card with lighthouse beam motif",
+        hud: "top-left vitals, top-right objective, bottom interaction prompt",
+        cards: "three framed identifier cards with icon sprites",
+      },
+      forbidden: ["system-font", "emoji-icons", "generic-dark-panels"],
+    },
+  };
+  mkdirSync(join(root, "GameDesign"), { recursive: true });
+  writeFileSync(join(root, "GameDesign/style-bible.json"), JSON.stringify(style, null, 2));
+  const fontFile = writeAsset(
+    root,
+    "public/assets/fonts/lighthouse-display.woff2",
+    Buffer.from("wOF2-lighthouse"),
+  );
+  const fontEntry = {
+    id: "font/lighthouse-display",
+    kind: "font",
+    ...fontFile,
+    source: {
+      type: "downloaded",
+      provider: "google-fonts",
+      title: "Lighthouse Display",
+      url: "https://fonts.google.com/specimen/Lighthouse",
+    },
+    license: {
+      spdx: "OFL-1.1",
+      author: "Font Author",
+      attribution: "OFL-1.1 Font Author",
+    },
+    fit: {
+      style: "condensed display face fits the low-poly pixel style",
+      theme: "maritime horror signage",
+      genre: "survival horror UI typography",
+    },
+  };
+  const iconPng = generateSprites().core_icon.png;
+  const iconFile = writeAsset(root, "public/assets/sprites/hud-lantern.png", iconPng);
+  const iconEntry = {
+    id: "icon/hud-lantern",
+    kind: "icon",
+    ...iconFile,
+    width: 128,
+    height: 128,
+    source: {
+      type: "downloaded",
+      provider: "kenney",
+      title: "UI Pack",
+      url: "https://kenney.nl/assets/ui-pack",
+    },
+    license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
+    fit: {
+      style: "chunky pixel-friendly icon silhouette",
+      theme: "lantern motif for the lighthouse",
+      genre: "survival horror HUD icon",
+    },
+  };
+  writeFileSync(
+    join(root, "GameDesign/asset-manifest.json"),
+    JSON.stringify({ version: 1, assets: [fontEntry, iconEntry] }, null, 2),
+  );
+  mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
+  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), "menu-png");
+  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), "hud-png");
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(
+    join(root, "src/style.css"),
+    `@font-face {\n  font-family: "Lighthouse Display";\n  src: url("/assets/fonts/lighthouse-display.woff2") format("woff2");\n}\n.hud { font-family: "Lighthouse Display", serif; }\n`,
+  );
+  writeFileSync(
+    join(root, "src/ui.ts"),
+    `export const lanternIcon = "/assets/sprites/hud-lantern.png";\n`,
+  );
+  return { root, style };
+}
+
+test("UI contract gate accepts a complete contract with used font, icon and previews", () => {
+  const f = makeUiFixture();
+  try {
+    const result = checkUiContract({ projectRoot: f.root });
+    assert.equal(result.ok, true, result.errors.join("\n"));
+    assert.equal(result.stats.fontAsset, "font/lighthouse-display");
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("UI contract gate rejects unused font, emoji fallback and missing UI previews", () => {
+  const f = makeUiFixture();
+  try {
+    writeFileSync(join(f.root, "src/style.css"), ".hud { font-family: system-ui, sans-serif; }\n");
+    writeFileSync(join(f.root, "src/ui.ts"), `export const label = "🔦";\n`);
+    rmSync(join(f.root, "GameDesign/previews/ui-hud.png"));
+    const result = checkUiContract({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /@font-face/);
+    assert.match(errors, /downloaded font.*not referenced|font.*not referenced/i);
+    assert.match(errors, /downloaded icon.*not referenced/i);
+    assert.match(errors, /ui-hud\.png/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("UI contract gate rejects invalid palette roles and a missing contract", () => {
+  const f = makeUiFixture();
+  try {
+    const stylePath = join(f.root, "GameDesign/style-bible.json");
+    const style = JSON.parse(JSON.stringify(f.style));
+    style.uiContract.paletteRoles.accent = "#FF00FF";
+    writeFileSync(stylePath, JSON.stringify(style));
+    const badPalette = checkUiContract({ projectRoot: f.root });
+    assert.equal(badPalette.ok, false);
+    assert.match(badPalette.errors.join("\n"), /paletteRoles\.accent.*style\.palette/);
+
+    delete style.uiContract;
+    writeFileSync(stylePath, JSON.stringify(style));
+    const missing = checkUiContract({ projectRoot: f.root });
+    assert.equal(missing.ok, false);
+    assert.match(missing.errors.join("\n"), /style\.uiContract is required/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});

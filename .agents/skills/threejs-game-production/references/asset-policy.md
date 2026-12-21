@@ -15,6 +15,15 @@
 - Reference-only sources (ArtStation, Behance, Game UI Database, museum collections, Shadertoy ideas, etc.) must never enter `public/assets/` or the manifest as shippable assets; keep them as references in `GameDesign/decisions.md`/`style-bible.json`.
 - `https://sounds.spriters-resource.com/` is a **user-approved manual-only exception**: free to access but fan-ripped game audio with rights held by original game owners, not CC0/CC-BY. Use only on explicit user instruction, never auto-download, record the source URL, and do not take voice/dialogue clips.
 
+## UI art-direction contract (anti-slop)
+
+- Before writing interface code load `game-ui-ux`, `create-game-assets`, and `game-visuals`. UI must not be improvised from system fonts, emoji/unicode icons, or generic dark panels.
+- Fill `style-bible.json -> uiContract`: `references` (at least 2 real reference screens with sources and concrete takeaways, e.g. Game UI Database / Interface In Game; reference-only), `fontAsset` (manifest id of a downloaded font), `iconPack`, `paletteRoles` (`background`, `surface`, `text`, `primary`, `accent`, `danger` mapped to `style.palette` hex colors), `layout` (`menu`, `hud`, `cards` concrete compositions), and `forbidden` anti-slop rules.
+- Register downloaded `font`/`icon`/`ui` assets in `asset-manifest.json` with provenance and `fit`; default production minimum is 4 downloaded assets including `audio`, `font`, `icon` and a visual/world asset.
+- Connect the downloaded font via `@font-face`/`font-family` and reference downloaded icon/UI asset filenames in `src/` or `index.html`; never leave downloaded UI assets unused. Capture real-resolution `GameDesign/previews/ui-menu.png` and `ui-hud.png`.
+- Run `node Tools/GamePipeline/check-ui-contract.mjs --project .` (or `npm run check:ui` / `npm run check:final` in web) before release. It fails missing/weak references, invalid or off-palette roles, empty layout, unused font/icons, missing previews, or a missing `uiContract`.
+- Review UI screenshots side-by-side with references and anchors for typography, spacing, contrast, hierarchy, panel/button consistency, and theme fit.
+
 ## Fit contract: style + theme + genre
 
 - Every final asset (UI, font, icon, sprite, model, texture, audio, VFX) must match the game's **style, theme, and genre simultaneously**. A free/CC0 asset from another theme, genre, or mood is rejected even if technically valid.

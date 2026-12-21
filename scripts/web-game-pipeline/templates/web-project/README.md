@@ -17,11 +17,14 @@ npm run dev
 - `npm run format:check` / `npm run format` — Prettier.
 - `npm run check:assets` — asset manifest hashes, licenses, dimensions, WAV budgets.
 - `npm run check:production-assets` — final release gate: rejects generated-only/placeholder assets, requires downloaded external resources and search evidence in `GameDesign/asset-gaps.md`; run before claiming done.
-- `npm run check:final` — `check` + `check:assets` + `check:production-assets`.
+- `npm run check:ui` — UI contract gate: requires `style-bible.json -> uiContract` (references, downloaded OFL font, icon pack, palette roles, layout, forbidden), actually used font/icons in source, and `GameDesign/previews/ui-menu.png` + `ui-hud.png`.
+- `npm run check:final` — `check` + `check:assets` + `check:production-assets` + `check:ui`.
 
 ## Asset pipeline
 
 **Search free resources before generating.** Fill `style-bible.json` `theme`, `genre`, `mood` and `motifs.allowed/forbidden` first; select every asset by style AND theme AND genre (reject free assets from another theme/genre/style). Log at least 2 real sources and at least 3 candidates/rejections per gap in `GameDesign/asset-gaps.md` with concrete style/theme/genre constraints and mismatch reasons (semicolon-separated). Every final asset in `asset-manifest.json` needs `fit: { style, theme, genre }` explaining why it matches. `generate-sprites.mjs` and `generate-sfx.mjs` are placeholder-only and marked `source.placeholder=true`; replace them with real CC0/OFL/MIT/CC-BY assets or restyled derivatives before release. Accepted licenses: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `OFL-1.1`, `MIT`, `ISC`, `Apache-2.0`; non-CC0 assets need `license.attribution`.
+
+**UI art direction:** do not ship system-font/emoji-icon/generic-dark-panel UI. Fill `style-bible.json -> uiContract` from at least 2 real reference screens (Game UI Database / Interface In Game takeaways), register a downloaded OFL font and real icon/UI assets in the manifest, reference them via `@font-face` and asset paths in `src/`, and keep `GameDesign/previews/ui-menu.png` and `ui-hud.png` fresh.
 
 Shared free-only tools are in `Tools/GamePipeline/`:
 
@@ -35,6 +38,7 @@ node Tools/GamePipeline/asset-broker.mjs fetch --source polyhaven --kind model -
 node Tools/GamePipeline/generate-sprites.mjs --project . --out public/assets/sprites --manifest GameDesign/asset-manifest.json
 node Tools/GamePipeline/check-assets.mjs --project . --manifest GameDesign/asset-manifest.json --style GameDesign/style-bible.json
 node Tools/GamePipeline/check-production-assets.mjs --project .
+node Tools/GamePipeline/check-ui-contract.mjs --project .
 node Tools/GamePipeline/check-visuals.mjs --dir GameDesign/previews --style GameDesign/style-bible.json --names web-start.png,web-collected.png
 node Tools/GamePipeline/contact-sheet.mjs --dir GameDesign/previews --names web-start.png,web-collected.png --out GameDesign/previews/contact-sheet.png
 node Tools/GamePipeline/license-report.mjs --manifest GameDesign/asset-manifest.json --out GameDesign/license-report.md

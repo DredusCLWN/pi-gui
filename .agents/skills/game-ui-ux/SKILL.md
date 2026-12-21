@@ -13,6 +13,7 @@ description: >
 - Adapted from gamedev-skills/awesome-gamedev-agent-skills at commit 2edd54a2 (Apache-2.0; see docs/third-party/awesome-gamedev-agent-skills/LICENSE, NOTICE, UPSTREAM.md).
 - PIGUI AGENTS.md, the local unity-game-production / threejs-game-production skills and project AGENTS.md override any conflicting upstream advice. Ignore upstream $router and other-engine skill references not present in PIGUI.
 - Free-only: no paid assets/services or paid AI generation APIs; follow .agents/skills/unity-game-production/references/sources-catalog.md and style-continuity.md; never modify the Noobik VS Monsters stack; voice/dialogue assets are excluded.
+- Final UI is gated by `style-bible.json -> uiContract` and `Tools/GamePipeline/check-ui-contract.mjs`: use 2+ real UI references with takeaways, a downloaded OFL font via `@font-face`, real downloaded icon assets, palette roles from `style.palette`, concrete menu/HUD/cards layouts, and `GameDesign/previews/ui-menu.png`/`ui-hud.png`. Do not ship system-font, emoji/unicode-icon, or generic dark-panel interfaces; load `create-game-assets`/`game-visuals` with this skill for UI art direction.
 - Adapt examples to Unity uGUI + TMP (static atlases) and Three.js DOM/CSS overlay; old Input Manager/pointer/keyboard input, no new Input System. Keep accessibility, safe areas, event-driven HUD and single-writer rules.
 
 # Game UI/UX

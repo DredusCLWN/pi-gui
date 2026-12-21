@@ -47,7 +47,7 @@ It resolves packages once in batchmode during creation (so the project opens cle
 
 ## Order
 
-1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist; mandatory `styleId`/`traits`/`gapPolicy`, `theme`, `genre`, `mood`, `motifs.allowed`/`forbidden` per `references/style-continuity.md`). Every asset must match style + theme + genre simultaneously; free outliers from another theme/genre/style are rejected.
+1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist; mandatory `styleId`/`traits`/`gapPolicy`, `theme`, `genre`, `mood`, `motifs.allowed`/`forbidden`, and `uiContract` per `references/style-continuity.md`). Every asset must match style + theme + genre simultaneously; free outliers from another theme/genre/style are rejected. `uiContract` requires 2+ real UI references with takeaways, downloaded OFL `fontAsset`, `iconPack`, palette roles from `style.palette`, concrete `layout`, and anti-slop `forbidden` rules.
 2. Search approved free sources first (`references/sources-catalog.md`) with `Tools/GamePipeline/asset-broker.mjs`; log ≥2 sources and ≥3 candidates/rejections per gap with concrete style/theme/genre constraints and mismatch reasons in `GameDesign/asset-gaps.md` (semicolon-separated) before generating anything:
    - Poly Haven: textures/materials, HDRI (`kind hdri`), models (`kind model`, reads glTF include files);
    - ambientCG: CC0 materials (`kind material`);
@@ -63,6 +63,7 @@ It resolves packages once in batchmode during creation (so the project opens cle
 5. Use the existing `unity-mcp-skill` (CoplayDev MCP for Unity) to import assets, edit scripts/scenes, run EditMode/PlayMode tests, read console, and capture Game View evidence. The official CLI path works when MCP tools are not exposed as direct agent tools.
 6. Prove behavior with real EditMode + PlayMode tests and a clean console; include `SceneQuality.Validate()` in a PlayMode test to catch missing materials, invalid/pink shaders, and non-finite transforms. Capture start/pause/win/lost (or feature-specific) screenshots. For stack projects the release proof is a High-stripping WebGL build plus browser run/screenshots; Windows capture is dev evidence only.
 7. Run the visual and anti-slop gates:
+   - `check-ui-contract.mjs --project .` requires complete `uiContract`, downloaded font/icon assets referenced in source (`@font-face`/`font-family` and icon paths), palette roles from `style.palette`, and `GameDesign/previews/ui-menu.png`/`ui-hud.png`; never ship system-font/emoji-icon/improvised-dark-panel UI;
    - `check-visuals.mjs` decodes PNGs and checks minimum size, brightness range, palette coverage, magenta/missing-shader pixels, unique colors, and distinct files;
    - `contact-sheet.mjs` composes the preview set into `GameDesign/previews/contact-sheet.png` for human review;
    - `license-report.mjs` writes `GameDesign/license-report.md` with downloaded obligations and generated sources.
@@ -113,6 +114,7 @@ Rules learned on this host:
 ## Anti-slop gate
 
 - One approved palette/camera/silhouette language plus matching theme and genre; reject assets that clash by style, theme, or genre even if they are free. Every final asset carries `fit: { style, theme, genre }`.
+- UI follows `uiContract`: real reference takeaways, downloaded OFL font and real icons actually used in code, palette roles from `style.palette`, concrete layout, and `ui-menu.png`/`ui-hud.png` screenshots; no system fonts, emoji icons, or generic dark panels.
 - Every downloaded/generated asset has provenance, license, SHA-256, and required attribution in the manifest.
 - No missing materials, pink shaders, empty previews, placeholder art, clipped audio, or unreadable gameplay from the fixed camera.
 - A real built-player screenshot set plus contact sheet is mandatory; unit tests alone do not prove visual quality.

@@ -62,10 +62,15 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.match(agents, /check-production-assets/);
     assert.match(agents, /placeholder/i);
     assert.match(agents, /asset-gaps\.md/);
+    assert.match(agents, /uiContract/);
+    assert.match(agents, /check-ui-contract/);
+    assert.match(agents, /Game UI Database/);
+    assert.match(agents, /system font/i);
     assert.ok(existsSync(join(target, "GameDesign/asset-gaps.md")));
     assert.ok(existsSync(join(target, ".agents/skills/unity-mcp-skill/SKILL.md")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/asset-broker.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-production-assets.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-ui-contract.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-visuals.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameProgress.cs")));
@@ -82,6 +87,11 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.equal(style.genre, "");
     assert.equal(style.mood, "");
     assert.deepEqual(style.motifs, { allowed: [], forbidden: [] });
+    assert.deepEqual(style.uiContract.references, []);
+    assert.equal(style.uiContract.fontAsset, "");
+    assert.ok(style.uiContract.forbidden.includes("system-font"));
+    assert.equal(style.assetPolicy.requireUiContract, true);
+    assert.ok(style.assetPolicy.requiredDownloadedKinds.includes("font"));
     assert.deepEqual(style.anchors, []);
     const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
     assert.match(gaps, /Ограничения стиля \/ тематики \/ жанра/);

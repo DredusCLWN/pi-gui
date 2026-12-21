@@ -97,7 +97,7 @@
 1. `asset-broker.mjs`: Poly Haven (модели glTF + include, HDRI, материалы), ambientCG (материалы), Kenney (CC0 ZIP-паки), Sketchfab только token-gated; кэш `Library/AssetCache`; никаких платных провайдеров/Asset Store. Поиск обязателен до генерации: ≥2 источника и ≥3 кандидата/отказа через `;` на пробел в `GameDesign/asset-gaps.md`.
 2. Детерминированные генераторы: `generate-sprites.mjs`, `generate-sfx.mjs` — только placeholder (`source.placeholder=true`), их нельзя оставлять финальными; Sculpta `sculta-3d@0.4.7` для hard-surface 3D; частицы — Unity prefab'ы из сгенерированных текстур. Финальные UI/SFX/визуал — из скачанных CC0/OFL/MIT/ISC/Apache/CC-BY ресурсов или restyle-производных.
 3. Каждый ассет — в `GameDesign/asset-manifest.json`: SHA-256, bytes, license, author/attribution (обязательно для не-CC0), source URL или generator tool/version/script, budgets, `fit { style, theme, genre }` для каждого финального ассета.
-4. `check-assets.mjs` (бюджеты размеров/треугольников/WAV/лицензий/путей) и `check-production-assets.mjs` (реальные внешние ресурсы, запрет placeholder-генераторов, доказанный поиск, ≥4 реальных anchor, заполненные `theme`/`genre`/`mood`/`motifs.allowed`, fit у каждого ассета) — exit 0.
+4. `check-assets.mjs` (бюджеты размеров/треугольников/WAV/лицензий/путей), `check-production-assets.mjs` (реальные внешние ресурсы, запрет placeholder-генераторов, доказанный поиск, ≥4 реальных anchor, заполненные `theme`/`genre`/`mood`/`motifs.allowed`, fit и UI-контракт) и `check-ui-contract.mjs` (референсы, скачанный OFL-шрифт и иконки реально используются в коде, роли палитры, layout, `ui-menu.png`/`ui-hud.png`) — exit 0.
 5. `check-visuals.mjs` (PNG decode, размер, яркость, палитра, magenta/missing-shader, уникальность) + `contact-sheet.mjs` → `GameDesign/previews/contact-sheet.png` для человеческого ревью.
 6. `license-report.mjs` → `GameDesign/license-report.md`.
 7. Импортные настройки под стек: текстуры ≤2048, ETC2, Read/Write off, mipmaps только для 3D; UI-спрайты в Sprite Atlas; mesh `isReadable` off, Mesh Compression High, BlendShapes off без нужды; аудио — моно SFX/стерео музыка, OGG/Vorbis-импорт, короткие SFX `DecompressOnLoad`, длинные streaming; WAV генератора — исходник, импорт/сжатие по правилам стека.
@@ -240,7 +240,7 @@ Newtonsoft JSON (конфликт с High stripping) · DOTween · Cinemachine �
 1. Прочитать `AGENTS.md`, этот документ и `asset-policy.md` до изменений.
 2. Создать/проверить `GameDesign/style-bible.json`; зафиксировать бюджет и палитру.
 3. Пройти stack activation checklist; при отсутствии пакета/плагина сначала сообщить пользователю стоимость/альтернативу, не тащить DLL/плагин самостоятельно без разрешения.
-4. Найти/сгенерировать ассеты через `Tools/GamePipeline` (поиск до generate, placeholder-генераторы только для прототипа), проверить `check-assets` / `check-production-assets` / `check-visuals` / `contact-sheet` / `license-report`.
+4. Найти/сгенерировать ассеты через `Tools/GamePipeline` (поиск до generate, placeholder-генераторы только для прототипа), проверить `check-assets` / `check-production-assets` / `check-ui-contract` / `check-visuals` / `contact-sheet` / `license-report`.
 5. Написать код по правилам выше; тесты EditMode/PlayMode через живой Editor; `SceneQuality`.
 6. Сделать release WebGL build с High stripping, запустить, снять доказательства, измерить бюджеты; только потом сообщать о готовности.
 7. Обновить `GameDesign/decisions.md` при отклонениях; не менять `.ai-memory/STACK.md` проекта Noobik.
