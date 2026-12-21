@@ -118,6 +118,7 @@ node scripts/web-game-pipeline/bootstrap-web-game.mjs `
 4. `check-assets.mjs` (бюджеты/лицензии/пути/аудио) → `check-visuals.mjs` (PNG-палитра/яркость/magenta/уникальность) → `contact-sheet.mjs` → `license-report.mjs`.
 5. Web-подготовка: изображения/текстуры ≤2048 (ETC2-бюджет не нужен, но размер/память важны), WebP/KTX2 или PNG; GLB с разумным polycount и без лишних анимаций; аудио OGG/Opus или WAV по бюджету; никаких гигантских CC0-паков без явного разрешения и записи в `decisions.md`.
 6. Арт-контроль остаётся обязательным: без «нейрослопа», placeholder-арта и контента вне style-bible.
+7. Каталог бесплатных источников по всем аспектам (аудио/UI/шрифты/референсы/шейдеры/VFX/3D/2D/PBR/инструменты) — `sources-catalog.md`; озвучка/диалоги исключены; Audacity установлен на ПК; `sounds.spriters-resource.com` — только user-approved/manual. Если под стиль не хватает ассета — `style-continuity.md` (style-lock, `asset-gaps.md`, поиск → restyle → генерация → замена → явное исключение), без молчаливого смешивания стилей.
 
 ### 3.3. QA и доказательства
 

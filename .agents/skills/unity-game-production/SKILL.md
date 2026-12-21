@@ -27,10 +27,15 @@ node scripts/unity-game-pipeline/bootstrap-unity-project.mjs `
 
 It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, storage-agnostic `GameSettings`, `SceneQuality`, `GameBuild`, and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
 
+## Sources and style continuity
+
+- Use the approved free sources catalog: `references/sources-catalog.md` — audio, UI/icons, fonts, references, shaders, VFX, 3D characters/animations, 2D, PBR textures and free tools. **Voice/dialogue sources are excluded.** Audacity is installed on the workstation for manual audio preparation; `https://sounds.spriters-resource.com/` is a user-approved, manual-only source (fan-ripped game audio, not CC0/CC-BY).
+- When a style-matching asset is missing, follow `references/style-continuity.md`: style lock in `style-bible.json`, `GameDesign/asset-gaps.md`, and the rescue ladder **search → restyle/derive → generate in style → substitute/scope cut → explicit user-approved exception**. Never silently mix styles.
+
 ## Order
 
-1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist).
-2. Search free sources first with `Tools/GamePipeline/asset-broker.mjs`:
+1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist; add `styleId`/`traits`/`gapPolicy` per `references/style-continuity.md` when producing assets).
+2. Search approved free sources first (`references/sources-catalog.md`) with `Tools/GamePipeline/asset-broker.mjs`:
    - Poly Haven: textures/materials, HDRI (`kind hdri`), models (`kind model`, reads glTF include files);
    - ambientCG: CC0 materials (`kind material`);
    - Kenney: CC0 packs (`kind pack`, search downloads signed ZIP and extracts under `Assets/`);

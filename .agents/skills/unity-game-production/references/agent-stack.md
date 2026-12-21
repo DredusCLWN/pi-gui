@@ -102,6 +102,7 @@
 6. `license-report.mjs` → `GameDesign/license-report.md`.
 7. Импортные настройки под стек: текстуры ≤2048, ETC2, Read/Write off, mipmaps только для 3D; UI-спрайты в Sprite Atlas; mesh `isReadable` off, Mesh Compression High, BlendShapes off без нужды; аудио — моно SFX/стерео музыка, OGG/Vorbis-импорт, короткие SFX `DecompressOnLoad`, длинные streaming; WAV генератора — исходник, импорт/сжатие по правилам стека.
 8. Внешние CC0-паки, выходящие за бюджеты WebGL (тяжёлые текстуры/модели/аудио), не импортировать без явного разрешения и записи в `decisions.md`.
+9. Каталог бесплатных источников по всем аспектам (аудио/UI/шрифты/референсы/шейдеры/VFX/3D/2D/PBR/инструменты) — `sources-catalog.md`; озвучка/диалоги исключены; Audacity установлен на ПК; `sounds.spriters-resource.com` — только user-approved/manual. Если под стиль не хватает ассета — `style-continuity.md` (style-lock, `asset-gaps.md`, поиск → restyle → генерация → замена → явное исключение), без молчаливого смешивания стилей.
 
 ### 3.3. QA и доказательства
 

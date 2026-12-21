@@ -28,9 +28,14 @@ npm run check        # typecheck + vitest + production build + bundle budget che
 npm run test:e2e     # Playwright smoke + screenshots into GameDesign/previews/
 ```
 
+## Sources and style continuity
+
+- Use the approved free sources catalog: `references/sources-catalog.md` — audio, UI/icons, fonts, references, shaders, VFX, 3D characters/animations, 2D, PBR textures and free tools. **Voice/dialogue sources are excluded.** Audacity is installed on the workstation for manual audio preparation; `https://sounds.spriters-resource.com/` is a user-approved, manual-only source (fan-ripped game audio, not CC0/CC-BY).
+- When a style-matching asset is missing, follow `references/style-continuity.md`: style lock in `style-bible.json`, `GameDesign/asset-gaps.md`, and the rescue ladder **search → restyle/derive → generate in style → substitute/scope cut → explicit user-approved exception**. Never silently mix styles.
+
 ## Order
 
-1. Read `AGENTS.md`, `references/agent-stack.md`, `references/asset-policy.md`; write/approve `GameDesign/style-bible.json` (palette, camera, budgets, licenses).
+1. Read `AGENTS.md`, `references/agent-stack.md`, `references/asset-policy.md`, `references/sources-catalog.md`; write/approve `GameDesign/style-bible.json` (palette, camera, budgets, licenses; add `styleId`/`traits`/`gapPolicy` per `style-continuity.md` when producing assets).
 2. Reuse free assets via `Tools/GamePipeline/asset-broker.mjs` with `--dest-root public/assets` (Poly Haven models/HDRI/textures, ambientCG materials, Kenney CC0 packs); generate missing sprites/SFX with `generate-sprites.mjs`/`generate-sfx.mjs` and 3D with Sculpta if needed.
 3. Keep provenance in `GameDesign/asset-manifest.json`; run `check-assets.mjs`, `check-visuals.mjs`, `contact-sheet.mjs`, `license-report.mjs` from `Tools/GamePipeline/`.
 4. Implement the game using the stack rules: strict TS, composition root `GameApp`, pure state modules, DOM/CSS HUD instead of a heavy framework, cached Three.js objects, zero per-frame allocations, clamped rAF delta, resize/visibility handling, explicit disposal, asset reuse/pooling.
