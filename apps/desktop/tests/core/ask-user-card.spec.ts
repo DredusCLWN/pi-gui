@@ -30,20 +30,15 @@ test("question cards are asked one at a time and send the answer as the next use
           args: { question: longQuestion, options: [longOption, "No"] },
         };
       case 2:
-        // A second question in the same run must not stack another card.
+        // The next question is asked only after the first user answer starts a new turn.
         return {
           tool: "ask_user",
           args: { question: secondQuestion, options: ["Second A", "Second B"] },
         };
       case 3:
-        return { text: "WAITING FOR ANSWER" };
-      case 4:
-        return {
-          tool: "ask_user",
-          args: { question: secondQuestion, options: ["Second A", "Second B"] },
-        };
-      default:
         return { text: "SECOND ASKED" };
+      default:
+        return { text: "UNEXPECTED CONTINUATION" };
     }
   });
   const userDataDir = await makeUserDataDir();
@@ -88,10 +83,12 @@ test("question cards are asked one at a time and send the answer as the next use
 
     const card = window.getByTestId("extension-card");
     await expect(card).toContainText("длинная таска");
-    // Two ask_user calls in one run still show exactly one question.
+    // The run pauses at the question: no second model request and no second card until the answer.
     await expect(card).toHaveCount(1);
     await expect(window.getByTestId("transcript")).not.toContainText(secondQuestion);
-    await expect(window.getByText("WAITING FOR ANSWER")).toBeVisible();
+    await expect(window.getByText("SECOND ASKED")).toHaveCount(0);
+    await window.waitForTimeout(300);
+    expect(server.requests.length).toBe(1);
 
     await card.getByRole("button", { name: longOption }).click();
     await expect(
@@ -100,7 +97,10 @@ test("question cards are asked one at a time and send the answer as the next use
     // The answered card makes way for the next question, so only one is interactive at a time.
     await expect(card).toContainText(secondQuestion);
     await expect(card).toHaveCount(1);
+    await expect.poll(() => server.requests.length).toBe(2);
+    await card.getByRole("button", { name: "Second A" }).click();
     await expect(window.getByText("SECOND ASKED")).toBeVisible();
+    await expect.poll(() => server.requests.length).toBe(3);
   } finally {
     await run.close();
   }

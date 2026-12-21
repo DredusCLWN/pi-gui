@@ -12,20 +12,34 @@ const MAX_ACTION_LABEL_LENGTH = 80;
  * interactive card in the chat (`pi-gui.card` with a `question` action); each answer the user
  * picks or types is sent back as their next message, so the model receives it as a user turn.
  *
- * The tool returns immediately: the model ends its turn and waits for the answer to arrive as
- * the user's next message, rather than blocking the run on a click.
+ * After a question is shown the run pauses: the tool result terminates the current batch and
+ * every later tool call is blocked until the user's answer arrives as the next user message.
+ * The model cannot edit files or call other tools while a question is waiting.
  *
- * Only one question may be pending per run. A model that needs several answers asks the next
+ * Only one question may be pending at a time. A model that needs several answers asks the next
  * one after the user replies, so the user answers questions one at a time instead of facing a
  * column of cards asked in the same turn.
  */
 export const askUserExtension: ExtensionFactory = (pi) => {
   let questionPending = false;
-  pi.on("agent_end", () => {
+  const PENDING_REASON =
+    "A question is waiting for the user's answer. Do not run tools or change files until the user replies; end your turn and wait.";
+  pi.on("before_agent_start", (event) => {
+    if (event.messageType === "user") questionPending = false;
+  });
+  pi.on("session_start", () => {
     questionPending = false;
+  });
+  pi.on("session_shutdown", () => {
+    questionPending = false;
+  });
+  pi.on("tool_call", () => {
+    if (!questionPending) return undefined;
+    return { block: true, terminate: true, reason: PENDING_REASON };
   });
   pi.registerTool({
     name: "ask_user",
+    executionMode: "sequential",
     label: "Ask user",
     description:
       "Ask one question with clickable options; it appears as an interactive card and the user's answer arrives as their next message. Show questions one at a time: if several are needed, ask the next after the user answers. Use only for a decision or missing information you cannot proceed without. End your turn after calling and wait.",
@@ -60,6 +74,7 @@ export const askUserExtension: ExtensionFactory = (pi) => {
             },
           ],
           details: undefined,
+          terminate: true,
         };
       }
       questionPending = true;
@@ -80,6 +95,7 @@ export const askUserExtension: ExtensionFactory = (pi) => {
           },
         ],
         details: undefined,
+        terminate: true,
       };
     },
   });

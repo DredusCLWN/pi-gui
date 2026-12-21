@@ -1774,6 +1774,13 @@ function installTaskReadinessExtension(
   });
   pi.on("tool_call", (event, ctx) => {
     if (!ctx.model) return;
+    if (awaitingUser)
+      return {
+        block: true,
+        terminate: true,
+        reason:
+          "A question is waiting for the user's answer. Do not run tools or change files until the user replies; end your turn and wait.",
+      };
     if (event.toolName === "ask_user") {
       if (clarifyBeforeEditForLastUser) clarificationRequestedForLastUser = true;
       return;

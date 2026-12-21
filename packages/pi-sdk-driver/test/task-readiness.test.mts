@@ -3274,3 +3274,79 @@ await test("missing evidence names one exact check or the missing schema field",
     },
   );
 });
+
+await test("a successful ask_user pauses every tool until the next user message", async () => {
+  const hooks = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
+  const on = (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+    const list = hooks.get(name) ?? [];
+    list.push(handler);
+    hooks.set(name, list);
+  };
+  await taskReadinessExtension({
+    on,
+    registerTool() {},
+    appendEntry() {},
+    getFlag: () => undefined,
+    getAllTools: () => [],
+  } as never);
+  const branch = [
+    {
+      id: "req-pause",
+      type: "message",
+      message: { role: "user", content: "Сделай кнопку «Удалить» красной." },
+    },
+  ];
+  const ctx = {
+    model: { provider: "strata", id: "qwen4" },
+    cwd: "/work",
+    sessionManager: { getBranch: () => branch },
+    ui: { notify() {} },
+  };
+  const fire = async (name: string, event: unknown) => {
+    let result: unknown;
+    for (const handler of hooks.get(name) ?? []) {
+      const next = await handler(event, ctx);
+      if (next && typeof next === "object" && "block" in next && next.block) return next;
+      if (next !== undefined) result = next;
+    }
+    return result;
+  };
+  await fire("before_agent_start", {
+    messageType: "user",
+    prompt: "Сделай кнопку «Удалить» красной.",
+  });
+  await fire("tool_result", {
+    toolName: "ask_user",
+    isError: false,
+    content: [{ type: "text", text: "The question is shown to the user." }],
+  });
+  for (const toolName of ["edit", "write", "bash", "read", "ask_user"]) {
+    const blocked = (await fire("tool_call", {
+      toolName,
+      toolCallId: `after-ask-${toolName}`,
+      input: { path: "src/button.ts" },
+    })) as { block?: boolean; terminate?: boolean; reason?: string } | undefined;
+    assert.equal(blocked?.block, true, toolName);
+    assert.equal(blocked?.terminate, true, toolName);
+    assert.match(blocked?.reason ?? "", /waiting for the user's answer/i);
+  }
+  await fire("before_agent_start", { messageType: "custom", prompt: "" });
+  assert.equal(
+    (
+      (await fire("tool_call", { toolName: "edit", toolCallId: "custom-edit" })) as {
+        block?: boolean;
+      }
+    )?.block,
+    true,
+    "goal/custom continuation cannot edit while the question is unanswered",
+  );
+  await fire("before_agent_start", { messageType: "user", prompt: "Оставь серой" });
+  assert.equal(
+    await fire("tool_call", {
+      toolName: "edit",
+      toolCallId: "after-answer",
+      input: { path: "src/button.ts", edits: [] },
+    }),
+    undefined,
+  );
+});
