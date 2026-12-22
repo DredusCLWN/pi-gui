@@ -135,9 +135,20 @@ test("the effort menu lists only the selected model's levels and sends the chose
     );
     await expect(effortMenu.locator(".effort-panel__thumb")).toHaveCSS(
       "transition-duration",
-      "0.24s",
+      /^0\.24s/,
     );
-    await footer.getByRole("button", { name: /^High/ }).click();
+    // Grab the thumb and drag it to High (75% of the track).
+    const rail = effortMenu.locator(".effort-panel__rail");
+    const railBox = await rail.boundingBox();
+    expect(railBox).not.toBeNull();
+    const railY = railBox!.y + railBox!.height / 2;
+    await window.mouse.move(railBox!.x + railBox!.width * 0.5, railY);
+    await window.mouse.down();
+    await window.mouse.move(railBox!.x + railBox!.width * 0.62, railY, { steps: 4 });
+    await expect(rail).toHaveClass(/effort-panel__rail--dragging/);
+    await window.mouse.move(railBox!.x + railBox!.width * 0.75, railY, { steps: 4 });
+    await window.mouse.up();
+    await expect(rail).not.toHaveClass(/effort-panel__rail--dragging/);
     await expect(effortBadge).toHaveText("High");
     // The panel stays open while the slider glides to the selected level.
     await expect(effortMenu).toBeVisible();

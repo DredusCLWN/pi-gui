@@ -310,6 +310,7 @@ function EffortPanel({
   const { t } = useTranslation();
   const railRef = useRef<HTMLDivElement | null>(null);
   const [dragRatio, setDragRatio] = useState<number | null>(null);
+  const dragPointerId = useRef<number | null>(null);
   const activeIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -348,22 +349,28 @@ function EffortPanel({
         className={`effort-panel__rail${dragRatio !== null ? " effort-panel__rail--dragging" : ""}`}
         ref={railRef}
         onPointerDown={(event) => {
-          if ((event.target as HTMLElement).closest("button")) return;
+          if (event.button !== 0 && event.pointerType === "mouse") return;
           event.preventDefault();
+          dragPointerId.current = event.pointerId;
           event.currentTarget.setPointerCapture(event.pointerId);
           setDragRatio(ratioAt(event.clientX));
         }}
         onPointerMove={(event) => {
-          if (dragRatio === null) return;
+          if (dragPointerId.current !== event.pointerId) return;
           setDragRatio(ratioAt(event.clientX));
         }}
         onPointerUp={(event) => {
-          if (dragRatio === null) return;
+          if (dragPointerId.current !== event.pointerId) return;
           const finalRatio = ratioAt(event.clientX);
+          dragPointerId.current = null;
           setDragRatio(null);
           choose(finalRatio);
         }}
-        onPointerCancel={() => setDragRatio(null)}
+        onPointerCancel={(event) => {
+          if (dragPointerId.current !== event.pointerId) return;
+          dragPointerId.current = null;
+          setDragRatio(null);
+        }}
       >
         <div className="effort-panel__track" aria-hidden="true">
           <span className="effort-panel__fill" style={{ width: `${displayedRatio * 100}%` }} />
@@ -381,7 +388,11 @@ function EffortPanel({
               aria-label={option.label}
               aria-pressed={isActive}
               title={option.description}
-              onClick={() => onSelect(option.value)}
+              onClick={(event) => {
+                // Pointer selection is committed on the rail's pointerup after a drag;
+                // keyboard-activated clicks have detail 0.
+                if (event.detail === 0) onSelect(option.value);
+              }}
             >
               <span
                 className={`effort-panel__dot${passed ? " effort-panel__dot--passed" : ""}`}
