@@ -325,15 +325,15 @@ test("keeps a run error with a huge unbroken token inside the composer and trans
     const titleColor = await transcriptError
       .locator(".compact-error-card__title")
       .evaluate((element) => getComputedStyle(element).color);
-    const mutedStrong = await window.evaluate(() => {
+    const expectedErrorText = await window.evaluate(() => {
       const probe = document.createElement("span");
-      probe.style.color = "var(--muted-strong)";
+      probe.style.color = "color-mix(in srgb, var(--error-ink) 35%, var(--muted-strong))";
       document.body.append(probe);
       const color = getComputedStyle(probe).color;
       probe.remove();
       return color;
     });
-    expect(titleColor).toBe(mutedStrong);
+    expect(titleColor).toBe(expectedErrorText);
     await expect(transcriptError.locator("button")).toHaveCount(0);
     const layout = await banner.evaluate((element) => {
       const surface = element.closest<HTMLElement>(".composer__surface");

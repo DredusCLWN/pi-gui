@@ -201,7 +201,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  color: var(--muted-strong);
+  color: color-mix(in srgb, var(--error-ink) 35%, var(--muted-strong));
   font-weight: var(--font-medium);
 }
 
