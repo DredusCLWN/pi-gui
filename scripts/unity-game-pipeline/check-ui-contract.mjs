@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, validateManifest } from "./asset-manifest.mjs";
+import { decodePng } from "./check-visuals.mjs";
 
 export const PALETTE_ROLES = ["background", "surface", "text", "primary", "accent", "danger"];
 export const UI_LAYOUT_KEYS = ["menu", "hud", "cards"];
@@ -117,10 +118,85 @@ export function validateUiContract(style, manifest) {
   return errors;
 }
 
+/** Removes comments so a font/icon/copy mention in a comment cannot satisfy a gate. */
+function stripSourceComments(source, extension) {
+  const preserveStrings = extension !== ".html" && extension !== ".css";
+  let output = "";
+  let index = 0;
+  while (index < source.length) {
+    if (extension === ".html" && source.startsWith("<!--", index)) {
+      const end = source.indexOf("-->", index + 4);
+      if (end < 0) break;
+      index = end + 3;
+      continue;
+    }
+    if (source.startsWith("/*", index)) {
+      const end = source.indexOf("*/", index + 2);
+      if (end < 0) break;
+      index = end + 2;
+      continue;
+    }
+    if (preserveStrings && source.startsWith("//", index)) {
+      const end = source.indexOf("\n", index + 2);
+      if (end < 0) break;
+      output += "\n";
+      index = end + 1;
+      continue;
+    }
+    const char = source[index];
+    if (char === '"' || char === "'" || char === "`") {
+      const quote = char;
+      output += char;
+      index += 1;
+      while (index < source.length) {
+        const current = source[index];
+        output += current;
+        index += 1;
+        if (current === "\\" && index < source.length) {
+          output += source[index];
+          index += 1;
+          continue;
+        }
+        if (current === quote) break;
+      }
+      continue;
+    }
+    output += char;
+    index += 1;
+  }
+  return output;
+}
+
+/** Validates that a preview is an actual rendered PNG, not a text placeholder. */
+export function validateRenderedPng(absolutePath, label, errors) {
+  if (!existsSync(absolutePath) || !statSync(absolutePath).isFile()) {
+    errors.push(`${label} is required and must be a non-empty PNG file`);
+    return;
+  }
+  if (statSync(absolutePath).size === 0) {
+    errors.push(`${label} is required and must be a non-empty PNG file`);
+    return;
+  }
+  try {
+    const image = decodePng(readFileSync(absolutePath));
+    if (image.width < 64 || image.height < 64) {
+      errors.push(
+        `${label} must be a rendered UI PNG of at least 64x64 pixels; got ${image.width}x${image.height}`,
+      );
+    }
+  } catch (error) {
+    errors.push(
+      `${label} must be a real rendered PNG, not a text placeholder: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 export function collectUiSourceText(projectRoot) {
   const chunks = [];
   const indexHtml = join(projectRoot, "index.html");
-  if (existsSync(indexHtml)) chunks.push(readFileSync(indexHtml, "utf8"));
+  if (existsSync(indexHtml)) {
+    chunks.push(stripSourceComments(readFileSync(indexHtml, "utf8"), ".html"));
+  }
   const srcDir = join(projectRoot, "src");
   if (!existsSync(srcDir)) return chunks.join("\n");
   const visit = (dir) => {
@@ -130,7 +206,8 @@ export function collectUiSourceText(projectRoot) {
         if (["node_modules", "dist"].includes(entry.name)) continue;
         visit(full);
       } else if (entry.isFile() && SOURCE_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
-        chunks.push(readFileSync(full, "utf8"));
+        const extension = extname(entry.name).toLowerCase();
+        chunks.push(stripSourceComments(readFileSync(full, "utf8"), extension));
       }
     }
   };
@@ -156,19 +233,41 @@ export function checkUiContract(options = {}) {
       asset?.source?.type === "downloaded" && (asset.kind === "icon" || asset.kind === "ui"),
   );
   const sourceText = collectUiSourceText(projectRoot);
+  const fontFaceMatches = [...sourceText.matchAll(/@font-face\s*\{([^}]*)\}/gi)];
+  const fontFaceBlocks = fontFaceMatches.map((match) => match[1] ?? "");
+  const outsideFontFaces = sourceText.replace(/@font-face\s*\{[^}]*\}/gi, "");
+  const declaredFamilies = [];
 
   if (fontAsset?.path) {
     const fontFile = basename(fontAsset.path);
-    if (!sourceText.includes(fontFile)) {
+    const matchingFaces = fontFaceBlocks.filter((block) => block.includes(fontFile));
+    if (!sourceText.includes(fontFile) || matchingFaces.length === 0) {
       errors.push(
-        `downloaded font ${fontFile} is not referenced in src/index.html; declare @font-face and use it in UI CSS`,
+        `downloaded font ${fontFile} is not referenced in an @font-face rule in src/index.html; declare @font-face and use it in UI CSS`,
       );
     }
+    for (const block of matchingFaces) {
+      const family = /font-family\s*:\s*(['"]?)([^;'"}]+)\1/i.exec(block)?.[2]?.trim();
+      if (!family) {
+        errors.push(`@font-face for downloaded font ${fontFile} must declare font-family`);
+      } else if (!declaredFamilies.includes(family)) {
+        declaredFamilies.push(family);
+      }
+    }
   }
-  if (!/@font-face/i.test(sourceText)) {
+  if (fontFaceBlocks.length === 0) {
     errors.push("UI usage requires an @font-face declaration for the downloaded font");
   }
-  if (!/font-family\s*:/i.test(sourceText)) {
+  const familyUsedOutside = declaredFamilies.some((family) => {
+    const escaped = family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`font-family\\s*:[^;{}]*${escaped}`, "i").test(outsideFontFaces);
+  });
+  if (declaredFamilies.length > 0 && !familyUsedOutside) {
+    errors.push(
+      `downloaded font family "${declaredFamilies[0]}" is not used by a font-family rule outside @font-face`,
+    );
+  }
+  if (!/font-family\s*:/i.test(outsideFontFaces)) {
     errors.push("UI usage requires explicit font-family rules using the downloaded font");
   }
   if (iconAssets.length > 0) {
@@ -183,10 +282,7 @@ export function checkUiContract(options = {}) {
   }
   if (style.assetPolicy?.requireUiPreviews !== false) {
     for (const preview of UI_PREVIEW_FILES) {
-      const absolute = join(projectRoot, preview);
-      if (!existsSync(absolute) || !statSync(absolute).isFile() || statSync(absolute).size === 0) {
-        errors.push(`${preview} UI preview screenshot is required and must be non-empty`);
-      }
+      validateRenderedPng(join(projectRoot, preview), `${preview} UI preview screenshot`, errors);
     }
   }
   return {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { synthesizeSfx } from "../generate-sfx.mjs";
+import { encodePng } from "../generate-sprites.mjs";
 import { checkGameContracts } from "../check-game-contracts.mjs";
 
 function sha256(buffer) {
@@ -24,6 +25,33 @@ function writeJson(root, relativePath, value) {
   writeFileSync(absolute, JSON.stringify(value, null, 2));
 }
 
+function previewPng(seed) {
+  const width = 160;
+  const height = 120;
+  const palette = [
+    [14, 22, 27],
+    [36, 54, 66],
+    [42, 157, 143],
+    [233, 196, 106],
+    [231, 111, 81],
+  ];
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const color =
+        palette[
+          (Math.floor((x + seed * 17) / 32) + Math.floor((y + seed * 11) / 24)) % palette.length
+        ];
+      const offset = (y * width + x) * 4;
+      rgba[offset] = color[0];
+      rgba[offset + 1] = color[1];
+      rgba[offset + 2] = color[2];
+      rgba[offset + 3] = 255;
+    }
+  }
+  return encodePng(width, height, rgba);
+}
+
 function makeContracts() {
   return {
     version: 1,
@@ -38,8 +66,12 @@ function makeContracts() {
       states: ["menu", "playing", "paused", "gameover", "victory"],
       transitions: [
         { from: "menu", to: "playing", trigger: "start" },
+        { from: "playing", to: "paused", trigger: "pause" },
+        { from: "paused", to: "playing", trigger: "resume" },
         { from: "playing", to: "gameover", trigger: "hp <= 0" },
+        { from: "playing", to: "victory", trigger: "clear final wave" },
         { from: "gameover", to: "menu", trigger: "restart" },
+        { from: "victory", to: "menu", trigger: "restart" },
       ],
       winCondition: "clear the final wave",
       loseCondition: "hp reaches zero",
@@ -192,8 +224,18 @@ export const saveKey = "test-game.save.v1";
   writeFileSync(join(root, "index.html"), "<!doctype html><title>Test Game</title>");
   writeFileSync(join(root, "README.md"), "# Test Game\n\nPipeline contract fixture.\n");
   mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
-  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), "menu-png");
-  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), "hud-png");
+  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), previewPng(0));
+  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), previewPng(1));
+  mkdirSync(join(root, "dist/assets"), { recursive: true });
+  writeFileSync(
+    join(root, "dist/index.html"),
+    '<!doctype html><script src="./assets/index.js"></script>',
+  );
+  writeFileSync(join(root, "dist/assets/index.js"), "export const game = 'ready';\n");
+  writeFileSync(
+    join(root, "GameDesign/decisions.md"),
+    "# Decisions\n\n## Intake\n\n- User confirmed all intake answers.\n",
+  );
   writeJson(root, "GameDesign/perf-report.json", {
     environment: "Chromium production preview",
     avgFrameMs: 8,
@@ -287,6 +329,71 @@ test("game contracts gate rejects copy placeholders, unused copy and bad save/co
     assert.match(errors, /forbidden string is still present.*TODO/);
     assert.match(errors, /save\.key is not referenced/);
     assert.match(errors, /touchTargetPx must be >= 44/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate rejects unreachable states, a tiny bundle budget and text previews", () => {
+  const f = makeFixture();
+  try {
+    const contracts = structuredClone(f.contracts);
+    contracts.gameplay.transitions = contracts.gameplay.transitions.filter(
+      (transition) => transition.to !== "paused",
+    );
+    contracts.perfQa.metrics.initialBundleBytes = 1;
+    writeJson(f.root, "GameDesign/contracts.json", contracts);
+    writeFileSync(join(f.root, "GameDesign/previews/ui-menu.png"), "not-a-png");
+    const result = checkGameContracts({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /unreachable state\(s\).*paused/);
+    assert.match(errors, /actual startup bundle \d+ bytes exceeds contract.*initialBundleBytes 1/);
+    assert.match(errors, /real rendered PNG/i);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate requires recorded intake and deviation approval", () => {
+  const f = makeFixture();
+  try {
+    rmSync(join(f.root, "GameDesign/decisions.md"));
+    const contracts = structuredClone(f.contracts);
+    contracts.intake.userConfirmed = "yes";
+    writeJson(f.root, "GameDesign/contracts.json", contracts);
+    const missing = checkGameContracts({ projectRoot: f.root });
+    assert.equal(missing.ok, false);
+    const missingErrors = missing.errors.join("\n");
+    assert.match(missingErrors, /userConfirmed must be true/);
+    assert.match(missingErrors, /decisions\.md must record the user's intake approval/);
+
+    const approved = structuredClone(f.contracts);
+    writeJson(f.root, "GameDesign/contracts.json", approved);
+    writeFileSync(
+      join(f.root, "GameDesign/decisions.md"),
+      "# Decisions\n\n## Intake\n\n- User confirmed intake answers.\n",
+    );
+    writeJson(f.root, "GameDesign/perf-report.json", {
+      environment: "Chromium production preview",
+      avgFrameMs: 30,
+      p95FrameMs: 33,
+      drawCalls: 20,
+      triangles: 1000,
+      heapMB: 50,
+      deviationReason: "weak GPU profile approved",
+    });
+    const unrecordedDeviation = checkGameContracts({ projectRoot: f.root });
+    assert.equal(unrecordedDeviation.ok, false);
+    assert.match(
+      unrecordedDeviation.errors.join("\n"),
+      /deviation must be recorded.*decisions\.md/,
+    );
+    writeFileSync(
+      join(f.root, "GameDesign/decisions.md"),
+      "# Decisions\n\n## Intake\n\n- User confirmed intake answers.\n- Approved deviation: weak GPU profile approved.\n",
+    );
+    assert.equal(checkGameContracts({ projectRoot: f.root }).ok, true);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

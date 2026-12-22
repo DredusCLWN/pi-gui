@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { generateSprites } from "../generate-sprites.mjs";
+import { encodePng, generateSprites } from "../generate-sprites.mjs";
 import { checkUiContract } from "../check-ui-contract.mjs";
 
 function sha256(buffer) {
@@ -16,6 +16,33 @@ function writeAsset(root, relativePath, buffer) {
   mkdirSync(join(absolute, ".."), { recursive: true });
   writeFileSync(absolute, buffer);
   return { path: relativePath, sha256: sha256(buffer), bytes: buffer.length };
+}
+
+function previewPng(seed) {
+  const width = 160;
+  const height = 120;
+  const palette = [
+    [14, 22, 27],
+    [36, 54, 66],
+    [42, 157, 143],
+    [233, 196, 106],
+    [231, 111, 81],
+  ];
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const color =
+        palette[
+          (Math.floor((x + seed * 13) / 28) + Math.floor((y + seed * 7) / 22)) % palette.length
+        ];
+      const offset = (y * width + x) * 4;
+      rgba[offset] = color[0];
+      rgba[offset + 1] = color[1];
+      rgba[offset + 2] = color[2];
+      rgba[offset + 3] = 255;
+    }
+  }
+  return encodePng(width, height, rgba);
 }
 
 function makeUiFixture() {
@@ -108,8 +135,8 @@ function makeUiFixture() {
     JSON.stringify({ version: 1, assets: [fontEntry, iconEntry] }, null, 2),
   );
   mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
-  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), "menu-png");
-  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), "hud-png");
+  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), previewPng(0));
+  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), previewPng(1));
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(
     join(root, "src/style.css"),
@@ -146,6 +173,30 @@ test("UI contract gate rejects unused font, emoji fallback and missing UI previe
     assert.match(errors, /downloaded font.*not referenced|font.*not referenced/i);
     assert.match(errors, /downloaded icon.*not referenced/i);
     assert.match(errors, /ui-hud\.png/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("UI contract gate rejects text previews and comment-only font/icon references", () => {
+  const f = makeUiFixture();
+  try {
+    writeFileSync(join(f.root, "GameDesign/previews/ui-menu.png"), "menu-png");
+    writeFileSync(
+      join(f.root, "src/style.css"),
+      `/* @font-face { font-family: "Lighthouse Display"; src: url("/assets/fonts/lighthouse-display.woff2"); } */\n.hud { font-family: system-ui, sans-serif; }\n`,
+    );
+    writeFileSync(
+      join(f.root, "src/ui.ts"),
+      `// icon used below: "/assets/sprites/hud-lantern.png"\nexport const label = "x";\n`,
+    );
+    const result = checkUiContract({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    const errors = result.errors.join("\n");
+    assert.match(errors, /ui-menu\.png.*real rendered PNG/);
+    assert.match(errors, /downloaded font.*not referenced/);
+    assert.match(errors, /@font-face/);
+    assert.match(errors, /downloaded icon\/UI asset is not referenced/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

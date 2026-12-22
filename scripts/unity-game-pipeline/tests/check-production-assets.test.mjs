@@ -208,6 +208,29 @@ test("production gate rejects generated placeholders and unproven search", () =>
     assert.equal(result.ok, false);
     assert.match(result.errors.join("\n"), /downloaded external assets/i);
     assert.match(result.errors.join("\n"), /placeholder asset cannot ship/i);
+
+    writeFileSync(
+      join(f.root, "GameDesign/style-bible.json"),
+      JSON.stringify({ ...f.style, assetPolicy: { approvedPlaceholderAssets: true } }, null, 2),
+    );
+    const badApproval = checkProductionAssets({ projectRoot: f.root });
+    assert.equal(badApproval.ok, false);
+    assert.match(badApproval.errors.join("\n"), /approvedPlaceholderAssets must be an array/);
+
+    writeFileSync(
+      join(f.root, "GameDesign/style-bible.json"),
+      JSON.stringify(
+        { ...f.style, assetPolicy: { approvedPlaceholderAssets: ["sprite/core-icon"] } },
+        null,
+        2,
+      ),
+    );
+    const unrecordedApproval = checkProductionAssets({ projectRoot: f.root });
+    assert.equal(unrecordedApproval.ok, false);
+    assert.match(
+      unrecordedApproval.errors.join("\n"),
+      /approvedPlaceholderAssets entry.*recorded approval/,
+    );
     assert.match(result.errors.join("\n"), /GAP-001/);
     assert.match(result.errors.join("\n"), /at least 2 search sources/i);
     assert.match(result.errors.join("\n"), /at least 3 search candidates/i);

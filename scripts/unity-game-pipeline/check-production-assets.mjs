@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
 import { validateUiContract } from "./check-ui-contract.mjs";
@@ -24,6 +24,34 @@ export const DEFAULT_ASSET_POLICY = {
 
 const PLACEHOLDER_SHORTCUT_PATTERN =
   /generate-sprites|generate-sfx|procedural-(?:sprites|sfx)|не требуются|не искали|not required|no search/i;
+
+function readDecisions(projectRoot) {
+  const path = join(projectRoot, "GameDesign/decisions.md");
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+function validatedApprovalIds(value, label, decisionsText, errors) {
+  if (value === undefined) return new Set();
+  if (!Array.isArray(value)) {
+    errors.push(`${label} must be an array of asset ids with recorded decisions.md approval`);
+    return new Set();
+  }
+  const approved = new Set();
+  for (const item of value) {
+    if (typeof item !== "string" || !item.trim()) {
+      errors.push(
+        `${label} entries must be non-empty asset id strings with recorded decisions.md approval`,
+      );
+      continue;
+    }
+    const id = item.trim();
+    approved.add(id);
+    if (!decisionsText.includes(id) || !/(approv|confirm|подтвержд|соглас)/i.test(decisionsText)) {
+      errors.push(`${label} entry "${id}" requires a recorded approval in GameDesign/decisions.md`);
+    }
+  }
+  return approved;
+}
 
 function parseArgs(argv) {
   const args = {};
@@ -173,6 +201,7 @@ export function checkProductionAssets(options = {}) {
   };
   const errors = validateManifest(manifest, { projectRoot, style });
   errors.push(...validateUiContract(style, manifest));
+  const decisionsText = readDecisions(projectRoot);
   const assets = manifest.assets;
   if (policy.requireFitMetadata) {
     for (const key of ["theme", "genre", "mood"]) {
@@ -201,7 +230,12 @@ export function checkProductionAssets(options = {}) {
     ) {
       errors.push("style.motifs.forbidden must be an array of non-empty strings");
     }
-    const fitExceptions = new Set(policy.approvedFitExceptions ?? []);
+    const fitExceptions = validatedApprovalIds(
+      policy.approvedFitExceptions,
+      "style.assetPolicy.approvedFitExceptions",
+      decisionsText,
+      errors,
+    );
     for (const asset of assets) {
       if (!asset || fitExceptions.has(asset.id)) continue;
       const fit = asset.fit;
@@ -221,7 +255,12 @@ export function checkProductionAssets(options = {}) {
   const downloaded = assets.filter((asset) => asset?.source?.type === "downloaded");
   const generated = assets.filter((asset) => asset?.source?.type === "generated");
   const forbidden = new Set(policy.forbidPlaceholderGenerators ?? []);
-  const approvedPlaceholders = new Set(policy.approvedPlaceholderAssets ?? []);
+  const approvedPlaceholders = validatedApprovalIds(
+    policy.approvedPlaceholderAssets,
+    "style.assetPolicy.approvedPlaceholderAssets",
+    decisionsText,
+    errors,
+  );
   const placeholders = assets.filter((asset) => {
     if (!asset || approvedPlaceholders.has(asset.id)) return false;
     return (

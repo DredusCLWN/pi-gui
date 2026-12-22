@@ -81,7 +81,7 @@ Do not write TZ, contracts, or gameplay/UI/audio code until the user answers the
 4. **Audio**: what sound style/timbre, required cues (music/ambient/footsteps/actions/hurt/win/lose/UI), mute/volume expectations and licensing constraints?
 5. **Scope / platforms**: target devices/viewports, must-have features, stretch vs out-of-scope, and any explicit exceptions.
 
-After answers are confirmed, fill every section of \`GameDesign/contracts.json\` (gameplay, audio cues, copy, feel, save, controls/accessibility, perfQa evidence, attribution) and run \`check-game-contracts.mjs --project .\`.
+After answers are confirmed, fill every section of \`GameDesign/contracts.json\` (gameplay, audio cues, copy, feel, save, controls/accessibility, perfQa evidence, attribution), record the user's intake approval and any deviation approval in \`GameDesign/decisions.md\`, ship the measured build output (\`dist/\` or \`Builds/WebGL/\`), and run \`check-game-contracts.mjs --project .\`. The gate checks that every declared state is reachable from \`menu\`, that the actual startup bundle fits \`perfQa.metrics.initialBundleBytes\`, that previews are real PNG renders, and that font/icon references are in rendered source rather than comments.
 `;
 
 export const ATTRIBUTION_TEMPLATE = `# Attribution

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
-import { collectUiSourceText } from "./check-ui-contract.mjs";
+import { collectUiSourceText, validateRenderedPng } from "./check-ui-contract.mjs";
 
 export const REQUIRED_INTAKE_TOPICS = [
   "genre",
@@ -66,6 +66,74 @@ function checkFile(projectRoot, relativePath, label, errors) {
   return absolute;
 }
 
+const STARTUP_BUNDLE_EXTENSIONS = new Set([".html", ".js", ".mjs", ".css", ".wasm", ".data"]);
+
+function collectBuildFiles(directory) {
+  const files = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...collectBuildFiles(full));
+    else if (entry.isFile()) files.push(full);
+  }
+  return files;
+}
+
+function measureStartupBundle(buildDir) {
+  let bytes = 0;
+  let count = 0;
+  for (const file of collectBuildFiles(buildDir)) {
+    if (!STARTUP_BUNDLE_EXTENSIONS.has(extname(file).toLowerCase())) continue;
+    bytes += statSync(file).size;
+    count += 1;
+  }
+  return { bytes, count };
+}
+
+function resolveBuildDir(projectRoot, perfQa, options) {
+  if (nonEmptyString(options.buildDir)) return resolve(projectRoot, options.buildDir);
+  if (nonEmptyString(perfQa?.buildDir)) {
+    try {
+      return resolveInsideProject(projectRoot, perfQa.buildDir);
+    } catch {
+      return null;
+    }
+  }
+  for (const candidate of ["dist", "Builds/WebGL", "Build/WebGL", "build", "Build"]) {
+    const absolute = join(projectRoot, candidate);
+    if (existsSync(absolute) && statSync(absolute).isDirectory()) return absolute;
+  }
+  return undefined;
+}
+
+function decisionsTextFor(projectRoot, contracts) {
+  const relative = nonEmptyString(contracts?.decisionsFile)
+    ? contracts.decisionsFile
+    : "GameDesign/decisions.md";
+  try {
+    const absolute = resolveInsideProject(projectRoot, relative);
+    return existsSync(absolute) ? readFileSync(absolute, "utf8") : "";
+  } catch {
+    return "";
+  }
+}
+
+function hasRecordedIntakeApproval(decisionsText) {
+  return (
+    decisionsText.trim().length > 0 &&
+    /(intake|userConfirmed|user confirmed|входн|пользовател)/i.test(decisionsText) &&
+    /(confirm|approv|подтвержд|соглас)/i.test(decisionsText)
+  );
+}
+
+function hasRecordedDeviation(decisionsText, reason) {
+  if (!decisionsText.trim().length) return false;
+  if (decisionsText.includes(reason.trim())) return true;
+  return (
+    /(deviation|отклонен|исключен)/i.test(decisionsText) &&
+    /(approv|confirm|подтвержд|соглас)/i.test(decisionsText)
+  );
+}
+
 export function checkGameContracts(options = {}) {
   const projectRoot = resolve(options.projectRoot ?? ".");
   const manifestPath = resolve(
@@ -88,6 +156,7 @@ export function checkGameContracts(options = {}) {
   const style = JSON.parse(readFileSync(stylePath, "utf8"));
   errors.push(...validateManifest(manifest, { projectRoot, style }));
   const sourceText = collectUiSourceText(projectRoot);
+  const decisionsText = decisionsTextFor(projectRoot, contracts);
   const readmePath = join(projectRoot, "README.md");
   const readmeText = existsSync(readmePath) ? readFileSync(readmePath, "utf8") : "";
   const searchableText = `${sourceText}\n${readmeText}`;
@@ -117,6 +186,11 @@ export function checkGameContracts(options = {}) {
     }
     if (!nonEmptyString(intake.summary)) {
       errors.push("contracts.intake.summary must record the user's confirmed answers");
+    }
+    if (!hasRecordedIntakeApproval(decisionsText)) {
+      errors.push(
+        "GameDesign/decisions.md must record the user's intake approval (a boolean or summary in contracts.json alone is not enough)",
+      );
     }
   }
 
@@ -168,6 +242,40 @@ export function checkGameContracts(options = {}) {
         }
         if (!nonEmptyString(transition.trigger)) {
           errors.push(`${label}.trigger is required`);
+        }
+      }
+      if (states.length > 0) {
+        const adjacency = new Map(states.map((state) => [state, []]));
+        for (const transition of gameplay.transitions) {
+          if (
+            !transition ||
+            typeof transition !== "object" ||
+            !nonEmptyString(transition.from) ||
+            !nonEmptyString(transition.to)
+          ) {
+            continue;
+          }
+          const from = transition.from.trim();
+          const to = transition.to.trim();
+          if (!adjacency.has(from) || !adjacency.has(to)) continue;
+          adjacency.get(from).push(to);
+        }
+        const reachable = new Set(["menu"]);
+        const queue = ["menu"];
+        while (queue.length > 0) {
+          const current = queue.shift();
+          for (const next of adjacency.get(current) ?? []) {
+            if (!reachable.has(next)) {
+              reachable.add(next);
+              queue.push(next);
+            }
+          }
+        }
+        const unreachable = states.filter((state) => !reachable.has(state));
+        if (unreachable.length > 0) {
+          errors.push(
+            `contracts.gameplay.states has unreachable state(s) from "menu": ${unreachable.join(", ")}`,
+          );
         }
       }
     }
@@ -412,7 +520,37 @@ export function checkGameContracts(options = {}) {
       const rel = screenshot.startsWith("GameDesign/")
         ? screenshot
         : `GameDesign/previews/${screenshot}`;
-      checkFile(projectRoot, rel, "perfQa screenshot", errors);
+      const absolute = projectFile(projectRoot, rel);
+      if (!absolute) {
+        errors.push(`perfQa screenshot is missing: ${rel}`);
+      } else {
+        validateRenderedPng(absolute, `perfQa screenshot ${rel}`, errors);
+      }
+    }
+    const buildDir = resolveBuildDir(projectRoot, perfQa, options);
+    let measuredStartupBytes;
+    if (buildDir === null) {
+      errors.push("contracts.perfQa.buildDir must stay inside the project root");
+    } else if (!buildDir) {
+      errors.push(
+        "perfQa build output is missing; ship dist/ or Builds/WebGL/ (or set contracts.perfQa.buildDir) and measure its actual startup bundle",
+      );
+    } else {
+      const startup = measureStartupBundle(buildDir);
+      measuredStartupBytes = startup.bytes;
+      if (startup.count === 0 || startup.bytes === 0) {
+        errors.push(
+          `perfQa build output ${buildDir} has no non-empty startup bundle files (index.html/js/css/wasm/data)`,
+        );
+      }
+      if (
+        isPositiveNumber(metrics?.initialBundleBytes) &&
+        startup.bytes > metrics.initialBundleBytes
+      ) {
+        errors.push(
+          `actual startup bundle ${startup.bytes} bytes exceeds contract perfQa.metrics.initialBundleBytes ${metrics.initialBundleBytes}`,
+        );
+      }
     }
     if (!nonEmptyString(perfQa.perfReport)) {
       errors.push("contracts.perfQa.perfReport path is required");
@@ -421,6 +559,29 @@ export function checkGameContracts(options = {}) {
       if (reportFile) {
         try {
           const report = JSON.parse(readFileSync(reportFile, "utf8"));
+          if (report.initialBundleBytes !== undefined) {
+            if (!isPositiveNumber(report.initialBundleBytes)) {
+              errors.push("perf report initialBundleBytes must be > 0");
+            } else {
+              if (
+                isPositiveNumber(metrics?.initialBundleBytes) &&
+                report.initialBundleBytes > metrics.initialBundleBytes
+              ) {
+                errors.push(
+                  `perf report initialBundleBytes ${report.initialBundleBytes} exceeds contract ${metrics.initialBundleBytes}`,
+                );
+              }
+              if (
+                measuredStartupBytes !== undefined &&
+                Math.abs(report.initialBundleBytes - measuredStartupBytes) >
+                  Math.max(1024, measuredStartupBytes * 0.05)
+              ) {
+                errors.push(
+                  `perf report initialBundleBytes ${report.initialBundleBytes} does not match actual build size ${measuredStartupBytes}`,
+                );
+              }
+            }
+          }
           for (const key of ["avgFrameMs", "drawCalls", "triangles", "heapMB"]) {
             if (!isPositiveNumber(report[key])) {
               errors.push(`perf report missing numeric ${key}`);
@@ -449,6 +610,13 @@ export function checkGameContracts(options = {}) {
             if (report.avgFrameMs > metrics.frameMs && !nonEmptyString(report.deviationReason)) {
               errors.push(
                 `perf report avgFrameMs ${report.avgFrameMs} exceeds contract ${metrics.frameMs} without deviationReason`,
+              );
+            } else if (
+              report.avgFrameMs > metrics.frameMs &&
+              !hasRecordedDeviation(decisionsText, report.deviationReason)
+            ) {
+              errors.push(
+                "perf report frame budget deviation must be recorded and approved in GameDesign/decisions.md",
               );
             }
           }
@@ -518,6 +686,7 @@ export function runCheckGameContracts(argv) {
     manifestPath: args.manifest ? resolve(args.manifest) : undefined,
     stylePath: args.style ? resolve(args.style) : undefined,
     contractsPath: args.contracts ? resolve(args.contracts) : undefined,
+    buildDir: args.build ? resolve(args.build) : undefined,
   });
   if (!result.ok) {
     for (const error of result.errors) console.error(`ERROR: ${error}`);
