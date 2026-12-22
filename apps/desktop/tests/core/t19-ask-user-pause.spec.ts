@@ -35,6 +35,10 @@ async function launchT19(
     nonLoopbackHost ?? "127.0.0.1",
   );
   const userDataDir = await makeUserDataDir();
+  await writeFile(
+    join(userDataDir, "ui-state.json"),
+    JSON.stringify({ composerSuggestionsEnabled: false }),
+  );
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("t19-ask-pause");
   await mkdir(join(workspacePath, "src"), { recursive: true });
