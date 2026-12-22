@@ -80,10 +80,22 @@ await test(
 
 await test("targeted OCR selection prefers labeled error, model and quoted UI lines over source code", () => {
   const lines = [
-    { text: "const selected = models.find((m) => m.id === activeModelId);", x: 385, y: 145, width: 360, height: 15 },
+    {
+      text: "const selected = models.find((m) => m.id === activeModelId);",
+      x: 385,
+      y: 145,
+      width: 360,
+      height: 15,
+    },
     { text: "export function ModelSettings() {", x: 367, y: 85, width: 296, height: 15 },
     { text: "код: ERR STRATA 4021 попытка 3 из 5", x: 400, y: 533, width: 363, height: 17 },
-    { text: "Модель: glimmer-gsq-rco-iq3 xxs · контекст 262144", x: 400, y: 610, width: 469, height: 20 },
+    {
+      text: "Модель: glimmer-gsq-rco-iq3 xxs · контекст 262144",
+      x: 400,
+      y: 610,
+      width: 469,
+      height: 20,
+    },
     { text: "Повторить", x: 460, y: 699, width: 101, height: 17 },
   ];
   const selected = selectTargetedOcrLines(
@@ -92,7 +104,11 @@ await test("targeted OCR selection prefers labeled error, model and quoted UI li
   );
   assert.deepEqual(
     selected.map((line) => line.text),
-    ["Повторить", "код: ERR STRATA 4021 попытка 3 из 5", "Модель: glimmer-gsq-rco-iq3 xxs · контекст 262144"],
+    [
+      "Повторить",
+      "код: ERR STRATA 4021 попытка 3 из 5",
+      "Модель: glimmer-gsq-rco-iq3 xxs · контекст 262144",
+    ],
   );
   assert.deepEqual(
     selectTargetedOcrLines(

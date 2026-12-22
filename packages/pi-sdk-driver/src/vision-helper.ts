@@ -29,8 +29,7 @@ export function visionHelperExtension(analyze: AnalyzeImage): ExtensionFactory {
       )
         return;
       const active = pi.getActiveTools();
-      if (!active.includes("analyze_image"))
-        pi.setActiveTools([...active, "analyze_image"]);
+      if (!active.includes("analyze_image")) pi.setActiveTools([...active, "analyze_image"]);
     };
     const contentHasImage = (content: unknown): boolean =>
       Array.isArray(content) &&
@@ -40,9 +39,7 @@ export function visionHelperExtension(analyze: AnalyzeImage): ExtensionFactory {
           typeof part === "object" &&
           (part as { type?: unknown }).type === "image",
       );
-    const branchHasImage = (
-      branch: Parameters<typeof withoutDeletedMessages>[0],
-    ): boolean => {
+    const branchHasImage = (branch: Parameters<typeof withoutDeletedMessages>[0]): boolean => {
       for (const entry of withoutDeletedMessages(branch)) {
         if (!entry || typeof entry !== "object" || entry.type !== "message") continue;
         const message = (entry as { message?: unknown }).message;
@@ -61,9 +58,7 @@ export function visionHelperExtension(analyze: AnalyzeImage): ExtensionFactory {
     pi.on("before_agent_start", (event, ctx) => {
       if (!needsTextOnlyImageHelper(ctx)) return;
       const promptedImage =
-        event.messageType === "user" &&
-        Array.isArray(event.images) &&
-        event.images.length > 0;
+        event.messageType === "user" && Array.isArray(event.images) && event.images.length > 0;
       if (!promptedImage && !branchHasImage(ctx.sessionManager.getBranch())) return;
       ensureAnalyzeImageActive();
     });

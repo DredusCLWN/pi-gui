@@ -50,9 +50,7 @@ await test("text-only image turns activate analyze_image and guide a focused den
     h.ctx,
   );
   assert.equal(h.active.includes("analyze_image"), true);
-  const projected = JSON.stringify(
-    await h.hooks.get("context")!({ messages: h.messages }, h.ctx),
-  );
+  const projected = JSON.stringify(await h.hooks.get("context")!({ messages: h.messages }, h.ctx));
   assert.match(projected, /dense screenshot/i);
   assert.match(projected, /analyze_image/);
   assert.match(projected, /one focused question/i);
