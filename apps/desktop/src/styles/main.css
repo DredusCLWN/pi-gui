@@ -1066,7 +1066,7 @@
 .composer__surface {
   position: relative;
   border-radius: var(--radius-composer);
-  padding: 10px 10px 8px;
+  padding: 12px 12px 10px;
   border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
   background: var(--surface);
   width: 100%;
@@ -1106,7 +1106,7 @@
 .composer__editor {
   position: relative;
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .composer__slash-intent {
@@ -1308,23 +1308,83 @@
   border-radius: var(--radius-xs);
 }
 
-.composer__config {
+.composer__toolbar-start {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
-  color: var(--muted);
+  flex: 0 1 auto;
 }
 
-.composer__config > * {
+.composer__toolbar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+
+.composer__toolbar-start > *,
+.composer__toolbar-end > * {
   min-width: 0;
 }
 
-.composer__config .model-selector {
+.composer__bar .permission-selector__button {
+  min-height: 28px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-strong);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.composer__bar .permission-selector__button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--overlay-hover);
+  color: var(--text-strong);
+}
+
+.composer__bar .permission-selector__button.permission-selector--full,
+.composer__bar .permission-selector__button.permission-selector--full:hover:not(:disabled) {
+  color: #d7935c;
+}
+
+.composer__bar .model-selector {
+  align-items: center;
   flex-wrap: nowrap;
+  gap: 4px;
   min-width: 0;
-  max-width: 240px;
+  max-width: min(320px, 46vw);
+}
+
+.composer__bar .model-selector__badge {
+  min-height: 28px;
+  padding: 0 3px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-strong);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.composer__bar .model-selector__anchor:first-child .model-selector__badge {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.composer__bar .model-selector__badge:hover:not(:disabled),
+.composer__bar .model-selector__badge[aria-expanded="true"] {
+  border-color: transparent;
+  background: var(--overlay-hover);
+  color: var(--text-strong);
+}
+
+.composer__bar .model-selector__badge--unready {
+  border-color: color-mix(in srgb, var(--warning-ink, #b8860b) 55%, transparent);
 }
 
 .composer__actions {
@@ -1338,9 +1398,14 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-md);
-  color: var(--muted-strong);
+  color: var(--text-strong);
   border: 1px solid transparent;
   background: transparent;
+}
+
+.composer__attach svg {
+  width: 18px;
+  height: 18px;
 }
 
 .composer__actions .button--cta-icon {
@@ -1348,7 +1413,42 @@
   min-width: 32px;
   height: 32px;
   min-height: 32px;
-  border-radius: var(--radius-md);
+  padding: 0;
+  border-color: var(--accent);
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+
+.composer__actions .button--cta-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.composer__actions .button--cta-icon:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+
+.composer__actions .button--cta-icon:disabled {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  color: color-mix(in srgb, #fff 75%, transparent);
+  opacity: 1;
+}
+
+.composer__actions .button--cta-icon.button--cta-stop {
+  border-color: var(--error);
+  background: var(--error);
+  color: #fff;
+}
+
+.composer__actions .button--cta-icon.button--cta-stop:hover:not(:disabled) {
+  border-color: var(--error);
+  background: var(--error);
+  filter: brightness(1.08);
 }
 
 .composer__permission-warning {

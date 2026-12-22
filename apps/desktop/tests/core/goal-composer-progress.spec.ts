@@ -289,12 +289,7 @@ test("goal chips above the composer show task-chip (Выполняется X/Y f
         chipsBox.y >= surfaceBox.y &&
         chipsBox.y + chipsBox.height <= surfaceBox.y + surfaceBox.height,
     ).toBe(true);
-    expect(
-      chipsBox &&
-        actionsBox &&
-        actionsBox.x - (chipsBox.x + chipsBox.width) >= 0 &&
-        actionsBox.x - (chipsBox.x + chipsBox.width) < 24,
-    ).toBe(true);
+    expect(chipsBox && actionsBox && chipsBox.x + chipsBox.width <= actionsBox.x).toBe(true);
 
     // Clicking the tasks chip opens the checklist in the reference order and styling.
     const activeSurfaceBefore = await window.locator(".composer__surface").boundingBox();

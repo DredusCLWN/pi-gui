@@ -276,27 +276,7 @@ export function ComposerPanel({
           footer={
             <div className="composer__footer">
               <div className="composer__footer-row">
-                <div className="composer__config">
-                  <ModelSelector
-                    runtime={runtime}
-                    provider={provider}
-                    modelId={modelId}
-                    thinkingLevel={thinkingLevel}
-                    disabled={selectedSession.status === "running"}
-                    unselectedModelLabel={modelOnboarding.unselectedModelLabel}
-                    emptyModelTitle={modelOnboarding.emptyModelTitle}
-                    onSetModel={onSetModel}
-                    onSetThinking={onSetThinking}
-                  />
-                  <ExtensionFlagsBadge values={extensionFlags} />
-                  {permissionControl}
-                  <ContextMeter usage={usage} local={selectedModelLocal} />
-                  <UsageLimits usage={usage} local={selectedModelLocal} />
-                </div>
-                {goalProgress ? (
-                  <GoalProgressBar progress={goalProgress} onRunGoalAction={onRunGoalAction} />
-                ) : null}
-                <div className="composer__actions">
+                <div className="composer__toolbar-start">
                   <button
                     aria-label={t("shell.attach.files")}
                     className="icon-button composer__attach"
@@ -305,6 +285,7 @@ export function ComposerPanel({
                   >
                     <PlusIcon />
                   </button>
+                  {permissionControl}
                   {permissionWarning ? (
                     <span
                       className={`composer__permission-warning composer__permission-warning--${permissionWarning.key}`}
@@ -316,20 +297,41 @@ export function ComposerPanel({
                       <span>{permissionWarning.label}</span>
                     </span>
                   ) : null}
-                  <button
-                    aria-label={t(primaryActionIsStop ? "shell.stop.run" : "shell.send.message")}
-                    className="button button--primary button--cta-icon"
-                    data-testid="send"
-                    data-action={primaryActionIsStop ? "stop" : "send"}
-                    type="button"
-                    disabled={
-                      !primaryActionIsStop &&
-                      (!hasComposerInput || modelOnboarding.requiresModelSelection)
-                    }
-                    onClick={onSubmit}
-                  >
-                    {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
-                  </button>
+                  <ExtensionFlagsBadge values={extensionFlags} />
+                </div>
+                {goalProgress ? (
+                  <GoalProgressBar progress={goalProgress} onRunGoalAction={onRunGoalAction} />
+                ) : null}
+                <div className="composer__toolbar-end">
+                  <ContextMeter usage={usage} local={selectedModelLocal} />
+                  <UsageLimits usage={usage} local={selectedModelLocal} />
+                  <ModelSelector
+                    runtime={runtime}
+                    provider={provider}
+                    modelId={modelId}
+                    thinkingLevel={thinkingLevel}
+                    disabled={selectedSession.status === "running"}
+                    unselectedModelLabel={modelOnboarding.unselectedModelLabel}
+                    emptyModelTitle={modelOnboarding.emptyModelTitle}
+                    onSetModel={onSetModel}
+                    onSetThinking={onSetThinking}
+                  />
+                  <div className="composer__actions">
+                    <button
+                      aria-label={t(primaryActionIsStop ? "shell.stop.run" : "shell.send.message")}
+                      className="button button--primary button--cta-icon"
+                      data-testid="send"
+                      data-action={primaryActionIsStop ? "stop" : "send"}
+                      type="button"
+                      disabled={
+                        !primaryActionIsStop &&
+                        (!hasComposerInput || modelOnboarding.requiresModelSelection)
+                      }
+                      onClick={onSubmit}
+                    >
+                      {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

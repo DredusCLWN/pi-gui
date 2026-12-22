@@ -102,7 +102,7 @@ export function AgentPermissionSelector({
     <span className="model-selector__anchor permission-selector" ref={anchor}>
       <button
         ref={button}
-        className={`model-selector__badge${mode === "full" ? " permission-selector--full" : ""}`}
+        className={`permission-selector__button${mode === "full" ? " permission-selector--full" : ""}`}
         type="button"
         disabled={disabled}
         aria-haspopup="menu"
