@@ -45,6 +45,13 @@ const transcriptsForWindow = new WeakMap<
   readonly TranscriptMessage[]
 >();
 const messagesForWindow = new WeakMap<TranscriptMessage, TranscriptMessage>();
+// Transcript arrays are replaced on writes, so these WeakMaps are invalidated with them.
+const contentActivityByTranscript = new WeakMap<readonly TranscriptMessage[], string | null>();
+const latestActivityByTranscript = new WeakMap<readonly TranscriptMessage[], string>();
+const previewByTranscript = new WeakMap<
+  readonly TranscriptMessage[],
+  { readonly value: string | undefined }
+>();
 
 /**
  * The transcript as sent to a window: each tool-output image it can show becomes a URL main serves,
@@ -333,29 +340,38 @@ export function hasUnseenSessionUpdate(
 
   // Catalog mtime and local "Resumed session" rows can advance without a new reply.
   // When content is loaded, use its timestamps; unloaded threads still use the catalog.
-  const content = transcript.filter(
-    (item) => item.kind === "message" || item.kind === "tool" || item.kind === "custom",
-  );
+  const contentActivityAt = transcriptContentActivityAt(transcript);
   const activityAt =
-    content.length > 0
-      ? content.reduce((latest, item) => (item.createdAt > latest ? item.createdAt : latest), "")
-      : transcript.length > 0
-        ? ""
-        : updatedAt;
+    contentActivityAt !== null ? contentActivityAt : transcript.length > 0 ? "" : updatedAt;
   return activityAt > lastViewedAt;
+}
+
+function transcriptContentActivityAt(transcript: readonly TranscriptMessage[]): string | null {
+  if (contentActivityByTranscript.has(transcript)) {
+    return contentActivityByTranscript.get(transcript) ?? null;
+  }
+  let latest: string | null = null;
+  for (const item of transcript) {
+    if (item.kind !== "message" && item.kind !== "tool" && item.kind !== "custom") continue;
+    if (latest === null || item.createdAt > latest) latest = item.createdAt;
+  }
+  contentActivityByTranscript.set(transcript, latest);
+  return latest;
 }
 
 export function latestSessionActivityAt(
   updatedAt: string,
   transcript: readonly TranscriptMessage[],
 ): string {
-  let latest = updatedAt;
-  for (const item of transcript) {
-    if (item.createdAt > latest) {
-      latest = item.createdAt;
+  let latest = latestActivityByTranscript.get(transcript);
+  if (latest === undefined) {
+    latest = "";
+    for (const item of transcript) {
+      if (item.createdAt > latest) latest = item.createdAt;
     }
+    latestActivityByTranscript.set(transcript, latest);
   }
-  return latest;
+  return latest > updatedAt ? latest : updatedAt;
 }
 
 export function toSessionRef(target: WorkspaceSessionTarget): SessionRef {
@@ -659,29 +675,33 @@ export function makeToolItem(
 export function previewFromTranscript(
   transcript: readonly TranscriptMessage[],
 ): string | undefined {
+  const cached = previewByTranscript.get(transcript);
+  if (cached) return cached.value;
+  let value: string | undefined;
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
     const item = transcript[index];
-    if (!item) {
-      continue;
-    }
+    if (!item) continue;
     if (item.kind === "message" && item.role === "assistant") {
-      return item.text;
+      value = item.text;
+      break;
     }
   }
-
-  for (let index = transcript.length - 1; index >= 0; index -= 1) {
-    const item = transcript[index];
-    if (!item) {
-      continue;
-    }
-    if (item.kind === "message") {
-      return item.text;
-    }
-    if (item.kind === "tool" || item.kind === "activity") {
-      return item.label;
+  if (value === undefined) {
+    for (let index = transcript.length - 1; index >= 0; index -= 1) {
+      const item = transcript[index];
+      if (!item) continue;
+      if (item.kind === "message") {
+        value = item.text;
+        break;
+      }
+      if (item.kind === "tool" || item.kind === "activity") {
+        value = item.label;
+        break;
+      }
     }
   }
-  return undefined;
+  previewByTranscript.set(transcript, { value });
+  return value;
 }
 
 export function formatElapsedDuration(startedAt: string, endedAt: string): string {

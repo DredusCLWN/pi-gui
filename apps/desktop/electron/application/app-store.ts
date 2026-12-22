@@ -735,9 +735,17 @@ export class DesktopAppStore {
     return { ...structuredClone(this.state), sandboxAvailable: process.platform === "win32" };
   }
 
+  /**
+   * Read-only live state for main-process callers that only project or send it over IPC.
+   * State is written immutably; avoid cloning it on every window publish or focus event.
+   */
+  currentState(): DesktopAppState {
+    return this.state;
+  }
+
   applyView(view: DesktopAppViewState): DesktopAppState {
     this.state = this.projectStateForView(view);
-    return structuredClone(this.state);
+    return this.state;
   }
 
   findSessionRefByCwdAndSessionId(cwd: string, sessionId: string): SessionRef | undefined {
@@ -1108,7 +1116,7 @@ export class DesktopAppStore {
       } catch (error) {
         await this.handleSelectedSessionHydrationError(sessionRef, selectionEpoch, error);
       }
-      return structuredClone(this.state);
+      return this.currentState();
     });
   }
 

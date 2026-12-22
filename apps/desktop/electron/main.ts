@@ -278,7 +278,7 @@ async function runOrchestrationRuntimeToolForTest(
 
 function createTestExtensionContext(sessionRef: SessionRef): ExtensionToolContext {
   const workspace = store
-    .snapshot()
+    .currentState()
     .workspaces.find(
       (entry) =>
         entry.id === sessionRef.workspaceId &&
@@ -523,7 +523,7 @@ function dispatchCloseFocusedSurface(window: BrowserWindow, event: Electron.Even
 // The native window colour matches the renderer's theme, so load, reload and
 // resize never flash another theme's colour.
 function currentWindowBackground(): string {
-  const snapshot = store?.snapshot();
+  const snapshot = store?.currentState();
   return windowBackgroundFor(
     snapshot?.themePresetId ?? "default",
     themeManager.getResolvedTheme(),
@@ -545,7 +545,7 @@ function refreshWindowBackgrounds(): void {
 // Interface zoom lives in the app store, so every window (including windows
 // created later) picks it up immediately without a restart.
 function applyUiScaleToWindow(window: BrowserWindow): void {
-  const zoomFactor = (store?.snapshot().uiScalePercent ?? 100) / 100;
+  const zoomFactor = (store?.currentState().uiScalePercent ?? 100) / 100;
   if (!window.isDestroyed() && window.webContents.getZoomFactor() !== zoomFactor) {
     window.webContents.setZoomFactor(zoomFactor);
   }
@@ -564,7 +564,7 @@ function createWindow(): BrowserWindow {
   if (windowTestMode && process.env.PI_APP_TEST_DISPLAY === "secondary" && !secondaryDisplay)
     throw new Error("The requested secondary test display is unavailable.");
   const testArea = secondaryDisplay?.workArea;
-  const enableTransparency = store ? store.snapshot().enableTransparency : false;
+  const enableTransparency = store ? store.currentState().enableTransparency : false;
   const window = new BrowserWindow({
     width: Math.min(1480, testArea?.width ?? 1480),
     height: Math.min(980, testArea?.height ?? 980),
@@ -1015,7 +1015,7 @@ app
           if (!view.selectedWorkspaceId || !view.selectedSessionId || view.activeView !== "threads")
             return false;
           const workspace = store
-            .snapshot()
+            .currentState()
             .workspaces.find((entry) => entry.id === view.selectedWorkspaceId);
           return `${workspace?.path}\0${view.selectedSessionId}` === owner;
         }),
@@ -1087,7 +1087,7 @@ app
           description:
             "Discover and operate an approved application window with the current vision model; excludes desktop and monitors",
           factory: createComputerUseExtension(computerUse, {
-            getPermissionMode: () => store.snapshot().agentPermissionMode,
+            getPermissionMode: () => store.currentState().agentPermissionMode,
           }),
         },
         {
@@ -1155,13 +1155,13 @@ app
       }
     });
     await store.initialize();
-    themeManager.setMode(store.snapshot().themeMode);
+    themeManager.setMode(store.currentState().themeMode);
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     nativeTheme.on("updated", refreshWindowBackgrounds);
-    let windowBackgroundPresetId = store.snapshot().themePresetId;
-    let windowBackgroundTextColor = store.snapshot().textColor;
-    let lastThemeMode = store.snapshot().themeMode;
-    let lastUiScalePercent = store.snapshot().uiScalePercent;
+    let windowBackgroundPresetId = store.currentState().themePresetId;
+    let windowBackgroundTextColor = store.currentState().textColor;
+    let lastThemeMode = store.currentState().themeMode;
+    let lastUiScalePercent = store.currentState().uiScalePercent;
     stopPruningTerminals = store.subscribe((state) => {
       integratedTerminalShell = state.integratedTerminalShell;
       if (state.themeMode !== lastThemeMode) {
@@ -1255,7 +1255,7 @@ app
       () =>
         notificationSound.play(
           mainWindow,
-          store?.snapshot().notificationPreferences.soundVolume ?? 1,
+          store?.currentState().notificationPreferences.soundVolume ?? 1,
         ),
     );
     stopNotifications = notificationManager.start();
@@ -1279,7 +1279,7 @@ app
           );
       } else if (event.type === "runFailed") {
         const known = store
-          .snapshot()
+          .currentState()
           .workspaces.flatMap((workspace) => workspace.sessions)
           .find((session) => session.id === event.sessionRef.sessionId);
         void activityHistory
@@ -1307,7 +1307,7 @@ app
           resolveCheckoutPath: (checkoutId) => store.getWorkspacePath(checkoutId),
           validateTask: (target) =>
             store
-              .snapshot()
+              .currentState()
               .workspaces.some(
                 (workspace) =>
                   workspace.id === target.workspaceId &&

@@ -23,6 +23,7 @@ export class NotificationManager {
   private lastActivelyViewedSession: SessionRef | undefined;
   private backgroundCandidateSessions: SessionRef[] = [];
   private permissionRequestPending = false;
+  private lastOnboardingSignature = "";
 
   constructor(
     private readonly store: DesktopAppStore,
@@ -53,15 +54,16 @@ export class NotificationManager {
           sessionId: state.selectedSessionId,
         });
       }
-      void this.reevaluateOnboardingState().catch((error: unknown) => {
-        console.error("[notification-manager] reevaluateOnboardingState failed", error);
-      });
+      const signature = onboardingStateSignature(state);
+      if (signature !== this.lastOnboardingSignature) {
+        this.lastOnboardingSignature = signature;
+        void this.reevaluateOnboardingState().catch((error: unknown) => {
+          console.error("[notification-manager] reevaluateOnboardingState failed", error);
+        });
+      }
     });
     const stopEvents = this.store.subscribeToSessionEvents((event, state) => {
       this.latestState = state;
-      void this.reevaluateOnboardingState().catch((error: unknown) => {
-        console.error("[notification-manager] reevaluateOnboardingState failed", error);
-      });
       void this.handleEvent(event).catch((error: unknown) => {
         console.error("[notification-manager] handleEvent failed", error);
       });
@@ -455,6 +457,28 @@ function hostUiBody(event: Extract<SessionDriverEvent, { type: "hostUiRequest" }
     return event.request.title;
   }
   return "Needs your input";
+}
+
+function onboardingStateSignature(state: DesktopAppState): string {
+  const preferences = state.notificationPreferences;
+  let sessionCount = 0;
+  const running: string[] = [];
+  for (const workspace of state.workspaces) {
+    for (const session of workspace.sessions) {
+      sessionCount += 1;
+      if (session.status === "running") running.push(`${workspace.id}:${session.id}`);
+    }
+  }
+  return [
+    state.activeView,
+    state.selectedWorkspaceId,
+    state.selectedSessionId,
+    preferences.backgroundCompletion,
+    preferences.backgroundFailure,
+    preferences.attentionNeeded,
+    sessionCount,
+    running.join(","),
+  ].join("\0");
 }
 
 function sameSessionRef(left: SessionRef | undefined, right: SessionRef | undefined): boolean {
