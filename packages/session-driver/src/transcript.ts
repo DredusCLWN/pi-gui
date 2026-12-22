@@ -102,6 +102,8 @@ export interface ExtensionCard {
   readonly tone: ExtensionCardTone;
   readonly rows: readonly ExtensionCardRow[];
   readonly actions: readonly ExtensionAction[];
+  /** Answer already chosen for a question card; the card is shown as a compact record. */
+  readonly selected?: string;
 }
 
 export interface SessionTranscriptCard {

@@ -171,6 +171,7 @@ export function TimelineItem({
     case "custom":
       return <TimelineCustomMessage item={item} />;
     case "card":
+      if (item.card.selected) return <TimelineQuestionAnswer answer={item.card.selected} />;
       return (
         <ExtensionCardItem
           card={item.card}
@@ -181,6 +182,15 @@ export function TimelineItem({
     default:
       return unhandledTimelineItem(item);
   }
+}
+
+function TimelineQuestionAnswer({ answer }: { readonly answer: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="timeline-question-answer" data-testid="question-answer">
+      {t("question.selected", { answer })}
+    </div>
+  );
 }
 
 function unhandledTimelineItem(item: never): null {

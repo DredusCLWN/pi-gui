@@ -65,12 +65,19 @@ await test("ask_user is sequential and pauses the run until the next user messag
   );
   h.call("before_agent_start", { messageType: "user", prompt: "Gray" });
   assert.equal(h.call("tool_call", { toolName: "edit" }), undefined);
+  assert.equal(h.entries.length, 2);
+  const answered = h.entries[1] as { type: string; data: Record<string, unknown> };
+  assert.equal(answered.type, "pi-gui.card");
+  assert.equal(answered.data.key, (h.entries[0]?.data as { key?: string }).key);
+  assert.equal(answered.data.title, "Which color?");
+  assert.equal(answered.data.selected, "Gray");
   const second = (await h.execute("ask-2", {
     question: "Ask again?",
     options: ["Yes"],
   })) as { terminate?: boolean };
   assert.equal(second.terminate, true);
-  assert.equal(h.entries.length, 2);
+  assert.equal(h.entries.length, 3);
+  assert.equal((h.entries[2]?.data as { selected?: string }).selected, undefined);
 });
 
 await test("an invalid ask_user call does not pause tools", async () => {

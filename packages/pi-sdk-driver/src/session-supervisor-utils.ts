@@ -679,6 +679,7 @@ export function transcriptItemFromCardEntry(
 const CARD_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
 /** More buttons than this on one card are dropped. */
 const MAX_CARD_ACTIONS = 8;
+const MAX_CARD_SELECTED_LENGTH = 2_000;
 
 function parseExtensionCard(data: unknown): ExtensionCard | string {
   if (!isRecord(data)) return "its data must be an object";
@@ -716,7 +717,16 @@ function parseExtensionCard(data: unknown): ExtensionCard | string {
         })
         .slice(0, MAX_CARD_ACTIONS)
     : [];
-  return { ...(key ? { key } : {}), title, ...(subtitle ? { subtitle } : {}), tone, rows, actions };
+  const selected = typeof data.selected === "string" ? data.selected.trim() : "";
+  return {
+    ...(key ? { key } : {}),
+    title,
+    ...(subtitle ? { subtitle } : {}),
+    tone,
+    rows,
+    actions,
+    ...(selected ? { selected: selected.slice(0, MAX_CARD_SELECTED_LENGTH) } : {}),
+  };
 }
 
 /** A pin's card, null for `{ key, remove: true }`, or what is wrong with it. */

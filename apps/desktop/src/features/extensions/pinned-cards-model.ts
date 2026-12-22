@@ -8,8 +8,8 @@ export type PinnedCard = SessionTranscriptPin & { readonly card: ExtensionCard }
 
 /**
  * The only place pins leave the transcript: the timeline gets everything else, typed so a pin
- * cannot reach it, and the composer gets the pins. Question cards are narrowed to the one the
- * user can answer now (see `onlyPendingQuestionCard`).
+ * cannot reach it, and the composer gets the pins. Unanswered question cards are narrowed to the
+ * one the user can answer now; answered cards stay as selected records.
  */
 export function splitPinnedCards(transcript: readonly TranscriptMessage[]): {
   readonly timeline: readonly TimelineTranscriptItem[];
@@ -24,15 +24,19 @@ export function splitPinnedCards(transcript: readonly TranscriptMessage[]): {
   return { timeline: onlyPendingQuestionCard(timeline), pins };
 }
 
-/** A card that asks the user to pick or type an answer, so only one may be active at a time. */
+/** An unanswered question card; answered cards are selected records and no longer interactive. */
 function isQuestionCard(item: TimelineTranscriptItem): boolean {
-  return item.kind === "card" && item.card.actions.some((action) => action.type === "question");
+  return (
+    item.kind === "card" &&
+    !item.card.selected &&
+    item.card.actions.some((action) => action.type === "question")
+  );
 }
 
 /**
- * Keeps at most the newest question card asked after the last user message: that is the one
- * still waiting for an answer. Earlier cards were already answered (their answer is a user
- * message), and stacking them would present several interactive cards at once.
+ * Keeps at most the newest unanswered question card asked after the last user message: that is
+ * the one still waiting for an answer. Answered cards carry `selected` and remain visible as
+ * compact records.
  */
 function onlyPendingQuestionCard(
   items: readonly TimelineTranscriptItem[],

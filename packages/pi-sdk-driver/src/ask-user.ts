@@ -6,6 +6,12 @@ const MAX_OPTION_LENGTH = 200;
 const MAX_OPTIONS = 8;
 /** Card action labels are capped by the card parser; the full question stays in `title`. */
 const MAX_ACTION_LABEL_LENGTH = 80;
+const MAX_SELECTED_LENGTH = 2_000;
+type PendingQuestion = {
+  readonly key: string;
+  readonly question: string;
+  readonly options: readonly string[];
+};
 
 /**
  * Lets the model ask the user a question with clickable answers. The question is drawn as an
@@ -22,17 +28,24 @@ const MAX_ACTION_LABEL_LENGTH = 80;
  */
 export const askUserExtension: ExtensionFactory = (pi) => {
   let questionPending = false;
+  let pendingQuestion: PendingQuestion | undefined;
+  const resetQuestion = () => {
+    questionPending = false;
+    pendingQuestion = undefined;
+  };
   const PENDING_REASON =
     "A question is waiting for the user's answer. Do not run tools or change files until the user replies; end your turn and wait.";
   pi.on("before_agent_start", (event) => {
-    if (event.messageType === "user") questionPending = false;
-  });
-  pi.on("session_start", () => {
+    if (event.messageType !== "user") return;
+    const pending = pendingQuestion;
     questionPending = false;
+    pendingQuestion = undefined;
+    if (!pending) return;
+    const selected = event.prompt.trim();
+    if (selected) pi.appendEntry("pi-gui.card", questionCard(pending, selected));
   });
-  pi.on("session_shutdown", () => {
-    questionPending = false;
-  });
+  pi.on("session_start", resetQuestion);
+  pi.on("session_shutdown", resetQuestion);
   pi.on("tool_call", () => {
     if (!questionPending) return undefined;
     return { block: true, terminate: true, reason: PENDING_REASON };
@@ -78,15 +91,9 @@ export const askUserExtension: ExtensionFactory = (pi) => {
         };
       }
       questionPending = true;
-      pi.appendEntry("pi-gui.card", {
-        // A stable key per question: if the model re-asks the same question, the card updates
-        // in place instead of stacking a duplicate row.
-        key: `ask-${createHash("sha256").update(question).digest("hex").slice(0, 16)}`,
-        title: question,
-        tone: "neutral",
-        rows: [],
-        actions: [{ type: "question", label: actionLabel(question), options }],
-      });
+      const key = `ask-${createHash("sha256").update(question).digest("hex").slice(0, 16)}`;
+      pendingQuestion = { key, question, options };
+      pi.appendEntry("pi-gui.card", questionCard(pendingQuestion));
       return {
         content: [
           {
@@ -112,6 +119,20 @@ function validateQuestion(params: AskUserParams): string {
   if (question.length > MAX_QUESTION_LENGTH)
     throw new Error(`The question must be at most ${MAX_QUESTION_LENGTH} characters.`);
   return question;
+}
+
+function questionCard(pending: PendingQuestion, selected?: string) {
+  const answer = selected?.trim().slice(0, MAX_SELECTED_LENGTH);
+  return {
+    // A stable key per question: if the model re-asks the same question, the card updates
+    // in place instead of stacking a duplicate row.
+    key: pending.key,
+    title: pending.question,
+    tone: "neutral",
+    rows: [],
+    actions: [{ type: "question", label: actionLabel(pending.question), options: pending.options }],
+    ...(answer ? { selected: answer } : {}),
+  };
 }
 
 /** The action label, shortened to what a card action accepts; a long question keeps its title. */

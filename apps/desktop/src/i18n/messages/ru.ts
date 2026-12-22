@@ -22,6 +22,7 @@ export const ru = {
   "shell.enable": "Включить",
   "shell.enabling": "Включается",
   "question.send": "Отправить",
+  "question.selected": "Выбрано: {answer}",
   "question.placeholder": "Введите свой ответ…",
   "question.sends": "Отправляется как ваше сообщение",
   "timeline.status.responding": "Отвечает…",

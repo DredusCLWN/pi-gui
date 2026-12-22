@@ -28,6 +28,7 @@ export const en = {
   "shell.enable": "Enable",
   "shell.enabling": "Enabling",
   "question.send": "Send",
+  "question.selected": "Выбрано: {answer}",
   "question.placeholder": "Type your own answer…",
   "question.sends": "Sends as your message",
   "timeline.status.responding": "Responding…",
