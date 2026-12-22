@@ -79,6 +79,9 @@ export async function runOneShotModelPrompt(
   if (options.model) {
     const selectedModel = modelRuntime.getModel(options.model.provider, options.model.modelId);
     if (!selectedModel) {
+      console.warn(
+        `[one-shot-model] model not found provider=${options.model.provider} model=${options.model.modelId}`,
+      );
       return null;
     }
     createOptions.model = { ...selectedModel, maxTokens: options.maxTokens };
@@ -96,6 +99,7 @@ export async function runOneShotModelPrompt(
       return null;
     }
     if (!session.model) {
+      console.warn("[one-shot-model] session has no model");
       return null;
     }
     assertLocalModel(session.model);
@@ -104,7 +108,12 @@ export async function runOneShotModelPrompt(
     }
     const auth = await session.modelRuntime.getAuth(session.model.provider);
     if (!auth?.auth.apiKey) {
-      if (!isLoopbackModel(session.model)) return null;
+      if (!isLoopbackModel(session.model)) {
+        console.warn(
+          `[one-shot-model] no auth provider=${session.model.provider} model=${session.model.id}`,
+        );
+        return null;
+      }
       await session.modelRuntime.setRuntimeApiKey(session.model.provider, "local");
     }
 

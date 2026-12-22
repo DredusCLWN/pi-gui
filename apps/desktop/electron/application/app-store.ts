@@ -5761,30 +5761,43 @@ export class DesktopAppStore {
       readonly queuedFollowUp?: boolean;
     },
   ): void {
+    const key = sessionKey(sessionRef);
     if (!this.state.composerSuggestionsEnabled) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=disabled`);
       return;
     }
     this.clearComposerSuggestion(sessionRef);
-    if (!this.isSelectedSession(sessionRef) || options.outcome === "stopped") {
+    if (!this.isSelectedSession(sessionRef)) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=not-selected`);
       return;
     }
-    const key = sessionKey(sessionRef);
-    if (
-      this.hasComposerDraftForSuggestion(key) ||
-      options.queuedFollowUp ||
-      (this.sessionState.queuedComposerMessagesBySession.get(key)?.length ?? 0) > 0
-    ) {
+    if (options.outcome === "stopped") {
+      console.info(`[composer-suggestion] skipped session=${key} reason=stopped`);
+      return;
+    }
+    if (this.hasComposerDraftForSuggestion(key)) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=draft`);
+      return;
+    }
+    if (options.queuedFollowUp || (this.sessionState.queuedComposerMessagesBySession.get(key)?.length ?? 0) > 0) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=queued`);
       return;
     }
     const built = buildComposerSuggestionContext(
       this.sessionState.transcriptCache.get(key) ?? [],
       options,
     );
-    if (!built || (options.outcome === "failed" && !built.hasAssistantReply)) {
+    if (!built) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=no-context`);
+      return;
+    }
+    if (options.outcome === "failed" && !built.hasAssistantReply) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=failed-no-reply`);
       return;
     }
     const workspace = this.workspaceRefFromState(sessionRef.workspaceId);
     if (!workspace) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=no-workspace`);
       return;
     }
     const config =
@@ -5794,6 +5807,7 @@ export class DesktopAppStore {
     const provider = config?.provider;
     const modelId = config?.modelId;
     if (!provider || !modelId) {
+      console.info(`[composer-suggestion] skipped session=${key} reason=no-model-config`);
       return;
     }
     const controller = new AbortController();
@@ -5849,7 +5863,13 @@ export class DesktopAppStore {
             );
           }
           const text = result?.text.trim();
-          if (!text || !this.sessionFromState(sessionRef)) return;
+          if (!text) {
+            console.info(
+              `[composer-suggestion] empty session=${key} model=${provider}/${modelId}`,
+            );
+            return;
+          }
+          if (!this.sessionFromState(sessionRef)) return;
           this.sessionState.composerSuggestionBySession.set(key, text);
           this.state = {
             ...this.state,
