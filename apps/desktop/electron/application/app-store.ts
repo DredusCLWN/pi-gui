@@ -217,6 +217,8 @@ type ExtensionUiDialogRequest = Extract<
   readonly requestId: string;
   readonly timeoutMs?: number;
 };
+const COMPOSER_SUGGESTION_DELAY_MS = 600;
+
 export interface DesktopAppStoreOptions {
   readonly userDataDir: string;
   readonly initialWorkspacePaths: readonly string[];
@@ -4282,6 +4284,7 @@ export class DesktopAppStore {
       } else if (event.type === "runCompleted") {
         this.scheduleComposerSuggestion(event.sessionRef, {
           outcome: event.snapshot.lastRunOutcome ?? "completed",
+          queuedFollowUp: (event.snapshot.queuedMessages?.length ?? 0) > 0,
           ...(event.snapshot.config ? { config: event.snapshot.config } : {}),
         });
       } else if (event.type === "runFailed") {
@@ -5715,24 +5718,37 @@ export class DesktopAppStore {
     };
   }
 
+  private hasComposerDraftForSuggestion(key: string): boolean {
+    const draft = this.sessionState.composerDraftsBySession.get(key);
+    return draft !== undefined ? draft.length > 0 : this.state.composerDraft.length > 0;
+  }
+
   private scheduleComposerSuggestion(
     sessionRef: SessionRef,
     options: {
       readonly outcome?: string;
       readonly error?: string;
       readonly config?: SessionConfig;
+      readonly queuedFollowUp?: boolean;
     },
   ): void {
     this.clearComposerSuggestion(sessionRef);
-    if (!this.isSelectedSession(sessionRef)) {
+    if (!this.isSelectedSession(sessionRef) || options.outcome === "stopped") {
       return;
     }
     const key = sessionKey(sessionRef);
+    if (
+      this.hasComposerDraftForSuggestion(key) ||
+      options.queuedFollowUp ||
+      (this.sessionState.queuedComposerMessagesBySession.get(key)?.length ?? 0) > 0
+    ) {
+      return;
+    }
     const built = buildComposerSuggestionContext(
       this.sessionState.transcriptCache.get(key) ?? [],
       options,
     );
-    if (!built) {
+    if (!built || (options.outcome === "failed" && !built.hasAssistantReply)) {
       return;
     }
     const workspace = this.workspaceRefFromState(sessionRef.workspaceId);
@@ -5743,56 +5759,88 @@ export class DesktopAppStore {
       options.config ??
       this.sessionState.sessionConfigBySession.get(key) ??
       this.sessionFromState(sessionRef)?.config;
-    if (!config?.provider || !config.modelId) {
+    const provider = config?.provider;
+    const modelId = config?.modelId;
+    if (!provider || !modelId) {
       return;
     }
     const controller = new AbortController();
     const requestToken = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
     const pending: PendingComposerSuggestion = {
       requestToken,
-      cancel: () => controller.abort(),
+      cancel: () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        controller.abort();
+      },
     };
     this.sessionState.pendingComposerSuggestionBySession.set(key, pending);
-    void (async () => {
-      try {
-        const result = await this.driver.generateComposerSuggestion(workspace, {
-          context: built.context,
-          language: built.language,
-          model: { provider: config.provider!, modelId: config.modelId! },
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        if (
-          this.sessionState.pendingComposerSuggestionBySession.get(key)?.requestToken !==
-          requestToken
-        ) {
-          return;
-        }
-        this.sessionState.pendingComposerSuggestionBySession.delete(key);
-        const text = result?.text.trim();
-        if (!text || !this.sessionFromState(sessionRef)) return;
-        this.sessionState.composerSuggestionBySession.set(key, text);
-        this.state = {
-          ...this.state,
-          composerSuggestionBySession: updateRecordValue(
-            this.state.composerSuggestionBySession,
-            key,
-            text,
-          ),
-          revision: this.state.revision + 1,
-        };
-        this.emit();
-      } finally {
-        if (
-          this.sessionState.pendingComposerSuggestionBySession.get(key)?.requestToken ===
-          requestToken
-        ) {
-          this.sessionState.pendingComposerSuggestionBySession.delete(key);
-        }
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (controller.signal.aborted) return;
+      if (
+        this.sessionState.pendingComposerSuggestionBySession.get(key)?.requestToken !== requestToken
+      ) {
+        return;
       }
-    })().catch((error: unknown) => {
-      console.warn("[app-store] composer suggestion failed", error);
-    });
+      if (
+        !this.isSelectedSession(sessionRef) ||
+        this.hasComposerDraftForSuggestion(key) ||
+        (this.sessionState.queuedComposerMessagesBySession.get(key)?.length ?? 0) > 0 ||
+        !this.sessionFromState(sessionRef)
+      ) {
+        this.sessionState.pendingComposerSuggestionBySession.delete(key);
+        return;
+      }
+      void (async () => {
+        try {
+          const result = await this.driver.generateComposerSuggestion(workspace, {
+            context: built.context,
+            language: built.language,
+            model: { provider, modelId },
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          if (
+            this.sessionState.pendingComposerSuggestionBySession.get(key)?.requestToken !==
+            requestToken
+          ) {
+            return;
+          }
+          this.sessionState.pendingComposerSuggestionBySession.delete(key);
+          if (result?.usage) {
+            console.info(
+              `[composer-suggestion] usage session=${key} model=${provider}/${modelId} input=${result.usage.input} output=${result.usage.output} cacheRead=${result.usage.cacheRead} cacheWrite=${result.usage.cacheWrite} total=${result.usage.total}`,
+            );
+          }
+          const text = result?.text.trim();
+          if (!text || !this.sessionFromState(sessionRef)) return;
+          this.sessionState.composerSuggestionBySession.set(key, text);
+          this.state = {
+            ...this.state,
+            composerSuggestionBySession: updateRecordValue(
+              this.state.composerSuggestionBySession,
+              key,
+              text,
+            ),
+            revision: this.state.revision + 1,
+          };
+          this.emit();
+        } finally {
+          if (
+            this.sessionState.pendingComposerSuggestionBySession.get(key)?.requestToken ===
+            requestToken
+          ) {
+            this.sessionState.pendingComposerSuggestionBySession.delete(key);
+          }
+        }
+      })().catch((error: unknown) => {
+        console.warn("[app-store] composer suggestion failed", error);
+      });
+    }, COMPOSER_SUGGESTION_DELAY_MS);
   }
 }
 

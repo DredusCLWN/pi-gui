@@ -52,10 +52,11 @@ await test("composer suggestion is bounded, tool-free, redacted and reports usag
       }),
     );
     const syntheticToken = "ghp_" + "b".repeat(36);
+    const tailMarker = "TAIL_MARKER_SHOULD_NOT_APPEAR";
     const result = await generateComposerSuggestion(
       { workspaceId: agentDir, path: agentDir },
       {
-        context: `User: Исправь тест.\nAssistant: Тест падает.\n${syntheticToken} ${"detail ".repeat(1000)}`,
+        context: `User: Исправь тест.\nAssistant: Тест падает.\n${syntheticToken} ${"detail ".repeat(1000)} ${tailMarker}`,
         language: "ru",
         model: { provider: "local", modelId: "hint" },
       },
@@ -73,8 +74,9 @@ await test("composer suggestion is bounded, tool-free, redacted and reports usag
     assert.equal(request.reasoning_effort, "off");
     const serialized = JSON.stringify(request);
     assert.equal(serialized.includes(syntheticToken), false);
+    assert.equal(serialized.includes(tailMarker), false);
     assert.ok(serialized.includes("Исправь тест."));
-    assert.ok(serialized.length < 6000);
+    assert.ok(serialized.length < 5000);
 
     const empty = await generateComposerSuggestion(
       { workspaceId: agentDir, path: agentDir },

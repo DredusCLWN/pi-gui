@@ -18,17 +18,15 @@ export interface ComposerSuggestionResult {
   readonly usage?: OneShotModelUsage;
 }
 
-const MAX_COMPOSER_SUGGESTION_CONTEXT = 2800;
+const MAX_COMPOSER_SUGGESTION_CONTEXT = 1600;
 const MAX_COMPOSER_SUGGESTION_LENGTH = 240;
 const MAX_COMPOSER_SUGGESTION_TOKENS = 96;
 const COMPOSER_SUGGESTION_TIMEOUT_MS = 20_000;
 const COMPOSER_SUGGESTION_SYSTEM_PROMPT = [
-  "You suggest the single most useful next message a user can send to a coding assistant.",
-  "Write from the user's perspective as a ready-to-send instruction to the assistant.",
-  "Base it on the latest turn. Name concrete files, commands, checks, or unresolved questions only when they appear in the context.",
-  "Use the same language as the latest user message.",
-  "Keep it concise: usually 4 to 12 words; allow one short sentence when the task needs more detail.",
-  "Return only the suggested message text. No quotes, labels, markdown, or explanation.",
+  "Suggest one concise next user message for a coding assistant.",
+  "Use the latest user's language and base it only on the conversation turn.",
+  "Name concrete files, commands, or checks only when they appear in the context.",
+  "Return only the message text, with no quotes, labels, markdown, or explanation.",
 ].join("\n");
 
 export async function generateComposerSuggestion(
@@ -67,8 +65,8 @@ function buildComposerSuggestionPrompt(context: string, language?: "en" | "ru"):
         ? "Write in English."
         : "Write in the same language as the latest user message.";
   return [
-    "Suggest the next user message after this conversation turn.",
-    `${languageLine} Return only the message text.`,
+    "Suggest the next user message for this turn.",
+    languageLine,
     "",
     "<conversation_turn>",
     context,

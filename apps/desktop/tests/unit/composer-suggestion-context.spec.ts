@@ -41,8 +41,10 @@ test("composer suggestion context keeps the latest turn, tool labels and outcome
   expect(built!.context).toContain("Tool powershell (error): Run tests — 1 failed");
   expect(built!.context).toContain("Turn outcome: completed");
   expect(built!.context).toContain("Turn error: Assertion failed");
+  expect(built!.context).not.toContain("Старая задача");
   expect(built!.context).not.toContain("x".repeat(100));
-  expect(built!.context.length).toBeLessThanOrEqual(2800);
+  expect(built!.hasAssistantReply).toBe(true);
+  expect(built!.context.length).toBeLessThanOrEqual(1600);
 });
 
 test("composer suggestion context caps long transcripts and detects English", () => {
@@ -52,8 +54,15 @@ test("composer suggestion context caps long transcripts and detects English", ()
   ];
   const built = buildComposerSuggestionContext(transcript);
   expect(built?.language).toBe("en");
-  expect(built!.context.length).toBeLessThanOrEqual(2800);
+  expect(built!.context.length).toBeLessThanOrEqual(1600);
   expect(built!.context.startsWith("User: Fix the failing composer test")).toBe(true);
+  expect(built!.hasAssistantReply).toBe(true);
+});
+
+test("composer suggestion context reports a missing assistant reply after the latest user message", () => {
+  const built = buildComposerSuggestionContext([message("user", "Fix the build", 0)]);
+  expect(built?.hasAssistantReply).toBe(false);
+  expect(built!.context).toBe("User: Fix the build");
 });
 
 test("composer suggestion context returns undefined when there is no user message", () => {

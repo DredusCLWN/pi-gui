@@ -129,7 +129,7 @@ test("composer shows one contextual next-step ghost after a completed turn and c
     expect(request.model).toEqual({ provider: "test-provider", modelId: "test-model" });
     expect(request.language).toBe("ru");
     expect(request.contextLength).toBeGreaterThan(0);
-    expect(request.contextLength).toBeLessThanOrEqual(2800);
+    expect(request.contextLength).toBeLessThanOrEqual(1600);
     await resolveDeferredComposerSuggestion(harness, "Запусти проверки и покажи результат");
     await expect(ghostTail).toHaveText("Запусти проверки и покажи результат");
     await expect(composer).toHaveValue("");
@@ -170,6 +170,124 @@ test("composer shows one contextual next-step ghost after a completed turn and c
     await rejectDeferredComposerSuggestion(harness);
     await expect(ghost).toBeVisible();
     await expect(ghostTail).not.toHaveText("Запусти проверки и покажи результат");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("composer skips model hints for drafts, stopped turns and failed turns without a reply", async () => {
+  test.setTimeout(60_000);
+  const workspacePath = await makeWorkspace("composer-contextual-skip");
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Skipped hints");
+    await setDeferredComposerSuggestionMode(harness);
+    const state = await getDesktopState(window);
+    const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
+    const session = workspace?.sessions.find((entry) => entry.id === state.selectedSessionId);
+    if (!workspace || !session) throw new Error("Expected a selected session");
+    const sessionRef = { workspaceId: workspace.id, sessionId: session.id };
+    const workspaceRef = {
+      workspaceId: workspace.id,
+      path: workspace.path,
+      displayName: workspace.name,
+    };
+    const config = { provider: "test-provider", modelId: "test-model" };
+    const now = new Date().toISOString();
+    const composer = window.getByTestId("composer");
+    const emitRunning = async (runId: string) => {
+      await emitTestSessionEvent(harness, {
+        type: "sessionUpdated",
+        sessionRef,
+        timestamp: new Date().toISOString(),
+        runId,
+        snapshot: {
+          ref: sessionRef,
+          workspace: workspaceRef,
+          title: session.title,
+          status: "running",
+          updatedAt: new Date().toISOString(),
+          runningRunId: runId,
+          config,
+        },
+      });
+    };
+    const emitCompleted = async (runId: string, outcome: "completed" | "stopped") => {
+      await emitTestSessionEvent(harness, {
+        type: "runCompleted",
+        sessionRef,
+        timestamp: new Date().toISOString(),
+        runId,
+        snapshot: {
+          ref: sessionRef,
+          workspace: workspaceRef,
+          title: session.title,
+          status: "idle",
+          updatedAt: new Date().toISOString(),
+          lastRunOutcome: outcome,
+          config,
+        },
+      });
+    };
+
+    await composer.fill("черновик");
+    await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe("черновик");
+    await emitTestSessionEvent(harness, {
+      type: "transcriptItemAppended",
+      sessionRef,
+      timestamp: now,
+      item: {
+        kind: "message",
+        id: "skip-user-1",
+        role: "user",
+        text: "Исправь сборку",
+        createdAt: now,
+      },
+    });
+    await emitRunning("skip-run-1");
+    await emitTestSessionEvent(harness, {
+      type: "assistantDelta",
+      sessionRef,
+      timestamp: now,
+      runId: "skip-run-1",
+      text: "Сборка исправлена.",
+    });
+    await emitCompleted("skip-run-1", "completed");
+    await expect(waitForDeferredComposerSuggestionRequest(harness, 1500)).rejects.toThrow();
+
+    await composer.fill("");
+    await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe("");
+    await emitRunning("skip-run-2");
+    await emitCompleted("skip-run-2", "stopped");
+    await expect(waitForDeferredComposerSuggestionRequest(harness, 1500)).rejects.toThrow();
+
+    await emitTestSessionEvent(harness, {
+      type: "transcriptItemAppended",
+      sessionRef,
+      timestamp: now,
+      item: {
+        kind: "message",
+        id: "skip-user-2",
+        role: "user",
+        text: "Повтори сборку",
+        createdAt: now,
+      },
+    });
+    await emitRunning("skip-run-3");
+    await emitTestSessionEvent(harness, {
+      type: "runFailed",
+      sessionRef,
+      timestamp: new Date().toISOString(),
+      runId: "skip-run-3",
+      error: { message: "Provider unavailable" },
+    });
+    await expect(waitForDeferredComposerSuggestionRequest(harness, 1500)).rejects.toThrow();
+    await expect(window.getByTestId("composer-suggestion")).toBeVisible();
   } finally {
     await harness.close();
   }

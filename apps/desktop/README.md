@@ -15,11 +15,14 @@ Manual names are preserved. If generation is unavailable, a short message previe
 
 After a completed or failed turn in the selected chat, the composer asks the same
 selected model for one short next-step hint (thinking off, no tools, at most 96
-output tokens, 20-second timeout). Only a bounded recent-turn summary (at most
-2800 characters, tool labels instead of raw outputs, GitHub tokens redacted) is
-sent. The hint is ephemeral and is cleared on the next send or run start; Tab
-accepts it, Escape dismisses it. If generation fails or no model is configured,
-the deterministic composer hints remain as fallback.
+output tokens, 20-second timeout). Generation waits 600 ms and is cancelled if a
+draft, queued follow-up or new run appears; stopped turns and failed turns without
+an assistant reply are skipped. Only the latest user turn is summarized (at most
+1600 characters, tool labels instead of raw outputs, GitHub tokens redacted).
+Provider-reported usage is written to the app log as `[composer-suggestion] usage`.
+The hint is ephemeral and is cleared on the next send or run start; Tab accepts it,
+Escape dismisses it. If generation fails or no model is configured, the deterministic
+composer hints remain as fallback.
 
 ### Reconnects and provider errors
 

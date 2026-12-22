@@ -8,63 +8,63 @@ export interface ComposerSuggestionContextInput {
 export interface BuiltComposerSuggestionContext {
   readonly context: string;
   readonly language: "en" | "ru";
+  /** Whether any assistant text follows the latest user message. */
+  readonly hasAssistantReply: boolean;
 }
 
-const MAX_CONTEXT_CHARS = 2800;
-const MAX_TRANSCRIPT_CHARS = 2400;
-const MAX_USER_MESSAGE_CHARS = 800;
-const MAX_ASSISTANT_MESSAGE_CHARS = 900;
-const MAX_TOOL_CHARS = 220;
-const MAX_ERROR_CHARS = 320;
-const MAX_USER_MESSAGES = 2;
+const MAX_CONTEXT_CHARS = 1600;
+const MAX_TRANSCRIPT_CHARS = 1280;
+const MAX_USER_MESSAGE_CHARS = 600;
+const MAX_ASSISTANT_MESSAGE_CHARS = 650;
+const MAX_TOOL_CHARS = 160;
+const MAX_ERROR_CHARS = 220;
+const MAX_ASSISTANT_MESSAGES = 2;
+const MAX_TOOL_LINES = 4;
 
 /**
- * Builds a small, tool-free summary of the latest conversation turn for the
- * post-turn suggestion call. Tool outputs are represented by their existing
- * labels/details, never by raw multi-KB payloads.
+ * Builds a small, tool-free summary of the latest user turn for the post-turn
+ * suggestion call. Tool outputs are represented by their existing labels/details,
+ * never by raw multi-KB payloads.
  */
 export function buildComposerSuggestionContext(
   transcript: readonly TranscriptMessage[],
   input: ComposerSuggestionContextInput = {},
 ): BuiltComposerSuggestionContext | undefined {
-  const linesNewestFirst: string[] = [];
-  let transcriptChars = 0;
-  let userMessages = 0;
-  let latestUserText = "";
-
+  let lastUserIndex = -1;
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
     const item = transcript[index];
-    if (!item) continue;
-    if (item.kind === "message" && item.role === "user") {
-      const text = compactText(item.text, MAX_USER_MESSAGE_CHARS);
-      if (!text) continue;
-      if (!latestUserText) latestUserText = item.text;
-      const line = `User: ${text}`;
-      const pushed = pushLine(
-        linesNewestFirst,
-        line,
-        MAX_TRANSCRIPT_CHARS,
-        (next) => (transcriptChars = next),
-      );
-      if (pushed === "full") break;
-      userMessages += 1;
-      if (pushed === "truncated" || userMessages >= MAX_USER_MESSAGES) break;
-      continue;
+    if (item?.kind === "message" && item.role === "user" && item.text.trim()) {
+      lastUserIndex = index;
+      break;
     }
+  }
+  if (lastUserIndex < 0) return undefined;
+
+  const lastUser = transcript[lastUserIndex];
+  if (!lastUser || lastUser.kind !== "message" || lastUser.role !== "user") return undefined;
+  const userLine = `User: ${compactText(lastUser.text, MAX_USER_MESSAGE_CHARS)}`;
+  const bodyBudget = Math.max(0, MAX_TRANSCRIPT_CHARS - userLine.length - 1);
+  const linesNewestFirst: string[] = [];
+  let assistantMessages = 0;
+  let toolLines = 0;
+  let hasAssistantReply = false;
+
+  for (let index = transcript.length - 1; index > lastUserIndex; index -= 1) {
+    const item = transcript[index];
+    if (!item) continue;
     if (item.kind === "message" && item.role === "assistant") {
       const text = compactText(item.text, MAX_ASSISTANT_MESSAGE_CHARS);
-      if (text) {
-        const pushed = pushLine(
-          linesNewestFirst,
-          `Assistant: ${text}`,
-          MAX_TRANSCRIPT_CHARS,
-          (next) => (transcriptChars = next),
-        );
-        if (pushed !== "added") break;
-      }
+      if (!text) continue;
+      hasAssistantReply = true;
+      if (assistantMessages >= MAX_ASSISTANT_MESSAGES) continue;
+      const pushed = pushLine(linesNewestFirst, `Assistant: ${text}`, bodyBudget);
+      if (pushed === "full") break;
+      assistantMessages += 1;
+      if (pushed === "truncated") break;
       continue;
     }
     if (item.kind === "tool") {
+      if (toolLines >= MAX_TOOL_LINES) continue;
       const detail = compactText(
         [item.label, item.detail].filter((part): part is string => Boolean(part)).join(" — "),
         MAX_TOOL_CHARS,
@@ -72,17 +72,15 @@ export function buildComposerSuggestionContext(
       const pushed = pushLine(
         linesNewestFirst,
         `Tool ${item.toolName} (${item.status}): ${detail}`,
-        MAX_TRANSCRIPT_CHARS,
-        (next) => (transcriptChars = next),
+        bodyBudget,
       );
-      if (pushed !== "added") break;
+      if (pushed === "full") break;
+      toolLines += 1;
+      if (pushed === "truncated") break;
     }
   }
 
-  if (userMessages === 0) {
-    return undefined;
-  }
-
+  linesNewestFirst.push(userLine);
   const footer: string[] = [];
   if (input.outcome) footer.push(`Turn outcome: ${compactText(input.outcome, 40)}`);
   if (input.error) footer.push(`Turn error: ${compactText(input.error, MAX_ERROR_CHARS)}`);
@@ -93,14 +91,17 @@ export function buildComposerSuggestionContext(
     .join("\n")
     .slice(0, MAX_CONTEXT_CHARS);
   if (!context) return undefined;
-  return { context, language: detectLanguage(latestUserText) };
+  return {
+    context,
+    language: detectLanguage(lastUser.text),
+    hasAssistantReply,
+  };
 }
 
 function pushLine(
   linesNewestFirst: string[],
   line: string,
   maxChars: number,
-  setChars: (chars: number) => void,
 ): "added" | "truncated" | "full" {
   let current = 0;
   for (const existing of linesNewestFirst) {
@@ -112,7 +113,6 @@ function pushLine(
     line.length <= remaining ? line : `${line.slice(0, Math.max(0, remaining - 1)).trimEnd()}…`;
   if (!nextLine) return "full";
   linesNewestFirst.push(nextLine);
-  setChars(current + nextLine.length + 1);
   return line.length <= remaining ? "added" : "truncated";
 }
 
