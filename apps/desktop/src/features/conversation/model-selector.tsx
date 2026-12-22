@@ -370,18 +370,23 @@ function EffortPanel({
         </div>
         {options.map((option, index) => {
           const isActive = option.value === value;
+          const position = index / lastIndex;
+          const passed = displayedRatio > 0 && position <= displayedRatio + 0.001;
           return (
             <button
               className={`effort-panel__stop${isActive ? " effort-panel__stop--active" : ""}`}
               key={option.value}
-              style={{ left: `${(index / lastIndex) * 100}%` }}
+              style={{ left: `${position * 100}%` }}
               type="button"
               aria-label={option.label}
               aria-pressed={isActive}
               title={option.description}
               onClick={() => onSelect(option.value)}
             >
-              <span className="effort-panel__dot" aria-hidden="true" />
+              <span
+                className={`effort-panel__dot${passed ? " effort-panel__dot--passed" : ""}`}
+                aria-hidden="true"
+              />
               <span className="model-selector__item-label sr-only">{option.label}</span>
             </button>
           );
