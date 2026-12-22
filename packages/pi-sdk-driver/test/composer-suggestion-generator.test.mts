@@ -69,7 +69,7 @@ await test("composer suggestion is bounded, tool-free, redacted and reports usag
     assert.equal(requests.length, 1);
     const request = requests[0]!;
     assert.equal(request.model, "hint");
-    assert.ok(Number(request.max_tokens ?? request.max_completion_tokens) <= 96);
+    assert.ok(Number(request.max_tokens ?? request.max_completion_tokens) <= 1024);
     assert.ok(!request.tools || (Array.isArray(request.tools) && request.tools.length === 0));
     assert.equal(request.reasoning_effort, "off");
     const serialized = JSON.stringify(request);

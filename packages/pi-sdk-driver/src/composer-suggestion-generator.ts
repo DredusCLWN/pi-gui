@@ -20,7 +20,10 @@ export interface ComposerSuggestionResult {
 
 const MAX_COMPOSER_SUGGESTION_CONTEXT = 1600;
 const MAX_COMPOSER_SUGGESTION_LENGTH = 240;
-const MAX_COMPOSER_SUGGESTION_TOKENS = 96;
+// Reasoning models spend the whole budget on a thinking block before emitting
+// text, so a 96-token ceiling truncates them to no answer at all. 1024 is a
+// ceiling, not a target: non-reasoning models stop after a short answer.
+const MAX_COMPOSER_SUGGESTION_TOKENS = 1024;
 const COMPOSER_SUGGESTION_TIMEOUT_MS = 20_000;
 const COMPOSER_SUGGESTION_SYSTEM_PROMPT = [
   "Suggest one concise next user message for a coding assistant.",
