@@ -59,6 +59,17 @@ test("composer suggestion context caps long transcripts and detects English", ()
   expect(built!.hasAssistantReply).toBe(true);
 });
 
+test("composer suggestion context keeps the end of a long assistant reply", () => {
+  const transcript: TranscriptMessage[] = [
+    message("user", "Почему подсказки не появляются?", 0),
+    message("assistant", `${"a".repeat(1200)} Что именно проверить дальше?`, 1),
+  ];
+  const built = buildComposerSuggestionContext(transcript);
+  expect(built).toBeDefined();
+  expect(built!.context).toContain("Что именно проверить дальше?");
+  expect(built!.context.length).toBeLessThanOrEqual(1600);
+});
+
 test("composer suggestion context reports a missing assistant reply after the latest user message", () => {
   const built = buildComposerSuggestionContext([message("user", "Fix the build", 0)]);
   expect(built?.hasAssistantReply).toBe(false);

@@ -24,6 +24,8 @@ export interface OneShotModelUsage {
 export interface OneShotModelResult {
   readonly text: string;
   readonly usage?: OneShotModelUsage;
+  readonly stopReason?: string;
+  readonly errorMessage?: string;
 }
 
 export interface RunOneShotModelOptions {
@@ -122,6 +124,8 @@ export async function runOneShotModelPrompt(
     return {
       text: lastAssistant?.text ?? "",
       ...(lastAssistant?.usage ? { usage: lastAssistant.usage } : {}),
+      ...(lastAssistant?.stopReason ? { stopReason: lastAssistant.stopReason } : {}),
+      ...(lastAssistant?.errorMessage ? { errorMessage: lastAssistant.errorMessage } : {}),
     };
   } finally {
     clearTimeout(timeout);
@@ -146,18 +150,28 @@ function createOneShotResourceLoader(systemPrompt: string): ResourceLoader {
   };
 }
 
-function extractLastAssistant(session: {
-  readonly messages: readonly unknown[];
-}): { readonly text: string; readonly usage?: OneShotModelUsage } | undefined {
+function extractLastAssistant(session: { readonly messages: readonly unknown[] }):
+  | {
+      readonly text: string;
+      readonly usage?: OneShotModelUsage;
+      readonly stopReason?: string;
+      readonly errorMessage?: string;
+    }
+  | undefined {
   for (let index = session.messages.length - 1; index >= 0; index -= 1) {
     const message = session.messages[index];
     if (!isRecord(message) || message.role !== "assistant") {
       continue;
     }
     const usage = readUsage(message.usage);
+    const stopReason = typeof message.stopReason === "string" ? message.stopReason : undefined;
+    const errorMessage =
+      typeof message.errorMessage === "string" ? message.errorMessage : undefined;
     return {
       text: sessionMessageText(message),
       ...(usage ? { usage } : {}),
+      ...(stopReason ? { stopReason } : {}),
+      ...(errorMessage ? { errorMessage } : {}),
     };
   }
   return undefined;

@@ -91,3 +91,159 @@ await test("composer suggestion is bounded, tool-free, redacted and reports usag
     await once(server, "close");
   }
 });
+
+function sendHintCompletion(
+  response: import("node:http").ServerResponse,
+  content: string,
+  finishReason: "stop" | "length",
+  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number },
+): void {
+  response.writeHead(200, { "Content-Type": "text/event-stream" });
+  const chunks: string[] = [];
+  if (content) {
+    chunks.push(
+      `data: ${JSON.stringify({
+        id: "hint",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "hint",
+        choices: [{ index: 0, delta: { content }, finish_reason: null }],
+      })}`,
+    );
+  }
+  chunks.push(
+    `data: ${JSON.stringify({
+      id: "hint",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "hint",
+      choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+      usage,
+    })}`,
+  );
+  chunks.push("data: [DONE]");
+  response.end(`${chunks.join("\n\n")}\n\n`);
+}
+
+async function writeHintAgentDir(port: number): Promise<string> {
+  const agentDir = await mkdtemp(join(tmpdir(), "pi-composer-suggestion-retry-"));
+  await writeFile(join(agentDir, "auth.json"), "{}");
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        local: {
+          api: "openai-completions",
+          apiKey: "local",
+          baseUrl: `http://127.0.0.1:${port}/v1`,
+          models: [
+            {
+              id: "hint",
+              contextWindow: 8192,
+              maxTokens: 4096,
+              reasoning: true,
+              thinkingLevelMap: { off: "off", high: "high" },
+              compat: { supportsReasoningEffort: true },
+            },
+          ],
+        },
+      },
+    }),
+  );
+  return agentDir;
+}
+
+await test("composer suggestion retries a reasoning-truncated reply with a larger budget", async () => {
+  const requests: Record<string, unknown>[] = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += String(chunk);
+    });
+    request.on("end", () => {
+      requests.push(JSON.parse(body) as Record<string, unknown>);
+      if (requests.length === 1) {
+        sendHintCompletion(response, "", "length", {
+          prompt_tokens: 100,
+          completion_tokens: 1024,
+          total_tokens: 1124,
+        });
+      } else {
+        sendHintCompletion(response, "Запусти проверки и покажи результат.", "stop", {
+          prompt_tokens: 120,
+          completion_tokens: 12,
+          total_tokens: 132,
+        });
+      }
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const agentDir = await writeHintAgentDir(address.port);
+    const result = await generateComposerSuggestion(
+      { workspaceId: agentDir, path: agentDir },
+      {
+        context: "User: Исправь тест.\nAssistant: Тест падает.",
+        language: "ru",
+        model: { provider: "local", modelId: "hint" },
+      },
+      { agentDir },
+    );
+    assert.equal(result?.text, "Запусти проверки и покажи результат.");
+    assert.equal(requests.length, 2);
+    assert.equal(Number(requests[1]?.max_tokens ?? requests[1]?.max_completion_tokens), 2048);
+    assert.equal(result?.usage?.total, 1256);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
+});
+
+await test("composer suggestion retries generic acknowledgements and rejects a repeated one", async () => {
+  const requests: Record<string, unknown>[] = [];
+  const replies = ["Ок,", "Запусти проверки и покажи результат.", "Ок,", "Ок,"];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += String(chunk);
+    });
+    request.on("end", () => {
+      requests.push(JSON.parse(body) as Record<string, unknown>);
+      sendHintCompletion(response, replies[requests.length - 1] ?? "Ок,", "stop", {
+        prompt_tokens: 100,
+        completion_tokens: 10,
+        total_tokens: 110,
+      });
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const agentDir = await writeHintAgentDir(address.port);
+    const workspace = { workspaceId: agentDir, path: agentDir };
+    const options = {
+      context: "User: Исправь тест.\nAssistant: Тест падает.",
+      language: "ru" as const,
+      model: { provider: "local", modelId: "hint" },
+    };
+    const result = await generateComposerSuggestion(workspace, options, { agentDir });
+    assert.equal(result?.text, "Запусти проверки и покажи результат.");
+    assert.equal(requests.length, 2);
+    assert.ok(JSON.stringify(requests[1]).includes("too generic"));
+    assert.equal(result?.usage?.total, 220);
+
+    const repeated = await generateComposerSuggestion(workspace, options, { agentDir });
+    assert.equal(repeated, null);
+    assert.equal(requests.length, 4);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
+});

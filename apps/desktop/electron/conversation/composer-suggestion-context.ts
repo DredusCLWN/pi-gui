@@ -53,7 +53,7 @@ export function buildComposerSuggestionContext(
     const item = transcript[index];
     if (!item) continue;
     if (item.kind === "message" && item.role === "assistant") {
-      const text = compactText(item.text, MAX_ASSISTANT_MESSAGE_CHARS);
+      const text = compactAssistantText(item.text, MAX_ASSISTANT_MESSAGE_CHARS);
       if (!text) continue;
       hasAssistantReply = true;
       if (assistantMessages >= MAX_ASSISTANT_MESSAGES) continue;
@@ -120,6 +120,15 @@ function compactText(text: string, limit: number): string {
   const compact = text.replace(/\s+/g, " ").trim();
   if (compact.length <= limit) return compact;
   return `${compact.slice(0, Math.max(0, limit - 1)).trimEnd()}…`;
+}
+
+/** Keeps both the opening and the final question/next step of a long reply. */
+function compactAssistantText(text: string, limit: number): string {
+  const compact = text.replace(/\s+/g, " ").trim();
+  if (compact.length <= limit) return compact;
+  const tailBudget = Math.floor(limit * 0.65);
+  const headBudget = Math.max(1, limit - tailBudget - 2);
+  return `${compact.slice(0, headBudget).trimEnd()} … ${compact.slice(-tailBudget).trimStart()}`;
 }
 
 function detectLanguage(text: string): "en" | "ru" {
