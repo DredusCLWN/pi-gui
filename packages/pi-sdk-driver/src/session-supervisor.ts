@@ -1670,6 +1670,7 @@ export class SessionSupervisor {
         });
       } else {
         try {
+          await this.compactOversizedContextBeforePrompt(session);
           await session.prompt(promptText, {
             ...(images && images.length > 0 ? { images } : {}),
             source: "interactive",
@@ -1719,6 +1720,28 @@ export class SessionSupervisor {
         ...(runId ? { runId } : {}),
       });
       await this.emit(record, sessionUpdatedEvent(record));
+      throw error;
+    }
+  }
+
+  /**
+   * Pi checks the compaction threshold only between turns and after an assistant message.
+   * After switching to a smaller-context model the first prompt of the next run can otherwise
+   * reach the provider over budget, surface an overflow error, and only then compact and retry.
+   */
+  private async compactOversizedContextBeforePrompt(session: AgentSession): Promise<void> {
+    const model = session.model;
+    if (!model || model.contextWindow <= 0) return;
+    const settings = session.settingsManager.getCompactionSettings(model);
+    if (!settings.enabled) return;
+    const usage = session.getContextUsage();
+    if (!usage || usage.tokens === null) return;
+    if (usage.tokens < model.contextWindow - settings.reserveTokens) return;
+    try {
+      await session.compact();
+    } catch (error) {
+      if (error instanceof Error && /Nothing to compact|Already compacted/i.test(error.message))
+        return;
       throw error;
     }
   }
