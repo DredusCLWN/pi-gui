@@ -309,6 +309,8 @@ test("keeps a run error with a huge unbroken token inside the composer and trans
     await emitTestSessionEvent(harness, failed);
 
     const banner = window.getByTestId("composer-error-banner");
+    await expect(banner).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(banner).toHaveCSS("border-top-width", "0px");
     await expect(banner).not.toContainText(token);
     await expect(window.locator(".compact-error-card button")).toHaveCount(0);
     for (const control of [window.getByTestId("composer"), window.getByTestId("send")]) {
@@ -317,7 +319,21 @@ test("keeps a run error with a huge unbroken token inside the composer and trans
     // The transcript error is compact too; raw details never enter the chat surface.
     const transcriptError = window.getByTestId("timeline-error-card");
     await expect(transcriptError).toBeVisible();
+    await expect(transcriptError).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(transcriptError).toHaveCSS("border-top-width", "0px");
     await expect(transcriptError).not.toContainText(token);
+    const titleColor = await transcriptError
+      .locator(".compact-error-card__title")
+      .evaluate((element) => getComputedStyle(element).color);
+    const mutedStrong = await window.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--muted-strong)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(titleColor).toBe(mutedStrong);
     await expect(transcriptError.locator("button")).toHaveCount(0);
     const layout = await banner.evaluate((element) => {
       const surface = element.closest<HTMLElement>(".composer__surface");

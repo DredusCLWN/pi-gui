@@ -167,10 +167,9 @@
   gap: 8px;
   width: 100%;
   padding: 10px 12px;
-  border-radius: var(--radius-xl);
   background: transparent;
-  border: 1px solid var(--danger-tint-border);
-  color: var(--error-ink);
+  border: 0;
+  color: var(--muted-strong);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -184,6 +183,7 @@
 .compact-error-card__icon {
   flex: none;
   margin-top: 2px;
+  color: var(--error-ink);
 }
 
 .compact-error-card__icon svg {
@@ -201,6 +201,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  color: var(--muted-strong);
   font-weight: var(--font-medium);
 }
 
