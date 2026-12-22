@@ -85,6 +85,22 @@
   color: var(--status-warning);
 }
 
+.goal-progress__chip--time-up {
+  border-color: color-mix(in srgb, var(--status-warning) 45%, var(--line));
+  background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.goal-progress__chip--time-up .goal-progress__chip-icon {
+  color: var(--status-warning);
+}
+
+.goal-goal-menu__status--time-up {
+  color: var(--status-warning);
+  font-weight: 600;
+}
+
 .goal-goal-menu__timer {
   display: inline-flex;
   align-items: center;
@@ -107,6 +123,11 @@
 .extension-card__row--timer .extension-card__value {
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.extension-card__subtitle--time-up {
+  color: var(--status-warning);
   font-weight: 600;
 }
 

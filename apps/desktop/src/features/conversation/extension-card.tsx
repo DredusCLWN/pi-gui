@@ -75,6 +75,7 @@ export function ExtensionCardItem({
   const goalTimer =
     goal && createdAt ? goalTimerFromCard(card, createdAt, card.subtitle) : undefined;
   const goalTimerText = useGoalTimerText(goalTimer);
+  const goalTimeUp = goal && goalTimerText === "00:00";
   const isChecklistCard = card.key?.startsWith("readiness-") === true;
   const isProblemRow = (row: ExtensionCardRow) => {
     const parsed = splitChecklistValue(row.value);
@@ -86,15 +87,17 @@ export function ExtensionCardItem({
   // the whole card body so it always has a visible effect.
   const [bodyCollapsed, setBodyCollapsed] = useState(false);
   // Rows carry a structural kind, so hiding them does not depend on their English label text.
-  const visibleRows = hasProblem
-    ? card.rows
-    : card.rows.filter(
-        (row) =>
-          !isMetaRow(row) &&
-          // Older transcripts have no kind; keep their Stage/Next rows hidden as before.
-          row.label !== "Stage" &&
-          row.label !== "Next",
-      );
+  // When the timer runs out the header carries the single status; the timer row is redundant.
+  const visibleRows = card.rows.filter((row) => {
+    if (goalTimeUp && row.label === "Timer remaining") return false;
+    if (hasProblem) return true;
+    return (
+      !isMetaRow(row) &&
+      // Older transcripts have no kind; keep their Stage/Next rows hidden as before.
+      row.label !== "Stage" &&
+      row.label !== "Next"
+    );
+  });
   const checkCount = card.key?.startsWith("readiness-")
     ? /^(.*?)(\d+)\/(\d+) verified$/.exec(card.subtitle ?? "")
     : null;
@@ -104,19 +107,21 @@ export function ExtensionCardItem({
       ? t("checks.title")
       : card.title;
   const subtitle =
-    goal && card.subtitle
-      ? card.subtitle === "active"
-        ? t("goal.active")
-        : card.subtitle === "paused"
-          ? t("goal.paused")
-          : card.subtitle === "blocked"
-            ? t("goal.blocked")
-            : card.subtitle === "complete"
-              ? t("goal.complete")
-              : card.subtitle
-      : checkCount
-        ? `${checkCount[1] ?? ""}${t("checks.count", { verified: checkCount[2] ?? "0", total: checkCount[3] ?? "0" })}`
-        : card.subtitle;
+    goal && goalTimeUp
+      ? t("goal.timeUp.status")
+      : goal && card.subtitle
+        ? card.subtitle === "active"
+          ? t("goal.active")
+          : card.subtitle === "paused"
+            ? t("goal.paused")
+            : card.subtitle === "blocked"
+              ? t("goal.blocked")
+              : card.subtitle === "complete"
+                ? t("goal.complete")
+                : card.subtitle
+        : checkCount
+          ? `${checkCount[1] ?? ""}${t("checks.count", { verified: checkCount[2] ?? "0", total: checkCount[3] ?? "0" })}`
+          : card.subtitle;
   const rawTone = cardToneLabel(card.tone);
   const toneLabel =
     rawTone === "Passed"
@@ -140,7 +145,13 @@ export function ExtensionCardItem({
         </span>
         <div className="turn-changes__summary">
           <span className="turn-changes__title">{title}</span>
-          {subtitle ? <span className="extension-card__subtitle">{subtitle}</span> : null}
+          {subtitle ? (
+            <span
+              className={`extension-card__subtitle${goalTimeUp ? " extension-card__subtitle--time-up" : ""}`}
+            >
+              {subtitle}
+            </span>
+          ) : null}
         </div>
         {toneLabel ? <span className="extension-card__tone">{toneLabel}</span> : null}
         {isChecklistCard ? (

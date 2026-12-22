@@ -137,7 +137,7 @@ export function ModelSelector({
             title={readinessTitle ?? modelBadgeLabel}
             onClick={() => setOpen(open === "model" ? "none" : "model")}
           >
-            {modelBadgeLabel}
+            <span className="model-selector__badge-label">{modelBadgeLabel}</span>
           </button>
           {open === "model" ? (
             <div

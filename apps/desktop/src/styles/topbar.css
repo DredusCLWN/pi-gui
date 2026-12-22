@@ -50,16 +50,43 @@
   color: var(--muted-soft);
 }
 
-.topbar__memory {
+.topbar__health {
   -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.topbar__health-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--border-default);
+}
+
+.topbar__memory {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: none;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.topbar__memory span:not(:last-child) {
+  display: none;
 }
 
 .topbar__memory strong {
@@ -77,14 +104,11 @@
   color: #df5757;
 }
 
-/* Temperature chips sit right of the RAM chip; they carry the auto margin
-   that keeps the action cluster pinned to the right edge. */
+/* GPU temperature shares the compact health pill with RAM. */
 .topbar__temps {
-  -webkit-app-region: no-drag;
   display: flex;
-  margin-right: auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: none;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -98,11 +122,15 @@
 }
 
 @media (max-width: 680px) {
-  .topbar__memory span:not(:last-child) {
-    display: none;
+  .topbar__health {
+    padding: 0 6px;
   }
 
   .topbar__temps {
+    display: none;
+  }
+
+  .topbar__health-divider {
     display: none;
   }
 }

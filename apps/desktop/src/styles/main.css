@@ -1054,18 +1054,24 @@
 }
 
 .composer {
-  padding: 16px 24px 20px;
-  background: var(--main);
+  padding: 10px 0 14px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  background: color-mix(in srgb, var(--surface) 55%, var(--main));
+}
+
+.composer:not(.new-thread__composer) > .conversation--composer {
+  width: min(var(--transcript-measure, 768px), calc(100% - 48px));
+  margin: 0 auto;
 }
 
 .composer__surface {
   position: relative;
   border-radius: var(--radius-composer);
-  padding: 12px;
-  border: 1px solid var(--line);
+  padding: 10px 10px 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
   background: var(--surface);
   width: 100%;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 5%, transparent);
   overflow: visible;
   transition:
     border-color var(--motion-base) var(--ease-out),
@@ -1101,7 +1107,7 @@
 .composer__editor {
   position: relative;
   display: grid;
-  gap: 10px;
+  gap: 6px;
 }
 
 .composer__slash-intent {
@@ -1183,13 +1189,13 @@
 }
 
 .composer__bar {
-  margin-top: 8px;
+  margin-top: 6px;
   width: 100%;
 }
 
 .composer__footer {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
 }
 
@@ -1197,7 +1203,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 
 .composer__hint {
@@ -1306,21 +1312,33 @@
 .composer__config {
   display: flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: nowrap;
+  gap: 2px;
   min-width: 0;
   color: var(--muted);
+}
+
+.composer__config > * {
+  min-width: 0;
+}
+
+.composer__config .model-selector {
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 240px;
 }
 
 .composer__actions {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
 }
 
-.composer__attach {
-  width: 32px;
-  height: 32px;
+.composer__attach,
+.composer__capture {
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-md);
   color: var(--muted-strong);
   border: 1px solid transparent;
@@ -1328,11 +1346,48 @@
 }
 
 .composer__actions .button--cta-icon {
-  width: 32px;
-  min-width: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: 88px;
   height: 32px;
   min-height: 32px;
+  padding: 0 12px;
   border-radius: var(--radius-md);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.composer__cta-label {
+  line-height: 1;
+}
+
+.composer__permission-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--status-warning) 40%, var(--line));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+  color: var(--status-warning);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.composer__permission-warning .status-mark {
+  width: 12px;
+  height: 12px;
+}
+
+.composer__permission-warning--full {
+  border-color: color-mix(in srgb, var(--error) 35%, var(--line));
+  background: color-mix(in srgb, var(--error) 8%, var(--surface));
+  color: var(--error-ink);
 }
 
 .composer__attachments {
@@ -4098,10 +4153,18 @@
   }
 
   .topbar,
-  .composer,
   .canvas {
     padding-left: 18px;
     padding-right: 18px;
+  }
+
+  .composer {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .composer:not(.new-thread__composer) > .conversation--composer {
+    width: min(var(--transcript-measure, 768px), calc(100% - 36px));
   }
 
   .canvas--thread {

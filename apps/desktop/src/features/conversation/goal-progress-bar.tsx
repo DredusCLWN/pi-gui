@@ -38,6 +38,7 @@ export function GoalProgressBar({
   const hasChanges = changes !== undefined && changes.files.length > 0;
   const visible = progress.status !== "complete" && (hasGoal || hasChecklist || hasChanges);
   const timerText = useGoalTimerText(goal?.timer);
+  const goalTimeUp = hasGoal && timerText === "00:00";
 
   useEffect(() => {
     if (!visible) setOpenPanel(null);
@@ -80,21 +81,26 @@ export function GoalProgressBar({
         {goal ? (
           <button
             type="button"
-            className="goal-progress__chip"
+            className={`goal-progress__chip${goalTimeUp ? " goal-progress__chip--time-up" : ""}`}
             data-testid="goal-menu-chip"
             aria-expanded={openPanel === "goal"}
             onClick={() => toggle("goal")}
           >
             <span className="codicon codicon-target goal-progress__chip-icon" aria-hidden="true" />
-            <span>{t("goal.title")}</span>
-            {timerText ? (
-              <span
-                className={`goal-progress__timer${timerText === "00:00" ? " goal-progress__timer--expired" : ""}`}
-                data-testid="goal-timer-chip"
-              >
-                {timerText}
+            {goalTimeUp ? (
+              <span className="goal-progress__time-up" data-testid="goal-time-up-chip">
+                {t("goal.timeUp.status")}
               </span>
-            ) : null}
+            ) : (
+              <>
+                <span>{t("goal.title")}</span>
+                {timerText ? (
+                  <span className="goal-progress__timer" data-testid="goal-timer-chip">
+                    {timerText}
+                  </span>
+                ) : null}
+              </>
+            )}
           </button>
         ) : null}
         {checklist ? (
@@ -137,8 +143,12 @@ export function GoalProgressBar({
           <div className="goal-goal-menu" data-testid="goal-menu">
             <div className="goal-goal-menu__details">
               <div className="goal-goal-menu__objective">{goal.objective || t("goal.title")}</div>
-              <div className="goal-goal-menu__status">{t(GOAL_STATUS_KEYS[progress.status])}</div>
-              {timerText ? (
+              <div
+                className={`goal-goal-menu__status${goalTimeUp ? " goal-goal-menu__status--time-up" : ""}`}
+              >
+                {goalTimeUp ? t("goal.timeUp.status") : t(GOAL_STATUS_KEYS[progress.status])}
+              </div>
+              {timerText && !goalTimeUp ? (
                 <div className="goal-goal-menu__timer" data-testid="goal-timer-popover">
                   <span className="codicon codicon-clock" aria-hidden="true" />
                   <span>{t("goal.timer.label")}</span>

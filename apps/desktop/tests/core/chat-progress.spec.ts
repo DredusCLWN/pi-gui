@@ -38,7 +38,7 @@ export default function progressFixture(pi) {
       let text = texts[Math.min(stage, 3)];
       let tools = stage === 0 ? [call("read-a", "read", { path: "settings.txt" }), call("read-b", "read", { path: "README.md" })]
         : stage === 1 ? [call("write-a", "write", { path: "settings.txt", content: "title=Прозрачный чат\n" }), call("write-b", "write", { path: "settings.txt", content: "title=Прозрачный чат\ntheme=dark\n" })]
-        : stage === 2 ? [call("check-a", "bash", { command: "Write-Output 'Title checked'" }), call("check-b", "bash", { command: "Write-Output 'Settings checked'" })] : [];
+        : stage === 2 ? [call("check-a", "bash", { command: "node -e \"console.log('Title checked')\"" }), call("check-b", "bash", { command: "node -e \"console.log('Settings checked')\"" })] : [];
       if (stop) { text = results ? "Остановлено." : "Запущу длительную проверку; её можно остановить."; tools = results ? [] : [call("stop", "bash", { command: "Start-Sleep -Seconds 25; Write-Output 'STOP_SHOULD_NOT_FINISH'" })]; }
       if (failure) { text = results ? "Файл не найден. Изменений не делал." : "Проверю наличие файла."; tools = results ? [] : [call("missing", "read", { path: "missing.txt" })]; }
       if (prompt.includes("command-error-check")) { text = results ? "Команда завершилась с ошибкой. Причина показана выше." : "Проверю обработку ошибки команды."; tools = results ? [] : [call("command-error", "bash", { command: "Write-Output \"['_class_', '_dict_']\"; throw 'TypeError: expected bytes, got str'" })]; }
@@ -92,6 +92,16 @@ test("commentary separates expandable tool batches through switching and restart
     await waitForWorkspaceByPath(page, workspace);
     await createNamedThread(page, "Прозрачный ход работы");
     await chooseAgentPermissionMode(page, "Full access");
+    const permissionWarning = page.getByTestId("composer-permission-warning");
+    await expect(permissionWarning).toContainText("Full access");
+    const [warningBox, sendBox] = [
+      await permissionWarning.boundingBox(),
+      await page.getByTestId("send").boundingBox(),
+    ];
+    expect(warningBox).not.toBeNull();
+    expect(sendBox).not.toBeNull();
+    expect(warningBox!.x + warningBox!.width).toBeLessThanOrEqual(sendBox!.x);
+    await expect(page.getByTestId("send")).toContainText("Send");
     await page.getByTestId("composer").fill("Обнови заголовок и проверь настройки.");
     await page.getByTestId("send").click();
     const messages = () => page.locator(".timeline-item--assistant .message__content");
@@ -160,9 +170,14 @@ test("commentary separates expandable tool batches through switching and restart
     expect(await metadata.evaluate((el) => el.checkVisibility({ checkOpacity: true }))).toBe(true);
     await page.getByTestId("composer").focus();
     await expect(groups()).toHaveCount(3);
-    await expect(groups().nth(0)).toContainText("Explored 2 items");
+    await expect(groups().nth(0)).toContainText("Read 2 files");
     await expect(groups().nth(1)).toContainText("Changed 1 file");
     await expect(groups().nth(2)).toContainText("Ran 2 commands");
+    await expect(groups().nth(0).locator(".timeline-tool")).toHaveCount(0);
+    await groups().nth(0).locator(".timeline-tool-group__header").click();
+    await expect(groups().nth(0).locator(".timeline-tool")).toHaveCount(2);
+    await groups().nth(0).locator(".timeline-tool-group__header").click();
+    await expect(groups().nth(0).locator(".timeline-tool")).toHaveCount(0);
     expect(await readFile(join(workspace, "settings.txt"), "utf8")).toBe(
       "title=Прозрачный чат\ntheme=dark\n",
     );
@@ -195,7 +210,7 @@ test("commentary separates expandable tool batches through switching and restart
       .allTextContents();
     expect(order).toEqual([
       "Проверю исходные файлы и найду, где задаётся заголовок чата.",
-      "Explored 2 items",
+      "Read 2 files",
       "Нашёл заголовок в настройках. Обновлю его и сохраню существующие параметры.",
       "Changed 1 file",
       "Изменение записано. Проверю результат двумя командами.",
@@ -227,6 +242,8 @@ test("commentary separates expandable tool batches through switching and restart
     await page.getByTestId("composer").fill("stop-check");
     await page.getByTestId("send").click();
     await expect(page.locator(".timeline-tool--running")).toBeVisible();
+    await expect(page.getByTestId("send")).toContainText("Stop");
+    await expect(page.getByTestId("send")).toHaveAttribute("data-action", "stop");
     await expect(
       page
         .locator(".timeline-item--assistant")
@@ -236,6 +253,7 @@ test("commentary separates expandable tool batches through switching and restart
     await page.getByRole("button", { name: "Stop run", exact: true }).click();
     await expect(page.locator(".timeline-tool--running")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Stop run", exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("send")).toContainText("Send");
   } finally {
     await harness.close();
   }

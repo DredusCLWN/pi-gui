@@ -53,7 +53,17 @@ export function buildDisplayTimelineItems(
     readonly lastRunOutcome?: "completed" | "stopped" | "failed" | "incomplete";
   } = {},
 ): readonly DisplayTimelineItem[] {
-  const visibleTranscript = transcript.filter((item) => !isComposerProgressCard(item));
+  const hasExpiredGoalCard = transcript.some(
+    (item) =>
+      item.kind === "card" &&
+      item.card.key === "pi-gui.goal" &&
+      item.card.rows.some((row) => row.label === "Timer remaining" && row.value.trim() === "0"),
+  );
+  const visibleTranscript = transcript.filter(
+    (item) =>
+      !isComposerProgressCard(item) &&
+      !(hasExpiredGoalCard && item.kind === "custom" && item.customType === "pi-gui.goal-time-up"),
+  );
   // Marker to emit immediately before the transcript item at that index.
   // Index `visibleTranscript.length` means "after the last item".
   const markersBefore = new Map<number, TimelineTurnMarker>();

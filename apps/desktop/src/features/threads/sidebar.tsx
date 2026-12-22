@@ -62,6 +62,7 @@ import {
   type PiDesktopApi,
 } from "../../../contracts/ipc";
 import { formatRelativeTime } from "../../lib/string-utils";
+import { StatusMark } from "../../ui/status-mark";
 import type { ProjectRecord } from "../../../contracts/projects";
 import { ProjectGroupsSection } from "./project-groups-view";
 import { McpStatus } from "../conversation/mcp-status";
@@ -1842,6 +1843,21 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
   ) {
     const { t } = useTranslation();
     const indicatorVariant = sessionIndicatorVariant(thread);
+    const attentionState = thread.needsPermission
+      ? "waiting"
+      : indicatorVariant === "running"
+        ? "working"
+        : indicatorVariant;
+    const attentionLabel =
+      attentionState === "waiting"
+        ? t("threads.status.waiting")
+        : attentionState === "working"
+          ? t("threads.status.working")
+          : attentionState === "failed"
+            ? t("threads.status.failed")
+            : attentionState === "unseen"
+              ? t("threads.status.unseen")
+              : undefined;
     const tree = useContext(ThreadListContext);
     const threadKey = sessionThreadKey(thread);
     const children = thread.children ?? [];
@@ -1872,6 +1888,7 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
           style={style}
           className={classes}
           data-sidebar-indicator={indicatorVariant}
+          data-sidebar-state={attentionState}
           data-session-pinned={pinned ? "true" : "false"}
           data-session-id={thread.session.id}
           data-parent-thread={thread.parentKey}
@@ -1914,13 +1931,22 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
             {...dragListeners}
           >
             <span className="session-row__leading" aria-hidden="true">
-              {indicatorVariant === "running" ? (
-                <span className="session-row__status session-row__status--running" />
+              {attentionState === "waiting" ? (
+                <span className="session-row__status session-row__status--waiting session-row__status--running">
+                  <StatusMark kind="permission" />
+                </span>
               ) : null}
-              {indicatorVariant === "failed" ? (
-                <span className="session-row__status session-row__status--failed" />
+              {attentionState === "working" ? (
+                <span className="session-row__status session-row__status--running">
+                  <StatusMark kind="running" />
+                </span>
               ) : null}
-              {indicatorVariant === "unseen" ? (
+              {attentionState === "failed" ? (
+                <span className="session-row__status session-row__status--failed">
+                  <StatusMark kind="error" />
+                </span>
+              ) : null}
+              {attentionState === "unseen" ? (
                 <span className="session-row__status session-row__status--unseen" />
               ) : null}
             </span>
@@ -1928,9 +1954,14 @@ export const ThreadSessionRow = forwardRef<HTMLDivElement, ThreadSessionRowProps
               <span className="session-row__title-line">
                 <span className="session-row__title">{thread.session.title}</span>
               </span>
-              {showContext ? (
+              <span className="session-row__meta">
+                {attentionLabel ? (
+                  <span className={`session-row__state session-row__state--${attentionState}`}>
+                    {attentionLabel}
+                  </span>
+                ) : null}
                 <span className="session-row__context">{thread.contextLabel}</span>
-              ) : null}
+              </span>
             </span>
           </button>
           <span className="session-row__trailing">

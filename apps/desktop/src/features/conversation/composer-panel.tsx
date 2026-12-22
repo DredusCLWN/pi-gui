@@ -11,6 +11,7 @@ import {
 import type { ExtensionFlagValues, SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
+  AgentPermissionMode,
   ComposerAttachment,
   ComposerImageAttachment,
   QueuedComposerMessage,
@@ -19,6 +20,7 @@ import type {
 } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
 import { ArrowUpIcon, PlusIcon, ScreenCaptureIcon, StopSquareIcon } from "../../ui/icons";
+import { StatusMark } from "../../ui/status-mark";
 import type {
   ComposerSlashCommand,
   ComposerSlashCommandSection,
@@ -48,6 +50,8 @@ import type { GoalChangedFile, GoalMenuAction, GoalProgress } from "./goal-progr
 
 interface ComposerPanelProps {
   readonly permissionControl?: ReactNode;
+  readonly permissionMode?: AgentPermissionMode;
+  readonly sandboxAvailable?: boolean;
   /** Dev-only strip (PI_GUI_DEV_DIAGNOSTICS=1); absent in the user's UI. */
   readonly diagnostics?: {
     readonly api: PiDesktopApi;
@@ -127,6 +131,8 @@ interface ComposerPanelProps {
 
 export function ComposerPanel({
   permissionControl,
+  permissionMode,
+  sandboxAvailable,
   diagnostics,
   preparingTaskDraft = false,
   selectedSession,
@@ -195,6 +201,20 @@ export function ComposerPanel({
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
   const selectedModelLocal = modelIsLocal(runtime, provider, modelId);
+  const permissionWarning =
+    permissionMode === "full"
+      ? {
+          key: "full",
+          label: t("permissions.warning.fullShort"),
+          detail: t("permissions.warning.full"),
+        }
+      : permissionMode !== undefined && sandboxAvailable === false
+        ? {
+            key: "no-sandbox",
+            label: t("permissions.warning.noSandboxShort"),
+            detail: t("permissions.warning.noSandbox"),
+          }
+        : null;
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
@@ -312,6 +332,17 @@ export function ComposerPanel({
                   >
                     <PlusIcon />
                   </button>
+                  {permissionWarning ? (
+                    <span
+                      className={`composer__permission-warning composer__permission-warning--${permissionWarning.key}`}
+                      data-testid="composer-permission-warning"
+                      role="status"
+                      title={permissionWarning.detail}
+                    >
+                      <StatusMark kind="warning" />
+                      <span>{permissionWarning.label}</span>
+                    </span>
+                  ) : null}
                   <button
                     aria-label={t(primaryActionIsStop ? "shell.stop.run" : "shell.send.message")}
                     className="button button--primary button--cta-icon"
@@ -325,6 +356,9 @@ export function ComposerPanel({
                     onClick={onSubmit}
                   >
                     {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
+                    <span className="composer__cta-label">
+                      {t(primaryActionIsStop ? "shell.stop" : "shell.send")}
+                    </span>
                   </button>
                 </div>
               </div>

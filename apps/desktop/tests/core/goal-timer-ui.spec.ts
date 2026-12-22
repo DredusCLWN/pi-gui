@@ -87,7 +87,7 @@ async function sendComposer(window: Page, text: string): Promise<void> {
   await expect(composer).toHaveValue("");
 }
 
-test("goal timer renders on chip, popover and card, ticks only while active and shows time-up", async () => {
+test("goal timer renders on chip, popover and card and shows one clear time-up status", async () => {
   test.setTimeout(90_000);
   const profile = await makeUserDataDir();
   const agentDir = join(profile, "agent");
@@ -141,13 +141,26 @@ test("goal timer renders on chip, popover and card, ticks only while active and 
     await window.keyboard.press("Escape");
 
     await sendComposer(window, "/timer-expired ");
-    await expect(timerChip).toHaveText("00:00");
-    await expect(timerChip).toHaveClass(/goal-progress__timer--expired/);
-    await expect(goalCard.locator(".extension-card__row--timer")).toContainText("00:00");
-    const timeUp = window.getByTestId("timeline-custom-message").filter({ hasText: "Time is up" });
-    await expect(timeUp).toHaveCount(1);
-    await expect(timeUp.locator(".timeline-item__goal-continuation-chip")).toHaveText("Time is up");
-    await expect(timeUp).not.toContainText("pi-gui.goal-time-up");
+    await expect(timerChip).toHaveCount(0);
+    const timeUpChip = window.getByTestId("goal-time-up-chip");
+    await expect(timeUpChip).toHaveText("Time is up · agent is wrapping up");
+    await expect(goalCard.locator(".extension-card__subtitle")).toHaveText(
+      "Time is up · agent is wrapping up",
+    );
+    await expect(goalCard.locator(".extension-card__row--timer")).toHaveCount(0);
+    await expect(goalCard.locator(".extension-card__row").first()).toContainText("Objective");
+    await expect(goalCard.locator(".extension-card__row").first()).toContainText(
+      "Polish the timer UI",
+    );
+    await window.getByTestId("goal-menu-chip").click();
+    await expect(window.getByTestId("goal-menu")).toContainText(
+      "Time is up · agent is wrapping up",
+    );
+    await expect(window.getByTestId("goal-timer-popover")).toHaveCount(0);
+    await window.keyboard.press("Escape");
+    await expect(
+      window.getByTestId("timeline-custom-message").filter({ hasText: "Time is up" }),
+    ).toHaveCount(0);
     await window.screenshot({ path: test.info().outputPath("goal-timer.png") });
   } finally {
     await harness.close();

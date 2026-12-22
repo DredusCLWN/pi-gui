@@ -73,8 +73,11 @@ export function Topbar({
           </>
         ) : null}
       </div>
-      <HeaderMemory api={api} />
-      <HeaderTemperatures api={api} />
+      <div className="topbar__health" data-testid="header-health">
+        <HeaderMemory api={api} />
+        <span className="topbar__health-divider" aria-hidden="true" />
+        <HeaderTemperatures api={api} />
+      </div>
       <div className="topbar__actions">
         {children}
         {editorControl}

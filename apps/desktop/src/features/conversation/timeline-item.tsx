@@ -629,12 +629,15 @@ function TimelineToolGroupItem({
   const expansionId = toolGroupExpansionId(first.callId);
   const expanded = expandedToolCallIds?.has(expansionId) ?? false;
   const counts = toolGroupCounts(item.calls);
-  const labels = [
-    counts.explored && t("timeline.tools.explored", { count: counts.explored }),
+  const parts = [
+    counts.reads && t("timeline.tools.read", { count: counts.reads }),
     counts.commands && t("timeline.tools.commands", { count: counts.commands }),
+    counts.explored && t("timeline.tools.explored", { count: counts.explored }),
     counts.changed && t("timeline.tools.changed", { count: counts.changed }),
     counts.other && t("timeline.tools.other", { count: counts.other }),
-  ].filter(Boolean);
+  ].filter((part): part is string => Boolean(part));
+  const summary = parts.join(" · ");
+  const labels = summary ? [`${summary.charAt(0).toUpperCase()}${summary.slice(1)}`] : [];
   return (
     <section className="timeline-tool-group" data-testid="timeline-tool-group">
       <button
@@ -644,7 +647,15 @@ function TimelineToolGroupItem({
         onClick={() => onToggle?.(expansionId)}
       >
         <span className="timeline-tool__glyph" aria-hidden="true">
-          {counts.commands ? <TerminalIcon /> : counts.changed ? <DiffIcon /> : <FileIcon />}
+          {counts.commands ? (
+            <TerminalIcon />
+          ) : counts.reads || counts.explored ? (
+            <FileIcon />
+          ) : counts.changed ? (
+            <DiffIcon />
+          ) : (
+            <SparkIcon />
+          )}
         </span>
         <span className="timeline-tool-group__label">{labels.join(", ")}</span>
         <span

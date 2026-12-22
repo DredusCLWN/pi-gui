@@ -10,8 +10,8 @@
   flex-shrink: 0;
   align-items: center;
   gap: 4px;
-  min-height: 44px;
-  padding: 6px 10px 6px 12px;
+  min-height: 38px;
+  padding: 4px 8px 4px 10px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -149,7 +149,7 @@
 .review-panel__body {
   display: grid;
   flex: 1 1 0;
-  grid-template-columns: minmax(0, 1fr) clamp(180px, 38%, 300px);
+  grid-template-columns: minmax(0, 1fr) clamp(152px, 26%, 236px);
   min-height: 0;
 }
 
@@ -170,8 +170,8 @@
   flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 4px 8px 4px 12px;
+  min-height: 32px;
+  padding: 2px 8px 2px 12px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
@@ -197,9 +197,9 @@
 
 .review-panel__patch-section .diff-inline {
   margin: 0;
-  padding: 6px 0 12px;
+  padding: 4px 0 10px;
   overflow: visible;
-  line-height: 1.85;
+  line-height: 1.72;
 }
 
 /* Codex marks changed lines with a solid bar at the gutter edge. */
@@ -298,16 +298,16 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex-shrink: 0;
-  gap: 4px;
-  padding: 8px 8px 6px;
+  gap: 3px;
+  padding: 5px 6px 4px;
 }
 
 .review-tree__filter {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 8px;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--main);
@@ -341,7 +341,7 @@
   flex: 1 1 0;
   min-height: 0;
   max-height: none;
-  padding: 0 4px 8px;
+  padding: 0 3px 6px;
   border-bottom: 0;
   overflow-y: auto;
 }
@@ -351,11 +351,11 @@
   align-items: center;
   gap: 4px;
   width: 100%;
-  height: 28px;
-  padding-inline-end: 8px;
+  height: 24px;
+  padding-inline-end: 6px;
   border-radius: var(--radius-sm);
   color: var(--muted-strong);
-  font-size: 13px;
+  font-size: 12px;
   text-align: left;
   white-space: nowrap;
 }
@@ -378,12 +378,17 @@
 /* Keep large reviews cheap to scroll without removing keyboard/search targets.
  * A stable row height avoids scroll jumps as off-screen content is revealed. */
 .review-panel .review-tree__file {
-  gap: 4px;
-  height: 30px;
-  padding-inline-end: 6px;
+  gap: 3px;
+  height: 24px;
+  padding-inline-end: 5px;
   border-radius: var(--radius-sm);
   content-visibility: auto;
-  contain-intrinsic-size: auto 30px;
+  contain-intrinsic-size: auto 24px;
+}
+
+.review-panel .review-tree__file:hover,
+.review-panel .review-tree__file:focus-within {
+  z-index: 1;
 }
 
 .review-panel .review-tree__file:hover {
@@ -421,10 +426,10 @@
   gap: 0;
 }
 
-/* Row tools stay out of the way until the row is hovered or focused, like Codex's tree.
- * A reviewed mark stays visible so the tree still shows review progress. */
+/* Row tools appear only while the row is hovered or focused, so the compact
+ * tree keeps the filename readable at rest. The reviewed mark stays visible. */
 .review-tree__file:not(:hover, :focus-within) .review-panel__stage-actions {
-  opacity: 0;
+  display: none;
 }
 
 .review-tree__stage {

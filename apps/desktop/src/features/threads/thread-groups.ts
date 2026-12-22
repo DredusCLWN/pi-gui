@@ -28,6 +28,8 @@ export interface ThreadListEntry {
   readonly session: SessionRecord;
   readonly environment: ThreadEnvironmentMeta;
   readonly contextLabel: string;
+  /** The thread is paused on an extension confirm/input dialog and wants the user. */
+  readonly needsPermission?: boolean;
   /** Set when this row is drawn nested under its parent thread's row. */
   readonly parentKey?: string;
   /** Child threads drawn nested under this row, most recent first. */
@@ -324,6 +326,9 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
     state.workspaces.map((workspace) => [workspace.id, workspace] as const),
   );
   const folders = listFolders(state);
+  const needsPermission = (workspaceId: string, sessionId: string) =>
+    (state.sessionExtensionUiBySession[`${workspaceId}:${sessionId}`]?.pendingDialogs.length ?? 0) >
+    0;
   return folders.flatMap((folder) => {
     if (folder.kind !== "primary") {
       return folder.sessions.map((session) => ({
@@ -337,6 +342,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           detached: !folder.branchName,
         },
         contextLabel: folder.name,
+        ...(needsPermission(folder.id, session.id) ? { needsPermission: true } : {}),
       }));
     }
 
@@ -366,6 +372,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           label: "Local",
         },
         contextLabel: folder.name,
+        ...(needsPermission(folder.id, session.id) ? { needsPermission: true } : {}),
       })),
       ...linkedWorkspaces.flatMap(({ workspace, worktree }) =>
         workspace.sessions.map((session) => ({
@@ -379,6 +386,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
             detached: !worktree.branchName,
           },
           contextLabel: `${folder.name} / ${worktree.name}`,
+          ...(needsPermission(workspace.id, session.id) ? { needsPermission: true } : {}),
         })),
       ),
     ];

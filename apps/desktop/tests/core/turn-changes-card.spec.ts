@@ -35,14 +35,20 @@ export default function turnChangesFixture(pi) {
       const lastUser = context.messages.findLastIndex((message) => message.role === "user");
       const prompt = JSON.stringify(context.messages[lastUser]);
       const edits = prompt.includes("edit files");
-      const finished = !edits || context.messages.slice(lastUser + 1).some((message) => message.role === "toolResult");
+      const results = context.messages.slice(lastUser + 1).filter((message) => message.role === "toolResult").length;
+      const checking = edits && results === FILES.length;
+      const finished = !edits || results > FILES.length;
       const text = edits ? "Edited the files" : "Nothing to change";
       const message = {
         role: "assistant",
-        content: finished ? [{ type: "text", text }] : FILES.map((path, index) => ({
-          type: "toolCall", id: "write-" + index, name: "write",
-          arguments: { path, content: "line one\nline two\n" },
-        })),
+        content: finished
+          ? [{ type: "text", text }]
+          : checking
+            ? [{ type: "toolCall", id: "verify-writes", name: "bash", arguments: { command: "node --check .pi/extensions/turn-changes.ts" } }]
+            : FILES.map((path, index) => ({
+                type: "toolCall", id: "write-" + index, name: "write",
+                arguments: { path, content: "line one\nline two\n" },
+              })),
         api: model.api, provider: model.provider, model: model.id,
         usage: {
           input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
@@ -112,6 +118,16 @@ test("a turn that edits files gets a changes card whose rows open that file's di
     const card = window.getByTestId("turn-changes");
     await expect(card).toHaveCount(1);
     await expect(card).toContainText("Edited 7 files");
+    const reviewButton = card.getByRole("button", { name: "Review", exact: true });
+    await expect(reviewButton).toBeVisible();
+    const headerBox = await card.locator(".turn-changes__header").boundingBox();
+    const firstRowBox = await card.locator(".turn-changes__row").first().boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(firstRowBox).not.toBeNull();
+    expect(firstRowBox!.height).toBeLessThanOrEqual(30);
+    expect(firstRowBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height - 1);
+    expect(firstRowBox!.y).toBeLessThanOrEqual(headerBox!.y + headerBox!.height + 2);
+    await card.screenshot({ path: test.info().outputPath("turn-changes-card.png") });
     // a.txt replaces one line; six new files add two lines each.
     await expect(card.locator(".turn-changes__header .turn-changes__stats")).toHaveText("+13-1");
     const rows = card.locator(".turn-changes__file[data-file-path]");

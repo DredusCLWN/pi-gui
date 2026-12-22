@@ -28,6 +28,7 @@
   gap: 5px;
   min-height: 28px;
   min-width: 0;
+  max-width: 260px;
   padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -42,6 +43,13 @@
     background var(--motion-base) var(--ease-out),
     border-color var(--motion-base) var(--ease-out),
     color var(--motion-base) var(--ease-out);
+}
+
+.model-selector__badge-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .model-selector__badge--unready {

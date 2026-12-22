@@ -145,10 +145,8 @@ export default function App() {
     const unsub = piApi.onThemeChanged((theme) => {
       setResolvedTheme(theme);
     });
-
     return unsub;
   }, []);
-
   useAppearanceEffects(snapshot, resolvedTheme);
   const activeTheme = useActiveTheme();
   const extensionViewTheme = useMemo<ExtensionViewTheme>(
@@ -1226,6 +1224,8 @@ export default function App() {
               ) : null}
               <ComposerPanel
                 permissionControl={permissionControl(selectedWorkspace.path)}
+                permissionMode={snapshot.agentPermissionMode}
+                sandboxAvailable={snapshot.sandboxAvailable}
                 // Dev-only: the strip stays out of the user's UI unless PI_GUI_DEV_DIAGNOSTICS=1.
                 diagnostics={
                   api && api.devDiagnostics ? { api, transcript: activeTranscript } : undefined

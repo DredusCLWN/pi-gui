@@ -40,15 +40,19 @@ export const toolGroupExpansionId = (callId: string): string => `tool-group:${ca
 
 export function toolGroupCounts(calls: readonly TimelineToolCall[]) {
   let commands = 0;
+  let reads = 0;
   let explored = 0;
   let other = 0;
+  const readFiles = new Set<string>();
   const files = new Set<string>();
   for (const call of calls) {
     if (["bash", "powershell", "shell", "exec", "terminal"].includes(call.toolName)) {
       commands += 1;
-    } else if (
-      ["read", "grep", "find", "ls", "project_pointers", "tool_search"].includes(call.toolName)
-    ) {
+    } else if (call.toolName === "read") {
+      const path = toolFilePath(call.input);
+      if (path) readFiles.add(path.replaceAll("\\", "/").replace(/^\.\//, ""));
+      else reads += 1;
+    } else if (["grep", "find", "ls", "project_pointers", "tool_search"].includes(call.toolName)) {
       explored += 1;
     } else if (["edit", "write"].includes(call.toolName) && toolFilePath(call.input)) {
       files.add(toolFilePath(call.input).replaceAll("\\", "/").replace(/^\.\//, ""));
@@ -56,5 +60,5 @@ export function toolGroupCounts(calls: readonly TimelineToolCall[]) {
       other += 1;
     }
   }
-  return { commands, explored, changed: files.size, other };
+  return { commands, reads: readFiles.size + reads, explored, changed: files.size, other };
 }
