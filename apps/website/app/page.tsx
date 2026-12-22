@@ -1,4 +1,5 @@
 import { DownloadButton } from "./components/download-button";
+import { HeroVideo } from "./hero-video";
 import { ThemedShot } from "./components/themed-shot";
 import {
   GITHUB_URL,
@@ -206,22 +207,7 @@ export default function Page() {
             <p className="hero__note">Free and open source. Built on pi.</p>
           </div>
           <div className="container container--wide">
-            <div className="frame frame--hero">
-              <video
-                autoPlay
-                loop
-                muted
-                playsInline
-                preload="auto"
-                poster="/media/hero-poster.webp"
-                width={1920}
-                height={1200}
-                aria-label="An agent in pi-gui fixing a bug, running the tests, then the change open in the review tab"
-              >
-                <source src="/media/hero.webm" type="video/webm" />
-                <source src="/media/hero.mp4" type="video/mp4" />
-              </video>
-            </div>
+            <HeroVideo />
           </div>
         </section>
 

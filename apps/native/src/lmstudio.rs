@@ -3,6 +3,8 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
 const BASE_URL: &str = "http://127.0.0.1:1235/v1";
+/// Maximum silence between stream chunks before the request is stopped.
+pub const STREAM_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Model {
@@ -95,18 +97,50 @@ pub async fn models(client: Client) -> Result<Vec<Model>, String> {
 }
 
 pub fn chat(client: Client, model: String, messages: Vec<Message>) -> impl Stream<Item = Event> {
+    chat_with_timeout(
+        client,
+        format!("{BASE_URL}/chat/completions"),
+        model,
+        messages,
+        STREAM_IDLE_TIMEOUT,
+    )
+}
+
+fn timeout_message(idle_timeout: std::time::Duration) -> String {
+    format!(
+        "LM Studio stream idle timeout (нет данных {:?}): запрос остановлен.",
+        idle_timeout
+    )
+}
+
+fn chat_with_timeout(
+    client: Client,
+    url: String,
+    model: String,
+    messages: Vec<Message>,
+    idle_timeout: std::time::Duration,
+) -> impl Stream<Item = Event> {
     async_stream::stream! {
-        let request = client.post(format!("{BASE_URL}/chat/completions")).json(&serde_json::json!({
+        let request = client.post(url).json(&serde_json::json!({
             "model": model, "messages": messages, "stream": true, "max_tokens": 4096
         }));
-        let mut response = match request.send().await.and_then(|r| r.error_for_status()) {
-            Ok(response) => response,
-            Err(error) => { yield Event::Failed(error.to_string()); return; }
+        let mut response = match tokio::time::timeout(idle_timeout, request.send()).await {
+            Ok(Ok(response)) => match response.error_for_status() {
+                Ok(response) => response,
+                Err(error) => { yield Event::Failed(error.to_string()); return; }
+            },
+            Ok(Err(error)) => { yield Event::Failed(error.to_string()); return; }
+            Err(_) => { yield Event::Failed(timeout_message(idle_timeout)); return; }
         };
         let mut decoder = Decoder::default();
         loop {
-            match response.chunk().await {
-                Ok(Some(chunk)) => match decoder.push(&chunk) {
+            let chunk = match tokio::time::timeout(idle_timeout, response.chunk()).await {
+                Ok(Ok(chunk)) => chunk,
+                Ok(Err(error)) => { yield Event::Failed(error.to_string()); return; }
+                Err(_) => { yield Event::Failed(timeout_message(idle_timeout)); return; }
+            };
+            match chunk {
+                Some(chunk) => match decoder.push(&chunk) {
                     Ok(events) => for event in events {
                         let done = matches!(event, Event::Done | Event::Failed(_));
                         yield event;
@@ -114,12 +148,12 @@ pub fn chat(client: Client, model: String, messages: Vec<Message>) -> impl Strea
                     },
                     Err(error) => { yield Event::Failed(error); return; }
                 },
-                Ok(None) => { yield Event::Failed("Поток закрылся до завершения ответа.".into()); return; }
-                Err(error) => { yield Event::Failed(error.to_string()); return; }
+                None => { yield Event::Failed("Поток закрылся до завершения ответа.".into()); return; }
             }
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +177,70 @@ mod tests {
         let bytes = b"data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\ndata: {\"choices\":[{\"finish_reason\":\"length\"}]}\n";
         let events = stream.push(bytes).unwrap();
         assert_eq!(events.first(), Some(&Event::Text("partial".into())));
-        assert!(matches!(events.last(), Some(Event::Failed(_))));
+        assert!(matches!(events.last(), Some(&Event::Failed(_))));
+    }
+
+    #[test]
+    fn stalled_stream_finishes_with_idle_timeout() {
+        use iced::futures::StreamExt;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 2048];
+            let _ = stream.read(&mut request);
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+                )
+                .unwrap();
+            stream.flush().unwrap();
+            // Keep the response open without sending another chunk.
+            std::thread::sleep(Duration::from_millis(400));
+        });
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let started = Instant::now();
+        let events = runtime.block_on(async {
+            let client = Client::builder().build().unwrap();
+            let stream = chat_with_timeout(
+                client,
+                format!("http://{address}/v1/chat/completions"),
+                "test-model".into(),
+                vec![Message {
+                    role: "user".into(),
+                    content: "hello".into(),
+                }],
+                Duration::from_millis(60),
+            );
+            let mut stream = Box::pin(stream);
+            let mut events = Vec::new();
+            while let Some(event) = stream.next().await {
+                let done = matches!(event, Event::Done | Event::Failed(_));
+                events.push(event);
+                if done {
+                    break;
+                }
+            }
+            events
+        });
+        assert!(started.elapsed() < Duration::from_millis(350));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Text(text) if text == "partial"))
+        );
+        assert!(matches!(
+            events.last(),
+            Some(Event::Failed(message)) if message.contains("idle timeout")
+        ));
+        let _ = server.join();
     }
 }
