@@ -51,6 +51,8 @@ interface SettingsViewProps {
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
   ) => void;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
+  readonly composerSuggestionsEnabled: boolean;
+  readonly onToggleComposerSuggestions: (enabled: boolean) => void;
   readonly onSetScopedModelPatterns: (patterns: readonly string[]) => void;
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
@@ -99,6 +101,8 @@ export function SettingsView({
   onRefreshModels,
   onSetThinkingLevel,
   onToggleSkillCommands,
+  composerSuggestionsEnabled,
+  onToggleComposerSuggestions,
   onSetScopedModelPatterns,
   onLoginProvider,
   providerAction,
@@ -173,6 +177,8 @@ export function SettingsView({
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
               onToggleSkillCommands={onToggleSkillCommands}
+              composerSuggestionsEnabled={composerSuggestionsEnabled}
+              onToggleComposerSuggestions={onToggleComposerSuggestions}
               autoCompactThresholdPercent={autoCompactThresholdPercent}
               onSetAutoCompactThresholdPercent={onSetAutoCompactThresholdPercent}
             />

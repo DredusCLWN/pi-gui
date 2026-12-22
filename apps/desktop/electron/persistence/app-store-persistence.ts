@@ -51,6 +51,7 @@ export interface PersistedUiState {
   /** Names of pi-gui built-in extensions the user switched off. */
   readonly disabledBuiltinExtensions?: readonly string[];
   readonly integratedTerminalShell?: string;
+  readonly composerSuggestionsEnabled?: boolean;
   readonly modelBehaviorInstructions?: string;
   readonly lastViewedAtBySession?: Record<string, string>;
   readonly lastInteractedAtBySession?: Record<string, string>;
@@ -130,6 +131,10 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     integratedTerminalShell:
       typeof candidate.integratedTerminalShell === "string"
         ? candidate.integratedTerminalShell
+        : undefined,
+    composerSuggestionsEnabled:
+      typeof candidate.composerSuggestionsEnabled === "boolean"
+        ? candidate.composerSuggestionsEnabled
         : undefined,
     modelBehaviorInstructions:
       typeof candidate.modelBehaviorInstructions === "string"
@@ -260,6 +265,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "notificationPreferences",
       "disabledBuiltinExtensions",
       "integratedTerminalShell",
+      "composerSuggestionsEnabled",
       "modelBehaviorInstructions",
       "lastViewedAtBySession",
       "lastInteractedAtBySession",
@@ -334,7 +340,12 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "collapsedWorkspaceIds",
   ])
     optional(root, key, strings);
-  for (const key of ["sidebarCollapsed", "allowMultiple", "enableTransparency"])
+  for (const key of [
+    "sidebarCollapsed",
+    "allowMultiple",
+    "enableTransparency",
+    "composerSuggestionsEnabled",
+  ])
     optional(root, key, boolean);
   optional(root, "activeView", (v) => toAppView(v) !== undefined);
   optional(root, "threadGrouping", isThreadGrouping);

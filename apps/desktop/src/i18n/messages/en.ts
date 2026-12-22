@@ -700,6 +700,10 @@ export const en = {
   "settings.general.skillCommands.description":
     "Offer each skill as a slash command in the composer.",
   "settings.general.skillCommands.label": "Enable skill slash commands",
+  "settings.general.composerSuggestions.title": "Composer suggestions",
+  "settings.general.composerSuggestions.description":
+    "After a completed turn, ask the selected model for one next-step hint in the composer. Turn it off to skip the extra request.",
+  "settings.general.composerSuggestions.label": "Enable composer suggestions",
   "settings.general.autoCompact.title": "Automatic compaction threshold",
   "settings.general.autoCompact.description":
     "Compact the conversation automatically once it uses this share of the model's context window. Applies to every session; the context meter shows the resulting percentage.",

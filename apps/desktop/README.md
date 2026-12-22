@@ -21,8 +21,10 @@ an assistant reply are skipped. Only the latest user turn is summarized (at most
 1600 characters, tool labels instead of raw outputs, GitHub tokens redacted).
 Provider-reported usage is written to the app log as `[composer-suggestion] usage`.
 The hint is ephemeral and is cleared on the next send or run start; Tab accepts it,
-Escape dismisses it. If generation fails or no model is configured, the deterministic
-composer hints remain as fallback.
+Escape dismisses it. There are no built-in deterministic hints: if generation fails
+or no model is configured, the composer shows no suggestion. The feature can be
+disabled in Settings → General → Composer suggestions; disabling it also cancels
+pending requests and clears existing hints.
 
 ### Reconnects and provider errors
 

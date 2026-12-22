@@ -1593,6 +1593,29 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  async setComposerSuggestionsEnabled(enabled: boolean): Promise<DesktopAppState> {
+    await this.initialize();
+    if (this.state.composerSuggestionsEnabled === enabled) {
+      return structuredClone(this.state);
+    }
+    this.state = {
+      ...this.state,
+      composerSuggestionsEnabled: enabled,
+      composerSuggestionBySession: {},
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    if (!enabled) {
+      for (const pending of this.sessionState.pendingComposerSuggestionBySession.values()) {
+        pending.cancel();
+      }
+      this.sessionState.pendingComposerSuggestionBySession.clear();
+      this.sessionState.composerSuggestionBySession.clear();
+    }
+    await this.persistUiState();
+    return this.emit();
+  }
+
   async setIntegratedTerminalShell(integratedTerminalShell: string): Promise<DesktopAppState> {
     await this.initialize();
     const normalizedShell = integratedTerminalShell.trim();
@@ -2750,6 +2773,8 @@ export class DesktopAppStore {
       },
       integratedTerminalShell:
         persisted.integratedTerminalShell ?? this.state.integratedTerminalShell,
+      composerSuggestionsEnabled:
+        persisted.composerSuggestionsEnabled ?? this.state.composerSuggestionsEnabled,
       modelBehaviorInstructions:
         persisted.modelBehaviorInstructions ?? this.state.modelBehaviorInstructions,
       lastViewedAtBySession: persisted.lastViewedAtBySession ?? {},
@@ -4898,6 +4923,7 @@ export class DesktopAppStore {
           ? [...this.disabledBuiltinExtensions].sort()
           : undefined,
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
+      composerSuggestionsEnabled: this.state.composerSuggestionsEnabled ? undefined : false,
       modelBehaviorInstructions: this.state.modelBehaviorInstructions || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),
@@ -5716,6 +5742,9 @@ export class DesktopAppStore {
       ),
       revision: this.state.revision + 1,
     };
+    // Publish immediately: sessionUpdated publishes are deferred/coalesced, so
+    // a cleared hint would otherwise linger until the next event.
+    this.emit();
   }
 
   private hasComposerDraftForSuggestion(key: string): boolean {
@@ -5732,6 +5761,9 @@ export class DesktopAppStore {
       readonly queuedFollowUp?: boolean;
     },
   ): void {
+    if (!this.state.composerSuggestionsEnabled) {
+      return;
+    }
     this.clearComposerSuggestion(sessionRef);
     if (!this.isSelectedSession(sessionRef) || options.outcome === "stopped") {
       return;

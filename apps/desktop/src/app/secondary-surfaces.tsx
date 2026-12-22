@@ -132,6 +132,12 @@ export function SecondarySurfaces({
     );
   };
 
+  const handleToggleComposerSuggestions = (enabled: boolean) => {
+    void saveSetting(() => api.setComposerSuggestionsEnabled(enabled)).catch((error: unknown) => {
+      console.error("[renderer] setComposerSuggestionsEnabled failed", error);
+    });
+  };
+
   const handleToggleSkillCommands = (enabled: boolean) => {
     if (!settingsWorkspace) {
       return;
@@ -566,6 +572,8 @@ export function SecondarySurfaces({
           onSetScopedModelPatterns={handleSetScopedModelPatterns}
           onSetThinkingLevel={handleSetThinkingLevel}
           onToggleSkillCommands={handleToggleSkillCommands}
+          composerSuggestionsEnabled={snapshot.composerSuggestionsEnabled}
+          onToggleComposerSuggestions={handleToggleComposerSuggestions}
           mcpActions={mcpActions}
         />
       )}

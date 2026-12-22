@@ -217,6 +217,7 @@ type SettingsOwner = Pick<
   | "setCodemodeAlwaysOn"
   | "setNotificationPreferences"
   | "setIntegratedTerminalShell"
+  | "setComposerSuggestionsEnabled"
   | "setModelBehaviorInstructions"
   | "setEnableTransparency"
   | "getSkillFilePath"
@@ -1030,6 +1031,11 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),
+    ),
+  );
+  ipcMain.handle(desktopIpc.setComposerSuggestionsEnabled, (event, rawEnabled: unknown) =>
+    run(event, () =>
+      owners.settings.setComposerSuggestionsEnabled(expectBoolean(rawEnabled, "enabled")),
     ),
   );
   ipcMain.handle(desktopIpc.setModelBehaviorInstructions, (event, rawInstructions: unknown) =>

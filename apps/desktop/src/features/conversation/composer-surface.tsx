@@ -31,11 +31,7 @@ import {
 } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { QueuedComposerMessages } from "./queued-composer-messages";
-import {
-  suggestComposerContinuation,
-  suggestComposerPrompt,
-  type ComposerSuggestionContext,
-} from "./composer-suggestion";
+import type { ComposerSuggestionContext } from "./composer-suggestion";
 
 type ExtensionMentionOption = Extract<MentionOption, { kind: "extension" }>;
 type FileMentionOption = Extract<MentionOption, { kind: "file" }>;
@@ -149,26 +145,22 @@ export function ComposerSurface({
   footer,
   annotationChip,
 }: ComposerSurfaceProps) {
-  const { t, locale } = useTranslation();
+  const { t } = useTranslation();
   const [isDragActive, setIsDragActive] = useState(false);
   const [caretAtEnd, setCaretAtEnd] = useState(true);
   const [composing, setComposing] = useState(false);
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const dragDepthRef = useRef(0);
 
-  const contextualSuggestion =
-    composerDraft.length === 0 ? suggestionContext?.nextStepSuggestion?.trim() : undefined;
   const rawSuggestion =
     showSlashMenu ||
     showSlashOptionMenu ||
     showMentionMenu ||
     activeSlashCommand ||
-    appliedSlashCommand
+    appliedSlashCommand ||
+    composerDraft.length !== 0
       ? undefined
-      : composerDraft.length === 0
-        ? contextualSuggestion ||
-          suggestComposerPrompt(suggestionContext ?? {}, locale === "ru" ? "ru" : "en")
-        : suggestComposerContinuation(composerDraft, suggestionContext);
+      : suggestionContext?.nextStepSuggestion?.trim() || undefined;
   const suggestion =
     rawSuggestion && caretAtEnd && !composing && dismissedDraft !== composerDraft
       ? rawSuggestion

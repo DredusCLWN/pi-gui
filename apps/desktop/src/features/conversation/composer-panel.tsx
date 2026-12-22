@@ -205,7 +205,6 @@ export function ComposerPanel({
     lastRunOutcome: selectedSession.lastRunOutcome,
     activityPhase: selectedSession.activityPhase,
     retry: selectedSession.retry,
-    hasAttachments: attachments.length > 0,
     nextStepSuggestion,
   } as const;
   const permissionWarning =

@@ -697,6 +697,10 @@ export const ru = {
   "settings.general.skillCommands.description":
     "Предлагать каждый навык как slash-команду в поле сообщения.",
   "settings.general.skillCommands.label": "Включить slash-команды навыков",
+  "settings.general.composerSuggestions.title": "Подсказки в композере",
+  "settings.general.composerSuggestions.description":
+    "После завершённого хода спрашивать выбранную модель об одном следующем шаге в композере. Отключение пропускает этот дополнительный запрос.",
+  "settings.general.composerSuggestions.label": "Включить подсказки в композере",
   "settings.general.autoCompact.title": "Порог автоматического сжатия",
   "settings.general.autoCompact.description":
     "Автоматически сжимать переписку при достижении этой доли контекстного окна. Действует во всех сессиях; индикатор контекста показывает итоговый процент.",

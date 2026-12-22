@@ -523,6 +523,8 @@ export interface DesktopAppState {
   readonly sessionUsageBySession: Readonly<Record<string, SessionUsageSnapshot>>;
   /** Ephemeral next-step ghost hint generated after a completed turn, per session key. */
   readonly composerSuggestionBySession: Readonly<Record<string, string>>;
+  /** Whether the model-generated composer hints are enabled; default true. */
+  readonly composerSuggestionsEnabled: boolean;
   readonly sessionExtensionUiBySession: Readonly<Record<string, SessionExtensionUiStateRecord>>;
   readonly extensionCommandCompatibilityByWorkspace: Readonly<
     Record<string, readonly ExtensionCommandCompatibilityRecord[]>
@@ -610,6 +612,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     sessionCommandsBySession: {},
     sessionUsageBySession: {},
     composerSuggestionBySession: {},
+    composerSuggestionsEnabled: true,
     sessionExtensionUiBySession: {},
     extensionCommandCompatibilityByWorkspace: {},
     extensionFlagsByWorkspace: {},

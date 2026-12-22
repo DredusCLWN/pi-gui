@@ -16,6 +16,8 @@ interface SettingsGeneralSectionProps {
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => void;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
+  readonly composerSuggestionsEnabled: boolean;
+  readonly onToggleComposerSuggestions: (enabled: boolean) => void;
   readonly autoCompactThresholdPercent: number | undefined;
   readonly onSetAutoCompactThresholdPercent: (percent: number | null) => void;
 }
@@ -27,6 +29,8 @@ export function SettingsGeneralSection({
   onSetModelSettingsScopeMode,
   onSetIntegratedTerminalShell,
   onToggleSkillCommands,
+  composerSuggestionsEnabled,
+  onToggleComposerSuggestions,
   autoCompactThresholdPercent,
   onSetAutoCompactThresholdPercent,
 }: SettingsGeneralSectionProps) {
@@ -84,6 +88,16 @@ export function SettingsGeneralSection({
             checked={runtime?.settings.enableSkillCommands ?? true}
             label={t("settings.general.skillCommands.label")}
             onChange={onToggleSkillCommands}
+          />
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.general.composerSuggestions.title")}
+          description={t("settings.general.composerSuggestions.description")}
+        >
+          <SettingsSwitch
+            checked={composerSuggestionsEnabled}
+            label={t("settings.general.composerSuggestions.label")}
+            onChange={onToggleComposerSuggestions}
           />
         </SettingsRow>
         <SettingsRow

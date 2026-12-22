@@ -642,6 +642,11 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.setIntegratedTerminalShell,
       shellPath,
     ) as Promise<DesktopAppState>,
+  setComposerSuggestionsEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke(
+      desktopIpc.setComposerSuggestionsEnabled,
+      enabled,
+    ) as Promise<DesktopAppState>,
   setModelBehaviorInstructions: (instructions: string) =>
     ipcRenderer.invoke(
       desktopIpc.setModelBehaviorInstructions,

@@ -229,6 +229,7 @@ export const desktopIpc = {
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
+  setComposerSuggestionsEnabled: "pi-gui:set-composer-suggestions-enabled",
   setModelBehaviorInstructions: "pi-gui:set-model-behavior-instructions",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   setUiScalePercent: "pi-gui:set-ui-scale-percent",
@@ -1040,6 +1041,7 @@ export interface PiDesktopApi {
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
+  setComposerSuggestionsEnabled(enabled: boolean): Promise<DesktopAppState>;
   /** Sets user-written instructions appended to every model's system prompt in every session. */
   setModelBehaviorInstructions(instructions: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
