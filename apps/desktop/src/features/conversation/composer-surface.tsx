@@ -1,6 +1,7 @@
 import { useTranslation } from "../../i18n";
 import { describeComposerError } from "./composer-error";
 import {
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -31,6 +32,7 @@ import {
 } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { QueuedComposerMessages } from "./queued-composer-messages";
+import { suggestComposerContinuation, type ComposerSuggestionContext } from "./composer-suggestion";
 
 type ExtensionMentionOption = Extract<MentionOption, { kind: "extension" }>;
 type FileMentionOption = Extract<MentionOption, { kind: "file" }>;
@@ -82,6 +84,7 @@ interface ComposerSurfaceProps {
   readonly textareaTestId: string;
   readonly textareaPlaceholder: string;
   readonly textareaClassName?: string;
+  readonly suggestionContext?: ComposerSuggestionContext;
   /** Cards extensions pinned above the composer, over the extension dock. */
   readonly pinnedCards?: ReactNode;
   readonly extensionDock?: ExtensionDockModel;
@@ -134,6 +137,7 @@ export function ComposerSurface({
   textareaTestId,
   textareaPlaceholder,
   textareaClassName,
+  suggestionContext,
   pinnedCards,
   extensionDock,
   extensionDockExpanded = false,
@@ -144,7 +148,77 @@ export function ComposerSurface({
 }: ComposerSurfaceProps) {
   const { t } = useTranslation();
   const [isDragActive, setIsDragActive] = useState(false);
+  const [caretAtEnd, setCaretAtEnd] = useState(true);
+  const [composing, setComposing] = useState(false);
+  const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const dragDepthRef = useRef(0);
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+
+  const rawSuggestion =
+    showSlashMenu ||
+    showSlashOptionMenu ||
+    showMentionMenu ||
+    activeSlashCommand ||
+    appliedSlashCommand
+      ? undefined
+      : suggestComposerContinuation(composerDraft, suggestionContext);
+  const suggestion =
+    rawSuggestion && caretAtEnd && !composing && dismissedDraft !== composerDraft
+      ? rawSuggestion
+      : undefined;
+
+  const syncCaret = (element: HTMLTextAreaElement) => {
+    const atEnd =
+      element.selectionStart === element.value.length &&
+      element.selectionEnd === element.value.length;
+    setCaretAtEnd((current) => (current === atEnd ? current : atEnd));
+  };
+
+  const syncGhostScroll = () => {
+    if (ghostRef.current && composerRef.current) {
+      ghostRef.current.scrollTop = composerRef.current.scrollTop;
+    }
+  };
+
+  useLayoutEffect(() => {
+    syncGhostScroll();
+  }, [composerDraft, suggestion]);
+
+  const acceptSuggestion = () => {
+    if (!suggestion) return;
+    const next = `${composerDraft}${suggestion}`;
+    setComposerDraft(next);
+    setDismissedDraft(next);
+    requestAnimationFrame(() => {
+      const input = composerRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(next.length, next.length);
+      syncCaret(input);
+    });
+  };
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      suggestion &&
+      event.key === "Tab" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+      acceptSuggestion();
+      return;
+    }
+    if (suggestion && event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      setDismissedDraft(composerDraft);
+      return;
+    }
+    onComposerKeyDown(event);
+  };
 
   const clearDragState = () => {
     dragDepthRef.current = 0;
@@ -440,18 +514,52 @@ export function ComposerSurface({
             ) : null}
           </div>
         ) : null}
-        <textarea
-          aria-label={textareaLabel}
-          className={textareaClassName}
-          data-testid={textareaTestId}
-          ref={composerRef}
-          value={composerDraft}
-          onChange={(event) => {
-            setComposerDraft(event.target.value);
-          }}
-          onKeyDown={onComposerKeyDown}
-          placeholder={textareaPlaceholder}
-        />
+        <div
+          className={`composer__input${textareaClassName === "new-thread__textarea" ? " composer__input--new-thread" : ""}`}
+        >
+          {suggestion ? (
+            <div
+              aria-hidden="true"
+              className="composer__ghost"
+              data-testid={`${textareaTestId}-suggestion`}
+              ref={ghostRef}
+            >
+              <span className="composer__ghost-typed">{composerDraft}</span>
+              <span
+                className="composer__ghost-tail"
+                data-testid={`${textareaTestId}-suggestion-tail`}
+              >
+                {suggestion}
+              </span>
+            </div>
+          ) : null}
+          <textarea
+            aria-label={textareaLabel}
+            className={textareaClassName}
+            data-testid={textareaTestId}
+            ref={composerRef}
+            value={composerDraft}
+            onChange={(event) => {
+              const next = event.target.value;
+              setComposerDraft(next);
+              if (dismissedDraft !== null && next !== dismissedDraft) {
+                setDismissedDraft(null);
+              }
+              syncCaret(event.target);
+            }}
+            onKeyDown={handleComposerKeyDown}
+            onKeyUp={(event) => syncCaret(event.currentTarget)}
+            onClick={(event) => syncCaret(event.currentTarget)}
+            onSelect={(event) => syncCaret(event.currentTarget)}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={(event) => {
+              setComposing(false);
+              syncCaret(event.currentTarget);
+            }}
+            onScroll={syncGhostScroll}
+            placeholder={textareaPlaceholder}
+          />
+        </div>
         <div className="composer__bar">{footer}</div>
       </div>
     </div>

@@ -29,6 +29,7 @@ import type {
 } from "./composer-commands";
 import { modelIsLocal } from "./composer-commands";
 import { ComposerSurface } from "./composer-surface";
+import { composerPlaceholderKey } from "./composer-suggestion";
 import { AnnotationChip } from "./annotations/annotation-chip";
 import type { TranscriptAnnotations } from "./annotations/use-transcript-annotations";
 import { ModelOnboardingNoticeBanner } from "../settings/model-onboarding-notice";
@@ -196,6 +197,13 @@ export function ComposerPanel({
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
   const selectedModelLocal = modelIsLocal(runtime, provider, modelId);
+  const suggestionContext = {
+    status: selectedSession.status,
+    lastRunOutcome: selectedSession.lastRunOutcome,
+    activityPhase: selectedSession.activityPhase,
+    retry: selectedSession.retry,
+    hasAttachments: attachments.length > 0,
+  } as const;
   const permissionWarning =
     permissionMode !== undefined && permissionMode !== "full" && sandboxAvailable === false
       ? {
@@ -262,9 +270,8 @@ export function ComposerPanel({
           onEnableMentionExtension={onEnableMentionExtension}
           textareaLabel={t("shell.composer")}
           textareaTestId="composer"
-          textareaPlaceholder={t(
-            "shell.ask.pi.to.inspect.the.repo.run.a.fix.or.continue.the.current.thread",
-          )}
+          textareaPlaceholder={t(composerPlaceholderKey(suggestionContext))}
+          suggestionContext={suggestionContext}
           pinnedCards={pinnedCards}
           extensionDock={extensionDock}
           extensionDockExpanded={extensionDockExpanded}

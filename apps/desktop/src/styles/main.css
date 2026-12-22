@@ -1109,6 +1109,41 @@
   gap: 8px;
 }
 
+.composer__input {
+  position: relative;
+  min-width: 0;
+}
+
+.composer__ghost {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  color: transparent;
+  font-family: inherit;
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+
+.composer__ghost-typed {
+  color: transparent;
+}
+
+.composer__ghost-tail {
+  color: var(--muted-soft);
+  opacity: 0.72;
+}
+
+.composer__input--new-thread .composer__ghost {
+  font-size: 15px;
+  line-height: 1.55;
+}
+
 .composer__slash-intent {
   display: flex;
   align-items: center;
@@ -1171,16 +1206,25 @@
 .composer textarea {
   /* Grow in one layout pass; collapsing to measure would move the chat. */
   field-sizing: content;
+  position: relative;
+  z-index: 1;
+  display: block;
   width: 100%;
   border: 0;
   outline: none;
   resize: none;
+  padding: 0;
   background: transparent;
   color: var(--text-strong);
   line-height: 1.5;
   font-size: var(--text-base);
   min-height: 24px;
   max-height: 220px;
+}
+
+.composer textarea::placeholder {
+  color: var(--muted-soft);
+  opacity: 0.72;
 }
 
 .composer textarea:focus-visible {
