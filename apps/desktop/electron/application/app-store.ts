@@ -5779,7 +5779,10 @@ export class DesktopAppStore {
       console.info(`[composer-suggestion] skipped session=${key} reason=draft`);
       return;
     }
-    if (options.queuedFollowUp || (this.sessionState.queuedComposerMessagesBySession.get(key)?.length ?? 0) > 0) {
+    if (
+      options.queuedFollowUp ||
+      (this.sessionState.queuedComposerMessagesBySession.get(key)?.length ?? 0) > 0
+    ) {
       console.info(`[composer-suggestion] skipped session=${key} reason=queued`);
       return;
     }
@@ -5864,9 +5867,7 @@ export class DesktopAppStore {
           }
           const text = result?.text.trim();
           if (!text) {
-            console.info(
-              `[composer-suggestion] empty session=${key} model=${provider}/${modelId}`,
-            );
+            console.info(`[composer-suggestion] empty session=${key} model=${provider}/${modelId}`);
             return;
           }
           if (!this.sessionFromState(sessionRef)) return;
