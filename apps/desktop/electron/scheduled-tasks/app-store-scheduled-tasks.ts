@@ -43,7 +43,7 @@ export interface ScheduledTaskOwnerHost {
   initialize(): Promise<void>;
   scheduledTasks(): readonly ScheduledTaskRecord[];
   replaceScheduledTasks(tasks: readonly ScheduledTaskRecord[]): void;
-  persistScheduledTasks(): Promise<void>;
+  persistScheduledTasks(tasks: readonly ScheduledTaskRecord[]): Promise<void>;
   rescheduleScheduledTasks(): void;
   canWriteScheduledTasks(): boolean;
   emit(): DesktopAppState;
@@ -219,10 +219,11 @@ async function replaceAndPersist(
   tasks: readonly ScheduledTaskRecord[],
   refresh: boolean,
 ): Promise<DesktopAppState> {
-  store.replaceScheduledTasks(tasks.map(cloneTask));
+  const next = tasks.map(cloneTask);
   if (store.canWriteScheduledTasks()) {
-    await store.persistScheduledTasks();
+    await store.persistScheduledTasks(next);
   }
+  store.replaceScheduledTasks(next);
   if (refresh) {
     return store.refreshState({
       clearLastError: true,
@@ -243,8 +244,8 @@ async function writeTask(
     return;
   }
   current[index] = updated;
+  await store.persistScheduledTasks(current.map(cloneTask));
   store.replaceScheduledTasks(current);
-  await store.persistScheduledTasks();
 }
 
 function leftoverClaimedOnce(task: ScheduledTaskRecord, now: Date): ScheduledTaskRecord {

@@ -629,7 +629,7 @@ export class DesktopAppStore {
       replaceScheduledTasks: (tasks) => {
         this.state = { ...this.state, scheduledTasks: [...tasks] };
       },
-      persistScheduledTasks: () => this.persistScheduledTasks(),
+      persistScheduledTasks: (tasks) => this.persistScheduledTasks(tasks),
       rescheduleScheduledTasks: () => this.scheduleScheduledTasks(),
       canWriteScheduledTasks: () => this.scheduledTasksWritable,
       emit: () => this.emit(),
@@ -933,11 +933,13 @@ export class DesktopAppStore {
     this.scheduledTaskTimer.unref?.();
   }
 
-  private async persistScheduledTasks(): Promise<void> {
+  private async persistScheduledTasks(
+    tasks: readonly ScheduledTaskRecord[] = this.state.scheduledTasks,
+  ): Promise<void> {
     if (!this.scheduledTasksWritable) {
       return;
     }
-    await writeScheduledTasksFile(this.scheduledTasksFilePath, this.state.scheduledTasks);
+    await writeScheduledTasksFile(this.scheduledTasksFilePath, tasks);
   }
 
   private async runOrchestrationSupervisionTick(): Promise<void> {

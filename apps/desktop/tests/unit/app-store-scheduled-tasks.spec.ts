@@ -243,6 +243,68 @@ test("a failed claim save does not leave the task stuck in flight", async () => 
   expect(host.deliverCalls).toHaveLength(1);
 });
 
+test("periodic task survives a disk-full claim save and delivers on retry", async () => {
+  let failWrite = true;
+  const due = dueIntervalTask();
+  const host = createHost({ tasks: [due] });
+  host.persistScheduledTasks = async (tasks) => {
+    if (failWrite) {
+      expect(tasks[0]?.lastRunAt).toBe("2026-09-21T12:00:01.000Z");
+      expect(host.tasks[0]?.lastRunAt).toBeUndefined();
+      expect(host.tasks[0]?.nextRunAt).toBe("2026-09-21T12:00:00.000Z");
+      throw new Error("disk full");
+    }
+  };
+  const owner = createScheduledTaskOwner(host);
+  await expect(owner.fireDueScheduledTasks(new Date("2026-09-21T12:00:01.000Z"))).rejects.toThrow(
+    "disk full",
+  );
+  expect(host.deliverCalls).toHaveLength(0);
+  expect(host.tasks[0]?.lastRunAt).toBeUndefined();
+  expect(host.tasks[0]?.nextRunAt).toBe("2026-09-21T12:00:00.000Z");
+  expect(host.tasks[0]?.status).toBe("active");
+
+  failWrite = false;
+  await owner.fireDueScheduledTasks(new Date("2026-09-21T12:01:02.000Z"));
+  expect(host.deliverCalls).toEqual([{ sessionRef, text: "Say ping" }]);
+  expect(host.tasks[0]?.lastRunAt).toBe("2026-09-21T12:01:02.000Z");
+  expect(Date.parse(host.tasks[0]?.nextRunAt ?? "")).toBeGreaterThan(
+    Date.parse("2026-09-21T12:01:02.000Z"),
+  );
+  expect(host.tasks[0]?.status).toBe("active");
+  expect(host.tasks[0]?.runs.map((run) => run.outcome)).toEqual(["started"]);
+});
+
+test("one-time task survives a disk-full claim save and delivers on retry", async () => {
+  let failWrite = true;
+  const due = dueIntervalTask({
+    schedule: { kind: "once", at: "2026-09-21T12:00:00.000Z" },
+  });
+  const host = createHost({ tasks: [due] });
+  host.persistScheduledTasks = async (tasks) => {
+    if (failWrite) {
+      expect(tasks[0]?.lastRunAt).toBe("2026-09-21T12:00:01.000Z");
+      expect(host.tasks[0]?.lastRunAt).toBeUndefined();
+      throw new Error("disk full");
+    }
+  };
+  const owner = createScheduledTaskOwner(host);
+  await expect(owner.fireDueScheduledTasks(new Date("2026-09-21T12:00:01.000Z"))).rejects.toThrow(
+    "disk full",
+  );
+  expect(host.deliverCalls).toHaveLength(0);
+  expect(host.tasks[0]?.status).toBe("active");
+  expect(host.tasks[0]?.lastRunAt).toBeUndefined();
+  expect(host.tasks[0]?.nextRunAt).toBe("2026-09-21T12:00:00.000Z");
+
+  failWrite = false;
+  await owner.fireDueScheduledTasks(new Date("2026-09-21T12:01:02.000Z"));
+  expect(host.deliverCalls).toEqual([{ sessionRef, text: "Say ping" }]);
+  expect(host.tasks[0]?.status).toBe("completed");
+  expect(host.tasks[0]?.lastError).toBeUndefined();
+  expect(host.tasks[0]?.runs.map((run) => run.outcome)).toEqual(["started"]);
+});
+
 test("a failed claim save still delivers the tasks claimed before it", async () => {
   let persisted = 0;
   const host = createHost({
