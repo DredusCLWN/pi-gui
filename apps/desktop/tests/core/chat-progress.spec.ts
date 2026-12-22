@@ -92,16 +92,9 @@ test("commentary separates expandable tool batches through switching and restart
     await waitForWorkspaceByPath(page, workspace);
     await createNamedThread(page, "Прозрачный ход работы");
     await chooseAgentPermissionMode(page, "Full access");
-    const permissionWarning = page.getByTestId("composer-permission-warning");
-    await expect(permissionWarning).toContainText("Full access");
-    const [warningBox, sendBox] = [
-      await permissionWarning.boundingBox(),
-      await page.getByTestId("send").boundingBox(),
-    ];
-    expect(warningBox).not.toBeNull();
-    expect(sendBox).not.toBeNull();
-    expect(warningBox!.x + warningBox!.width).toBeLessThanOrEqual(sendBox!.x);
-    await expect(page.getByTestId("send")).toContainText("Send");
+    await expect(page.getByTestId("composer-permission-warning")).toHaveCount(0);
+    await expect(page.getByTestId("capture-screen")).toHaveCount(0);
+    await expect(page.getByTestId("send")).toHaveText("");
     await page.getByTestId("composer").fill("Обнови заголовок и проверь настройки.");
     await page.getByTestId("send").click();
     const messages = () => page.locator(".timeline-item--assistant .message__content");
@@ -242,7 +235,7 @@ test("commentary separates expandable tool batches through switching and restart
     await page.getByTestId("composer").fill("stop-check");
     await page.getByTestId("send").click();
     await expect(page.locator(".timeline-tool--running")).toBeVisible();
-    await expect(page.getByTestId("send")).toContainText("Stop");
+    await expect(page.getByTestId("send")).toHaveText("");
     await expect(page.getByTestId("send")).toHaveAttribute("data-action", "stop");
     await expect(
       page
@@ -253,7 +246,7 @@ test("commentary separates expandable tool batches through switching and restart
     await page.getByRole("button", { name: "Stop run", exact: true }).click();
     await expect(page.locator(".timeline-tool--running")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Stop run", exact: true })).toHaveCount(0);
-    await expect(page.getByTestId("send")).toContainText("Send");
+    await expect(page.getByTestId("send")).toHaveText("");
   } finally {
     await harness.close();
   }

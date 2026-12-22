@@ -102,43 +102,6 @@ test("a pending image can be cropped to a region before sending", async () => {
   }
 });
 
-test("capturing the screen attaches an image that can be cropped to a region", async () => {
-  test.setTimeout(90_000);
-  const userDataDir = await makeUserDataDir();
-  const workspacePath = await makeWorkspace("capture-screen-workspace");
-  const harness = await launchDesktop(userDataDir, {
-    initialWorkspaces: [workspacePath],
-    testMode: "background",
-  });
-
-  try {
-    const window = await harness.firstWindow();
-    await createNamedThread(window, "Capture screen session");
-    await window.getByTestId("capture-screen").click();
-
-    const thumb = window.getByRole("button", { name: /^View screen-.*\.png$/ });
-    await expect(thumb).toBeVisible({ timeout: 30_000 });
-    await thumb.click();
-    await window.getByTestId("image-crop-open").click();
-    const frame = window.locator(".image-crop__frame");
-    await expect(frame).toBeVisible();
-    const box = await frame.boundingBox();
-    if (!box) throw new Error("The crop frame has no box");
-    await window.mouse.move(box.x + 20, box.y + 20);
-    await window.mouse.down();
-    await window.mouse.move(
-      box.x + Math.min(box.width - 10, 220),
-      box.y + Math.min(box.height - 10, 140),
-    );
-    await window.mouse.up();
-    await window.getByTestId("image-crop-apply").click();
-    await expect(window.getByRole("button", { name: /^View screen-.*-crop\.png$/ })).toBeVisible();
-    await expect(window.locator(".composer-attachment")).toHaveCount(1);
-  } finally {
-    await harness.close();
-  }
-});
-
 test("a pending image can be drawn on with a color and gets coordinate notes", async () => {
   test.setTimeout(60_000);
   const userDataDir = await makeUserDataDir();

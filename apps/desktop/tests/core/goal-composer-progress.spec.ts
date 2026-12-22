@@ -277,10 +277,8 @@ test("goal chips above the composer show task-chip (Выполняется X/Y f
     await expect(window.getByRole("button", { name: "Stop run", exact: true })).toHaveCount(0, {
       timeout: 60_000,
     });
-    const changesChip = window.getByTestId("goal-changes-chip");
-    await expect(changesChip).toContainText("2");
-    await expect(changesChip).toContainText("+138");
-    await expect(changesChip).toContainText("−0");
+    // Changed-file totals stay out of the composer footer.
+    await expect(window.getByTestId("goal-changes-chip")).toHaveCount(0);
     // Chips sit inside the composer footer, right-aligned before the action buttons.
     const chipsBox = await window.locator(".goal-progress__chips").boundingBox();
     const surfaceBox = await window.locator(".composer__surface").boundingBox();
@@ -324,24 +322,8 @@ test("goal chips above the composer show task-chip (Выполняется X/Y f
     await expect(window.getByTestId("goal-popover")).toHaveCSS("opacity", "1");
     await window.screenshot({ path: test.info().outputPath("goal-tasks-expanded.png") });
 
-    // The changes chip swaps to the changed-files list.
-    await changesChip.click();
-    await expect(changesChip).toHaveAttribute("aria-expanded", "true");
-    await expect(taskList).toHaveCount(0);
-    const changesList = window.getByTestId("goal-changes-list");
-    await expect(changesList).toBeVisible();
-    const files = changesList.locator(".goal-changes-list__file");
-    await expect(files).toHaveCount(2);
-    await expect(changesList).toContainText("alpha.txt");
-    await expect(changesList).toContainText("+70");
-    await expect(changesList).toContainText("beta.txt");
-    await expect(changesList).toContainText("+68");
-    await expect(window.getByTestId("goal-popover")).toHaveCSS("opacity", "1");
-    await window.screenshot({ path: test.info().outputPath("goal-changes-expanded.png") });
-
-    // Toggle the changes chip closed again.
-    await changesChip.click();
-    await expect(changesList).toHaveCount(0);
+    await window.keyboard.press("Escape");
+    await expect(window.getByTestId("goal-popover")).toHaveCount(0);
 
     // Completing the goal hides the chips and leaves the worked-duration divider in the chat.
     await sendComposer(window, "/goal-complete ");

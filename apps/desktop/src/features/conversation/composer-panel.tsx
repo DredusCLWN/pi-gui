@@ -19,7 +19,7 @@ import type {
   SessionRecord,
 } from "../../../contracts/desktop-state";
 import type { MentionOption } from "./hooks/use-mention-menu";
-import { ArrowUpIcon, PlusIcon, ScreenCaptureIcon, StopSquareIcon } from "../../ui/icons";
+import { ArrowUpIcon, PlusIcon, StopSquareIcon } from "../../ui/icons";
 import { StatusMark } from "../../ui/status-mark";
 import type {
   ComposerSlashCommand,
@@ -46,7 +46,7 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
 import { TaskDiagnostics } from "./task-diagnostics";
 import { GoalProgressBar } from "./goal-progress-bar";
-import type { GoalChangedFile, GoalMenuAction, GoalProgress } from "./goal-progress";
+import type { GoalMenuAction, GoalProgress } from "./goal-progress";
 
 interface ComposerPanelProps {
   readonly permissionControl?: ReactNode;
@@ -88,8 +88,6 @@ interface ComposerPanelProps {
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   readonly onComposerDrop: (event: DragEvent<HTMLDivElement>) => void;
   readonly onPickAttachments: () => void;
-  /** Capture the current screen into the composer; the user then crops a region. */
-  readonly onCaptureScreen?: () => void;
   readonly onRemoveAttachment: (attachmentId: string) => void;
   readonly onCropAttachment?: (attachmentId: string, attachment: ComposerImageAttachment) => void;
   readonly onAnnotateAttachment?: (
@@ -125,7 +123,6 @@ interface ComposerPanelProps {
   readonly annotations: TranscriptAnnotations;
   /** Goal progress for the current session, shown as chips above the composer. */
   readonly goalProgress?: GoalProgress;
-  readonly onOpenGoalChangedFile?: (file: GoalChangedFile) => void;
   readonly onRunGoalAction?: (action: GoalMenuAction) => void;
 }
 
@@ -164,7 +161,6 @@ export function ComposerPanel({
   onComposerPaste,
   onComposerDrop,
   onPickAttachments,
-  onCaptureScreen,
   onRemoveAttachment,
   onCropAttachment,
   onAnnotateAttachment,
@@ -193,7 +189,6 @@ export function ComposerPanel({
   extensionNotices,
   annotations,
   goalProgress,
-  onOpenGoalChangedFile,
   onRunGoalAction,
 }: ComposerPanelProps) {
   const { t } = useTranslation();
@@ -202,19 +197,13 @@ export function ComposerPanel({
   const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
   const selectedModelLocal = modelIsLocal(runtime, provider, modelId);
   const permissionWarning =
-    permissionMode === "full"
+    permissionMode !== undefined && permissionMode !== "full" && sandboxAvailable === false
       ? {
-          key: "full",
-          label: t("permissions.warning.fullShort"),
-          detail: t("permissions.warning.full"),
+          key: "no-sandbox",
+          label: t("permissions.warning.noSandboxShort"),
+          detail: t("permissions.warning.noSandbox"),
         }
-      : permissionMode !== undefined && sandboxAvailable === false
-        ? {
-            key: "no-sandbox",
-            label: t("permissions.warning.noSandboxShort"),
-            detail: t("permissions.warning.noSandbox"),
-          }
-        : null;
+      : null;
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
@@ -305,25 +294,9 @@ export function ComposerPanel({
                   <UsageLimits usage={usage} local={selectedModelLocal} />
                 </div>
                 {goalProgress ? (
-                  <GoalProgressBar
-                    progress={goalProgress}
-                    onOpenChangedFile={onOpenGoalChangedFile}
-                    onRunGoalAction={onRunGoalAction}
-                  />
+                  <GoalProgressBar progress={goalProgress} onRunGoalAction={onRunGoalAction} />
                 ) : null}
                 <div className="composer__actions">
-                  {onCaptureScreen ? (
-                    <button
-                      aria-label={t("shell.capture.screen")}
-                      className="icon-button composer__capture"
-                      data-testid="capture-screen"
-                      title={t("shell.capture.the.screen.then.crop.a.region")}
-                      type="button"
-                      onClick={onCaptureScreen}
-                    >
-                      <ScreenCaptureIcon />
-                    </button>
-                  ) : null}
                   <button
                     aria-label={t("shell.attach.files")}
                     className="icon-button composer__attach"
@@ -356,9 +329,6 @@ export function ComposerPanel({
                     onClick={onSubmit}
                   >
                     {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
-                    <span className="composer__cta-label">
-                      {t(primaryActionIsStop ? "shell.stop" : "shell.send")}
-                    </span>
                   </button>
                 </div>
               </div>

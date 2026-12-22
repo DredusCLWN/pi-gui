@@ -1055,8 +1055,7 @@
 
 .composer {
   padding: 10px 0 14px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  background: color-mix(in srgb, var(--surface) 55%, var(--main));
+  background: transparent;
 }
 
 .composer:not(.new-thread__composer) > .conversation--composer {
@@ -1335,8 +1334,7 @@
   gap: 5px;
 }
 
-.composer__attach,
-.composer__capture {
+.composer__attach {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-md);
@@ -1346,22 +1344,11 @@
 }
 
 .composer__actions .button--cta-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: auto;
-  min-width: 88px;
+  width: 32px;
+  min-width: 32px;
   height: 32px;
   min-height: 32px;
-  padding: 0 12px;
   border-radius: var(--radius-md);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.composer__cta-label {
-  line-height: 1;
 }
 
 .composer__permission-warning {
@@ -1382,12 +1369,6 @@
 .composer__permission-warning .status-mark {
   width: 12px;
   height: 12px;
-}
-
-.composer__permission-warning--full {
-  border-color: color-mix(in srgb, var(--error) 35%, var(--line));
-  background: color-mix(in srgb, var(--error) 8%, var(--surface));
-  color: var(--error-ink);
 }
 
 .composer__attachments {

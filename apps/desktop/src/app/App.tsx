@@ -588,7 +588,6 @@ export default function App() {
     handlePickAttachments,
     handleRemoveAttachment,
     handleCropAttachment,
-    handleCaptureScreen,
     handleAnnotateAttachment,
     handleEditQueuedMessage,
     handleCancelQueuedEdit,
@@ -1257,7 +1256,6 @@ export default function App() {
                 onPickAttachments={handlePickAttachments}
                 onRemoveAttachment={handleRemoveAttachment}
                 onCropAttachment={handleCropAttachment}
-                onCaptureScreen={handleCaptureScreen}
                 onAnnotateAttachment={handleAnnotateAttachment}
                 onEditQueuedMessage={handleEditQueuedMessage}
                 onCancelQueuedEdit={handleCancelQueuedEdit}

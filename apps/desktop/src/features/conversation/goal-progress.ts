@@ -264,7 +264,6 @@ export function deriveGoalProgress(
 
 export interface GoalComposerProps {
   readonly goalProgress: GoalProgress | undefined;
-  readonly onOpenGoalChangedFile: (file: GoalChangedFile) => void;
   readonly onRunGoalAction: (action: GoalMenuAction) => void;
 }
 
@@ -282,8 +281,6 @@ export function useGoalProps(
   return useMemo(
     () => ({
       goalProgress: deriveGoalProgress(timeline, turnChanges.turns),
-      onOpenGoalChangedFile: (file: GoalChangedFile) =>
-        turnChanges.openTurnChange(file.turn, file.path),
       onRunGoalAction: (action: GoalMenuAction) =>
         runExtensionAction?.({
           type: "command",
@@ -291,6 +288,6 @@ export function useGoalProps(
           command: `/goal ${action}`,
         }),
     }),
-    [timeline, turnChanges.turns, turnChanges.openTurnChange, runExtensionAction],
+    [timeline, turnChanges.turns, runExtensionAction],
   );
 }

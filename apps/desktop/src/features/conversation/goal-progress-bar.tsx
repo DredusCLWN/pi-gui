@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "../../i18n";
-import type { GoalChangedFile, GoalMenuAction, GoalProgress } from "./goal-progress";
+import type { GoalMenuAction, GoalProgress } from "./goal-progress";
 import { GoalTaskList } from "./goal-task-list";
-import { GoalChangesList } from "./goal-changes-list";
 import { useGoalTimerText } from "./goal-timer";
 
-type OpenPanel = "goal" | "tasks" | "changes" | null;
+type OpenPanel = "goal" | "tasks" | null;
 
 const GOAL_STATUS_KEYS = {
   active: "goal.active",
@@ -17,26 +16,23 @@ const GOAL_STATUS_KEYS = {
 /**
  * Compact goal status chips in the right side of the composer footer. The goal chip opens the
  * active goal's details and pause/continue/complete menu; the tasks chip reports the checked
- * acceptance criteria; the changes chip reports captured file changes. The panels overlay the
- * timeline instead of changing the composer's height, so opening one never shifts the chat.
+ * acceptance criteria. The panels overlay the timeline instead of changing the composer's
+ * height, so opening one never shifts the chat.
  */
 export function GoalProgressBar({
   progress,
-  onOpenChangedFile,
   onRunGoalAction,
 }: {
   readonly progress: GoalProgress;
-  readonly onOpenChangedFile?: (file: GoalChangedFile) => void;
   readonly onRunGoalAction?: (action: GoalMenuAction) => void;
 }) {
   const { t } = useTranslation();
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const { goal, checklist, changes } = progress;
+  const { goal, checklist } = progress;
   const hasGoal = goal !== undefined;
   const hasChecklist = checklist !== undefined;
-  const hasChanges = changes !== undefined && changes.files.length > 0;
-  const visible = progress.status !== "complete" && (hasGoal || hasChecklist || hasChanges);
+  const visible = progress.status !== "complete" && (hasGoal || hasChecklist);
   const timerText = useGoalTimerText(goal?.timer);
   const goalTimeUp = hasGoal && timerText === "00:00";
 
@@ -123,20 +119,6 @@ export function GoalProgressBar({
             </span>
           </button>
         ) : null}
-        {hasChanges && changes ? (
-          <button
-            type="button"
-            className="goal-progress__chip"
-            data-testid="goal-changes-chip"
-            aria-expanded={openPanel === "changes"}
-            onClick={() => toggle("changes")}
-          >
-            <span className="codicon codicon-file goal-progress__chip-icon" aria-hidden="true" />
-            <span>{t("goal.progress.files", { count: changes.files.length })}</span>
-            <span className="goal-progress__added">+{changes.added}</span>
-            <span className="goal-progress__removed">−{changes.removed}</span>
-          </button>
-        ) : null}
       </div>
       {openPanel === "goal" && goal ? (
         <div className="goal-progress__popover" data-testid="goal-popover">
@@ -192,11 +174,6 @@ export function GoalProgressBar({
       {openPanel === "tasks" && checklist ? (
         <div className="goal-progress__popover" data-testid="goal-popover">
           <GoalTaskList checklist={checklist} />
-        </div>
-      ) : null}
-      {openPanel === "changes" && changes ? (
-        <div className="goal-progress__popover" data-testid="goal-popover">
-          <GoalChangesList changes={changes} onOpenFile={onOpenChangedFile} />
         </div>
       ) : null}
     </div>
