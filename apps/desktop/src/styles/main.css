@@ -1111,19 +1111,19 @@
 
 .composer__input {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
 .composer__ghost {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
   z-index: 0;
-  overflow: hidden;
+  align-self: start;
   pointer-events: none;
   user-select: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  word-break: break-word;
   color: transparent;
   font-family: inherit;
   font-size: var(--text-base);
@@ -1142,6 +1142,11 @@
 .composer__input--new-thread .composer__ghost {
   font-size: 15px;
   line-height: 1.55;
+}
+
+.composer .composer__input--with-ghost textarea::placeholder {
+  color: transparent;
+  opacity: 0;
 }
 
 .composer__slash-intent {
@@ -1206,8 +1211,9 @@
 .composer textarea {
   /* Grow in one layout pass; collapsing to measure would move the chat. */
   field-sizing: content;
-  position: relative;
+  grid-area: 1 / 1;
   z-index: 1;
+  align-self: start;
   display: block;
   width: 100%;
   border: 0;

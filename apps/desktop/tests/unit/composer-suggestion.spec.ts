@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   composerPlaceholderKey,
   suggestComposerContinuation,
+  suggestComposerPrompt,
 } from "../../src/features/conversation/composer-suggestion";
 
 test("composer suggestions stay empty for incomplete or arbitrary drafts", () => {
@@ -14,9 +15,16 @@ test("composer suggestions stay empty for incomplete or arbitrary drafts", () =>
     "исправь.",
     "fix!",
     "строка\nвторая",
-    "x".repeat(141),
+    "x".repeat(241),
     "про",
-    "write test",
+    "исправь ошибку в",
+    "исправь ошибку и",
+    "исправь ошибку. Потом",
+    "исправь ошибку:",
+    "fix the bug in",
+    "fix the bug and",
+    "fix the bug. Then",
+    "fix the bug:",
   ]) {
     expect(suggestComposerContinuation(draft), JSON.stringify(draft)).toBeUndefined();
   }
@@ -46,7 +54,9 @@ test("Russian prompt intents get grammatical continuations instead of random tex
   expect(suggestComposerContinuation("добавь тест")).toBe(
     " на этот сценарий и убедись, что он падает без исправления",
   );
-  expect(suggestComposerContinuation("добавь кнопку")).toBeUndefined();
+  expect(suggestComposerContinuation("добавь кнопку")).toBe(
+    " — проверь на реальном Electron и приложи скриншот",
+  );
   expect(suggestComposerContinuation("проверь")).toBe(" изменения и запусти нужные проверки");
   expect(suggestComposerContinuation("проверь тесты")).toBe(" и покажи результат");
   expect(suggestComposerContinuation("запусти")).toBe(" нужные проверки и покажи результат");
@@ -55,7 +65,7 @@ test("Russian prompt intents get grammatical continuations instead of random tex
   expect(suggestComposerContinuation("продолжи", { status: "failed" })).toBe(
     " с места ошибки и проверь исправление",
   );
-  expect(suggestComposerContinuation("продолжи работу")).toBeUndefined();
+  expect(suggestComposerContinuation("продолжи работу")).toBe(" и проверь результат");
   expect(suggestComposerContinuation("давай пров")).toBe("ерь изменения и запусти нужные проверки");
   expect(suggestComposerContinuation("давай проверь")).toBe(" изменения и запусти нужные проверки");
   expect(suggestComposerContinuation("давай проверь тесты")).toBe(" и покажи результат");
@@ -73,7 +83,9 @@ test("Russian prompt intents get grammatical continuations instead of random tex
     " на вложение и опиши, что на нём",
   );
   expect(suggestComposerContinuation("начни")).toBe(" с чтения текущего кода и проверки гипотезы");
-  expect(suggestComposerContinuation("начни с")).toBeUndefined();
+  expect(suggestComposerContinuation("давай начни с")).toBe(
+    " чтения текущего кода и проверки гипотезы",
+  );
   expect(suggestComposerContinuation("переименуй")).toBe(" объект и обнови все использования");
   expect(suggestComposerContinuation("переименуй функцию")).toBe(" и обнови все использования");
   expect(suggestComposerContinuation("без ослабления")).toBe(" проверок");
@@ -117,6 +129,45 @@ test("English prompt intents follow the draft language and context", () => {
   );
   expect(suggestComposerContinuation("without weakening")).toBe(" the checks");
   expect(suggestComposerContinuation("fix the bug without weakening")).toBe(" the checks");
+});
+
+test("arbitrary prompts get a contextual next-step hint instead of random text", () => {
+  expect(
+    suggestComposerContinuation(
+      "я начинай вводить текст и у меня они не появляются вообще. ни при вводе ни при пустом сообщении",
+    ),
+  ).toBe(" — исправь причину и добавь проверку");
+  expect(suggestComposerContinuation("the button does not work")).toBe(
+    " — fix the cause and add a check",
+  );
+  expect(suggestComposerContinuation("приложение стало медленным")).toBe(
+    " — измерь до и после и покажи цифры",
+  );
+  expect(suggestComposerContinuation("после загрузки память выросла")).toBe(
+    " — проверь память до и после и устрани причину",
+  );
+  expect(suggestComposerContinuation("привет мир")).toBeUndefined();
+});
+
+test("empty composer prompt suggestion follows session context", () => {
+  expect(suggestComposerPrompt({}, "en")).toBe(
+    "Review the changes, run the relevant checks, and show the result",
+  );
+  expect(suggestComposerPrompt({ status: "failed" }, "ru")).toBe(
+    "Разбери последнюю ошибку, исправь причину и проверь результат тестами",
+  );
+  expect(suggestComposerPrompt({ status: "running" }, "en")).toBe(
+    "Check the current progress and suggest the next step",
+  );
+  expect(suggestComposerPrompt({ lastRunOutcome: "stopped" }, "ru")).toBe(
+    "Продолжи с места остановки и проверь результат",
+  );
+  expect(suggestComposerPrompt({ hasAttachments: true }, "en")).toBe(
+    "Describe the attachment and suggest the next step",
+  );
+  expect(suggestComposerPrompt({ isNewThread: true }, "en")).toBe(
+    "Inspect the project and suggest the next steps",
+  );
 });
 
 test("composer placeholder follows the session state", () => {

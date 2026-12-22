@@ -8,6 +8,7 @@ export interface ComposerSuggestionContext {
   readonly activityPhase?: SessionRecord["activityPhase"];
   readonly retry?: SessionRecord["retry"];
   readonly hasAttachments?: boolean;
+  readonly isNewThread?: boolean;
 }
 
 type SuggestionLanguage = "ru" | "en";
@@ -24,11 +25,123 @@ interface SuggestionRule {
   readonly tail: (context: TailContext) => string | undefined;
 }
 
-const MAX_SUGGESTION_DRAFT_LENGTH = 140;
+const MAX_SUGGESTION_DRAFT_LENGTH = 240;
 const MIN_PARTIAL_TRIGGER_LENGTH = 3;
 
 const CHECKS_PATTERN = /(проверк|check)/i;
 const TESTS_PATTERN = /(тест|test)/i;
+
+const GENERAL_INTENTS: ReadonlyArray<{
+  readonly pattern: RegExp;
+  readonly key: MessageKey;
+}> = [
+  {
+    pattern:
+      /(ошибк|баг|не работ|не появ|падает|сломал|проблем|fix|bug|broken|error|crash|fail|not work|doesn't work|does not work|issue)/i,
+    key: "composer.suggestion.general.bug",
+  },
+  {
+    pattern: /(медлен|тормоз|производительн|лаг|фриз|speed|slow|perf|lag|freeze|jank)/i,
+    key: "composer.suggestion.general.performance",
+  },
+  {
+    pattern: /(памят|утечк|memory|leak|rss)/i,
+    key: "composer.suggestion.general.memory",
+  },
+  {
+    pattern: /(интерфейс|кнопк|верстк|стил|дизайн|ui|button|layout|style|design)/i,
+    key: "composer.suggestion.general.ui",
+  },
+  {
+    pattern: /(документац|readme|docs|document)/i,
+    key: "composer.suggestion.general.docs",
+  },
+  {
+    pattern: /(рефактор|упрости|refactor|simplify|cleanup)/i,
+    key: "composer.suggestion.general.refactor",
+  },
+  {
+    pattern: /(тест|проверк|проверь|test|check|verify)/i,
+    key: "composer.suggestion.general.tests",
+  },
+  {
+    pattern: /(добав|сделай|реализуй|напиши|создай|add|implement|create|write)/i,
+    key: "composer.suggestion.general.add",
+  },
+  {
+    pattern: /(продолж|дальше|continue|resume)/i,
+    key: "composer.suggestion.general.continue",
+  },
+  {
+    pattern: /(объясн|почему|explain|why)/i,
+    key: "composer.suggestion.general.explain",
+  },
+  {
+    pattern: /(найди|разбер|исследуй|find|investigate|debug)/i,
+    key: "composer.suggestion.general.investigate",
+  },
+];
+
+const DANGLING_WORDS: Readonly<Record<SuggestionLanguage, ReadonlySet<string>>> = {
+  ru: new Set([
+    "в",
+    "во",
+    "на",
+    "с",
+    "со",
+    "к",
+    "по",
+    "и",
+    "или",
+    "но",
+    "что",
+    "как",
+    "для",
+    "из",
+    "от",
+    "до",
+    "за",
+    "под",
+    "над",
+    "о",
+    "об",
+    "у",
+    "без",
+    "при",
+    "чтобы",
+    "если",
+    "то",
+    "же",
+    "ли",
+    "не",
+  ]),
+  en: new Set([
+    "in",
+    "on",
+    "at",
+    "to",
+    "for",
+    "with",
+    "and",
+    "or",
+    "but",
+    "the",
+    "a",
+    "an",
+    "of",
+    "from",
+    "by",
+    "as",
+    "that",
+    "if",
+    "when",
+    "while",
+    "into",
+    "onto",
+    "about",
+    "without",
+  ]),
+};
 
 const RULES: readonly SuggestionRule[] = [
   {
@@ -67,7 +180,7 @@ const RULES: readonly SuggestionRule[] = [
   {
     triggers: { ru: ["продолжи"], en: ["continue", "resume"] },
     tail: ({ body, context, t }) => {
-      if (body) return undefined;
+      if (body) return t("composer.suggestion.continue.object");
       return context.status === "failed" || context.lastRunOutcome === "failed"
         ? t("composer.suggestion.continue.failed")
         : t("composer.suggestion.continue.general");
@@ -103,8 +216,11 @@ const RULES: readonly SuggestionRule[] = [
     },
   },
   {
-    triggers: { ru: ["начни"], en: ["start"] },
-    tail: ({ body, t }) => (body ? undefined : t("composer.suggestion.start")),
+    triggers: { ru: ["начни", "начинай"], en: ["start"] },
+    tail: ({ body, t }) => {
+      if (body === "с" || body === "with") return t("composer.suggestion.start.with");
+      return body ? undefined : t("composer.suggestion.start");
+    },
   },
   {
     triggers: { ru: ["сделай", "реализуй"], en: ["implement"] },
@@ -169,6 +285,17 @@ function hasAllowedLeadIn(language: SuggestionLanguage, leading: string): boolea
   return leading.length === 0 || ALLOWED_LEAD_INS[language].has(leading);
 }
 
+function endsWithDanglingWord(language: SuggestionLanguage, lowerDraft: string): boolean {
+  const lastWord = /([a-zа-яё]+)$/.exec(lowerDraft)?.[1];
+  return Boolean(lastWord && DANGLING_WORDS[language].has(lastWord));
+}
+
+function generalIntentTail(language: SuggestionLanguage, lowerDraft: string): string | undefined {
+  const t = translatorFor(language);
+  const intent = GENERAL_INTENTS.find((candidate) => candidate.pattern.test(lowerDraft));
+  return intent ? t(intent.key) : undefined;
+}
+
 function appendTail(draft: string, tail: string): string {
   return `${/\s$/.test(draft) ? "" : " "}${tail}`;
 }
@@ -221,7 +348,7 @@ export function suggestComposerContinuation(
   if (!draft.trim() || draft.includes("\n")) return undefined;
   const normalized = draft.trimEnd();
   if (normalized.length > MAX_SUGGESTION_DRAFT_LENGTH) return undefined;
-  if (normalized.startsWith("/") || /[.!?…]$/.test(normalized)) return undefined;
+  if (normalized.startsWith("/") || /[.!?…:;—–-]$/.test(normalized)) return undefined;
 
   const language = languageForDraft(normalized);
   if (!language) return undefined;
@@ -236,49 +363,86 @@ export function suggestComposerContinuation(
     }
   }
 
-  const startMatch = findStartTrigger(language, lower);
-  if (startMatch) {
-    const tail = startMatch.rule.tail({
-      body: startMatch.body,
-      lowerDraft: lower,
-      context,
-      t,
-    });
-    return tail ? appendTail(draft, tail) : undefined;
+  if (/(?:начни|начинай)\s+с$/.test(lower) || /start\s+with$/.test(lower)) {
+    return appendTail(draft, t("composer.suggestion.start.with"));
   }
 
-  for (const tokenMatch of lower.matchAll(/[a-zа-яё]+/g)) {
-    const token = tokenMatch[0];
-    const rule = findRuleForWord(language, token);
-    if (!rule) continue;
-    const before = lower.slice(0, tokenMatch.index).trim().replace(/\s+/g, " ");
-    if (!hasAllowedLeadIn(language, before)) continue;
-    const body = lower.slice(tokenMatch.index + token.length).trim();
-    const tail = rule.tail({ body, lowerDraft: lower, context, t });
-    return tail ? appendTail(draft, tail) : undefined;
-  }
-
-  const lastWordMatch = /([A-Za-zА-Яа-яЁё]+)$/.exec(normalized);
-  const lastWord = lastWordMatch?.[1];
-  if (!lastWord) return undefined;
-  const lastLower = lastWord.toLowerCase();
-  const leading = lower.slice(0, lastWordMatch.index).trim().replace(/\s+/g, " ");
-  if (!hasAllowedLeadIn(language, leading)) return undefined;
-  if (trailingSpace || lastLower.length < MIN_PARTIAL_TRIGGER_LENGTH) return undefined;
-  const prefixMatches: Array<{ readonly rule: SuggestionRule; readonly trigger: string }> = [];
-  for (const rule of RULES) {
-    for (const trigger of rule.triggers[language]) {
-      if (trigger.length > lastLower.length && trigger.startsWith(lastLower)) {
-        prefixMatches.push({ rule, trigger });
+  if (!endsWithDanglingWord(language, lower)) {
+    const startMatch = findStartTrigger(language, lower);
+    const hasSentenceBreak = /[.!?…]\s/.test(normalized);
+    if (!hasSentenceBreak) {
+      if (startMatch) {
+        const tail = startMatch.rule.tail({
+          body: startMatch.body,
+          lowerDraft: lower,
+          context,
+          t,
+        });
+        if (tail) return appendTail(draft, tail);
       }
+
+      for (const tokenMatch of lower.matchAll(/[a-zа-яё]+/g)) {
+        const token = tokenMatch[0];
+        const rule = findRuleForWord(language, token);
+        if (!rule) continue;
+        const before = lower.slice(0, tokenMatch.index).trim().replace(/\s+/g, " ");
+        if (!hasAllowedLeadIn(language, before)) continue;
+        const body = lower.slice(tokenMatch.index + token.length).trim();
+        const tail = rule.tail({ body, lowerDraft: lower, context, t });
+        if (tail) return appendTail(draft, tail);
+      }
+
+      const lastWordMatch = /([A-Za-zА-Яа-яЁё]+)$/.exec(normalized);
+      const lastWord = lastWordMatch?.[1];
+      if (lastWord && !trailingSpace) {
+        const lastLower = lastWord.toLowerCase();
+        const leading = lower.slice(0, lastWordMatch.index).trim().replace(/\s+/g, " ");
+        if (hasAllowedLeadIn(language, leading) && lastLower.length >= MIN_PARTIAL_TRIGGER_LENGTH) {
+          const prefixMatches: Array<{ readonly rule: SuggestionRule; readonly trigger: string }> =
+            [];
+          for (const rule of RULES) {
+            for (const trigger of rule.triggers[language]) {
+              if (trigger.length > lastLower.length && trigger.startsWith(lastLower)) {
+                prefixMatches.push({ rule, trigger });
+              }
+            }
+          }
+          if (prefixMatches.length === 1) {
+            const match = prefixMatches[0]!;
+            const tail = match.rule.tail({ body: "", lowerDraft: lower, context, t });
+            if (tail) return `${match.trigger.slice(lastLower.length)} ${tail}`;
+          }
+        }
+      }
+    } else if (startMatch) {
+      return undefined;
     }
+  } else {
+    return undefined;
   }
-  if (prefixMatches.length !== 1) return undefined;
-  const match = prefixMatches[0]!;
-  const tail = match.rule.tail({ body: "", lowerDraft: lower, context, t });
-  if (!tail) return undefined;
-  const remainder = match.trigger.slice(lastLower.length);
-  return `${remainder} ${tail}`;
+
+  const generalTail = generalIntentTail(language, lower);
+  if (!generalTail) return undefined;
+  return /[,\-–—;:]$/.test(normalized) ? ` ${generalTail}` : ` — ${generalTail}`;
+}
+
+export function suggestComposerPrompt(
+  context: ComposerSuggestionContext,
+  locale: "en" | "ru",
+): string {
+  const t = translatorFor(locale);
+  if (context.hasAttachments) return t("composer.suggestion.prompt.attachment");
+  if (context.status === "failed" || context.lastRunOutcome === "failed") {
+    return t("composer.suggestion.prompt.failed");
+  }
+  if (context.status === "running" || context.activityPhase === "retrying" || context.retry) {
+    return t("composer.suggestion.prompt.running");
+  }
+  if (context.lastRunOutcome === "stopped" || context.lastRunOutcome === "incomplete") {
+    return t("composer.suggestion.prompt.resume");
+  }
+  if (context.isNewThread) return t("composer.suggestion.prompt.newThread");
+  return t("composer.suggestion.prompt.completed");
 }
 
 export function composerPlaceholderKey(

@@ -1,7 +1,6 @@
 import { useTranslation } from "../../i18n";
 import { describeComposerError } from "./composer-error";
 import {
-  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -32,7 +31,11 @@ import {
 } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { QueuedComposerMessages } from "./queued-composer-messages";
-import { suggestComposerContinuation, type ComposerSuggestionContext } from "./composer-suggestion";
+import {
+  suggestComposerContinuation,
+  suggestComposerPrompt,
+  type ComposerSuggestionContext,
+} from "./composer-suggestion";
 
 type ExtensionMentionOption = Extract<MentionOption, { kind: "extension" }>;
 type FileMentionOption = Extract<MentionOption, { kind: "file" }>;
@@ -146,13 +149,12 @@ export function ComposerSurface({
   footer,
   annotationChip,
 }: ComposerSurfaceProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [isDragActive, setIsDragActive] = useState(false);
   const [caretAtEnd, setCaretAtEnd] = useState(true);
   const [composing, setComposing] = useState(false);
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const dragDepthRef = useRef(0);
-  const ghostRef = useRef<HTMLDivElement | null>(null);
 
   const rawSuggestion =
     showSlashMenu ||
@@ -161,7 +163,9 @@ export function ComposerSurface({
     activeSlashCommand ||
     appliedSlashCommand
       ? undefined
-      : suggestComposerContinuation(composerDraft, suggestionContext);
+      : composerDraft.length === 0
+        ? suggestComposerPrompt(suggestionContext ?? {}, locale === "ru" ? "ru" : "en")
+        : suggestComposerContinuation(composerDraft, suggestionContext);
   const suggestion =
     rawSuggestion && caretAtEnd && !composing && dismissedDraft !== composerDraft
       ? rawSuggestion
@@ -173,16 +177,6 @@ export function ComposerSurface({
       element.selectionEnd === element.value.length;
     setCaretAtEnd((current) => (current === atEnd ? current : atEnd));
   };
-
-  const syncGhostScroll = () => {
-    if (ghostRef.current && composerRef.current) {
-      ghostRef.current.scrollTop = composerRef.current.scrollTop;
-    }
-  };
-
-  useLayoutEffect(() => {
-    syncGhostScroll();
-  }, [composerDraft, suggestion]);
 
   const acceptSuggestion = () => {
     if (!suggestion) return;
@@ -515,14 +509,13 @@ export function ComposerSurface({
           </div>
         ) : null}
         <div
-          className={`composer__input${textareaClassName === "new-thread__textarea" ? " composer__input--new-thread" : ""}`}
+          className={`composer__input${textareaClassName === "new-thread__textarea" ? " composer__input--new-thread" : ""}${suggestion ? " composer__input--with-ghost" : ""}`}
         >
           {suggestion ? (
             <div
               aria-hidden="true"
               className="composer__ghost"
               data-testid={`${textareaTestId}-suggestion`}
-              ref={ghostRef}
             >
               <span className="composer__ghost-typed">{composerDraft}</span>
               <span
@@ -556,7 +549,6 @@ export function ComposerSurface({
               setComposing(false);
               syncCaret(event.currentTarget);
             }}
-            onScroll={syncGhostScroll}
             placeholder={textareaPlaceholder}
           />
         </div>

@@ -280,6 +280,7 @@ export function NewThreadView({
               textareaClassName="new-thread__textarea"
               textareaPlaceholder={t("shell.ask.pi.anything")}
               suggestionContext={{
+                isNewThread: true,
                 hasAttachments: attachments.length > 0,
               }}
               footer={
