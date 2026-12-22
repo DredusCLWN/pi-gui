@@ -245,7 +245,6 @@ export function NewThreadView({
                   onOpenSettings={onOpenModelSettings}
                 />
               }
-              queuedMessages={[]}
               composerDraft={prompt}
               setComposerDraft={onChangePrompt}
               composerRef={composerRef}
@@ -261,10 +260,6 @@ export function NewThreadView({
               onComposerKeyDown={onComposerKeyDown}
               onComposerPaste={onComposerPaste}
               onComposerDrop={onComposerDrop}
-              onEditQueuedMessage={() => undefined}
-              onCancelQueuedEdit={() => undefined}
-              onRemoveQueuedMessage={() => undefined}
-              onSteerQueuedMessage={() => undefined}
               onRemoveAttachment={onRemoveAttachment}
               onCropAttachment={onCropAttachment}
               onAnnotateAttachment={onAnnotateAttachment}

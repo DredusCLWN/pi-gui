@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import {
-  desktopShortcut,
   getDesktopState,
   getRealAuthConfig,
   getSelectedTranscript,
@@ -21,7 +20,7 @@ function assistantMessages(
     .map((item) => item.text.trim());
 }
 
-test("queues follow-ups with Enter and steers the current run with Cmd+Enter", async () => {
+test("sends a message during a running turn immediately as steer without a queued panel", async () => {
   test.setTimeout(240_000);
   const realAuth = getRealAuthConfig();
   test.skip(!realAuth.enabled, realAuth.skipReason);
@@ -62,58 +61,24 @@ test("queues follow-ups with Enter and steers the current run with Cmd+Enter", a
     const sendButton = window.getByTestId("send");
     await expect(sendButton).toHaveAttribute("aria-label", "Stop run");
 
-    await composer.fill("After the current run fully finishes, reply with exactly FOLLOW_UP_DONE.");
-    await expect(sendButton).toHaveAttribute("aria-label", "Send message");
-    await composer.press("Enter");
-    await expect(sendButton).toHaveAttribute("aria-label", "Stop run");
-    await expect(
-      window.getByTestId("queued-composer-message").filter({ hasText: "FOLLOW_UP_DONE" }),
-    ).toHaveCount(1);
-    await expect(window.locator(".queued-composer-message__mode")).toHaveCount(0);
-
     await composer.fill(
       "Change your pending final answer for the current run to exactly STEER_DONE.",
     );
     await expect(sendButton).toHaveAttribute("aria-label", "Send message");
-    await composer.press(desktopShortcut("Enter"));
-    await expect(
-      window.getByTestId("queued-composer-message").filter({ hasText: "STEER_DONE" }),
-    ).toHaveCount(0);
+    await composer.press("Enter");
+    await expect(window.getByTestId("queued-composer-messages")).toHaveCount(0);
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(0);
     await expect(window.getByTestId("transcript")).toContainText("STEER_DONE");
-
-    await expect(window.getByTestId("transcript")).toContainText("STEER_DONE", {
-      timeout: 180_000,
-    });
-    await expect(window.getByTestId("transcript")).toContainText("FOLLOW_UP_DONE", {
-      timeout: 180_000,
-    });
 
     await expect
       .poll(
         async () => {
-          const messages = assistantMessages(await getSelectedTranscript(window));
-          const steerIndex = messages.findIndex((message) => message.includes("STEER_DONE"));
-          const followUpIndex = messages.findIndex((message) => message.includes("FOLLOW_UP_DONE"));
-          return {
-            messages,
-            hasSteer: steerIndex >= 0,
-            hasFollowUpAfterSteer: followUpIndex > steerIndex,
-          };
+          const messages = assistantMessages(await getSelectedTranscript(window)).join("\n");
+          return messages.includes("STEER_DONE");
         },
         { timeout: 180_000 },
       )
-      .toMatchObject({
-        hasSteer: true,
-        hasFollowUpAfterSteer: true,
-      });
-
-    const finalAssistantText = assistantMessages(await getSelectedTranscript(window)).join("\n");
-    const steerPosition = finalAssistantText.indexOf("STEER_DONE");
-    const followUpPosition = finalAssistantText.indexOf("FOLLOW_UP_DONE");
-    expect(steerPosition).toBeGreaterThanOrEqual(0);
-    expect(followUpPosition).toBeGreaterThan(steerPosition);
-    expect(finalAssistantText.includes("BASELINE_DONE")).toBe(false);
-
+      .toBe(true);
     await expect
       .poll(
         async () => {
@@ -123,6 +88,10 @@ test("queues follow-ups with Enter and steers the current run with Cmd+Enter", a
         { timeout: 180_000 },
       )
       .toBe("idle");
+
+    const finalAssistantText = assistantMessages(await getSelectedTranscript(window)).join("\n");
+    expect(finalAssistantText).toContain("STEER_DONE");
+    expect(finalAssistantText.includes("BASELINE_DONE")).toBe(false);
     await expect(window.getByTestId("queued-composer-messages")).toHaveCount(0);
   } finally {
     await harness.close();

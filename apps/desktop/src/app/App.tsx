@@ -197,8 +197,6 @@ export default function App() {
     provider: resolvedSessionProvider,
     modelId: resolvedSessionModelId,
   });
-  const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
-  const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
   const selectedSessionKey =
     selectedWorkspace && selectedSession ? `${selectedWorkspace.id}:${selectedSession.id}` : "";
   const workbenchTarget = useMemo(
@@ -589,10 +587,6 @@ export default function App() {
     handleRemoveAttachment,
     handleCropAttachment,
     handleAnnotateAttachment,
-    handleEditQueuedMessage,
-    handleCancelQueuedEdit,
-    handleRemoveQueuedMessage,
-    handleSteerQueuedMessage,
     handleComposerPaste,
     handleComposerDrop,
     handlePastedClipboardImage,
@@ -605,7 +599,6 @@ export default function App() {
     composerDraft,
     setComposerDraft,
     composerDraftRef,
-    flushComposerDraft,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
     openTreeModal,
@@ -1235,8 +1228,6 @@ export default function App() {
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
                 appliedSlashCommand={slashMenu.appliedSlashCommand}
                 attachments={composerAttachments}
-                queuedMessages={queuedComposerMessages}
-                editingQueuedMessageId={editingQueuedMessageId}
                 composerDraft={composerDraft}
                 composerRef={composerRef}
                 runtime={selectedModelRuntime}
@@ -1257,10 +1248,6 @@ export default function App() {
                 onRemoveAttachment={handleRemoveAttachment}
                 onCropAttachment={handleCropAttachment}
                 onAnnotateAttachment={handleAnnotateAttachment}
-                onEditQueuedMessage={handleEditQueuedMessage}
-                onCancelQueuedEdit={handleCancelQueuedEdit}
-                onRemoveQueuedMessage={handleRemoveQueuedMessage}
-                onSteerQueuedMessage={handleSteerQueuedMessage}
                 onSelectSlashCommand={(command) => {
                   slashMenu.applySlashCommandSelection(command, "click");
                 }}

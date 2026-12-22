@@ -45,7 +45,7 @@ Use a local OpenAI-compatible backend or connect a supported cloud provider. Cho
 - **Lightweight verification:** normal tasks require one fresh check after the last edit and a short command/result report; the optional `task_checklist` is activated only for `/goal` or an explicit request.
 - **A complete workbench:** file tree and editor, terminal tabs, Review, extension views, and a full Browser panel where the user and the agent share one page (any http(s) URL, batched `browser` runs, compact snapshots and diffable `outline` output).
 - **Code navigation without LSP:** the deferred `code` tool maps a repository and answers outline/def/refs/related queries using on-demand ripgrep or a bounded Node fallback, with compact output and no persistent index.
-- **A practical composer:** file mentions, image paste/drop, screenshot annotation, inline context-aware prompt hints plus one selected-model next-step ghost hint after each completed turn (Tab accepts, Escape dismisses), queued follow-ups and steering; the sidebar has thread search and All/Active/Pinned filters.
+- **A practical composer:** file mentions, image paste/drop, screenshot annotation, inline context-aware prompt hints plus one selected-model next-step ghost hint after each completed turn (Tab accepts, Escape dismisses), and immediate steering of an active run; the sidebar has thread search and All/Active/Pinned filters.
 - **Readable answers:** Markdown, syntax-highlighted code with language labels and wrapping, mathematical formulas, inline workspace images, local video/audio players and before/after comparison sliders, sandboxed `html preview` / `svg preview` blocks, `mermaid` diagrams, colored `diff` blocks, `chart` blocks and searchable/sortable tables from referenced CSV/TSV/JSON files.
 - **Reusable context:** project instructions, path-scoped rules, evidence-linked project notes, deduplicated lessons/recipes with manifest-aware freshness and helped-usage stats for every model, skills and MCP tools; a no-egress switch disables automatic non-loopback injection while keeping cloud models available. Skills are grouped into sets (General plus user-created sets by drag & drop or the row menu), and each set or skill chooses whether its description stays in the system-prompt catalog, loads on demand through `tool_search`, or runs only from its slash command; the Skills page shows the estimated prompt-token cost. MCP servers follow the same prompt-cost model: each server or single tool (including `*` patterns) can be code mode, deferred through `tool_search`, direct, or hidden, and Settings → MCP servers shows the estimated cost of the server's prompt line.
 - **Subagents:** Settings → Subagents chooses the model (inherit the parent thread, Pi default or a specific model), reasoning effort and parallel limit (1–8) for both the read-only research delegate (`delegate_research`, when the `research-delegate` flag is on) and agent-spawned child threads; unavailable models fall back safely to the parent/default model, and spawns over the limit get a clear error.
@@ -244,13 +244,13 @@ Local-only mode controls provider availability. Cloud requests go to the configu
 
 ## Shortcuts
 
-| Action                      | Windows / Linux                                                 |
-| --------------------------- | --------------------------------------------------------------- |
-| Command palette             | <kbd>Ctrl</kbd> + <kbd>K</kbd>                                  |
-| Open a file                 | <kbd>Ctrl</kbd> + <kbd>P</kbd>                                  |
-| Toggle terminal / Review    | <kbd>Ctrl</kbd> + <kbd>J</kbd> / <kbd>Ctrl</kbd> + <kbd>R</kbd> |
-| Switch recent threads       | <kbd>Ctrl</kbd> + <kbd>Tab</kbd>                                |
-| Queue / steer while running | <kbd>Enter</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd>           |
+| Action                   | Windows / Linux                                                 |
+| ------------------------ | --------------------------------------------------------------- |
+| Command palette          | <kbd>Ctrl</kbd> + <kbd>K</kbd>                                  |
+| Open a file              | <kbd>Ctrl</kbd> + <kbd>P</kbd>                                  |
+| Toggle terminal / Review | <kbd>Ctrl</kbd> + <kbd>J</kbd> / <kbd>Ctrl</kbd> + <kbd>R</kbd> |
+| Switch recent threads    | <kbd>Ctrl</kbd> + <kbd>Tab</kbd>                                |
+| Steer while running      | <kbd>Enter</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd>           |
 
 On macOS, applicable application shortcuts use <kbd>⌘</kbd>. Platform-specific features vary.
 

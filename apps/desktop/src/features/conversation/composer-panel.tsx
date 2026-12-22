@@ -14,7 +14,6 @@ import type {
   AgentPermissionMode,
   ComposerAttachment,
   ComposerImageAttachment,
-  QueuedComposerMessage,
   SessionExtensionNoticeRecord,
   SessionRecord,
 } from "../../../contracts/desktop-state";
@@ -74,8 +73,6 @@ interface ComposerPanelProps {
   readonly setComposerDraft: Dispatch<SetStateAction<string>>;
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
   readonly attachments: readonly ComposerAttachment[];
-  readonly queuedMessages: readonly QueuedComposerMessage[];
-  readonly editingQueuedMessageId?: string;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
   readonly thinkingLevel: string | undefined;
@@ -98,10 +95,6 @@ interface ComposerPanelProps {
     attachment: ComposerImageAttachment,
     summary: string,
   ) => void;
-  readonly onEditQueuedMessage: (messageId: string) => void;
-  readonly onCancelQueuedEdit: () => void;
-  readonly onRemoveQueuedMessage: (messageId: string) => void;
-  readonly onSteerQueuedMessage: (messageId: string) => void;
   readonly onSelectSlashCommand: (command: ComposerSlashCommand) => void;
   readonly onSelectSlashOption: (option: ComposerSlashOption) => void;
   readonly onSetModel: (provider: string, modelId: string) => void;
@@ -148,8 +141,6 @@ export function ComposerPanel({
   setComposerDraft,
   composerRef,
   attachments,
-  queuedMessages,
-  editingQueuedMessageId,
   provider,
   modelId,
   thinkingLevel,
@@ -168,10 +159,6 @@ export function ComposerPanel({
   onRemoveAttachment,
   onCropAttachment,
   onAnnotateAttachment,
-  onEditQueuedMessage,
-  onCancelQueuedEdit,
-  onRemoveQueuedMessage,
-  onSteerQueuedMessage,
   onSelectSlashCommand,
   onSelectSlashOption,
   onSetModel,
@@ -244,8 +231,6 @@ export function ComposerPanel({
           setComposerDraft={setComposerDraft}
           composerRef={composerRef}
           attachments={attachments}
-          queuedMessages={queuedMessages}
-          editingQueuedMessageId={editingQueuedMessageId}
           slashSections={slashSections}
           slashOptions={slashOptions}
           selectedSlashCommand={selectedSlashCommand}
@@ -260,10 +245,6 @@ export function ComposerPanel({
           onRemoveAttachment={onRemoveAttachment}
           onCropAttachment={onCropAttachment}
           onAnnotateAttachment={onAnnotateAttachment}
-          onEditQueuedMessage={onEditQueuedMessage}
-          onCancelQueuedEdit={onCancelQueuedEdit}
-          onRemoveQueuedMessage={onRemoveQueuedMessage}
-          onSteerQueuedMessage={onSteerQueuedMessage}
           onSelectSlashCommand={onSelectSlashCommand}
           onSelectSlashOption={onSelectSlashOption}
           showMentionMenu={showMentionMenu}

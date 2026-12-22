@@ -33,8 +33,6 @@ interface UseSessionComposerParams {
   readonly composerDraft: string;
   readonly setComposerDraft: Dispatch<SetStateAction<string>>;
   readonly composerDraftRef: MutableRefObject<string>;
-  /** Sends a debounced draft write now, so it cannot land after a host action that replaces the draft. */
-  readonly flushComposerDraft: () => void;
   readonly composerRef: MutableRefObject<HTMLTextAreaElement | null>;
   readonly requiresModelSelection: boolean;
   readonly openTreeModal: () => void;
@@ -59,7 +57,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     composerDraft,
     setComposerDraft,
     composerDraftRef,
-    flushComposerDraft,
     composerRef,
     requiresModelSelection,
     openTreeModal,
@@ -95,7 +92,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     });
   };
 
-  const submitComposerDraft = (options: { readonly deliverAs?: "steer" | "followUp" } = {}) => {
+  const submitComposerDraft = () => {
     if (!api || !selectedSession) {
       return;
     }
@@ -150,9 +147,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       const nextState = await updateSnapshot(setSnapshot, () =>
         api.submitComposer(
           text,
-          selectedSession.status === "running"
-            ? { deliverAs: options.deliverAs ?? "followUp" }
-            : undefined,
+          selectedSession.status === "running" ? { deliverAs: "steer" } : undefined,
         ),
       );
       // A failed send hands the text back as the draft; give back the annotations and the
@@ -241,57 +236,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       setComposerLimitError(error);
       console.error("[renderer] annotate attachment failed", error);
     });
-  };
-
-  const handleEditQueuedMessage = (messageId: string) => {
-    if (!api) {
-      return;
-    }
-    flushComposerDraft();
-    void updateSnapshot(setSnapshot, () => api.editQueuedComposerMessage(messageId, composerDraft))
-      .then(() => {
-        composerRef.current?.focus();
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] editQueuedComposerMessage failed", error);
-      });
-  };
-
-  const handleCancelQueuedEdit = () => {
-    if (!api) {
-      return;
-    }
-    flushComposerDraft();
-    void updateSnapshot(setSnapshot, () => api.cancelQueuedComposerEdit())
-      .then(() => {
-        composerRef.current?.focus();
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] cancelQueuedComposerEdit failed", error);
-      });
-  };
-
-  const handleRemoveQueuedMessage = (messageId: string) => {
-    if (!api) {
-      return;
-    }
-    flushComposerDraft();
-    void updateSnapshot(setSnapshot, () => api.removeQueuedComposerMessage(messageId)).catch(
-      (error: unknown) => {
-        console.error("[renderer] removeQueuedComposerMessage failed", error);
-      },
-    );
-  };
-
-  const handleSteerQueuedMessage = (messageId: string) => {
-    if (!api) {
-      return;
-    }
-    void updateSnapshot(setSnapshot, () => api.steerQueuedComposerMessage(messageId)).catch(
-      (error: unknown) => {
-        console.error("[renderer] steerQueuedComposerMessage failed", error);
-      },
-    );
   };
 
   const handleImagePaste = (
@@ -425,7 +369,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       selectedSession?.status === "running"
     ) {
       event.preventDefault();
-      submitComposerDraft({ deliverAs: event.metaKey || event.ctrlKey ? "steer" : "followUp" });
+      submitComposerDraft();
       return;
     }
 
@@ -457,10 +401,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     handleCropAttachment,
     handleCaptureScreen,
     handleAnnotateAttachment,
-    handleEditQueuedMessage,
-    handleCancelQueuedEdit,
-    handleRemoveQueuedMessage,
-    handleSteerQueuedMessage,
     handleComposerPaste,
     handleComposerDrop,
     handlePastedClipboardImage,

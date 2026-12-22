@@ -30,7 +30,6 @@ import {
   StatusIcon,
 } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
-import { QueuedComposerMessages } from "./queued-composer-messages";
 import type { ComposerSuggestionContext } from "./composer-suggestion";
 
 type ExtensionMentionOption = Extract<MentionOption, { kind: "extension" }>;
@@ -46,8 +45,6 @@ interface ComposerSurfaceProps {
   readonly setComposerDraft: (draft: string) => void;
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
   readonly attachments: readonly ComposerAttachment[];
-  readonly queuedMessages: readonly import("../../../contracts/desktop-state").QueuedComposerMessage[];
-  readonly editingQueuedMessageId?: string;
   readonly slashSections: readonly ComposerSlashCommandSection[];
   readonly slashOptions: readonly ComposerSlashOption[];
   readonly selectedSlashCommand?: ComposerSlashCommand;
@@ -68,10 +65,6 @@ interface ComposerSurfaceProps {
     attachment: ComposerImageAttachment,
     summary: string,
   ) => void;
-  readonly onEditQueuedMessage: (messageId: string) => void;
-  readonly onCancelQueuedEdit: () => void;
-  readonly onRemoveQueuedMessage: (messageId: string) => void;
-  readonly onSteerQueuedMessage: (messageId: string) => void;
   readonly onSelectSlashCommand: (command: ComposerSlashCommand) => void;
   readonly onSelectSlashOption: (option: ComposerSlashOption) => void;
   readonly showMentionMenu: boolean;
@@ -105,8 +98,6 @@ export function ComposerSurface({
   setComposerDraft,
   composerRef,
   attachments,
-  queuedMessages,
-  editingQueuedMessageId,
   slashSections,
   slashOptions,
   selectedSlashCommand,
@@ -121,10 +112,6 @@ export function ComposerSurface({
   onRemoveAttachment,
   onCropAttachment,
   onAnnotateAttachment,
-  onEditQueuedMessage,
-  onCancelQueuedEdit,
-  onRemoveQueuedMessage,
-  onSteerQueuedMessage,
   onSelectSlashCommand,
   onSelectSlashOption,
   showMentionMenu,
@@ -290,14 +277,6 @@ export function ComposerSurface({
           </button>
         </div>
       ) : null}
-      <QueuedComposerMessages
-        messages={queuedMessages}
-        editingQueuedMessageId={editingQueuedMessageId}
-        onEditMessage={onEditQueuedMessage}
-        onCancelEdit={onCancelQueuedEdit}
-        onRemoveMessage={onRemoveQueuedMessage}
-        onSteerMessage={onSteerQueuedMessage}
-      />
       {annotationChip}
       {attachments.length > 0 ? (
         <div className="composer__attachments">
