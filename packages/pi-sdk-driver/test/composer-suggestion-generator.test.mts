@@ -205,7 +205,14 @@ await test("composer suggestion retries a reasoning-truncated reply with a large
 
 await test("composer suggestion retries generic acknowledgements and rejects a repeated one", async () => {
   const requests: Record<string, unknown>[] = [];
-  const replies = ["Ок,", "Запусти проверки и покажи результат.", "Ок,", "Ок,"];
+  const replies = [
+    "Ок,",
+    "Запусти проверки и покажи результат.",
+    "Ок,",
+    "Ок,",
+    "Проверь состояние проекта PIGUI и предложи следующие шаги",
+    "Запусти проверки и покажи результат.",
+  ];
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => {
@@ -241,6 +248,11 @@ await test("composer suggestion retries generic acknowledgements and rejects a r
     const repeated = await generateComposerSuggestion(workspace, options, { agentDir });
     assert.equal(repeated, null);
     assert.equal(requests.length, 4);
+
+    const meta = await generateComposerSuggestion(workspace, options, { agentDir });
+    assert.equal(meta?.text, "Запусти проверки и покажи результат.");
+    assert.equal(requests.length, 6);
+    assert.ok(JSON.stringify(requests[5]).includes("too generic"));
   } finally {
     server.closeAllConnections();
     server.close();

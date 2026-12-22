@@ -38,12 +38,15 @@ const COMPOSER_SUGGESTION_SYSTEM_PROMPT = [
   "Name concrete files, commands, or checks only when they appear in the context.",
   "Prefer the assistant's last question or stated next step; keep it actionable in 4 to 16 words.",
   "Never reply with a bare acknowledgement such as 'Ок', 'Хорошо', 'Да' or 'Продолжай'.",
+  "Avoid generic requests to check project status, structure, or suggest next steps; name a concrete action from the turn.",
   "Return only the message text, with no quotes, labels, markdown, or explanation.",
 ].join("\n");
 const GENERIC_ACKNOWLEDGEMENT =
   /^(?:ок(?:ей)?|хорошо|да|ага|угу|ладно|понял[а]?|спасибо|продолжай|давай|погнали|согласен|согласна|ok(?:ay)?|yes|yeah|sure|thanks|thank you|continue|go on|got it|alright|fine|great)$/iu;
 const GENERIC_ACKNOWLEDGEMENT_WITH_CONTINUE =
   /^(?:ок(?:ей)?|хорошо|ладно|да|ok(?:ay)?|alright|fine|sure)[\s,.!…-]+(?:продолжай|давай|погнали|continue|go on)$/iu;
+const GENERIC_STATUS_HINT =
+  /^(?:(?:проверь|проверьте|посмотри|оцени|изучи).*?(?:статус|прогресс|состояние|структур[а-яё]*).*?(?:предложи|предложите|подскажи|подскажите).*?(?:шаг|шаги|план)|(?:check|review|inspect).*?(?:status|progress|state|structure).*?(?:suggest|propose).*?(?:next\s+steps?|plan))[\s,.!…-]*$/iu;
 
 export async function generateComposerSuggestion(
   workspace: WorkspaceRef,
@@ -132,7 +135,11 @@ function buildComposerSuggestionPrompt(
 function isLowValueSuggestion(text: string): boolean {
   const bare = text.replace(/^[\s"'`«».,!?…~-]+|[\s"'`«».,!?…~-]+$/g, "").trim();
   if (!bare || bare.length < MIN_COMPOSER_SUGGESTION_LENGTH) return true;
-  return GENERIC_ACKNOWLEDGEMENT.test(bare) || GENERIC_ACKNOWLEDGEMENT_WITH_CONTINUE.test(bare);
+  return (
+    GENERIC_ACKNOWLEDGEMENT.test(bare) ||
+    GENERIC_ACKNOWLEDGEMENT_WITH_CONTINUE.test(bare) ||
+    GENERIC_STATUS_HINT.test(bare)
+  );
 }
 
 function addUsage(
