@@ -128,7 +128,10 @@ export function createAssetBroker(options = {}) {
   const destRoot = String(options.destRoot ?? "Assets")
     .replaceAll("\\", "/")
     .replace(/^\/+|\/+$/g, "");
-  if (!destRoot || destRoot.split("/").some((part) => part === "" || part === "." || part === "..")) {
+  if (
+    !destRoot ||
+    destRoot.split("/").some((part) => part === "" || part === "." || part === "..")
+  ) {
     throw new Error(`invalid destRoot: ${options.destRoot}`);
   }
 

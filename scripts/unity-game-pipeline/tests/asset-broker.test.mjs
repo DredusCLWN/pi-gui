@@ -351,7 +351,10 @@ test("custom destRoot allows public/assets destinations for web projects", async
     mkdirSync(join(root, "GameDesign"), { recursive: true });
     const manifestPath = join(root, "GameDesign/asset-manifest.json");
     const fetchImpl = fakeFetch([
-      ["https://api.polyhaven.com/info/webmat", response({ name: "WebMat", authors: { A: "All" } })],
+      [
+        "https://api.polyhaven.com/info/webmat",
+        response({ name: "WebMat", authors: { A: "All" } }),
+      ],
       [
         "https://api.polyhaven.com/files/webmat",
         response({ Diffuse: { "1k": { jpg: { url: "https://dl.test/webmat_diff_1k.jpg" } } } }),
