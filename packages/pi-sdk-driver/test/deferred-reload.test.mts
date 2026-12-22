@@ -188,6 +188,21 @@ await test("reloading an existing local session adopts changed model token budge
   assert.equal(session().model?.contextWindow, 204800);
 });
 
+await test("reloading an existing session adopts changed image capability", async (t) => {
+  const { driver, ref, session, modelsPath } = await startHarness(t);
+  const config = JSON.parse(await readFile(modelsPath, "utf8")) as {
+    providers: Record<string, { models: { input: string[] }[] }>;
+  };
+  config.providers["reload-test"].models[0].input = ["text", "image"];
+  await writeFile(modelsPath, JSON.stringify(config));
+  assert.equal(await driver.reloadSessionWhenIdle(ref), "reloaded");
+  assert.deepEqual(session().model?.input, ["text", "image"]);
+  config.providers["reload-test"].models[0].input = ["text"];
+  await writeFile(modelsPath, JSON.stringify(config));
+  assert.equal(await driver.reloadSessionWhenIdle(ref), "reloaded");
+  assert.deepEqual(session().model?.input, ["text"]);
+});
+
 await test("reloading an existing cloud session adopts the million-token context", async (t) => {
   const { driver, ref, session, modelsPath } = await startHarness(
     t,

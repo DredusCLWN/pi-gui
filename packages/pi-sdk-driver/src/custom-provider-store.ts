@@ -111,22 +111,20 @@ export class CustomProviderStore {
       const catalog: unknown = await response.json();
       if (!isRecord(catalog) || !Array.isArray(catalog.data))
         throw new Error("Invalid Strata model catalog.");
-      const vision = new Set(
-        catalog.data
-          .filter(isRecord)
-          .filter((model) => {
-            if (!isRecord(model.architecture)) return false;
-            const modalities = model.architecture.input_modalities;
-            return (
-              Array.isArray(modalities)
-                ? modalities
-                : typeof modalities === "string"
-                  ? modalities.split(/[\s,]+/)
-                  : []
-            ).includes("image");
-          })
-          .map((model) => model.id),
-      );
+      const vision = new Set<string>();
+      const textOnly = new Set<string>();
+      for (const entry of catalog.data) {
+        if (!isRecord(entry) || typeof entry.id !== "string" || !isRecord(entry.architecture))
+          continue;
+        const modalities = entry.architecture.input_modalities;
+        const list = Array.isArray(modalities)
+          ? modalities
+          : typeof modalities === "string"
+            ? modalities.split(/[\s,]+/)
+            : [];
+        if (list.includes("image")) vision.add(entry.id);
+        else if (list.includes("text")) textOnly.add(entry.id);
+      }
       const efforts = new Map(
         catalog.data
           .filter(isRecord)
@@ -140,7 +138,7 @@ export class CustomProviderStore {
       );
       let changed = false;
       for (const model of provider.models) {
-        if (!isRecord(model)) continue;
+        if (!isRecord(model) || typeof model.id !== "string") continue;
         const loadedWindow = windows.get(model.id);
         if (
           loadedWindow !== undefined &&
@@ -150,8 +148,20 @@ export class CustomProviderStore {
           model.contextWindow = loadedWindow;
           changed = true;
         }
-        if (model.input === undefined && vision.has(model.id)) {
-          model.input = ["text", "image"];
+        if (model.input === undefined) {
+          if (vision.has(model.id)) {
+            model.input = ["text", "image"];
+            changed = true;
+          }
+        } else if (
+          Array.isArray(model.input) &&
+          model.input.includes("image") &&
+          textOnly.has(model.id) &&
+          !vision.has(model.id)
+        ) {
+          // A local server restarted without its projector must not leave a stale
+          // image capability that bypasses the local text-only vision helper.
+          model.input = ["text"];
           changed = true;
         }
         const reported = typeof model.id === "string" ? (efforts.get(model.id) ?? []) : [];
@@ -252,6 +262,15 @@ export class CustomProviderStore {
               current.maxTokens = Math.floor(loaded / 2);
               updatedContext = true;
             }
+          }
+          if (entry.type === "vlm") {
+            if (current.input === undefined) {
+              current.input = ["text", "image"];
+              updatedContext = true;
+            }
+          } else if (Array.isArray(current.input) && current.input.includes("image")) {
+            current.input = ["text"];
+            updatedContext = true;
           }
           if (applyServerEfforts(current, reasoningEffortsOf(entry))) updatedContext = true;
           continue;

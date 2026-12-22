@@ -2162,9 +2162,11 @@ export class SessionSupervisor {
           if (
             refreshedModel &&
             (refreshedModel.contextWindow !== model.contextWindow ||
-              refreshedModel.maxTokens !== model.maxTokens)
+              refreshedModel.maxTokens !== model.maxTokens ||
+              refreshedModel.input.length !== model.input.length ||
+              refreshedModel.input.some((input, index) => input !== model.input[index]))
           ) {
-            // Keep the model selection and use the current token budgets from models.json.
+            // Keep the model selection and use current budgets/capabilities from models.json.
             session.agent.state.model = refreshedModel;
           }
         }

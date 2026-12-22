@@ -101,6 +101,40 @@ await test("Strata vision discovery fills missing capabilities without overwriti
   });
 });
 
+await test("Strata vision discovery drops stale image capability when the server now reports text-only", async () => {
+  await withStore(async (store, path) => {
+    await writeFile(
+      path,
+      JSON.stringify({
+        providers: {
+          strata: {
+            baseUrl: "http://127.0.0.1:47831/v1",
+            models: [
+              { id: "glimmer", input: ["text", "image"], contextWindow: 262144 },
+              { id: "explicit-text", input: ["text"] },
+            ],
+          },
+        },
+      }),
+    );
+    await store.refreshStrataCapabilities(async () =>
+      Response.json({
+        data: [
+          { id: "glimmer", architecture: { input_modalities: ["text"] } },
+          { id: "explicit-text", architecture: { input_modalities: ["text", "image"] } },
+        ],
+      }),
+    );
+    const saved = JSON.parse(await readFile(path, "utf8")) as {
+      providers: { strata: { models: { id: string; input?: string[] }[] } };
+    };
+    assert.deepEqual(saved.providers.strata.models, [
+      { id: "glimmer", input: ["text"], contextWindow: 262144 },
+      { id: "explicit-text", input: ["text"] },
+    ]);
+  });
+});
+
 await test("Strata refresh follows the loaded context even when capabilities are already configured", async () => {
   await withStore(async (store, path) => {
     await writeFile(
@@ -281,6 +315,31 @@ await test("syncs loaded LM Studio context and preserves settings on unloaded mo
     assert.equal(bonsai.id, "bonsai");
     assert.equal(bonsai.contextWindow, 16384);
     assert.deepEqual(bonsai.input, ["text", "image"]);
+  });
+});
+
+await test("LM Studio refresh drops stale image capability when a model is now text-only", async () => {
+  await withStore(async (store, path) => {
+    await writeFile(
+      path,
+      JSON.stringify({
+        providers: {
+          lmstudio: {
+            baseUrl: "http://127.0.0.1:1235/v1",
+            models: [{ id: "was-vision", input: ["text", "image"], contextWindow: 16384 }],
+          },
+        },
+      }),
+    );
+    await store.refreshLmStudioModels(async () =>
+      Response.json({
+        data: [{ id: "was-vision", type: "llm", loaded_context_length: 16384 }],
+      }),
+    );
+    const data = JSON.parse(await readFile(path, "utf8")) as {
+      providers: { lmstudio: { models: { input?: string[] }[] } };
+    };
+    assert.deepEqual(data.providers.lmstudio.models[0]?.input, ["text"]);
   });
 });
 
