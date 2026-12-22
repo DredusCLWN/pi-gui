@@ -402,6 +402,18 @@ function TimelineMessage({
 
   // The row stays while a run streams (Fork is disabled then), so the transcript never
   // shifts by the row's height when a run starts or ends.
+  if (item.response?.stopReason === "error") {
+    return (
+      <article className="timeline-item timeline-item--assistant">
+        <CompactErrorCard
+          message={item.text}
+          className="timeline-error-card timeline-assistant-error-card"
+          testId="assistant-error-card"
+        />
+      </article>
+    );
+  }
+
   const forkable = sourceMessageIndex !== undefined;
   return (
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
@@ -590,11 +602,8 @@ function TimelineActivityItem({ item }: { readonly item: TimelineActivity }) {
     return (
       <CompactErrorCard
         message={item.label}
-        detail={item.detail}
-        metadata={item.metadata}
         className="timeline-activity--error timeline-error-card"
         testId="timeline-error-card"
-        toggleTestId="timeline-error-details-toggle"
       />
     );
   if (item.id === "assistant-thinking")
@@ -736,6 +745,17 @@ function TimelineToolCallItem({
       diffText ?? humanToolOutput(item.output) ?? formatToolContent(item.input, item.output);
     void toolCopy.copy(text);
   };
+
+  if (failure && failure.kind !== "no-matches") {
+    return (
+      <CompactErrorCard
+        message={failure.title}
+        title={`${failure.title} · ${item.toolName}`}
+        className="timeline-tool--error timeline-error-card"
+        testId="tool-error-card"
+      />
+    );
+  }
 
   return (
     <article className={`timeline-tool timeline-tool--${rowClass}`}>

@@ -168,7 +168,7 @@
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-xl);
-  background: var(--danger-tint-bg);
+  background: transparent;
   border: 1px solid var(--danger-tint-border);
   color: var(--error-ink);
   font-weight: 600;
@@ -202,38 +202,6 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   font-weight: var(--font-medium);
-}
-
-.compact-error-card__advice {
-  display: block;
-  color: var(--muted-strong);
-}
-
-.compact-error-card__details {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted-soft);
-  font-size: 12px;
-  white-space: pre-wrap;
-}
-
-.compact-error-card__detail-code,
-.compact-error-card__meta {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted-soft);
-  font-size: 12px;
-}
-
-.compact-error-card__toggle {
-  flex: none;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--error-ink);
-  background: transparent;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
 }
 
 /* Diff review panel */

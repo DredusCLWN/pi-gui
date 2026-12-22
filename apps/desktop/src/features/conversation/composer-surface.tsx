@@ -375,7 +375,6 @@ export function ComposerSurface({
           message={lastError}
           className="composer__error error-banner"
           testId="composer-error-banner"
-          toggleTestId="composer-error-details-toggle"
           legacyComposer
         />
       ) : null}

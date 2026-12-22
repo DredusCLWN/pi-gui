@@ -310,17 +310,15 @@ test("keeps a run error with a huge unbroken token inside the composer and trans
 
     const banner = window.getByTestId("composer-error-banner");
     await expect(banner).not.toContainText(token);
-    await window.getByTestId("composer-error-details-toggle").click();
-    await expect(banner).toContainText(token);
+    await expect(window.locator(".compact-error-card button")).toHaveCount(0);
     for (const control of [window.getByTestId("composer"), window.getByTestId("send")]) {
       await expect(control).toBeInViewport({ ratio: 1 });
     }
-    // The transcript error is compact too; full details expand on demand.
+    // The transcript error is compact too; raw details never enter the chat surface.
     const transcriptError = window.getByTestId("timeline-error-card");
     await expect(transcriptError).toBeVisible();
     await expect(transcriptError).not.toContainText(token);
-    await window.getByTestId("timeline-error-details-toggle").click();
-    await expect(transcriptError).toContainText(token);
+    await expect(transcriptError.locator("button")).toHaveCount(0);
     const layout = await banner.evaluate((element) => {
       const surface = element.closest<HTMLElement>(".composer__surface");
       const pane = document.querySelector<HTMLElement>('[data-testid="timeline-pane"]');

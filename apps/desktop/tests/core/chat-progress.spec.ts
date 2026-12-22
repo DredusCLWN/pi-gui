@@ -25,6 +25,19 @@ export default function progressFixture(pi) {
       const user = context.messages.findLastIndex(m => m.role === "user");
       const prompt = JSON.stringify(context.messages[user]);
       const results = context.messages.slice(user + 1).filter(m => m.role === "toolResult").length;
+      if (prompt.includes("assistant-error-check")) {
+        const errorMessage = {
+          role: "assistant", content: [{ type: "text", text: "Провайдер вернул ошибку 400" }],
+          api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(),
+          stopReason: "error", errorMessage: "400: provider said invalid request",
+          usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        };
+        const stream = createAssistantMessageEventStream();
+        stream.push({ type: "start", partial: { ...errorMessage, content: [] } });
+        stream.push({ type: "text_delta", contentIndex: 0, delta: errorMessage.content[0].text, partial: errorMessage });
+        stream.push({ type: "error", reason: "error", error: errorMessage });
+        return stream;
+      }
       const stop = prompt.includes("stop-check");
       const failure = prompt.includes("failure-check");
       const stage = Math.floor(results / 2);
@@ -239,17 +252,22 @@ test("commentary separates expandable tool batches through switching and restart
     const commandFailure = page
       .locator(".timeline-tool--error")
       .filter({ hasText: "Command failed" });
-    await expect(commandFailure.locator(".timeline-tool__failure-reason")).toContainText(
-      "TypeError",
-    );
-    await expect(commandFailure.locator(".timeline-tool__failure-reason")).not.toContainText(
-      "_class_",
-    );
+    await expect(commandFailure).toContainText("Command failed");
+    await expect(commandFailure).not.toContainText("TypeError");
+    await expect(commandFailure).not.toContainText("_class_");
+    await expect(commandFailure.locator("button")).toHaveCount(0);
     await expect(messages().filter({ hasText: "Команда завершилась с ошибкой" })).toBeVisible();
     await waitForTimelineLayout(page);
     await commandFailure.screenshot({ path: test.info().outputPath("command-failure.png") });
-    await commandFailure.locator(".timeline-tool__header").click();
-    await expect(commandFailure.locator(".timeline-tool__pre").first()).toContainText("_class_");
+    await page.getByTestId("composer").fill("assistant-error-check");
+    await page.getByTestId("send").click();
+    const assistantError = page.getByTestId("assistant-error-card");
+    await expect(assistantError).toBeVisible({ timeout: 30_000 });
+    await expect(assistantError).toContainText("Провайдер вернул ошибку 400");
+    await expect(assistantError).not.toContainText("provider said invalid request");
+    await expect(assistantError.locator("button")).toHaveCount(0);
+    await expect(page.getByTestId("timeline-error-card").last()).toBeVisible();
+    await expect(page.getByTestId("timeline-error-card").last().locator("button")).toHaveCount(0);
     await page.getByTestId("composer").fill("stop-check");
     await page.getByTestId("send").click();
     await expect(page.locator(".timeline-tool--running")).toBeVisible();
