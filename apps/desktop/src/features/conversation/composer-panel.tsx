@@ -310,6 +310,7 @@ export function ComposerPanel({
                     provider={provider}
                     modelId={modelId}
                     thinkingLevel={thinkingLevel}
+                    combineModelAndEffort
                     disabled={selectedSession.status === "running"}
                     unselectedModelLabel={modelOnboarding.unselectedModelLabel}
                     emptyModelTitle={modelOnboarding.emptyModelTitle}

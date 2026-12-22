@@ -595,14 +595,16 @@ test("shows and selects GPT-6 Sol from the upgraded Pi model catalog", async ({}
     await selectSession(window, TASK_A);
     const badge = window.locator(".composer__bar .model-selector__badge").first();
     await badge.click();
-    const dropdown = window.locator(".composer__bar .model-selector__dropdown").first();
+    const panelModel = window.locator(".composer__bar").getByTestId("effort-panel-model");
+    if ((await panelModel.count()) > 0) await panelModel.click();
+    const dropdown = window
+      .locator(".composer__bar .model-selector__dropdown:not(.effort-panel)")
+      .first();
     await expect(dropdown).toContainText("GPT-6 Sol");
     await expect(dropdown).toContainText("GPT-6 Luna");
     await dropdown.getByRole("button", { name: /GPT-6 Sol/ }).click();
-    await expect(badge).toHaveText("gpt-6-sol");
-    await expect(
-      window.locator(".composer").getByRole("button", { name: "medium", exact: true }),
-    ).toBeVisible();
+    await expect(badge).toContainText("gpt-6-sol");
+    await expect(window.locator(".composer").getByTestId("effort-badge")).toHaveText("Medium");
     await window.screenshot({ path: testInfo.outputPath("gpt-6-sol-selected.png") });
   } finally {
     await harness.close();

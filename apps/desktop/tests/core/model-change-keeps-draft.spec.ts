@@ -39,16 +39,16 @@ test("changing model or thinking from the composer footer keeps the typed prompt
 
     // The effort control only exists for a model that can reason; gpt-5 is the selected one.
     const thinkingBadge = footer.getByTestId("effort-badge");
-    const initialThinking = (await thinkingBadge.textContent())?.trim();
-    const nextThinking = initialThinking === "high" ? "Low" : "High";
-    await thinkingBadge.click();
-    await footer.getByRole("button", { name: new RegExp(`^${nextThinking}`) }).click();
-    await expect(thinkingBadge).toHaveText(nextThinking.toLowerCase());
+    const initialThinking = (await thinkingBadge.textContent())?.trim() ?? "High";
+    const nextThinking = initialThinking.toLowerCase() === "high" ? "Low" : "High";
+    await footer.getByTestId("model-effort-selector").click();
+    await footer.getByRole("button", { name: new RegExp(`^${nextThinking}\\b`) }).click();
+    await expect(thinkingBadge).toHaveText(nextThinking);
     await expect(composer).toHaveValue(prompt);
     await expect(attachment).toHaveCount(1);
     await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe(prompt);
 
-    await footer.getByRole("button", { name: "gpt-5" }).click();
+    await footer.getByTestId("effort-panel-model").click();
     await footer.getByRole("button", { name: "GPT-4o" }).click();
     await expect(footer.getByRole("button", { name: "gpt-4o" })).toBeVisible();
     await expect(window.getByTestId("transcript")).toContainText("Model set to openai:gpt-4o");

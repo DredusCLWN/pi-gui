@@ -110,16 +110,17 @@ test("the effort menu lists only the selected model's levels and sends the chose
     const effortBadge = footer.getByTestId("effort-badge");
     const menuLabels = footer.getByTestId("effort-menu").locator(".model-selector__item-label");
 
-    await expect(footer.getByRole("button", { name: "limited", exact: true })).toBeVisible();
+    const combinedSelector = footer.getByTestId("model-effort-selector");
+    await expect(combinedSelector).toContainText("limited");
     // A new thread starts on the driver's default level, which this model supports.
-    await expect(effortBadge).toHaveText("medium");
-    await effortBadge.click();
+    await expect(effortBadge).toHaveText("Medium");
+    await combinedSelector.click();
     await expect(menuLabels).toHaveText(["Off", "Low", "Medium", "High", "Extra High"]);
     const effortMenu = footer.getByTestId("effort-menu");
     await expect(effortMenu.locator(".effort-panel__title")).toHaveText("Medium");
     await expect(effortMenu.locator(".effort-panel__model")).toContainText("limited");
     await expect(effortMenu.locator(".effort-panel__stop")).toHaveCount(5);
-    await expect(effortMenu.getByRole("button")).toHaveCount(5);
+    await expect(effortMenu.getByRole("button")).toHaveCount(6);
     await expect(effortMenu.locator(".effort-panel__stop[aria-pressed='true']")).toHaveAttribute(
       "aria-label",
       "Medium",
@@ -128,21 +129,33 @@ test("the effort menu lists only the selected model's levels and sends the chose
     const trackBox = await effortMenu.locator(".effort-panel__track").boundingBox();
     expect(fillBox && trackBox && fillBox.width / trackBox.width).toBeGreaterThan(0.45);
     expect(fillBox && trackBox && fillBox.width / trackBox.width).toBeLessThan(0.55);
-    await window.screenshot({ path: test.info().outputPath("effort-panel.png") });
+    await expect(effortMenu.locator(".effort-panel__fill")).toHaveCSS(
+      "transition-duration",
+      "0.24s",
+    );
+    await expect(effortMenu.locator(".effort-panel__thumb")).toHaveCSS(
+      "transition-duration",
+      "0.24s",
+    );
     await footer.getByRole("button", { name: /^High/ }).click();
-    await expect(effortBadge).toHaveText("high");
+    await expect(effortBadge).toHaveText("High");
+    // The panel stays open while the slider glides to the selected level.
+    await expect(effortMenu).toBeVisible();
+    await expect(effortMenu.locator(".effort-panel__title")).toHaveText("High");
+    await window.screenshot({ path: test.info().outputPath("effort-panel.png") });
 
-    await footer.getByRole("button", { name: "limited", exact: true }).click();
+    await effortMenu.getByTestId("effort-panel-model").click();
     await footer.getByRole("button", { name: /pair/ }).click();
-    await expect(footer.getByRole("button", { name: "pair", exact: true })).toBeVisible();
+    await expect(combinedSelector).toContainText("pair");
     // "high" is still available, so it survives the model change; the list is this model's own.
-    await expect(effortBadge).toHaveText("high");
+    await expect(effortBadge).toHaveText("High");
     await effortBadge.click();
     await expect(menuLabels).toHaveText(["Off", "High", "Extra High"]);
     await footer.getByRole("button", { name: "Extra High" }).click();
-    await expect(effortBadge).toHaveText("xhigh");
+    await expect(effortBadge).toHaveText("Extra High");
+    await expect(effortMenu).toBeVisible();
 
-    await footer.getByRole("button", { name: "pair", exact: true }).click();
+    await effortMenu.getByTestId("effort-panel-model").click();
     await footer.getByRole("button", { name: /plain/ }).click();
     await expect(footer.getByRole("button", { name: "plain", exact: true })).toBeVisible();
     // A model that cannot reason has no effort control at all.
@@ -150,10 +163,11 @@ test("the effort menu lists only the selected model's levels and sends the chose
 
     await footer.getByRole("button", { name: "plain", exact: true }).click();
     await footer.getByRole("button", { name: /limited/ }).click();
-    await expect(footer.getByRole("button", { name: "limited", exact: true })).toBeVisible();
+    await expect(combinedSelector).toContainText("limited");
     await effortBadge.click();
     await footer.getByRole("button", { name: "Extra High" }).click();
-    await expect(effortBadge).toHaveText("xhigh");
+    await expect(effortBadge).toHaveText("Extra High");
+    await expect(effortMenu).toBeVisible();
 
     const composer = window.getByTestId("composer");
     await composer.fill("Say done");

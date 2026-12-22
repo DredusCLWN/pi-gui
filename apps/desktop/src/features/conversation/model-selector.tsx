@@ -17,6 +17,8 @@ interface ModelSelectorProps {
   readonly disabled?: boolean;
   readonly dropdownPlacement?: "above" | "below";
   readonly showEmptyModelControl?: boolean;
+  /** Render one model+effort control that opens the effort panel, as in Codex. */
+  readonly combineModelAndEffort?: boolean;
   readonly unselectedModelLabel?: string;
   readonly emptyModelLabel?: string;
   readonly emptyModelTitle?: string;
@@ -26,6 +28,20 @@ interface ModelSelectorProps {
 
 type OpenDropdown = "none" | "model" | "thinking";
 
+const EFFORT_LABEL_KEYS = {
+  off: "settings.thinking.off",
+  minimal: "settings.thinking.minimal",
+  low: "settings.thinking.low",
+  medium: "settings.thinking.medium",
+  high: "settings.thinking.high",
+  xhigh: "settings.thinking.xhigh",
+  max: "settings.thinking.max",
+} as const;
+
+function effortLabelKey(value: string | undefined) {
+  return value ? EFFORT_LABEL_KEYS[value as keyof typeof EFFORT_LABEL_KEYS] : undefined;
+}
+
 export function ModelSelector({
   runtime,
   provider,
@@ -34,6 +50,7 @@ export function ModelSelector({
   disabled,
   dropdownPlacement = "above",
   showEmptyModelControl = false,
+  combineModelAndEffort = false,
   unselectedModelLabel = "Choose model",
   emptyModelLabel = "Choose model",
   emptyModelTitle = MODEL_OPTIONS_EMPTY_TITLE,
@@ -97,6 +114,15 @@ export function ModelSelector({
   const selectedModelName =
     runtime?.models?.find((entry) => entry.providerId === provider && entry.modelId === modelId)
       ?.label ?? modelBadgeLabel;
+  const activeThinking =
+    thinkingOptions.find((option) => option.value === thinkingLevel) ?? thinkingOptions[0];
+  const activeEffortLabelKey = effortLabelKey(activeThinking?.value);
+  const activeEffortLabel = activeThinking
+    ? activeEffortLabelKey
+      ? t(activeEffortLabelKey)
+      : activeThinking.label
+    : (thinkingLevel ?? "default");
+  const combined = combineModelAndEffort && shouldRenderModelControl && thinkingOptions.length > 0;
 
   useEffect(() => {
     if (open === "none") {
@@ -128,6 +154,108 @@ export function ModelSelector({
     return null;
   }
 
+  const modelDropdown =
+    open === "model" ? (
+      <div
+        className={`model-selector__dropdown ${dropdownPlacement === "below" ? "model-selector__dropdown--below" : ""}${combined ? " model-selector__dropdown--align-right" : ""}`}
+        onWheel={(event) => event.stopPropagation()}
+      >
+        <div className="model-selector__filter">
+          <input
+            className="model-selector__filter-input"
+            placeholder={t("shell.filter.models")}
+            value={modelFilter}
+            onChange={(e) => setModelFilter(e.target.value)}
+            autoFocus
+          />
+        </div>
+        {groupedModels.map((group) => (
+          <div key={group.provider}>
+            <div className="model-selector__group-title">{group.provider}</div>
+            {group.items.map((option) => {
+              const isActive = option.providerId === provider && option.modelId === modelId;
+              return (
+                <button
+                  className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
+                  key={`${option.providerId}:${option.modelId}`}
+                  type="button"
+                  onClick={() => {
+                    if (!isActive) {
+                      onSetModel(option.providerId, option.modelId);
+                    }
+                    setOpen("none");
+                  }}
+                >
+                  <span className="model-selector__item-label">{option.label}</span>
+                  {isActive ? (
+                    <span className="model-selector__item-meta">{t("shell.active")}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        {groupedModels.length === 0 ? (
+          <>
+            <div className="model-selector__group-title">
+              {noMatchingModels ? "No matching models" : emptyModelTitle}
+            </div>
+            {noMatchingModels ? (
+              <div className="model-selector__empty">{t("shell.try.a.different.filter")}</div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    ) : null;
+
+  const effortDropdown =
+    open === "thinking" ? (
+      <div
+        className={`model-selector__dropdown effort-panel ${dropdownPlacement === "below" ? "model-selector__dropdown--below" : ""}`}
+        data-testid="effort-menu"
+        aria-label={t("shell.reasoning.effort")}
+        onWheel={(event) => event.stopPropagation()}
+      >
+        <EffortPanel
+          options={thinkingOptions}
+          value={thinkingLevel}
+          modelName={selectedModelName}
+          onChooseModel={() => setOpen("model")}
+          onSelect={(level) => {
+            if (level !== thinkingLevel) {
+              onSetThinking(level);
+            }
+          }}
+        />
+      </div>
+    ) : null;
+
+  if (combined) {
+    return (
+      <span className="model-selector model-selector--combined" ref={containerRef}>
+        <span className="model-selector__anchor">
+          <button
+            className={`model-selector__badge model-selector__badge--combined${selectedReadiness && selectedReadiness !== "ready" ? " model-selector__badge--unready" : ""}`}
+            type="button"
+            data-testid="model-effort-selector"
+            disabled={disabled}
+            aria-expanded={open === "thinking"}
+            aria-haspopup="menu"
+            title={readinessTitle ?? `${modelBadgeLabel} · ${activeEffortLabel}`}
+            onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
+          >
+            <span className="model-selector__badge-label">{modelBadgeLabel}</span>
+            <span className="model-selector__combined-effort" data-testid="effort-badge">
+              {activeEffortLabel}
+            </span>
+          </button>
+          {modelDropdown}
+          {effortDropdown}
+        </span>
+      </span>
+    );
+  }
+
   return (
     <span className="model-selector" ref={containerRef}>
       {shouldRenderModelControl ? (
@@ -143,58 +271,7 @@ export function ModelSelector({
           >
             <span className="model-selector__badge-label">{modelBadgeLabel}</span>
           </button>
-          {open === "model" ? (
-            <div
-              className={`model-selector__dropdown ${dropdownPlacement === "below" ? "model-selector__dropdown--below" : ""}`}
-              onWheel={(event) => event.stopPropagation()}
-            >
-              <div className="model-selector__filter">
-                <input
-                  className="model-selector__filter-input"
-                  placeholder={t("shell.filter.models")}
-                  value={modelFilter}
-                  onChange={(e) => setModelFilter(e.target.value)}
-                  autoFocus
-                />
-              </div>
-              {groupedModels.map((group) => (
-                <div key={group.provider}>
-                  <div className="model-selector__group-title">{group.provider}</div>
-                  {group.items.map((option) => {
-                    const isActive = option.providerId === provider && option.modelId === modelId;
-                    return (
-                      <button
-                        className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
-                        key={`${option.providerId}:${option.modelId}`}
-                        type="button"
-                        onClick={() => {
-                          if (!isActive) {
-                            onSetModel(option.providerId, option.modelId);
-                          }
-                          setOpen("none");
-                        }}
-                      >
-                        <span className="model-selector__item-label">{option.label}</span>
-                        {isActive ? (
-                          <span className="model-selector__item-meta">{t("shell.active")}</span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-              {groupedModels.length === 0 ? (
-                <>
-                  <div className="model-selector__group-title">
-                    {noMatchingModels ? "No matching models" : emptyModelTitle}
-                  </div>
-                  {noMatchingModels ? (
-                    <div className="model-selector__empty">{t("shell.try.a.different.filter")}</div>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
-          ) : null}
+          {modelDropdown}
         </span>
       ) : null}
       {thinkingOptions.length > 0 ? (
@@ -208,56 +285,31 @@ export function ModelSelector({
             aria-expanded={open === "thinking"}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >
-            {thinkingLevel ?? "default"}
+            {activeEffortLabel}
           </button>
-          {open === "thinking" ? (
-            <div
-              className={`model-selector__dropdown effort-panel ${dropdownPlacement === "below" ? "model-selector__dropdown--below" : ""}`}
-              data-testid="effort-menu"
-              aria-label={t("shell.reasoning.effort")}
-              onWheel={(event) => event.stopPropagation()}
-            >
-              <EffortPanel
-                options={thinkingOptions}
-                value={thinkingLevel}
-                modelName={selectedModelName}
-                onSelect={(level) => {
-                  if (level !== thinkingLevel) {
-                    onSetThinking(level);
-                  }
-                  setOpen("none");
-                }}
-              />
-            </div>
-          ) : null}
+          {effortDropdown}
         </span>
       ) : null}
     </span>
   );
 }
 
-const EFFORT_LABEL_KEYS = {
-  off: "settings.thinking.off",
-  minimal: "settings.thinking.minimal",
-  low: "settings.thinking.low",
-  medium: "settings.thinking.medium",
-  high: "settings.thinking.high",
-  xhigh: "settings.thinking.xhigh",
-  max: "settings.thinking.max",
-} as const;
-
 function EffortPanel({
   options,
   value,
   modelName,
+  onChooseModel,
   onSelect,
 }: {
   readonly options: readonly ComposerSlashOption[];
   readonly value: string | undefined;
   readonly modelName: string;
+  readonly onChooseModel: () => void;
   readonly onSelect: (level: string) => void;
 }) {
   const { t } = useTranslation();
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
   const activeIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -265,35 +317,56 @@ function EffortPanel({
   const active = options[activeIndex];
   const lastIndex = Math.max(1, options.length - 1);
   const ratio = activeIndex / lastIndex;
-  const activeLabelKey = active
-    ? EFFORT_LABEL_KEYS[active.value as keyof typeof EFFORT_LABEL_KEYS]
-    : undefined;
+  const activeLabelKey = effortLabelKey(active?.value);
   const title = active ? (activeLabelKey ? t(activeLabelKey) : active.label) : (value ?? "default");
-  const chooseNearest = (clientX: number, rail: HTMLElement) => {
-    const rect = rail.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const position = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const option = options[Math.round(position * lastIndex)];
+  const displayedRatio = dragRatio ?? ratio;
+  const ratioAt = (clientX: number) => {
+    const rect = railRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return ratio;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  };
+  const choose = (nextRatio: number) => {
+    const option = options[Math.round(nextRatio * lastIndex)];
     if (option) onSelect(option.value);
   };
   return (
     <>
       <div className="effort-panel__title">{title}</div>
-      <div className="effort-panel__model">
+      <button
+        className="effort-panel__model"
+        data-testid="effort-panel-model"
+        type="button"
+        title={modelName}
+        onClick={onChooseModel}
+      >
         <span className="effort-panel__model-name">{modelName}</span>
         <span className="effort-panel__chevron" aria-hidden="true">
           ›
         </span>
-      </div>
+      </button>
       <div
-        className="effort-panel__rail"
+        className={`effort-panel__rail${dragRatio !== null ? " effort-panel__rail--dragging" : ""}`}
+        ref={railRef}
         onPointerDown={(event) => {
           if ((event.target as HTMLElement).closest("button")) return;
-          chooseNearest(event.clientX, event.currentTarget);
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setDragRatio(ratioAt(event.clientX));
         }}
+        onPointerMove={(event) => {
+          if (dragRatio === null) return;
+          setDragRatio(ratioAt(event.clientX));
+        }}
+        onPointerUp={(event) => {
+          if (dragRatio === null) return;
+          const finalRatio = ratioAt(event.clientX);
+          setDragRatio(null);
+          choose(finalRatio);
+        }}
+        onPointerCancel={() => setDragRatio(null)}
       >
         <div className="effort-panel__track" aria-hidden="true">
-          <span className="effort-panel__fill" style={{ width: `${ratio * 100}%` }} />
+          <span className="effort-panel__fill" style={{ width: `${displayedRatio * 100}%` }} />
         </div>
         {options.map((option, index) => {
           const isActive = option.value === value;
@@ -315,7 +388,7 @@ function EffortPanel({
         })}
         <span
           className="effort-panel__thumb"
-          style={{ left: `${ratio * 100}%` }}
+          style={{ left: `${displayedRatio * 100}%` }}
           aria-hidden="true"
         />
       </div>

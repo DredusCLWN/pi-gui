@@ -60,7 +60,7 @@ test("Strata discovery exposes real effort choices and sends off without exposin
     });
     const footer = window.locator(".composer__bar");
     const effort = footer.getByTestId("effort-badge");
-    await expect(effort).toHaveText("off");
+    await expect(effort).toHaveText("Off");
     await expect(window.getByTestId("transcript")).toContainText("EFFORT_DELIVERY_VERIFIED");
     await expect
       .poll(() => server.requests.some((request) => request.reasoningEffort === "off"))
@@ -72,7 +72,7 @@ test("Strata discovery exposes real effort choices and sends off without exposin
     ).toBe(true);
     await effort.click();
     await footer.getByRole("button", { name: /^High\b/ }).click();
-    await expect(effort).toHaveText("high");
+    await expect(effort).toHaveText("High");
     const composer = window.getByTestId("composer");
     await composer.fill("Verify high delivery.");
     await composer.press("Enter");
