@@ -93,12 +93,15 @@ test("model ghost suggestion wraps without clipping in a narrow window", async (
       window.webContents.setZoomFactor(2);
     });
     await expect.poll(() => window.evaluate(() => globalThis.innerWidth)).toBeLessThan(400);
-    await resolveDeferredComposerSuggestion(
-      harness,
-      "Запусти проверки, покажи результат и добавь проверку, которая ловит эту ошибку",
-    );
+    const longSuggestion =
+      "Поправь парсинг пустых строк в composer-suggestion-generator.ts и сохрани ограничение длины ответа. После правки добавь регрессионный тест на пустой ввод и прогони composer-suggestion-generator.test.mts, чтобы убедиться, что все проверки проходят.";
+    expect(longSuggestion.length).toBeGreaterThan(240);
+    expect(longSuggestion.length).toBeLessThanOrEqual(400);
+    await resolveDeferredComposerSuggestion(harness, longSuggestion);
     const ghost = window.getByTestId("composer-suggestion");
+    const ghostTail = window.getByTestId("composer-suggestion-tail");
     await expect(ghost).toBeVisible();
+    await expect(ghostTail).toHaveText(longSuggestion);
     await expect
       .poll(async () => ghost.evaluate((element) => element.getBoundingClientRect().height))
       .toBeGreaterThan(30);
@@ -138,6 +141,7 @@ test("composer shows one contextual next-step ghost after a completed turn and c
     const composer = window.getByTestId("composer");
     const ghost = window.getByTestId("composer-suggestion");
     const ghostTail = window.getByTestId("composer-suggestion-tail");
+    const suggestion = "Запусти проверки и покажи результат. Убедись, что все тесты проходят.";
 
     await emitTestSessionEvent(harness, {
       type: "transcriptItemAppended",
@@ -194,16 +198,16 @@ test("composer shows one contextual next-step ghost after a completed turn and c
     expect(request.language).toBe("ru");
     expect(request.contextLength).toBeGreaterThan(0);
     expect(request.contextLength).toBeLessThanOrEqual(1600);
-    await resolveDeferredComposerSuggestion(harness, "Запусти проверки и покажи результат");
-    await expect(ghostTail).toHaveText("Запусти проверки и покажи результат");
+    await resolveDeferredComposerSuggestion(harness, suggestion);
+    await expect(ghostTail).toHaveText(suggestion);
     await expect(composer).toHaveValue("");
 
     await composer.press("Tab");
-    await expect(composer).toHaveValue("Запусти проверки и покажи результат");
+    await expect(composer).toHaveValue(suggestion);
     await expect(ghost).toHaveCount(0);
 
     await composer.fill("");
-    await expect(ghostTail).toHaveText("Запусти проверки и покажи результат");
+    await expect(ghostTail).toHaveText(suggestion);
     await emitTestSessionEvent(harness, {
       type: "sessionUpdated",
       sessionRef,

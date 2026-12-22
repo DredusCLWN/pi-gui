@@ -641,7 +641,7 @@ export const ru = {
   "settings.general.skillCommands.label": "Включить slash-команды навыков",
   "settings.general.composerSuggestions.title": "Подсказки в композере",
   "settings.general.composerSuggestions.description":
-    "После завершённого хода спрашивать выбранную модель об одном следующем шаге в композере. Отключение пропускает этот дополнительный запрос.",
+    "После завершённого хода спрашивать выбранную модель о следующем шаге и его проверке в композере: два коротких предложения. Отключение пропускает этот дополнительный запрос.",
   "settings.general.composerSuggestions.label": "Включить подсказки в композере",
   "settings.general.autoCompact.title": "Порог автоматического сжатия",
   "settings.general.autoCompact.description":

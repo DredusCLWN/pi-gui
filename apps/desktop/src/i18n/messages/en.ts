@@ -644,7 +644,7 @@ export const en = {
   "settings.general.skillCommands.label": "Enable skill slash commands",
   "settings.general.composerSuggestions.title": "Composer suggestions",
   "settings.general.composerSuggestions.description":
-    "After a completed turn, ask the selected model for one next-step hint in the composer. Turn it off to skip the extra request.",
+    "After a completed turn, ask the selected model for a next step and its verification in the composer as two short sentences. Turn it off to skip the extra request.",
   "settings.general.composerSuggestions.label": "Enable composer suggestions",
   "settings.general.autoCompact.title": "Automatic compaction threshold",
   "settings.general.autoCompact.description":

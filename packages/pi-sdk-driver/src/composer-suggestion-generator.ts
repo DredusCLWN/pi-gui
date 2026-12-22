@@ -22,7 +22,7 @@ type SuggestionCorrection =
   { readonly kind: "empty" } | { readonly kind: "generic"; readonly text: string };
 
 const MAX_COMPOSER_SUGGESTION_CONTEXT = 1600;
-const MAX_COMPOSER_SUGGESTION_LENGTH = 240;
+const MAX_COMPOSER_SUGGESTION_LENGTH = 400;
 const MAX_COMPOSER_SUGGESTION_ATTEMPTS = 2;
 const MIN_COMPOSER_SUGGESTION_LENGTH = 6;
 // Reasoning models spend the whole budget on a thinking block before emitting
@@ -36,8 +36,9 @@ const COMPOSER_SUGGESTION_SYSTEM_PROMPT = [
   "Suggest one concrete next user message for a coding assistant.",
   "Use the latest user's language and base it only on the conversation turn.",
   "Name concrete files, commands, or checks only when they appear in the context.",
-  "Prefer the assistant's last question or stated next step; keep it actionable in 4 to 16 words.",
-  "Never reply with a bare acknowledgement such as 'Ок', 'Хорошо', 'Да' or 'Продолжай'.",
+  "Prefer the assistant's last question or stated next step.",
+  "Write two short sentences: first the concrete next action, then how to verify it with a test, command, or observable result.",
+  "Keep both sentences concise; never reply with a bare acknowledgement such as 'Ок', 'Хорошо', 'Да' or 'Продолжай'.",
   "Avoid generic requests to check project status, structure, or suggest next steps; name a concrete action from the turn.",
   "Return only the message text, with no quotes, labels, markdown, or explanation.",
 ].join("\n");
@@ -114,7 +115,7 @@ function buildComposerSuggestionPrompt(
         ? "Write in English."
         : "Write in the same language as the latest user message.";
   const lines = [
-    "Suggest the next user message for this turn.",
+    "Suggest the next user message for this turn in two short sentences: action and verification.",
     languageLine,
     "",
     "<conversation_turn>",
@@ -125,8 +126,8 @@ function buildComposerSuggestionPrompt(
     lines.push(
       "",
       correction.kind === "generic"
-        ? `The previous suggestion ${JSON.stringify(correction.text)} was too generic. Return one concrete next user message that moves the task forward.`
-        : "The previous attempt returned no usable message. Return one concrete next user message that moves the task forward.",
+        ? `The previous suggestion ${JSON.stringify(correction.text)} was too generic. Return one concrete next user message in two short sentences: the next action, then how to verify it.`
+        : "The previous attempt returned no usable message. Return one concrete next user message in two short sentences: the next action, then how to verify it.",
     );
   }
   return lines.join("\n");

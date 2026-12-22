@@ -14,8 +14,9 @@ tool-free request, at most 800 source characters and 48 output tokens, with thin
 Manual names are preserved. If generation is unavailable, a short message preview is used.
 
 After a completed or failed turn in the selected chat, the composer asks the same
-selected model for one short next-step hint (thinking off, no tools, at most 1024
-output tokens — a ceiling that leaves headroom for reasoning models, 20-second timeout). Generation waits 600 ms and is cancelled if a
+selected model for a next step and how to verify it in two short sentences (at most
+400 output characters; thinking off, no tools, at most 1024 output tokens — a ceiling
+that leaves headroom for reasoning models, 20-second timeout). Generation waits 600 ms and is cancelled if a
 draft, queued follow-up or new run appears; stopped turns and failed turns without
 an assistant reply are skipped. Only the latest user turn is summarized (at most
 1600 characters, tool labels instead of raw outputs, GitHub tokens redacted).

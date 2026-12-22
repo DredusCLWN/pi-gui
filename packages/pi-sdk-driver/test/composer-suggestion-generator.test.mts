@@ -18,7 +18,7 @@ await test("composer suggestion is bounded, tool-free, redacted and reports usag
       requests.push(JSON.parse(body) as Record<string, unknown>);
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       response.end(
-        'data: {"id":"hint","object":"chat.completion.chunk","created":1,"model":"hint","choices":[{"index":0,"delta":{"content":"Suggestion: \\"Запусти проверки и покажи результат.\\""},"finish_reason":null}]}\n\ndata: {"id":"hint","object":"chat.completion.chunk","created":1,"model":"hint","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":321,"completion_tokens":12,"total_tokens":333}}\n\ndata: [DONE]\n\n',
+        'data: {"id":"hint","object":"chat.completion.chunk","created":1,"model":"hint","choices":[{"index":0,"delta":{"content":"Suggestion: \\"Запусти проверки и покажи результат. Убедись, что все тесты проходят.\\""},"finish_reason":null}]}\n\ndata: {"id":"hint","object":"chat.completion.chunk","created":1,"model":"hint","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":321,"completion_tokens":12,"total_tokens":333}}\n\ndata: [DONE]\n\n',
       );
     });
   });
@@ -62,7 +62,10 @@ await test("composer suggestion is bounded, tool-free, redacted and reports usag
       },
       { agentDir },
     );
-    assert.equal(result?.text, "Запусти проверки и покажи результат.");
+    assert.equal(
+      result?.text,
+      "Запусти проверки и покажи результат. Убедись, что все тесты проходят.",
+    );
     assert.equal(result?.usage?.output, 12);
     assert.equal(result?.usage?.total, 333);
     assert.ok((result?.usage?.input ?? 0) > 0);
@@ -76,6 +79,8 @@ await test("composer suggestion is bounded, tool-free, redacted and reports usag
     assert.equal(serialized.includes(syntheticToken), false);
     assert.equal(serialized.includes(tailMarker), false);
     assert.ok(serialized.includes("Исправь тест."));
+    assert.ok(serialized.includes("two short sentences"));
+    assert.ok(serialized.includes("how to verify it"));
     assert.ok(serialized.length < 5000);
 
     const empty = await generateComposerSuggestion(
@@ -169,11 +174,16 @@ await test("composer suggestion retries a reasoning-truncated reply with a large
           total_tokens: 1124,
         });
       } else {
-        sendHintCompletion(response, "Запусти проверки и покажи результат.", "stop", {
-          prompt_tokens: 120,
-          completion_tokens: 12,
-          total_tokens: 132,
-        });
+        sendHintCompletion(
+          response,
+          "Запусти проверки и покажи результат. Убедись, что все тесты проходят.",
+          "stop",
+          {
+            prompt_tokens: 120,
+            completion_tokens: 12,
+            total_tokens: 132,
+          },
+        );
       }
     });
   });
@@ -192,7 +202,10 @@ await test("composer suggestion retries a reasoning-truncated reply with a large
       },
       { agentDir },
     );
-    assert.equal(result?.text, "Запусти проверки и покажи результат.");
+    assert.equal(
+      result?.text,
+      "Запусти проверки и покажи результат. Убедись, что все тесты проходят.",
+    );
     assert.equal(requests.length, 2);
     assert.equal(Number(requests[1]?.max_tokens ?? requests[1]?.max_completion_tokens), 2048);
     assert.equal(result?.usage?.total, 1256);
@@ -207,11 +220,11 @@ await test("composer suggestion retries generic acknowledgements and rejects a r
   const requests: Record<string, unknown>[] = [];
   const replies = [
     "Ок,",
-    "Запусти проверки и покажи результат.",
+    "Запусти проверки и покажи результат. Убедись, что все тесты проходят.",
     "Ок,",
     "Ок,",
     "Проверь состояние проекта PIGUI и предложи следующие шаги",
-    "Запусти проверки и покажи результат.",
+    "Запусти проверки и покажи результат. Убедись, что все тесты проходят.",
   ];
   const server = createServer((request, response) => {
     let body = "";
@@ -240,9 +253,13 @@ await test("composer suggestion retries generic acknowledgements and rejects a r
       model: { provider: "local", modelId: "hint" },
     };
     const result = await generateComposerSuggestion(workspace, options, { agentDir });
-    assert.equal(result?.text, "Запусти проверки и покажи результат.");
+    assert.equal(
+      result?.text,
+      "Запусти проверки и покажи результат. Убедись, что все тесты проходят.",
+    );
     assert.equal(requests.length, 2);
     assert.ok(JSON.stringify(requests[1]).includes("too generic"));
+    assert.ok(JSON.stringify(requests[1]).includes("two short sentences"));
     assert.equal(result?.usage?.total, 220);
 
     const repeated = await generateComposerSuggestion(workspace, options, { agentDir });
@@ -250,9 +267,59 @@ await test("composer suggestion retries generic acknowledgements and rejects a r
     assert.equal(requests.length, 4);
 
     const meta = await generateComposerSuggestion(workspace, options, { agentDir });
-    assert.equal(meta?.text, "Запусти проверки и покажи результат.");
+    assert.equal(
+      meta?.text,
+      "Запусти проверки и покажи результат. Убедись, что все тесты проходят.",
+    );
     assert.equal(requests.length, 6);
     assert.ok(JSON.stringify(requests[5]).includes("too generic"));
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
+});
+
+await test("composer suggestion keeps two short sentences up to 400 characters and truncates longer replies", async () => {
+  const longerSuggestion =
+    "Поправь парсинг пустых строк в composer-suggestion-generator.ts и сохрани ограничение длины ответа. После правки добавь регрессионный тест на пустой ввод и прогони composer-suggestion-generator.test.mts, чтобы убедиться, что все проверки проходят.";
+  const oversizedSuggestion = `Поправь ${"очень длинное описание действия ".repeat(20)}и проверь результат. Убедись, что все тесты проходят.`;
+  const requests: Record<string, unknown>[] = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += String(chunk);
+    });
+    request.on("end", () => {
+      requests.push(JSON.parse(body) as Record<string, unknown>);
+      sendHintCompletion(
+        response,
+        requests.length === 1 ? longerSuggestion : oversizedSuggestion,
+        "stop",
+        { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+      );
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const agentDir = await writeHintAgentDir(address.port);
+    const workspace = { workspaceId: agentDir, path: agentDir };
+    const options = {
+      context: "User: Исправь парсинг.\nAssistant: Пустая строка ломает парсинг.",
+      language: "ru" as const,
+      model: { provider: "local", modelId: "hint" },
+    };
+    assert.ok(longerSuggestion.length > 240 && longerSuggestion.length <= 400);
+    const kept = await generateComposerSuggestion(workspace, options, { agentDir });
+    assert.equal(kept?.text, longerSuggestion);
+    assert.ok(oversizedSuggestion.length > 400);
+    const bounded = await generateComposerSuggestion(workspace, options, { agentDir });
+    assert.ok(bounded?.text.endsWith("..."));
+    assert.ok((bounded?.text.length ?? 0) <= 400);
+    assert.ok((bounded?.text.length ?? 0) > 390);
   } finally {
     server.closeAllConnections();
     server.close();
