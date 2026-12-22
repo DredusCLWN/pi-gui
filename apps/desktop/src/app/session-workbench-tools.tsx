@@ -1,16 +1,23 @@
-import type { ComponentProps, Dispatch, SetStateAction } from "react";
+import { lazy, Suspense, type ComponentProps, type Dispatch, type SetStateAction } from "react";
 import { DiffPanel } from "../features/workbench/diff-panel";
 import type { DiffPanelFileRequest } from "../features/workbench/diff-panel-types";
 import { FileWorkbench } from "../features/workbench/file-workbench";
 import { BrowserPanel } from "../features/workbench/browser-panel";
-import { TerminalPanel } from "../features/workbench/terminal-panel";
+import type { TerminalPanelProps } from "../features/workbench/terminal-panel";
+
+// xterm and its addons are only needed once the user opens the terminal tool.
+const LazyTerminalPanel = lazy(() =>
+  import("../features/workbench/terminal-panel").then((module) => ({
+    default: module.TerminalPanel,
+  })),
+);
 import { renderBuiltinToolPanel } from "../features/workbench/builtin-tools";
 import type { useWorkbench } from "../features/workbench/use-workbench";
 
 interface SessionWorkbenchToolsProps {
   readonly kind: Parameters<typeof renderBuiltinToolPanel>[0];
   readonly selectedSessionKey: string;
-  readonly selectedWorkspace: ComponentProps<typeof TerminalPanel>["workspace"];
+  readonly selectedWorkspace: TerminalPanelProps["workspace"];
   readonly selectedSession: { readonly id: string; readonly status: string | undefined };
   readonly api: ComponentProps<typeof DiffPanel>["api"];
   readonly workbench: ReturnType<typeof useWorkbench>;
@@ -81,12 +88,20 @@ export function renderSessionWorkbenchTools({
         </p>
       ),
     terminal: () => (
-      <TerminalPanel
-        key={selectedSessionKey}
-        workspace={selectedWorkspace}
-        sessionId={selectedSession.id}
-        onHide={() => workbench.closeTool("terminal")}
-      />
+      <Suspense
+        fallback={
+          <p className="workbench__unavailable" role="status">
+            Loading terminal...
+          </p>
+        }
+      >
+        <LazyTerminalPanel
+          key={selectedSessionKey}
+          workspace={selectedWorkspace}
+          sessionId={selectedSession.id}
+          onHide={() => workbench.closeTool("terminal")}
+        />
+      </Suspense>
     ),
     browser: () => (
       <BrowserPanel

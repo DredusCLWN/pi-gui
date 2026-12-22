@@ -16,7 +16,7 @@ import { appendTerminalReplay } from "../../../contracts/terminal-model";
 import { getActiveTheme, useActiveTheme } from "../../ui/active-theme";
 import { terminalThemeFor } from "./terminal-theme";
 
-interface TerminalPanelProps {
+export interface TerminalPanelProps {
   readonly workspace: WorkspaceRecord;
   readonly sessionId: string;
   readonly onHide: () => void;

@@ -446,7 +446,7 @@ function buildDesktopLaunchEnv(
     TEMP: testTempRoot,
     TMP: testTempRoot,
     PI_APP_INITIAL_WORKSPACES: (options.initialWorkspaces ?? []).join(delimiter),
-    PI_APP_TEST_MODE: process.env.PI_APP_TEST_MODE ?? options.testMode ?? "foreground",
+    PI_APP_TEST_MODE: options.testMode ?? process.env.PI_APP_TEST_MODE ?? "foreground",
     PI_CODING_AGENT_DIR: agentDir,
     ...(options.notificationLogPath
       ? { PI_APP_NOTIFICATION_LOG_PATH: options.notificationLogPath }

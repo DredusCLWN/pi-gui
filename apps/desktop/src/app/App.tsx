@@ -316,11 +316,11 @@ export default function App() {
     transcriptReady: !isTranscriptLoading && !transcriptFailed,
     paneRef: timelinePaneRef,
   });
-  const threadSearch = useThreadSearch(
-    timelinePaneRef,
-    viewport.navigateToElement,
-    viewport.setSearchMode,
-  );
+  const threadSearch = useThreadSearch({
+    sessionKey: selectedSessionKey,
+    rows: timelineRows,
+    navigateToRow: viewport.navigateToRow,
+  });
   const showSchemaSkewNotice =
     selectedTranscriptForSession?.schemaInfo?.writtenByNewerRuntime === true &&
     Boolean(selectedSessionKey) &&

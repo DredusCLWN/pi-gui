@@ -10,7 +10,8 @@ import {
   themeTokensFor,
   type ResolvedTheme,
 } from "../../contracts/theme";
-import { highlighterReady, highlightLine, syntaxThemes } from "../../src/ui/syntax-highlight";
+import { highlighterReady, highlightLine } from "../../src/ui/syntax-highlight-engine";
+import { syntaxThemes } from "../../src/ui/syntax-themes";
 
 const variants: readonly ResolvedTheme[] = ["light", "dark"];
 const stylesDir = join(__dirname, "../../src/styles");

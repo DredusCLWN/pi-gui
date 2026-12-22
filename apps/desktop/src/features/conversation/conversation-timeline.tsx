@@ -19,7 +19,8 @@ import type { TimelineViewport } from "./hooks/use-timeline-viewport";
 import type { AnnotationMarker, OpenAnnotation } from "./annotations/annotation-markers";
 import { useAnnotationSelection } from "./annotations/annotation-selection";
 import type { TranscriptAnnotations } from "./annotations/use-transcript-annotations";
-import { ThreadSearchBar } from "./thread-search";
+import { ThreadSearchBar, ThreadSearchHighlights } from "./thread-search";
+import type { ThreadSearchMatch } from "./hooks/use-thread-search";
 import type { RunExtensionAction } from "./extension-card";
 import { TimelineItem, type ReplayMessage, type ReplayMessageAction } from "./timeline-item";
 import { sameRowContent, type TimelineRow } from "./timeline-layout";
@@ -33,6 +34,7 @@ import { StatusPill } from "../../ui/status-pill";
 interface ThreadSearchModel {
   readonly isOpen: boolean;
   readonly query: string;
+  readonly matches: readonly ThreadSearchMatch[];
   readonly matchCount: number;
   readonly activeIndex: number;
   readonly inputRef: RefObject<HTMLInputElement | null>;
@@ -217,6 +219,16 @@ export function ConversationTimeline({
                 data-testid="transcript"
                 style={{ height: viewport.totalHeight }}
               >
+                <ThreadSearchHighlights
+                  surfaceRef={surfaceRef}
+                  query={threadSearch.query}
+                  matches={threadSearch.matches}
+                  activeIndex={threadSearch.activeIndex}
+                  visibleSignature={viewport.visibleRows
+                    .map((row) => `${row.item.id}:${row.top}:${row.height}`)
+                    .join("|")}
+                  layoutGeneration={viewport.layoutGeneration}
+                />
                 {viewport.visibleRows.map(({ item, top, height }, index, rows) => (
                   <MeasuredTimelineItem
                     key={item.id}

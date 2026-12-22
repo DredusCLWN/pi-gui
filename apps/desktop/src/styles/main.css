@@ -4201,6 +4201,25 @@ mark.thread-find-active {
   padding: 0 1px;
 }
 
+::highlight(pigui-thread-find-match) {
+  background: var(--find-match-bg);
+  color: var(--find-match-ink);
+}
+
+::highlight(pigui-thread-find-active) {
+  background: var(--find-active-bg);
+  color: var(--find-active-ink);
+}
+
+mark.thread-find-active--overlay {
+  display: block;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  z-index: 2;
+}
+
 /* ── Models and providers ────────────────────────────── */
 
 .settings-section__header {
