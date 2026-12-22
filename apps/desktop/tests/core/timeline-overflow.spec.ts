@@ -309,6 +309,8 @@ test("keeps a run error with a huge unbroken token inside the composer and trans
     await emitTestSessionEvent(harness, failed);
 
     const banner = window.getByTestId("composer-error-banner");
+    await expect(banner).not.toContainText(token);
+    await window.getByTestId("composer-error-details-toggle").click();
     await expect(banner).toContainText(token);
     for (const control of [window.getByTestId("composer"), window.getByTestId("send")]) {
       await expect(control).toBeInViewport({ ratio: 1 });

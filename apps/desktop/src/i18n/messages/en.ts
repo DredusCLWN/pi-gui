@@ -10,6 +10,8 @@ export const en = {
   "activity.empty": "No finished runs yet.",
   "activity.off": "History is off.",
   "shell.composer": "Composer",
+  "shell.composer.error.details": "Details",
+  "shell.composer.error.hideDetails": "Hide details",
   "shell.regenerate": "Regenerate response",
   "shell.edit.message": "Edit message",
   "shell.confirm.delete": "Confirm delete",

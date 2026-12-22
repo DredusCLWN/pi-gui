@@ -4,6 +4,8 @@ export const ru = {
   "activity.empty": "Завершённых запусков пока нет.",
   "activity.off": "История отключена.",
   "shell.composer": "Поле сообщения",
+  "shell.composer.error.details": "Подробнее",
+  "shell.composer.error.hideDetails": "Скрыть подробности",
   "shell.regenerate": "Повторить ответ",
   "shell.edit.message": "Изменить сообщение",
   "shell.confirm.delete": "Подтвердить удаление",
