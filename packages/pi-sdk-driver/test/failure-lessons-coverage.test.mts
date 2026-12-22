@@ -17,6 +17,26 @@ await test("cross-toolchain failures get a specific repair without inventing suc
     toolFailureLesson("ENOENT: no such file or directory, open 'src/nope.ts'")!,
     /path does not exist/,
   );
+  assert.match(
+    toolFailureLesson(
+      "rg: docs/agent-comparison-*.md: Синтаксическая ошибка в имени файла, имени папки или метке тома. (os error 123)",
+    )!,
+    /glob mask/,
+  );
+  assert.match(toolFailureLesson("rg: unrecognized file type: tsx")!, /glob mask/);
+  assert.match(
+    toolFailureLesson("Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'left-pad'")!,
+    /working directory/,
+  );
+  assert.match(
+    toolFailureLesson("No test files found, exiting with code 1")!,
+    /current working directory/,
+  );
+  assert.match(toolFailureLesson("Command timed out after 120 seconds")!, /time budget/);
+  assert.match(
+    toolFailureLesson("ParserError: An empty pipe element is not allowed.")!,
+    /avoid empty pipes/,
+  );
 });
 
 await test("the existing PowerShell lessons keep priority and unrelated output stays unannotated", () => {

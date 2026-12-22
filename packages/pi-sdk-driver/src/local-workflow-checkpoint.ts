@@ -256,6 +256,15 @@ export function toolFailureLesson(text: string): string | undefined {
     return `${toolName} is a tool name, not a shell command. Call the ${toolName} tool directly (load it with tool_search first if it is deferred); do not invoke it through bash or PowerShell.`;
   if (/Get-Content/i.test(text) && /Offset/i.test(text) && /parameter|параметр/i.test(text))
     return "Get-Content has no -Offset parameter. Use read with path, offset and limit for file ranges.";
+  if (
+    /\brg:\s+.*(?:syntax error in file name|Синтаксическая ошибка в имени файла|unrecognized file type)/i.test(
+      text,
+    ) ||
+    /\brg:\s+\S*\*\.(?:tsx?|jsx?)\b/i.test(text)
+  )
+    return 'Do not pass a glob mask such as src/*.ts as a path to rg on Windows. Use the grep tool with path and glob, or rg -g "*.ts" <pattern> <dir>; do not repeat the same mask.';
+  if (/No test files found|No tests found/i.test(text))
+    return "The test runner found no tests from the current working directory. Verify cwd and the test path (for pnpm run from the package directory or use --filter), then rerun only with the corrected path; do not repeat the same command unchanged.";
   if (/Select-Object/i.test(text) && /First/i.test(text) && /argument|аргумент/i.test(text))
     return "Select-Object -First requires a number. Correct the missing argument once; reuse the working form.";
   if (/Measure-Object/i.test(text) && /parameter|параметр/i.test(text))
@@ -268,18 +277,28 @@ export function toolFailureLesson(text: string): string | undefined {
     /parameter|параметр|cannot be found|не удается/i.test(text)
   )
     return "Select-String has no -Recurse parameter. Use the grep tool, or enumerate with Get-ChildItem -Recurse -Filter *.ts | Select-String -Pattern <pattern>.";
-  if (/TerminatorExpectedAtEndOfString|ParserError/i.test(text))
-    return "The shell command did not parse. Correct quoting once or use the file tool; do not treat this as a source-code failure.";
+  if (
+    /TerminatorExpectedAtEndOfString|ParserError|Empty pipe element|An empty pipe element is not allowed|Missing expression after|Unexpected token .* in expression or statement/i.test(
+      text,
+    )
+  )
+    return "The shell command did not parse. Correct quoting once (for inline JS prefer a single-quoted here-string or a temporary .mjs file), avoid empty pipes, or use the file tool; do not treat this as a source-code failure.";
   if (/\berror TS2307\b|Cannot find module .* or its corresponding type declarations/i.test(text))
     return "TypeScript cannot resolve that import. Fix the path or install the dependency, then rerun typecheck; do not change unrelated types.";
-  if (/\b(?:MODULE_NOT_FOUND|Cannot find module)\b/i.test(text))
-    return "A module path did not resolve. Check the import path and whether the package is installed; fix that one line, then rerun the same check.";
+  if (
+    /\b(?:MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package)\b/i.test(
+      text,
+    )
+  )
+    return "A module path did not resolve. Check the working directory, the import path and whether the package is installed; fix that one line, then rerun the same check.";
   if (/\bModuleNotFoundError\b/i.test(text))
     return "The Python module is not installed in this interpreter. Install it or use an available module; do not retry the same command unchanged.";
   if (/\bEADDRINUSE\b/i.test(text))
     return "That port is already in use. Stop the previous process or choose another port, then retry once.";
   if (/\bENOENT\b.*\bno such file or directory\b/i.test(text))
     return "The path does not exist. List its known parent once and use a returned path; do not invent another location.";
+  if (/Command timed out after|timed out after \d+ seconds|ETIMEDOUT|idle timeout/i.test(text))
+    return "The command hit its time budget. Do not rerun it unchanged: if it was still printing progress, narrow the test or file (or raise an explicit timeout only for a known long check); if it was silent or hung, diagnose the hung test or process first.";
   return undefined;
 }
 
