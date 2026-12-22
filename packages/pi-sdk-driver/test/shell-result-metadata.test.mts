@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import test from "node:test";
 import {
   effectiveShellCwd,
+  isSearchNoMatchResult,
+  isStandaloneSearchCommand,
   shellBackgroundKind,
   shellResultHint,
 } from "../dist/shell-result-metadata.js";
@@ -46,4 +48,25 @@ await test("builds a visible metadata hint only when needed", () => {
   });
   assert.match(background ?? "", /Shell background \(powershell-background\)/);
   assert.match(background ?? "", /verify its result or PID/);
+});
+
+await test("standalone search no-match normalization is conservative", () => {
+  assert.equal(isStandaloneSearchCommand("rg -n TODO src"), true);
+  assert.equal(isStandaloneSearchCommand("rg -n 'a|b' src"), true);
+  assert.equal(isStandaloneSearchCommand("rg -n TODO src; echo done"), false);
+  assert.equal(isStandaloneSearchCommand("rg -n TODO src | Select-Object -First 1"), false);
+  assert.equal(isStandaloneSearchCommand("rg -n TODO src > out.txt"), false);
+  assert.equal(isStandaloneSearchCommand("grep -r TODO src"), true);
+  assert.equal(isSearchNoMatchResult("rg -n TODO src", 1, "Command exited with code 1"), true);
+  assert.equal(
+    isSearchNoMatchResult("rg -n TODO src", 1, "(no output)\n\nCommand exited with code 1"),
+    true,
+  );
+  assert.equal(isSearchNoMatchResult("rg -n TODO src", 1, ""), true);
+  assert.equal(isSearchNoMatchResult("rg -n TODO src", 1, "rg: unrecognized file type"), false);
+  assert.equal(isSearchNoMatchResult("rg -n TODO src", 2, "Command exited with code 2"), false);
+  assert.equal(
+    isSearchNoMatchResult("rg -n TODO src; echo done", 1, "Command exited with code 1"),
+    false,
+  );
 });

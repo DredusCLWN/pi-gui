@@ -31,6 +31,46 @@ export function effectiveShellCwd(command: string, baseCwd: string): string {
   return cwd;
 }
 
+const SEARCH_COMMAND = /(?:^|[\\/])(?:rg|grep)(?:\.exe)?$/i;
+
+/** True for one search command without shell chaining, pipes or redirection. */
+export function isStandaloneSearchCommand(command: string): boolean {
+  const trimmed = command.trim();
+  if (!trimmed || /[\r\n]/.test(trimmed)) return false;
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const char = trimmed[index]!;
+    if (quote) {
+      if (char === quote) quote = undefined;
+      else if (char === "`" && quote === '"') index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === "`" || "|;&><".includes(char) || (char === "(" && trimmed[index + 1] === "("))
+      return false;
+  }
+  if (quote) return false;
+  const first = trimmed.split(/\s+/)[0] ?? "";
+  return SEARCH_COMMAND.test(first);
+}
+
+/** A search command that returned exit 1 with no diagnostic output means zero matches. */
+export function isSearchNoMatchResult(
+  command: string,
+  exitCode: number | undefined,
+  text: string,
+): boolean {
+  if (exitCode !== 1 || !isStandaloneSearchCommand(command)) return false;
+  const residual = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^(?:\(no output\)|Command exited with code 1\.?)$/i.test(line));
+  return residual.length === 0;
+}
+
 export function shellResultHint(metadata: {
   readonly cwd: string;
   readonly baseCwd: string;

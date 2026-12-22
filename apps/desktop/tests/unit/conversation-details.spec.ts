@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import type { TimelineToolCall } from "../../contracts/timeline-types";
 import { responseDetails } from "../../src/features/conversation/response-details";
-import { toolFailure } from "../../src/features/conversation/tool-error";
+import { toolFailure, toolNoMatches } from "../../src/features/conversation/tool-error";
 
 test("message metrics contain only work duration, input/output tokens and throughput", () => {
   expect(
@@ -43,5 +44,85 @@ test("failed commands show the actual exception instead of preceding stdout", ()
         ],
       },
     }),
-  ).toEqual({ title: "Command failed", summary: "TypeError: expected bytes, got str" });
+  ).toEqual({
+    title: "Command failed",
+    summary: "TypeError: expected bytes, got str",
+    kind: "generic",
+  });
+});
+
+function shellFailure(command: string, text: string, exitCode: number): TimelineToolCall {
+  return {
+    kind: "tool",
+    id: "t",
+    callId: "t",
+    toolName: "bash",
+    status: "error",
+    label: `Ran ${command}`,
+    createdAt: "",
+    input: { command },
+    output: {
+      content: [{ type: "text", text }],
+      details: { piGuiShell: { exitCode } },
+    },
+  };
+}
+
+test("failed shell cards distinguish no matches, timeout, launch and check failures", () => {
+  expect(
+    toolFailure(shellFailure("rg -n TODO src", "(no output)\n\nCommand exited with code 1", 1)),
+  ).toEqual({
+    title: "No matches",
+    summary: "The search found no matches.",
+    kind: "no-matches",
+  });
+  expect(toolFailure(shellFailure("pnpm test", "Command timed out after 120 seconds", 1))).toEqual({
+    title: "Timed out",
+    summary: "Command timed out after 120 seconds",
+    kind: "timeout",
+  });
+  expect(
+    toolFailure(
+      shellFailure(
+        "rg -n TODO src",
+        "rg: The term 'rg' is not recognized as the name of a cmdlet.\nCommand exited with code 1",
+        1,
+      ),
+    ),
+  ).toEqual({
+    title: "Launch failed",
+    summary: "rg: The term 'rg' is not recognized as the name of a cmdlet.",
+    kind: "launch",
+  });
+  expect(
+    toolFailure(
+      shellFailure(
+        "pnpm --filter @pi-gui/desktop typecheck",
+        "src/a.ts(1,1): error TS2322: Type 'string' is not assignable.\nCommand exited with code 1",
+        1,
+      ),
+    ),
+  ).toEqual({
+    title: "Check failed",
+    summary: "src/a.ts(1,1): error TS2322: Type 'string' is not assignable.",
+    kind: "check",
+  });
+});
+
+test("a normalized search no-match result is recognized from shell metadata", () => {
+  expect(
+    toolNoMatches({
+      kind: "tool",
+      id: "t",
+      callId: "t",
+      toolName: "bash",
+      status: "success",
+      label: "Ran rg",
+      createdAt: "",
+      output: {
+        content: [{ type: "text", text: "No matches." }],
+        details: { piGuiShell: { exitCode: 1, noMatches: true } },
+      },
+    }),
+  ).toBe(true);
 });

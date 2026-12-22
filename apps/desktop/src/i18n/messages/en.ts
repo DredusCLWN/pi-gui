@@ -90,6 +90,7 @@ export const en = {
   "shell.retry": "Retry",
   "shell.done": "Done",
   "shell.failed": "Failed",
+  "shell.noMatches": "No matches",
   "shell.branch.summary": "Branch summary",
   "shell.pin": "Pin",
   "shell.unpin": "Unpin",

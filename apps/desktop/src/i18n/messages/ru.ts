@@ -84,6 +84,7 @@ export const ru = {
   "shell.retry": "Повторить",
   "shell.done": "Готово",
   "shell.failed": "Ошибка",
+  "shell.noMatches": "Совпадений нет",
   "shell.branch.summary": "Сводка ветки",
   "shell.pin": "Закрепить",
   "shell.unpin": "Открепить",

@@ -26,6 +26,7 @@ import { permissionPath } from "./permission-path.js";
 import { withPowerShellExitPropagation } from "./powershell-exit.js";
 import {
   effectiveShellCwd,
+  isSearchNoMatchResult,
   shellBackgroundKind,
   shellResultHint,
 } from "./shell-result-metadata.js";
@@ -708,8 +709,14 @@ export function installPermissionShellTools(
           .map((part) => (part as { text?: unknown }).text)
           .filter((part): part is string => typeof part === "string")
           .join("\n");
+        const searchNoMatch = isSearchNoMatchResult(
+          params.command,
+          typeof exitCode === "number" && Number.isFinite(exitCode) ? exitCode : undefined,
+          output,
+        );
         if (cacheKey || failureKey) {
-          const success = exitCode === 0 && (result as { isError?: boolean }).isError !== true;
+          const success =
+            exitCode === 0 && (result as { isError?: boolean }).isError !== true && !searchNoMatch;
           if (success) {
             if (failureKey) verificationFailureCache.delete(failureKey);
             if (cacheKey) {
@@ -769,14 +776,28 @@ export function installPermissionShellTools(
           priorDetails.piGuiShell && typeof priorDetails.piGuiShell === "object"
             ? (priorDetails.piGuiShell as Record<string, unknown>)
             : {};
+        const baseContent = searchNoMatch
+          ? [
+              {
+                type: "text" as const,
+                text: "No matches. The search exited with code 1 because nothing matched.",
+              },
+            ]
+          : result.content;
         return {
           ...result,
-          ...(hint ? { content: [...result.content, { type: "text" as const, text: hint }] } : {}),
+          ...(searchNoMatch ? { isError: false } : {}),
+          ...(hint
+            ? { content: [...baseContent, { type: "text" as const, text: hint }] }
+            : searchNoMatch
+              ? { content: baseContent }
+              : {}),
           details: {
             ...priorDetails,
             piGuiShell: {
               ...existingShell,
               ...(typeof exitCode === "number" && Number.isFinite(exitCode) ? { exitCode } : {}),
+              ...(searchNoMatch ? { noMatches: true } : {}),
               cwd,
               ...(cwd !== baseCwd ? { baseCwd } : {}),
               ...(background ? { background } : {}),

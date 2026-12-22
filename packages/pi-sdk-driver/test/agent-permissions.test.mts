@@ -400,3 +400,45 @@ await test("an ordinary command gets no risk warning", async () => {
   );
   assert.doesNotMatch(dialogText, /(?:High )?Risk: /);
 });
+
+await test("a standalone search exit 1 is returned as a successful no-match result", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-search-no-match-"));
+  const tools = new Map<string, ToolDefinition>();
+  installPermissionShellTools(
+    {
+      on() {},
+      registerTool(tool: ToolDefinition) {
+        tools.set(tool.name, tool);
+      },
+    } as never,
+    createAgentPermissionPolicy(root, {
+      getMode: () => "auto",
+      sandboxExec: async () => ({ exitCode: 1 }),
+    }),
+  );
+  const ctx = {
+    cwd: root,
+    hasUI: false,
+    sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined },
+  } as never;
+  const result = await tools
+    .get("bash")!
+    .execute("search", { command: "rg -n TODO src", timeout: 10 }, undefined, undefined, ctx);
+  assert.equal((result as { isError?: boolean }).isError, false);
+  assert.match(JSON.stringify(result.content), /No matches/);
+  const shell = (result.details as { piGuiShell?: { exitCode?: number; noMatches?: boolean } })
+    .piGuiShell;
+  assert.equal(shell?.exitCode, 1);
+  assert.equal(shell?.noMatches, true);
+
+  const chained = await tools
+    .get("bash")!
+    .execute(
+      "search-chained",
+      { command: "rg -n TODO src; echo done", timeout: 10 },
+      undefined,
+      undefined,
+      ctx,
+    );
+  assert.equal((chained as { isError?: boolean }).isError, true);
+});

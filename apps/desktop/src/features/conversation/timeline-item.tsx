@@ -22,7 +22,7 @@ import { extensionToolRowLabel, toolUsageLabel } from "../../../contracts/tool-l
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
 import { readRangeLabel, toolFilePath } from "./tool-file-path";
 import { responseDetails } from "./response-details";
-import { toolFailure } from "./tool-error";
+import { toolFailure, toolNoMatches } from "./tool-error";
 import { toolGroupCounts, toolGroupExpansionId } from "./timeline-tool-groups";
 import { useTranslation, type Translate } from "../../i18n";
 import { useRunningLabel } from "./hooks/use-running-label";
@@ -708,6 +708,11 @@ function TimelineToolCallItem({
   const filePath = writeTool ? toolFilePath(item.input) || undefined : undefined;
   const diffLanguage = diffText && filePath ? extensionToLanguage(filePath) : undefined;
   const failure = item.status === "error" ? toolFailure(item) : undefined;
+  const noMatchOutcome =
+    failure?.kind === "no-matches" || (item.status === "success" && toolNoMatches(item));
+  const noMatchesLabel = t("shell.noMatches");
+  const displayLabel = noMatchOutcome ? noMatchesLabel : (failure?.title ?? compactLabel);
+  const rowClass = failure?.kind === "no-matches" ? "neutral" : item.status;
   const images = toolOutputImages(item.output);
 
   const toolCopy = useCopyFeedback();
@@ -721,7 +726,7 @@ function TimelineToolCallItem({
   };
 
   return (
-    <article className={`timeline-tool timeline-tool--${item.status}`}>
+    <article className={`timeline-tool timeline-tool--${rowClass}`}>
       <div className="timeline-tool__header-row">
         <span className="timeline-tool__glyph" aria-hidden="true">
           {usage ? (
@@ -751,7 +756,7 @@ function TimelineToolCallItem({
             </span>
           ) : null}
           <span className="timeline-tool__label" title={filePath}>
-            {failure?.title ?? compactLabel}
+            {displayLabel}
           </span>
           {diffStats?.lines && (
             <span className="timeline-tool__diff-stats" data-testid="tool-changed-lines">
@@ -767,28 +772,34 @@ function TimelineToolCallItem({
           <span className="timeline-tool__meta-inline">
             <StatusPill
               tone={
-                item.status === "success"
-                  ? "success"
-                  : item.status === "error"
-                    ? "error"
-                    : "running"
+                noMatchOutcome
+                  ? "neutral"
+                  : item.status === "success"
+                    ? "success"
+                    : item.status === "error"
+                      ? "error"
+                      : "running"
               }
               mark={
-                item.status === "success"
-                  ? "success"
-                  : item.status === "error"
-                    ? "error"
-                    : "running"
+                noMatchOutcome
+                  ? undefined
+                  : item.status === "success"
+                    ? "success"
+                    : item.status === "error"
+                      ? "error"
+                      : "running"
               }
               testId="tool-status-pill"
             >
-              {t(
-                item.status === "running"
-                  ? "shell.running"
-                  : item.status === "success"
-                    ? "shell.done"
-                    : "shell.failed",
-              )}
+              {noMatchOutcome
+                ? noMatchesLabel
+                : t(
+                    item.status === "running"
+                      ? "shell.running"
+                      : item.status === "success"
+                        ? "shell.done"
+                        : "shell.failed",
+                  )}
             </StatusPill>
             <span className="timeline-tool__tool-name">{item.toolName}</span>
             {item.durationMs !== undefined && (
