@@ -6,6 +6,7 @@ import {
   MODEL_OPTIONS_EMPTY_TITLE,
   thinkingOptionsFor,
   type ComposerModelOption,
+  type ComposerSlashOption,
 } from "./composer-commands";
 
 interface ModelSelectorProps {
@@ -93,6 +94,9 @@ export function ModelSelector({
         : emptyModelLabel;
   const noMatchingModels =
     hasAvailableModelOptions && modelFilter.trim().length > 0 && groupedModels.length === 0;
+  const selectedModelName =
+    runtime?.models?.find((entry) => entry.providerId === provider && entry.modelId === modelId)
+      ?.label ?? modelBadgeLabel;
 
   useEffect(() => {
     if (open === "none") {
@@ -208,35 +212,114 @@ export function ModelSelector({
           </button>
           {open === "thinking" ? (
             <div
-              className={`model-selector__dropdown ${dropdownPlacement === "below" ? "model-selector__dropdown--below" : ""}`}
+              className={`model-selector__dropdown effort-panel ${dropdownPlacement === "below" ? "model-selector__dropdown--below" : ""}`}
               data-testid="effort-menu"
+              aria-label={t("shell.reasoning.effort")}
               onWheel={(event) => event.stopPropagation()}
             >
-              <div className="model-selector__group-title">{t("shell.reasoning.effort")}</div>
-              {thinkingOptions.map((option) => {
-                const isActive = option.value === thinkingLevel;
-                return (
-                  <button
-                    className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
-                    key={option.value}
-                    type="button"
-                    onClick={() => {
-                      if (!isActive) {
-                        onSetThinking(option.value);
-                      }
-                      setOpen("none");
-                    }}
-                  >
-                    <span className="model-selector__item-label">{option.label}</span>
-                    <span className="model-selector__item-meta">{option.description}</span>
-                  </button>
-                );
-              })}
+              <EffortPanel
+                options={thinkingOptions}
+                value={thinkingLevel}
+                modelName={selectedModelName}
+                onSelect={(level) => {
+                  if (level !== thinkingLevel) {
+                    onSetThinking(level);
+                  }
+                  setOpen("none");
+                }}
+              />
             </div>
           ) : null}
         </span>
       ) : null}
     </span>
+  );
+}
+
+const EFFORT_LABEL_KEYS = {
+  off: "settings.thinking.off",
+  minimal: "settings.thinking.minimal",
+  low: "settings.thinking.low",
+  medium: "settings.thinking.medium",
+  high: "settings.thinking.high",
+  xhigh: "settings.thinking.xhigh",
+  max: "settings.thinking.max",
+} as const;
+
+function EffortPanel({
+  options,
+  value,
+  modelName,
+  onSelect,
+}: {
+  readonly options: readonly ComposerSlashOption[];
+  readonly value: string | undefined;
+  readonly modelName: string;
+  readonly onSelect: (level: string) => void;
+}) {
+  const { t } = useTranslation();
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+  const active = options[activeIndex];
+  const lastIndex = Math.max(1, options.length - 1);
+  const ratio = activeIndex / lastIndex;
+  const activeLabelKey = active
+    ? EFFORT_LABEL_KEYS[active.value as keyof typeof EFFORT_LABEL_KEYS]
+    : undefined;
+  const title = active ? (activeLabelKey ? t(activeLabelKey) : active.label) : (value ?? "default");
+  const chooseNearest = (clientX: number, rail: HTMLElement) => {
+    const rect = rail.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const position = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const option = options[Math.round(position * lastIndex)];
+    if (option) onSelect(option.value);
+  };
+  return (
+    <>
+      <div className="effort-panel__title">{title}</div>
+      <div className="effort-panel__model">
+        <span className="effort-panel__model-name">{modelName}</span>
+        <span className="effort-panel__chevron" aria-hidden="true">
+          ›
+        </span>
+      </div>
+      <div
+        className="effort-panel__rail"
+        onPointerDown={(event) => {
+          if ((event.target as HTMLElement).closest("button")) return;
+          chooseNearest(event.clientX, event.currentTarget);
+        }}
+      >
+        <div className="effort-panel__track" aria-hidden="true">
+          <span className="effort-panel__fill" style={{ width: `${ratio * 100}%` }} />
+        </div>
+        {options.map((option, index) => {
+          const isActive = option.value === value;
+          return (
+            <button
+              className={`effort-panel__stop${isActive ? " effort-panel__stop--active" : ""}`}
+              key={option.value}
+              style={{ left: `${(index / lastIndex) * 100}%` }}
+              type="button"
+              aria-label={option.label}
+              aria-pressed={isActive}
+              title={option.description}
+              onClick={() => onSelect(option.value)}
+            >
+              <span className="effort-panel__dot" aria-hidden="true" />
+              <span className="model-selector__item-label sr-only">{option.label}</span>
+            </button>
+          );
+        })}
+        <span
+          className="effort-panel__thumb"
+          style={{ left: `${ratio * 100}%` }}
+          aria-hidden="true"
+        />
+      </div>
+    </>
   );
 }
 

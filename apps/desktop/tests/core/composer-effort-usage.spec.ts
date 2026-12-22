@@ -115,6 +115,20 @@ test("the effort menu lists only the selected model's levels and sends the chose
     await expect(effortBadge).toHaveText("medium");
     await effortBadge.click();
     await expect(menuLabels).toHaveText(["Off", "Low", "Medium", "High", "Extra High"]);
+    const effortMenu = footer.getByTestId("effort-menu");
+    await expect(effortMenu.locator(".effort-panel__title")).toHaveText("Medium");
+    await expect(effortMenu.locator(".effort-panel__model")).toContainText("limited");
+    await expect(effortMenu.locator(".effort-panel__stop")).toHaveCount(5);
+    await expect(effortMenu.getByRole("button")).toHaveCount(5);
+    await expect(effortMenu.locator(".effort-panel__stop[aria-pressed='true']")).toHaveAttribute(
+      "aria-label",
+      "Medium",
+    );
+    const fillBox = await effortMenu.locator(".effort-panel__fill").boundingBox();
+    const trackBox = await effortMenu.locator(".effort-panel__track").boundingBox();
+    expect(fillBox && trackBox && fillBox.width / trackBox.width).toBeGreaterThan(0.45);
+    expect(fillBox && trackBox && fillBox.width / trackBox.width).toBeLessThan(0.55);
+    await window.screenshot({ path: test.info().outputPath("effort-panel.png") });
     await footer.getByRole("button", { name: /^High/ }).click();
     await expect(effortBadge).toHaveText("high");
 
