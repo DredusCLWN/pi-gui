@@ -21,6 +21,7 @@ import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel, toolUsageLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
 import { readRangeLabel, toolFilePath } from "./tool-file-path";
+import { CompactErrorCard } from "./compact-error-card";
 import { responseDetails } from "./response-details";
 import { toolFailure, toolNoMatches } from "./tool-error";
 import { toolGroupCounts, toolGroupExpansionId } from "./timeline-tool-groups";
@@ -585,6 +586,17 @@ function MessageActions({
 
 function TimelineActivityItem({ item }: { readonly item: TimelineActivity }) {
   const { t } = useTranslation();
+  if (item.tone === "error")
+    return (
+      <CompactErrorCard
+        message={item.label}
+        detail={item.detail}
+        metadata={item.metadata}
+        className="timeline-activity--error timeline-error-card"
+        testId="timeline-error-card"
+        toggleTestId="timeline-error-details-toggle"
+      />
+    );
   if (item.id === "assistant-thinking")
     return (
       <div className="timeline-working" role="status" data-testid="assistant-thinking">

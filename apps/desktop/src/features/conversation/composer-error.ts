@@ -1,3 +1,8 @@
+export function shortErrorText(message: string): string {
+  const firstLine = message.split(/\r?\n/).find((line) => line.trim()) ?? message;
+  return firstLine.length > 140 ? `${firstLine.slice(0, 140)}…` : firstLine;
+}
+
 /** Known send failures map to "what happened → what to do" (design.md #5). */
 export function describeComposerError(lastError: string): { title: string; advice: string } | null {
   if (/not loaded|load.*model|model.*not.*available/i.test(lastError))

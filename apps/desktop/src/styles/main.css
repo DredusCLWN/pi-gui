@@ -161,46 +161,71 @@
   overflow-y: auto;
 }
 
-.composer__error-title {
-  display: block;
-  font-weight: var(--font-medium);
-}
-
-.composer__error-advice {
-  display: block;
-  color: var(--muted-strong);
-}
-
-.composer__error-details {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted-soft);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.composer__error-card {
+.compact-error-card {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-xl);
+  background: var(--danger-tint-bg);
+  border: 1px solid var(--danger-tint-border);
+  color: var(--error-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-.composer__error-icon {
+.timeline-error-card {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.compact-error-card__icon {
   flex: none;
   margin-top: 2px;
 }
 
-.composer__error-icon svg {
+.compact-error-card__icon svg {
   width: 16px;
   height: 16px;
 }
 
-.composer__error-text {
+.compact-error-card__text {
   flex: 1;
   min-width: 0;
 }
 
-.composer__error-toggle {
+.compact-error-card__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: var(--font-medium);
+}
+
+.compact-error-card__advice {
+  display: block;
+  color: var(--muted-strong);
+}
+
+.compact-error-card__details {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-soft);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.compact-error-card__detail-code,
+.compact-error-card__meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-soft);
+  font-size: 12px;
+}
+
+.compact-error-card__toggle {
   flex: none;
   font-size: 12px;
   font-weight: 600;

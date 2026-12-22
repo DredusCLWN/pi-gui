@@ -315,8 +315,12 @@ test("keeps a run error with a huge unbroken token inside the composer and trans
     for (const control of [window.getByTestId("composer"), window.getByTestId("send")]) {
       await expect(control).toBeInViewport({ ratio: 1 });
     }
-    // The same message also lands in the transcript as the failed run's activity row.
-    await expect(window.locator(".timeline-activity--error", { hasText: token })).toBeVisible();
+    // The transcript error is compact too; full details expand on demand.
+    const transcriptError = window.getByTestId("timeline-error-card");
+    await expect(transcriptError).toBeVisible();
+    await expect(transcriptError).not.toContainText(token);
+    await window.getByTestId("timeline-error-details-toggle").click();
+    await expect(transcriptError).toContainText(token);
     const layout = await banner.evaluate((element) => {
       const surface = element.closest<HTMLElement>(".composer__surface");
       const pane = document.querySelector<HTMLElement>('[data-testid="timeline-pane"]');

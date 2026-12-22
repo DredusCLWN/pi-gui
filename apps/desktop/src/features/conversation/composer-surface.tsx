@@ -1,5 +1,5 @@
 import { useTranslation } from "../../i18n";
-import { describeComposerError } from "./composer-error";
+import { CompactErrorCard } from "./compact-error-card";
 import {
   useRef,
   useState,
@@ -93,44 +93,6 @@ interface ComposerSurfaceProps {
   readonly footer: ReactNode;
   /** Transcript annotations waiting to go with the next message. */
   readonly annotationChip?: ReactNode;
-}
-
-function composerErrorShortText(lastError: string): string {
-  const firstLine = lastError.split(/\r?\n/).find((line) => line.trim()) ?? lastError;
-  return firstLine.length > 140 ? `${firstLine.slice(0, 140)}…` : firstLine;
-}
-
-function ComposerErrorCard({ lastError }: { readonly lastError: string }) {
-  const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-  const described = describeComposerError(lastError);
-  return (
-    <div
-      className="composer__error error-banner composer__error-card"
-      data-testid="composer-error-banner"
-      role="alert"
-    >
-      <span className="composer__error-icon">
-        <StatusIcon />
-      </span>
-      <div className="composer__error-text">
-        <span className="composer__error-title">
-          {described ? described.title : composerErrorShortText(lastError)}
-        </span>
-        {described ? <span className="composer__error-advice">{described.advice}</span> : null}
-        {expanded ? <span className="composer__error-details">{lastError}</span> : null}
-      </div>
-      <button
-        type="button"
-        className="composer__error-toggle"
-        data-testid="composer-error-details-toggle"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        {expanded ? t("shell.composer.error.hideDetails") : t("shell.composer.error.details")}
-      </button>
-    </div>
-  );
 }
 
 export function ComposerSurface({
@@ -407,7 +369,16 @@ export function ComposerSurface({
           onDismiss={onDismissExtensionDock}
         />
       ) : null}
-      {lastError ? <ComposerErrorCard key={lastError} lastError={lastError} /> : null}
+      {lastError ? (
+        <CompactErrorCard
+          key={lastError}
+          message={lastError}
+          className="composer__error error-banner"
+          testId="composer-error-banner"
+          toggleTestId="composer-error-details-toggle"
+          legacyComposer
+        />
+      ) : null}
       <div className="composer__editor">
         {topNotice}
         {showMentionMenu ? (
