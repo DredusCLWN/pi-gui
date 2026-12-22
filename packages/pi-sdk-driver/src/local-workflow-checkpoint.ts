@@ -79,49 +79,69 @@ function designDocRead(branch: unknown[]): boolean {
 const EDIT_CONTEXT_MAX_BYTES = 512 * 1024;
 const EDIT_CONTEXT_MAX_CHARS = 800;
 
+/** Index named by Pi's edit conflict, so a batch failure points at the right fragment. */
+function failedEditIndex(message: string): number | undefined {
+  const match = /(?:Could not find|Found \d+ occurrences of) edits\[(\d+)\]/i.exec(message);
+  if (!match) return undefined;
+  const index = Number(match[1]);
+  return Number.isInteger(index) && index >= 0 ? index : undefined;
+}
+
 /** Bounded file excerpt around a replacement; used only on edit conflicts. */
 function currentEditContext(
   cwd: string,
   input: Record<string, unknown>,
   path?: string,
+  errorText?: string,
 ): string | undefined {
   const editPath = path ?? (typeof input.path === "string" ? input.path : "");
   if (!editPath) return undefined;
   const rows = Array.isArray(input.edits) ? input.edits : [input];
-  const first = rows.find(
-    (row): row is Record<string, unknown> =>
-      !!row &&
-      typeof row === "object" &&
-      typeof (row as Record<string, unknown>).oldText === "string",
-  );
+  const index = errorText ? failedEditIndex(errorText) : undefined;
+  const failed =
+    index !== undefined && index < rows.length
+      ? (rows[index] as Record<string, unknown> | undefined)
+      : undefined;
+  const first =
+    failed && typeof failed.oldText === "string"
+      ? failed
+      : rows.find(
+          (row): row is Record<string, unknown> =>
+            !!row &&
+            typeof row === "object" &&
+            typeof (row as Record<string, unknown>).oldText === "string",
+        );
   const oldText = typeof first?.oldText === "string" ? first.oldText : "";
   if (!oldText.trim()) return undefined;
+  const newText = typeof first?.newText === "string" ? first.newText : "";
   try {
     const file = resolve(cwd, editPath);
     const info = statSync(file);
     if (!info.isFile() || info.size > EDIT_CONTEXT_MAX_BYTES) return undefined;
     const content = readFileSync(file, "utf8");
-    let index = content.indexOf(oldText);
-    let anchor = oldText;
-    if (index < 0) {
-      const firstLine = oldText.split(/\r?\n/).find((line) => line.trim());
-      if (firstLine) {
-        anchor = firstLine;
-        index = content.indexOf(anchor);
+    const findAnchor = (): { index: number; anchor: string } | undefined => {
+      for (const candidate of [oldText, newText]) {
+        if (!candidate.trim()) continue;
+        const exact = content.indexOf(candidate);
+        if (exact >= 0) return { index: exact, anchor: candidate };
+        for (const line of candidate.split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          const lineIndex = content.indexOf(trimmed);
+          if (lineIndex >= 0 && content.indexOf(trimmed, lineIndex + 1) < 0)
+            return { index: lineIndex, anchor: trimmed };
+        }
       }
-    }
+      return undefined;
+    };
+    const match = findAnchor();
+    if (!match) return undefined;
+    const { index, anchor } = match;
     const lines = content.split(/\r?\n/);
-    let from: number;
-    let to: number;
-    if (index < 0) {
-      from = 0;
-      to = Math.min(lines.length - 1, 5);
-    } else {
-      const startLine = content.slice(0, index).split(/\r?\n/).length - 1;
-      const endLine = startLine + anchor.split(/\r?\n/).length - 1;
-      from = Math.max(0, startLine - 2);
-      to = Math.min(lines.length - 1, endLine + 2, from + 7);
-    }
+    const startLine = content.slice(0, index).split(/\r?\n/).length - 1;
+    const endLine = startLine + anchor.split(/\r?\n/).length - 1;
+    const from = Math.max(0, startLine - 2);
+    const to = Math.min(lines.length - 1, endLine + 2, from + 7);
     const shown = lines.slice(from, to + 1).map((line, offset) => {
       const number = from + offset + 1;
       const clipped = line.length > 160 ? `${line.slice(0, 159)}…` : line;
@@ -735,7 +755,7 @@ export function createLocalWorkflowCheckpointExtension(
         : "";
       const editContext =
         event.isError && event.toolName === "edit"
-          ? currentEditContext(ctx.cwd, resultInput, sourcePath)
+          ? currentEditContext(ctx.cwd, resultInput, sourcePath, rawResultText)
           : undefined;
       let verificationDiagnostic: string | undefined;
       const diagnosticCommand =

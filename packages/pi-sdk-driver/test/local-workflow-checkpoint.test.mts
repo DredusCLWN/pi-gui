@@ -1520,3 +1520,62 @@ await test("edit context is omitted on success and returned on a conflict", asyn
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+await test("batch edit context follows the failed edits[n]", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-gui-edit-context-batch-"));
+  try {
+    writeFileSync(
+      join(root, "server.js"),
+      "line1\nfunction alpha() {\n  const first = old;\n  return first;\n}\nline6\nfunction beta() {\n  const second = old;\n  return second;\n}\nline11\n",
+    );
+    const h = await setup("http://127.0.0.1:47831/v1", ["read"], ["read"], [], root);
+    const conflict = h.result({
+      toolCallId: "edit-batch-conflict",
+      toolName: "edit",
+      isError: true,
+      input: {
+        path: "server.js",
+        edits: [
+          { oldText: "const first = old;\n  return first;", newText: "const first = new;" },
+          { oldText: "const second = old;\n  return broken;", newText: "const second = new;" },
+        ],
+      },
+      content: [
+        {
+          type: "text",
+          text: "Could not find edits[1] in server.js. The oldText must match exactly including all whitespace and newlines.",
+        },
+      ],
+    });
+    const text = JSON.stringify(conflict?.content);
+    assert.match(text, /Current edit context server\.js:6-10/);
+    assert.match(text, /8:   const second = old;/);
+    assert.match(text, /9:   return second;/);
+    assert.doesNotMatch(text, /3:   const first = old;/);
+
+    const typo = h.result({
+      toolCallId: "edit-batch-typo",
+      toolName: "edit",
+      isError: true,
+      input: {
+        path: "server.js",
+        edits: [
+          { oldText: "const first = old;\n  return first;", newText: "const first = new;" },
+          { oldText: "const second = wrong;\n  return broken;", newText: "const second = old;" },
+        ],
+      },
+      content: [
+        {
+          type: "text",
+          text: "Could not find edits[1] in server.js. The oldText must match exactly including all whitespace and newlines.",
+        },
+      ],
+    });
+    const typoText = JSON.stringify(typo?.content);
+    assert.match(typoText, /Current edit context server\.js:6-10/);
+    assert.match(typoText, /8:   const second = old;/);
+    assert.doesNotMatch(typoText, /3:   const first = old;/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
