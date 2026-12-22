@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -111,6 +111,62 @@ await test("reindex picks up appended messages and drops deleted sessions", () =
     rmSync(join(sessions, "epsilon.jsonl"), { force: true });
     index.sync(true);
     assert.deepEqual(index.search("installer"), []);
+  } finally {
+    index.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test("reindex reconciles a renamed JSONL file by session id and keeps hits", () => {
+  const { root, sessions } = makeAgentDir();
+  const index = new SessionSearchIndex(root);
+  try {
+    const oldPath = writeSession(sessions, "renamed-session", [
+      ["user", "Keep the relocated needle visible after rename."],
+    ]);
+    assert.equal(index.search("relocated")[0]?.sessionId, "renamed-session");
+
+    const newPath = join(sessions, "renamed-session-moved.jsonl");
+    renameSync(oldPath, newPath);
+    index.sync(true);
+    assert.equal(index.search("relocated")[0]?.sessionId, "renamed-session");
+
+    index.sync(true);
+    assert.equal(index.search("relocated")[0]?.sessionId, "renamed-session");
+    assert.equal(index.recent("renamed-session", 1)[0]?.text.includes("relocated"), true);
+  } finally {
+    index.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test("messages are searchable beyond the first 2000 characters with bounded display text", () => {
+  const { root, sessions } = makeAgentDir();
+  const index = new SessionSearchIndex(root);
+  try {
+    const longPrefix = Array.from({ length: 500 }, (_, i) => `prefix${i}`).join(" ");
+    assert.ok(longPrefix.length > 2_000);
+    writeSession(sessions, "long-message", [
+      ["user", `${longPrefix} deepmarker beyond the old cap`],
+    ]);
+    const hit = index.search("deepmarker")[0];
+    assert.ok(hit, "a match after 2000 chars must be indexed");
+    assert.match(hit.snippet, /deepmarker/);
+    assert.ok(hit.snippet.length <= 280, "search display snippets stay bounded");
+    assert.ok((index.window("long-message", 0)[0]?.text.length ?? 0) <= 280);
+    assert.ok((index.recent("long-message", 1)[0]?.text.length ?? 0) <= 280);
+
+    appendFileSync(
+      join(sessions, "long-message.jsonl"),
+      `${JSON.stringify({
+        type: "message",
+        id: "long-message-appended",
+        timestamp: "2026-12-01T11:00:00.000Z",
+        message: { role: "assistant", content: [{ type: "text", text: "appendedmarker" }] },
+      })}\n`,
+    );
+    index.sync(true);
+    assert.ok(index.search("appendedmarker")[0]);
   } finally {
     index.close();
     rmSync(root, { recursive: true, force: true });
