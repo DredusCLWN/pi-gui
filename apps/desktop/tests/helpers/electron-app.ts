@@ -1518,6 +1518,104 @@ export async function rejectDeferredThreadTitle(harness: DesktopHarness): Promis
   });
 }
 
+export async function setDeferredComposerSuggestionMode(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate(async () => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: { setDeferredComposerSuggestionMode?: () => void };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.setDeferredComposerSuggestionMode) {
+      throw new Error("Deferred composer-suggestion hook is unavailable");
+    }
+    hooks.setDeferredComposerSuggestionMode();
+  });
+}
+
+export async function waitForDeferredComposerSuggestionRequest(
+  harness: DesktopHarness,
+  timeout = 15_000,
+): Promise<{
+  readonly model?: { readonly provider: string; readonly modelId: string };
+  readonly language?: "en" | "ru";
+  readonly contextLength: number;
+}> {
+  let request:
+    | {
+        readonly model?: { readonly provider: string; readonly modelId: string };
+        readonly language?: "en" | "ru";
+        readonly contextLength: number;
+      }
+    | undefined;
+  await expect
+    .poll(
+      async () => {
+        request = await harness.electronApp.evaluate(async () => {
+          const hooks = (
+            globalThis as {
+              __PI_APP_TEST_HOOKS?: {
+                hasDeferredComposerSuggestion?: () => boolean;
+                getDeferredComposerSuggestionRequest?: () =>
+                  | {
+                      readonly model?: { readonly provider: string; readonly modelId: string };
+                      readonly language?: "en" | "ru";
+                      readonly contextLength: number;
+                    }
+                  | undefined;
+              };
+            }
+          ).__PI_APP_TEST_HOOKS;
+          if (
+            !hooks?.hasDeferredComposerSuggestion ||
+            !hooks.getDeferredComposerSuggestionRequest
+          ) {
+            throw new Error("Deferred composer-suggestion hook is unavailable");
+          }
+          return hooks.hasDeferredComposerSuggestion()
+            ? hooks.getDeferredComposerSuggestionRequest()
+            : undefined;
+        });
+        return request !== undefined;
+      },
+      { timeout },
+    )
+    .toBe(true);
+  return request!;
+}
+
+export async function resolveDeferredComposerSuggestion(
+  harness: DesktopHarness,
+  text: string | null,
+): Promise<void> {
+  await harness.electronApp.evaluate(async (_, nextText) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          resolveDeferredComposerSuggestion?: (text: string | null) => void;
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.resolveDeferredComposerSuggestion) {
+      throw new Error("Deferred composer-suggestion resolve hook is unavailable");
+    }
+    hooks.resolveDeferredComposerSuggestion(nextText);
+  }, text);
+}
+
+export async function rejectDeferredComposerSuggestion(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate(async () => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: { rejectDeferredComposerSuggestion?: () => void };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.rejectDeferredComposerSuggestion) {
+      throw new Error("Deferred composer-suggestion reject hook is unavailable");
+    }
+    hooks.rejectDeferredComposerSuggestion();
+  });
+}
+
 export async function seedTranscriptMessages(
   harness: DesktopHarness,
   window: Page,

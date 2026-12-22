@@ -18,6 +18,8 @@ import { homedir, hostname } from "node:os";
 import { join, resolve, sep } from "node:path";
 import {
   applyHostUiRequestToExtensionUiState,
+  type ComposerSuggestionResult,
+  type GenerateComposerSuggestionOptions,
   type GenerateThreadTitleOptions,
   isExtensionUiDialogRequest,
   PiSdkDriver,
@@ -157,7 +159,12 @@ import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../c
 import { composerImageSavedSkipMessage } from "../../contracts/composer-attachments";
 import { extensionToolLabels } from "../../contracts/tool-labels";
 import { quarantinePersistedComposerAttachments } from "../ipc/composer-attachment-pixels";
-import { SessionStateMap, type QueuedComposerEditState } from "../conversation/session-state-map";
+import {
+  SessionStateMap,
+  type PendingComposerSuggestion,
+  type QueuedComposerEditState,
+} from "../conversation/session-state-map";
+import { buildComposerSuggestionContext } from "../conversation/composer-suggestion-context";
 import {
   createEmptyExtensionUiState,
   serializeExtensionUiState,
@@ -233,6 +240,10 @@ export interface DesktopAppStoreOptions {
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
   ) => Promise<string | null | undefined>;
+  readonly generateComposerSuggestionOverride?: (
+    workspace: WorkspaceRef,
+    options: GenerateComposerSuggestionOptions,
+  ) => Promise<ComposerSuggestionResult | null | undefined>;
 }
 
 export class DesktopAppStore {
@@ -365,6 +376,9 @@ export class DesktopAppStore {
       ...(options.generateThreadTitleOverride
         ? { generateThreadTitleOverride: options.generateThreadTitleOverride }
         : {}),
+      ...(options.generateComposerSuggestionOverride
+        ? { generateComposerSuggestionOverride: options.generateComposerSuggestionOverride }
+        : {}),
     };
 
     this.driver = new PiSdkDriver(driverOptions);
@@ -482,6 +496,7 @@ export class DesktopAppStore {
       reloadTranscriptFromDriver: (sessionRef) => this.reloadTranscriptFromDriver(sessionRef),
       publishSelectedTranscriptFor: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
+      clearComposerSuggestion: (sessionRef) => this.clearComposerSuggestion(sessionRef),
       scheduleFirstMessageTitle: (sessionRef, prompt) =>
         this.workspaceOwner.scheduleFirstMessageTitle(sessionRef, prompt),
     });
@@ -3052,6 +3067,7 @@ export class DesktopAppStore {
         runtimeByWorkspace,
         sessionCommandsBySession: mapToRecord(this.sessionState.sessionCommandsBySession),
         sessionUsageBySession: mapToRecord(this.sessionState.sessionUsageBySession),
+        composerSuggestionBySession: mapToRecord(this.sessionState.composerSuggestionBySession),
         sessionExtensionUiBySession: this.serializeSessionExtensionUiState(),
         extensionCommandCompatibilityByWorkspace: serializeCompatibilityByWorkspace(
           this.extensionCommandCompatibilityByWorkspace,
@@ -4205,6 +4221,7 @@ export class DesktopAppStore {
           this.sessionState.extensionUiBySession.delete(key);
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
+          this.clearComposerSuggestion(event.sessionRef);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
           this.sessionState.queuedComposerEditsBySession.delete(key);
           this.clearPendingAutoTitle(event.sessionRef);
@@ -4260,6 +4277,19 @@ export class DesktopAppStore {
       }
       this.markSessionViewedIfActivelyViewed(event.sessionRef);
       this.state = this.syncDerivedSessionState(this.state, event.sessionRef);
+      if (event.type === "sessionUpdated" && event.snapshot.status === "running") {
+        this.clearComposerSuggestion(event.sessionRef);
+      } else if (event.type === "runCompleted") {
+        this.scheduleComposerSuggestion(event.sessionRef, {
+          outcome: event.snapshot.lastRunOutcome ?? "completed",
+          ...(event.snapshot.config ? { config: event.snapshot.config } : {}),
+        });
+      } else if (event.type === "runFailed") {
+        this.scheduleComposerSuggestion(event.sessionRef, {
+          outcome: "failed",
+          error: event.error.message,
+        });
+      }
       // Defer derived orchestration work as well as IPC. Otherwise token events
       // still rescan parent evidence before the publisher coalesces them.
       if (!deferPublish) {
@@ -4641,6 +4671,11 @@ export class DesktopAppStore {
         state.sessionUsageBySession,
         key,
         this.sessionState.sessionUsageBySession.get(key),
+      ),
+      composerSuggestionBySession: updateRecordValue(
+        state.composerSuggestionBySession,
+        key,
+        this.sessionState.composerSuggestionBySession.get(key),
       ),
       sessionExtensionUiBySession: updateRecordValue(
         state.sessionExtensionUiBySession,
@@ -5656,6 +5691,108 @@ export class DesktopAppStore {
     }
     this.sessionState.pendingAutoTitleBySession.delete(key);
     pendingAutoTitle.cancel();
+  }
+
+  clearComposerSuggestion(sessionRef: SessionRef): void {
+    const key = sessionKey(sessionRef);
+    const pending = this.sessionState.pendingComposerSuggestionBySession.get(key);
+    if (pending) {
+      this.sessionState.pendingComposerSuggestionBySession.delete(key);
+      pending.cancel();
+    }
+    if (!this.sessionState.composerSuggestionBySession.has(key)) {
+      return;
+    }
+    this.sessionState.composerSuggestionBySession.delete(key);
+    this.state = {
+      ...this.state,
+      composerSuggestionBySession: updateRecordValue(
+        this.state.composerSuggestionBySession,
+        key,
+        undefined,
+      ),
+      revision: this.state.revision + 1,
+    };
+  }
+
+  private scheduleComposerSuggestion(
+    sessionRef: SessionRef,
+    options: {
+      readonly outcome?: string;
+      readonly error?: string;
+      readonly config?: SessionConfig;
+    },
+  ): void {
+    this.clearComposerSuggestion(sessionRef);
+    if (!this.isSelectedSession(sessionRef)) {
+      return;
+    }
+    const key = sessionKey(sessionRef);
+    const built = buildComposerSuggestionContext(
+      this.sessionState.transcriptCache.get(key) ?? [],
+      options,
+    );
+    if (!built) {
+      return;
+    }
+    const workspace = this.workspaceRefFromState(sessionRef.workspaceId);
+    if (!workspace) {
+      return;
+    }
+    const config =
+      options.config ??
+      this.sessionState.sessionConfigBySession.get(key) ??
+      this.sessionFromState(sessionRef)?.config;
+    if (!config?.provider || !config.modelId) {
+      return;
+    }
+    const controller = new AbortController();
+    const requestToken = randomUUID();
+    const pending: PendingComposerSuggestion = {
+      requestToken,
+      cancel: () => controller.abort(),
+    };
+    this.sessionState.pendingComposerSuggestionBySession.set(key, pending);
+    void (async () => {
+      try {
+        const result = await this.driver.generateComposerSuggestion(workspace, {
+          context: built.context,
+          language: built.language,
+          model: { provider: config.provider!, modelId: config.modelId! },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (
+          this.sessionState.pendingComposerSuggestionBySession.get(key)?.requestToken !==
+          requestToken
+        ) {
+          return;
+        }
+        this.sessionState.pendingComposerSuggestionBySession.delete(key);
+        const text = result?.text.trim();
+        if (!text || !this.sessionFromState(sessionRef)) return;
+        this.sessionState.composerSuggestionBySession.set(key, text);
+        this.state = {
+          ...this.state,
+          composerSuggestionBySession: updateRecordValue(
+            this.state.composerSuggestionBySession,
+            key,
+            text,
+          ),
+          revision: this.state.revision + 1,
+        };
+        this.emit();
+      } finally {
+        if (
+          this.sessionState.pendingComposerSuggestionBySession.get(key)?.requestToken ===
+          requestToken
+        ) {
+          this.sessionState.pendingComposerSuggestionBySession.delete(key);
+        }
+      }
+    })().catch((error: unknown) => {
+      console.warn("[app-store] composer suggestion failed", error);
+    });
   }
 }
 

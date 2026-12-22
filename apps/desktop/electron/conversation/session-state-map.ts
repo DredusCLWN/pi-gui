@@ -33,6 +33,11 @@ export interface PendingAutoTitle {
   readonly cancel: () => void;
 }
 
+export interface PendingComposerSuggestion {
+  readonly requestToken: string;
+  readonly cancel: () => void;
+}
+
 export interface QueuedComposerEditState {
   readonly messageId: string;
   readonly restoreDraft: string;
@@ -67,6 +72,9 @@ export class SessionStateMap {
   readonly runMetricsBySession = new Map<string, RunMetrics>();
   readonly sessionCommandsBySession = new Map<string, RuntimeCommandRecord[]>();
   readonly sessionUsageBySession = new Map<string, SessionUsageSnapshot>();
+  /** One contextual next-step ghost hint per session; ephemeral, never persisted. */
+  readonly composerSuggestionBySession = new Map<string, string>();
+  readonly pendingComposerSuggestionBySession = new Map<string, PendingComposerSuggestion>();
   /** The driver's lastRunOutcome from the newest snapshot seen for each session. */
   readonly lastRunOutcomeBySession = new Map<string, SessionRunOutcome>();
   readonly activityPhaseBySession = new Map<
@@ -119,6 +127,8 @@ export class SessionStateMap {
       this.runMetricsBySession,
       this.sessionCommandsBySession,
       this.sessionUsageBySession,
+      this.composerSuggestionBySession,
+      this.pendingComposerSuggestionBySession,
       this.lastRunOutcomeBySession,
       this.activityPhaseBySession,
       this.retryBySession,
@@ -185,6 +195,10 @@ export class SessionStateMap {
     this.sessionErrorsBySession.delete(key);
     this.sessionCommandsBySession.delete(key);
     this.sessionUsageBySession.delete(key);
+    const pendingComposerSuggestion = this.pendingComposerSuggestionBySession.get(key);
+    this.pendingComposerSuggestionBySession.delete(key);
+    pendingComposerSuggestion?.cancel();
+    this.composerSuggestionBySession.delete(key);
     this.lastRunOutcomeBySession.delete(key);
     this.activityPhaseBySession.delete(key);
     this.retryBySession.delete(key);

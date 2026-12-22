@@ -13,6 +13,14 @@ New chats are named from their first message using the selected model: one short
 tool-free request, at most 800 source characters and 48 output tokens, with thinking off.
 Manual names are preserved. If generation is unavailable, a short message preview is used.
 
+After a completed or failed turn in the selected chat, the composer asks the same
+selected model for one short next-step hint (thinking off, no tools, at most 96
+output tokens, 20-second timeout). Only a bounded recent-turn summary (at most
+2800 characters, tool labels instead of raw outputs, GitHub tokens redacted) is
+sent. The hint is ephemeral and is cleared on the next send or run start; Tab
+accepts it, Escape dismisses it. If generation fails or no model is configured,
+the deterministic composer hints remain as fallback.
+
 ### Reconnects and provider errors
 
 While a provider or network request fails transiently, the working status (where

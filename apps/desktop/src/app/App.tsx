@@ -1274,6 +1274,7 @@ export default function App() {
                 onSubmit={submitComposerDraft}
                 onStop={stopCurrentRun}
                 selectedSession={selectedSession}
+                nextStepSuggestion={snapshot.composerSuggestionBySession[selectedSessionKey]}
                 lastError={snapshot.lastError}
                 selectedSlashCommand={
                   slashMenu.activeSlashOptionCommand ?? slashMenu.selectedSlashCommand

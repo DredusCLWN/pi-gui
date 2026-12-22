@@ -32,8 +32,18 @@ import {
 import { RuntimeSupervisor, type RuntimeSupervisorOptions } from "./runtime-supervisor.js";
 import { createRuntimeDependencies } from "./runtime-deps.js";
 import { generateThreadTitle, type GenerateThreadTitleOptions } from "./thread-title-generator.js";
+import {
+  generateComposerSuggestion,
+  type ComposerSuggestionResult,
+  type GenerateComposerSuggestionOptions,
+} from "./composer-suggestion-generator.js";
 
-export interface PiSdkDriverConfig extends PiSdkDriverOptions, RuntimeSupervisorOptions {}
+export interface PiSdkDriverConfig extends PiSdkDriverOptions, RuntimeSupervisorOptions {
+  readonly generateComposerSuggestionOverride?: (
+    workspace: WorkspaceRef,
+    options: GenerateComposerSuggestionOptions,
+  ) => Promise<ComposerSuggestionResult | null | undefined>;
+}
 
 export class PiSdkDriver implements SessionDriver {
   private readonly supervisor: SessionSupervisor;
@@ -44,12 +54,19 @@ export class PiSdkDriver implements SessionDriver {
         options: GenerateThreadTitleOptions,
       ) => Promise<string | null | undefined>)
     | undefined;
+  private readonly generateComposerSuggestionOverride:
+    | ((
+        workspace: WorkspaceRef,
+        options: GenerateComposerSuggestionOptions,
+      ) => Promise<ComposerSuggestionResult | null | undefined>)
+    | undefined;
   readonly runtimeSupervisor: RuntimeSupervisor;
 
   constructor(options: PiSdkDriverConfig = {}) {
     const deps = createRuntimeDependencies(options);
     this.agentDir = deps.agentDir;
     this.generateThreadTitleOverride = options.generateThreadTitleOverride;
+    this.generateComposerSuggestionOverride = options.generateComposerSuggestionOverride;
 
     this.supervisor = new SessionSupervisor({
       ...options,
@@ -235,6 +252,25 @@ export class PiSdkDriver implements SessionDriver {
       );
     }
     return generateThreadTitle(workspace, options, {
+      agentDir: this.agentDir,
+    });
+  }
+
+  generateComposerSuggestion(
+    workspace: WorkspaceRef,
+    options: GenerateComposerSuggestionOptions,
+  ): Promise<ComposerSuggestionResult | null> {
+    if (this.generateComposerSuggestionOverride) {
+      return Promise.resolve(this.generateComposerSuggestionOverride(workspace, options)).then(
+        (override) =>
+          override !== undefined
+            ? override
+            : generateComposerSuggestion(workspace, options, {
+                agentDir: this.agentDir,
+              }),
+      );
+    }
+    return generateComposerSuggestion(workspace, options, {
       agentDir: this.agentDir,
     });
   }

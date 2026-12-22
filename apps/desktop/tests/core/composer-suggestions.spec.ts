@@ -1,10 +1,16 @@
 import { expect, test } from "@playwright/test";
 import {
   createNamedThread,
+  emitTestSessionEvent,
+  getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
   openNewThread,
+  rejectDeferredComposerSuggestion,
+  resolveDeferredComposerSuggestion,
+  setDeferredComposerSuggestionMode,
+  waitForDeferredComposerSuggestionRequest,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 
@@ -37,6 +43,133 @@ test("composer ghost suggestion wraps without clipping in a narrow window", asyn
       scrollHeight: element.scrollHeight,
     }));
     expect(clip.scrollHeight).toBeLessThanOrEqual(clip.clientHeight + 1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("composer shows one contextual next-step ghost after a completed turn and clears it on the next run", async () => {
+  test.setTimeout(60_000);
+  const workspacePath = await makeWorkspace("composer-contextual-suggestion");
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Contextual suggestions");
+    await setDeferredComposerSuggestionMode(harness);
+    const state = await getDesktopState(window);
+    const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
+    const session = workspace?.sessions.find((entry) => entry.id === state.selectedSessionId);
+    if (!workspace || !session) throw new Error("Expected a selected session");
+    const sessionRef = { workspaceId: workspace.id, sessionId: session.id };
+    const workspaceRef = {
+      workspaceId: workspace.id,
+      path: workspace.path,
+      displayName: workspace.name,
+    };
+    const now = new Date().toISOString();
+    const composer = window.getByTestId("composer");
+    const ghost = window.getByTestId("composer-suggestion");
+    const ghostTail = window.getByTestId("composer-suggestion-tail");
+
+    await emitTestSessionEvent(harness, {
+      type: "transcriptItemAppended",
+      sessionRef,
+      timestamp: now,
+      item: {
+        kind: "message",
+        id: "user-context-1",
+        role: "user",
+        text: "Исправь падающий тест",
+        createdAt: now,
+      },
+    });
+    await emitTestSessionEvent(harness, {
+      type: "sessionUpdated",
+      sessionRef,
+      timestamp: now,
+      runId: "context-run-1",
+      snapshot: {
+        ref: sessionRef,
+        workspace: workspaceRef,
+        title: session.title,
+        status: "running",
+        updatedAt: now,
+        runningRunId: "context-run-1",
+        config: { provider: "test-provider", modelId: "test-model" },
+      },
+    });
+    await emitTestSessionEvent(harness, {
+      type: "assistantDelta",
+      sessionRef,
+      timestamp: now,
+      runId: "context-run-1",
+      text: "Нашёл причину в разборе аргументов.",
+    });
+    await emitTestSessionEvent(harness, {
+      type: "runCompleted",
+      sessionRef,
+      timestamp: now,
+      runId: "context-run-1",
+      snapshot: {
+        ref: sessionRef,
+        workspace: workspaceRef,
+        title: session.title,
+        status: "idle",
+        updatedAt: now,
+        lastRunOutcome: "completed",
+        config: { provider: "test-provider", modelId: "test-model" },
+      },
+    });
+
+    const request = await waitForDeferredComposerSuggestionRequest(harness);
+    expect(request.model).toEqual({ provider: "test-provider", modelId: "test-model" });
+    expect(request.language).toBe("ru");
+    expect(request.contextLength).toBeGreaterThan(0);
+    expect(request.contextLength).toBeLessThanOrEqual(2800);
+    await resolveDeferredComposerSuggestion(harness, "Запусти проверки и покажи результат");
+    await expect(ghostTail).toHaveText("Запусти проверки и покажи результат");
+    await expect(composer).toHaveValue("");
+
+    await composer.press("Tab");
+    await expect(composer).toHaveValue("Запусти проверки и покажи результат");
+    await expect(ghost).toHaveCount(0);
+
+    await composer.fill("");
+    await expect(ghostTail).toHaveText("Запусти проверки и покажи результат");
+    await emitTestSessionEvent(harness, {
+      type: "sessionUpdated",
+      sessionRef,
+      timestamp: new Date().toISOString(),
+      runId: "context-run-2",
+      snapshot: {
+        ref: sessionRef,
+        workspace: workspaceRef,
+        title: session.title,
+        status: "running",
+        updatedAt: new Date().toISOString(),
+        runningRunId: "context-run-2",
+        config: { provider: "test-provider", modelId: "test-model" },
+      },
+    });
+    await expect(ghostTail).not.toHaveText("Запусти проверки и покажи результат");
+    await expect(ghost).toBeVisible();
+
+    await emitTestSessionEvent(harness, {
+      type: "runFailed",
+      sessionRef,
+      timestamp: new Date().toISOString(),
+      runId: "context-run-2",
+      error: { message: "Provider unavailable" },
+    });
+    const failedRequest = await waitForDeferredComposerSuggestionRequest(harness);
+    expect(failedRequest.model).toEqual({ provider: "test-provider", modelId: "test-model" });
+    await rejectDeferredComposerSuggestion(harness);
+    await expect(ghost).toBeVisible();
+    await expect(ghostTail).not.toHaveText("Запусти проверки и покажи результат");
   } finally {
     await harness.close();
   }

@@ -60,6 +60,8 @@ interface ComposerPanelProps {
   };
   readonly preparingTaskDraft?: boolean;
   readonly selectedSession: SessionRecord;
+  /** Contextual next-step hint generated after the last completed turn. */
+  readonly nextStepSuggestion?: string;
   readonly lastError?: string;
   readonly runtime?: RuntimeSnapshot;
   readonly usage?: SessionUsageSnapshot;
@@ -134,6 +136,7 @@ export function ComposerPanel({
   diagnostics,
   preparingTaskDraft = false,
   selectedSession,
+  nextStepSuggestion,
   lastError,
   runtime,
   usage,
@@ -203,6 +206,7 @@ export function ComposerPanel({
     activityPhase: selectedSession.activityPhase,
     retry: selectedSession.retry,
     hasAttachments: attachments.length > 0,
+    nextStepSuggestion,
   } as const;
   const permissionWarning =
     permissionMode !== undefined && permissionMode !== "full" && sandboxAvailable === false

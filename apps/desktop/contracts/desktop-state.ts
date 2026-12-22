@@ -521,6 +521,8 @@ export interface DesktopAppState {
   readonly sessionCommandsBySession: Readonly<Record<string, readonly RuntimeCommandRecord[]>>;
   /** Context, cache and usage for open sessions; absent until pi reports it. */
   readonly sessionUsageBySession: Readonly<Record<string, SessionUsageSnapshot>>;
+  /** Ephemeral next-step ghost hint generated after a completed turn, per session key. */
+  readonly composerSuggestionBySession: Readonly<Record<string, string>>;
   readonly sessionExtensionUiBySession: Readonly<Record<string, SessionExtensionUiStateRecord>>;
   readonly extensionCommandCompatibilityByWorkspace: Readonly<
     Record<string, readonly ExtensionCommandCompatibilityRecord[]>
@@ -607,6 +609,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     runtimeByWorkspace: {},
     sessionCommandsBySession: {},
     sessionUsageBySession: {},
+    composerSuggestionBySession: {},
     sessionExtensionUiBySession: {},
     extensionCommandCompatibilityByWorkspace: {},
     extensionFlagsByWorkspace: {},

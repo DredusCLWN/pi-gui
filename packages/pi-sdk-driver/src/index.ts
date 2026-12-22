@@ -26,6 +26,11 @@ export type { LeaseInfo } from "./session-lease.js";
 export { RUNTIME_SCHEMA_VERSION } from "./session-schema.js";
 export type { GenerateThreadTitleOptions } from "./thread-title-generator.js";
 export type {
+  ComposerSuggestionResult,
+  GenerateComposerSuggestionOptions,
+} from "./composer-suggestion-generator.js";
+export type { OneShotModelUsage } from "./one-shot-model.js";
+export type {
   PiDesktopExtensionObserver,
   PiDesktopExtensionRuntime,
 } from "./desktop-extension-bridge.js";

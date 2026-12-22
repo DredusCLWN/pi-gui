@@ -9,6 +9,8 @@ export interface ComposerSuggestionContext {
   readonly retry?: SessionRecord["retry"];
   readonly hasAttachments?: boolean;
   readonly isNewThread?: boolean;
+  /** One contextual next-step message generated after the last completed turn. */
+  readonly nextStepSuggestion?: string;
 }
 
 type SuggestionLanguage = "ru" | "en";

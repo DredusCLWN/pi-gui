@@ -128,6 +128,7 @@ interface ConversationOwnerHost {
   reloadTranscriptFromDriver(sessionRef: SessionRef): Promise<void>;
   publishSelectedTranscriptFor(sessionRef: SessionRef): void;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
+  clearComposerSuggestion?(sessionRef: SessionRef): void;
   scheduleFirstMessageTitle?(sessionRef: SessionRef, prompt: string): void;
 }
 
@@ -844,6 +845,7 @@ async function sendMessageToSession(
   store.conversationState.sessionErrorsBySession.delete(key);
   store.conversationState.composerDraftsBySession.delete(key);
   store.conversationState.composerAttachmentsBySession.delete(key);
+  store.clearComposerSuggestion?.(sessionRef);
   await store.persistComposerAttachments(key, []);
   try {
     await store.driver.sendUserMessage(sessionRef, {

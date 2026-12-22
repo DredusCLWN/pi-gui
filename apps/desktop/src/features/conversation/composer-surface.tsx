@@ -156,6 +156,8 @@ export function ComposerSurface({
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const dragDepthRef = useRef(0);
 
+  const contextualSuggestion =
+    composerDraft.length === 0 ? suggestionContext?.nextStepSuggestion?.trim() : undefined;
   const rawSuggestion =
     showSlashMenu ||
     showSlashOptionMenu ||
@@ -164,7 +166,8 @@ export function ComposerSurface({
     appliedSlashCommand
       ? undefined
       : composerDraft.length === 0
-        ? suggestComposerPrompt(suggestionContext ?? {}, locale === "ru" ? "ru" : "en")
+        ? contextualSuggestion ||
+          suggestComposerPrompt(suggestionContext ?? {}, locale === "ru" ? "ru" : "en")
         : suggestComposerContinuation(composerDraft, suggestionContext);
   const suggestion =
     rawSuggestion && caretAtEnd && !composing && dismissedDraft !== composerDraft

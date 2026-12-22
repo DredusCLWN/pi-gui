@@ -102,7 +102,11 @@ import type {
   ComposerImageAttachment,
 } from "../contracts/desktop-state";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
-import type { GenerateThreadTitleOptions } from "@pi-gui/pi-sdk-driver";
+import type {
+  ComposerSuggestionResult,
+  GenerateComposerSuggestionOptions,
+  GenerateThreadTitleOptions,
+} from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 
 protocol.registerSchemesAsPrivileged([
@@ -1006,6 +1010,25 @@ app
           reject: (error: Error) => void;
         }
       | undefined;
+    let generateComposerSuggestionOverride:
+      | ((
+          workspace: WorkspaceRef,
+          options: GenerateComposerSuggestionOptions,
+        ) => Promise<ComposerSuggestionResult | null | undefined>)
+      | undefined;
+    let deferredComposerSuggestion:
+      | {
+          resolve: (result: ComposerSuggestionResult | null) => void;
+          reject: (error: Error) => void;
+        }
+      | undefined;
+    let lastComposerSuggestionRequest:
+      | {
+          readonly model?: GenerateComposerSuggestionOptions["model"];
+          readonly language?: GenerateComposerSuggestionOptions["language"];
+          readonly contextLength: number;
+        }
+      | undefined;
     const orchestrationRuntimeBridge = createStoreBackedOrchestrationRuntimeBridge();
     const scheduledTaskRuntimeBridge = createStoreBackedScheduledTaskRuntimeBridge();
     const computerUse = new ComputerUseDesktop({
@@ -1135,6 +1158,8 @@ app
       driverOptions,
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
+      generateComposerSuggestionOverride: async (workspace, options) =>
+        generateComposerSuggestionOverride?.(workspace, options),
     });
     protocol.handle(TOOL_IMAGE_SCHEME, (request) => store.transcriptImageResponse(request.url));
     protocol.handle(WORKSPACE_MEDIA_SCHEME, (request) =>
@@ -1229,6 +1254,36 @@ app
             const pending = deferredThreadTitle;
             deferredThreadTitle = undefined;
             pending.reject(new Error("Deferred thread-title rejected by test"));
+          },
+          setDeferredComposerSuggestionMode: () => {
+            generateComposerSuggestionOverride = (_workspace, options) => {
+              lastComposerSuggestionRequest = {
+                ...(options.model ? { model: options.model } : {}),
+                ...(options.language ? { language: options.language } : {}),
+                contextLength: options.context.length,
+              };
+              return new Promise<ComposerSuggestionResult | null>((resolve, reject) => {
+                deferredComposerSuggestion = { resolve, reject };
+              });
+            };
+          },
+          hasDeferredComposerSuggestion: () => Boolean(deferredComposerSuggestion),
+          getDeferredComposerSuggestionRequest: () => lastComposerSuggestionRequest,
+          resolveDeferredComposerSuggestion: (text: string | null) => {
+            if (!deferredComposerSuggestion) {
+              throw new Error("Deferred composer suggestion is unavailable");
+            }
+            const pending = deferredComposerSuggestion;
+            deferredComposerSuggestion = undefined;
+            pending.resolve(text ? { text } : null);
+          },
+          rejectDeferredComposerSuggestion: () => {
+            if (!deferredComposerSuggestion) {
+              throw new Error("Deferred composer suggestion is unavailable");
+            }
+            const pending = deferredComposerSuggestion;
+            deferredComposerSuggestion = undefined;
+            pending.reject(new Error("Deferred composer suggestion rejected by test"));
           },
         },
       });
