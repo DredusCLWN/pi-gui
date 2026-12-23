@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { taskReadinessExtension } from "../dist/task-readiness.js";
 
@@ -28,8 +31,13 @@ const write = {
   type: "message",
   message: { role: "toolResult", toolName: "write", isError: false, toolCallId: "write-1" },
 };
-const ctx = (baseUrl = "http://127.0.0.1:1234/v1", branch: unknown[] = [user, write]) => ({
+const ctx = (
+  baseUrl = "http://127.0.0.1:1234/v1",
+  branch: unknown[] = [user, write],
+  cwd?: string,
+) => ({
   model: { baseUrl },
+  cwd,
   sessionManager: { getBranch: () => branch },
 });
 
@@ -181,6 +189,66 @@ await test("a fresh successful check satisfies the light gate and a later edit r
   const rearmed = settle(completed, ctx(undefined, branch)) as { continue?: boolean } | undefined;
   assert.equal(rearmed?.continue, true, "a later edit requires another fresh check");
   assert.equal(settle(completed, ctx(undefined, branch)), undefined);
+});
+
+await test("game contract projects require a fresh game:final gate, not a partial check", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-game-final-gate-"));
+  mkdirSync(join(root, "GameDesign"), { recursive: true });
+  writeFileSync(join(root, "GameDesign/contracts.json"), "{}\n");
+  const done = {
+    type: "message",
+    message: { role: "assistant", content: [{ type: "text", text: "Готово." }] },
+  };
+  const makeBranch = (command: string) => [
+    user,
+    write,
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "check-1", name: "bash", arguments: { command } }],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolName: "bash",
+        toolCallId: "check-1",
+        isError: false,
+        content: [{ type: "text", text: "ok" }],
+      },
+    },
+    done,
+  ];
+  try {
+    const completed = { outcome: "completed", context: { canContinue: false } };
+    for (const partial of ["npm run check", "npm run typecheck", "npx vitest run"]) {
+      const { hooks } = await hooksFor();
+      const result = hooks.get("agent_before_settle")!(
+        completed,
+        ctx(undefined, makeBranch(partial), root),
+      ) as { continue?: boolean; entries?: { content?: string }[] } | undefined;
+      assert.equal(result?.continue, true, `${partial} must not satisfy game final gate`);
+      assert.match(result?.entries?.[0]?.content ?? "", /game:final/);
+    }
+    for (const finalCommand of [
+      "npm run game:final",
+      "node Tools/GamePipeline/gameflow.mjs final",
+    ]) {
+      const { hooks } = await hooksFor();
+      assert.equal(
+        hooks.get("agent_before_settle")!(
+          completed,
+          ctx(undefined, makeBranch(finalCommand), root),
+        ),
+        undefined,
+        `${finalCommand} should satisfy the game final gate`,
+      );
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 await test("completion is bounded and waits for user decisions on both provider profiles", async () => {

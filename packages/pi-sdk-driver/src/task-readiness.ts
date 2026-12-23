@@ -1,5 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { resolve } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { repairJsonStringFields } from "./argument-repair.js";
 import { installTurnReference } from "./turn-reference.js";
 import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-freshness.js";
@@ -1731,7 +1732,17 @@ function installTaskReadinessExtension(
     toolName: string,
     message: Record<string, unknown>,
     call: { name: string; arguments?: Record<string, unknown> } | undefined,
+    requiresFinalGate: boolean,
   ): boolean => {
+    if (requiresFinalGate) {
+      if (!["bash", "powershell"].includes(toolName)) return false;
+      const command = typeof call?.arguments?.command === "string" ? call.arguments.command : "";
+      if (!command || shellChangesOnlyTemporaryArtifacts(command)) return false;
+      if (toolConfirmedSourceChange(message.details)) return false;
+      return /(?:^|[\s;&|])(?:npm\s+run\s+(?:game:final|check:final)|node\s+[^\s]*gameflow\.mjs\s+final)\b/.test(
+        command,
+      );
+    }
     if (toolName === "project_verify") return true;
     if (toolName === "computer_use") {
       const verification = object(object(message.details)?.verification);
@@ -1748,8 +1759,25 @@ function installTaskReadinessExtension(
       isBuildOrVerificationScript(command)
     );
   };
+  const hasGameContracts = (cwd: unknown): boolean => {
+    if (typeof cwd !== "string" || !cwd) return false;
+    const root = resolve(cwd);
+    if (existsSync(join(root, "GameDesign/contracts.json"))) return true;
+    try {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) {
+          continue;
+        }
+        if (existsSync(join(root, entry.name, "GameDesign/contracts.json"))) return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  };
   pi.on("agent_before_settle", (event, ctx) => {
     if (awaitingUser) return;
+    const requiresFinalGate = hasGameContracts((ctx as { cwd?: unknown }).cwd);
     const branch = ctx.sessionManager.getBranch();
     const fresh = seenEntries <= branch.length ? branch.slice(seenEntries) : branch;
     seenEntries = branch.length;
@@ -1800,7 +1828,7 @@ function installTaskReadinessExtension(
           if (sourceTool && !(resultPath && isTemporaryVerificationPath(resultPath))) {
             sourcesChangedForLastUser = true;
             checkSatisfiedForLastUser = false;
-          } else if (isFreshCheckResult(toolName, message, call)) {
+          } else if (isFreshCheckResult(toolName, message, call, requiresFinalGate)) {
             checkSatisfiedForLastUser = true;
           } else if (!sourceTool && toolConfirmedSourceChange(entry.message.details)) {
             sourcesChangedForLastUser = true;
@@ -1925,8 +1953,9 @@ function installTaskReadinessExtension(
             type: "custom_message" as const,
             customType: "pi-gui.completion-gate",
             display: true,
-            content:
-              "You changed source files without a successful check after the last edit. Run one targeted standalone test, build, typecheck, or executable probe now and report its command and result. Do not finish on an unchecked change or merely restate it.",
+            content: requiresFinalGate
+              ? "You changed source files in a PIGUI game project (GameDesign/contracts.json). Run `npm run game:final` (or `node Tools/GamePipeline/gameflow.mjs final`) after the last edit and report its command and result. A partial `npm run check`, typecheck, or unit test is NOT final evidence; do not finish until the final gate is green."
+              : "You changed source files without a successful check after the last edit. Run one targeted standalone test, build, typecheck, or executable probe now and report its command and result. Do not finish on an unchecked change or merely restate it.",
           },
         ],
       };
