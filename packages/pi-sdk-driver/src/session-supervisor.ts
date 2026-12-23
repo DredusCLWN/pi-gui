@@ -26,6 +26,7 @@ import { deleteSavedMessage } from "./message-deletion.js";
 import { defaultVisionAnalyzer } from "./vision-helper-backend.js";
 import { editRecoveryHintExtension } from "./edit-recovery-hint.js";
 import { readResultMetadataExtension } from "./read-result-metadata.js";
+import { readBudgetGuardExtension } from "./read-budget-guard.js";
 import { projectCodeExtension } from "./project-code.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { createTaskReadinessExtension } from "./task-readiness.js";
@@ -682,6 +683,7 @@ export class SessionSupervisor {
             hidden: true,
             factory: readResultMetadataExtension,
           },
+          { name: "pi-gui-read-budget-guard", hidden: true, factory: readBudgetGuardExtension },
           {
             name: "pi-gui-task-readiness",
             hidden: true,

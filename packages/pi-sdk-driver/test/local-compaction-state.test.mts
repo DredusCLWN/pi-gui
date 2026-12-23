@@ -2,6 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { protectCompactionSummary } from "../dist/local-compaction-state.js";
 
+await test("compaction guidance points to the bounded session_handoff resume block", () => {
+  const branch = [
+    { type: "message", message: { role: "user", content: "Continue the exporter fix." } },
+    { type: "compaction", summary: "Working" },
+  ];
+  const result = protectCompactionSummary("Working", branch, 32768);
+  assert.match(result, /session_handoff/);
+  assert.match(result, /bounded resume block/i);
+  assert.equal(protectCompactionSummary(result, branch, 32768), result);
+});
+
 await test("compaction retains the call ID of recent check evidence", () => {
   const branch = [
     { type: "message", message: { role: "user", content: "Run the tests." } },

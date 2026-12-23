@@ -7,6 +7,30 @@ import { withoutDeletedMessages } from "./message-deletion.js";
 type Branch = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>;
 const MAX_CHARS = 1000;
 const DEFAULT_CHARS = 256;
+const SEARCH_SNIPPET_BYTES = 800;
+
+function clipUtf8(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  let result = "";
+  let used = 0;
+  for (const char of text) {
+    const size = Buffer.byteLength(char, "utf8");
+    if (used + size > maxBytes) break;
+    result += char;
+    used += size;
+  }
+  return result;
+}
+
+function boundedSnippet(text: string, index: number, matchLength: number): string {
+  const start = Math.max(0, index - 160);
+  const raw = text.slice(start, Math.min(text.length, index + matchLength + 300));
+  const prefix = start > 0 ? "…" : "";
+  const suffix = start + raw.length < text.length ? "…" : "";
+  const budget = SEARCH_SNIPPET_BYTES - Buffer.byteLength(prefix + suffix, "utf8");
+  return `${prefix}${clipUtf8(raw, budget)}${suffix}`;
+}
 
 /** Public text only: reasoning and tool arguments are not conversation search results. */
 function transcriptText(message: Record<string, unknown>): string {
@@ -40,7 +64,8 @@ function searchTranscript(
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10)
     throw new Error("search limit must be an integer from 1 to 10.");
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-  const hits: { id: string; role: string; offset: number; excerpt: string }[] = [];
+  const hits: { id: string; role: string; offset: number; excerpt: string; snippet?: string }[] =
+    [];
   let matches = 0;
   let more = false;
   for (const entry of branch) {
@@ -63,6 +88,9 @@ function searchTranscript(
       role: message.role,
       offset: start,
       excerpt: text.slice(start, start + 200),
+      ...(fullText !== undefined
+        ? { snippet: boundedSnippet(text, match.index, match[0].length) }
+        : {}),
     });
   }
   if (!hits.length) return "No matching text in the current branch.";

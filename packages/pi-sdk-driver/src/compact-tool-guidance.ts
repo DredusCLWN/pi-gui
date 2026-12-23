@@ -37,6 +37,9 @@ export function buildCompactToolGuidance(
           : ""
       }injected tools/store/load/ALL_TOOLS + globals searchTools/describeTool/describeNamespace/image; never redeclare names const/let/var; failure→inspect applied changes.`,
     );
+    lines.push(
+      "Large output: filter large output in codemode; print only the needed answer or excerpt, not raw data.",
+    );
   }
   if (has("read"))
     lines.push(

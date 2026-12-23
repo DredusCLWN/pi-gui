@@ -132,6 +132,34 @@ await test("compaction audit correlates local retry outcomes and clears state ac
   assert.doesNotMatch(JSON.stringify(events), /PRIVATE/);
 });
 
+await test("projection event reports saved bytes as the positive difference", async () => {
+  const events: Record<string, unknown>[] = [];
+  const messages = [
+    {
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "bash",
+      content: [{ type: "text", text: "DATA".repeat(4000) }],
+      isError: false,
+      timestamp: 0,
+    },
+  ];
+  const fakeStream = ((_model, _context, options) =>
+    options.onPayload({ messages: _context.messages, tools: [], max_tokens: 512 }, _model)) as typeof streamSimple;
+  await withLocalContextBudget(
+    fakeStream,
+    undefined,
+    () => false,
+    (event) => events.push(event),
+  )(model, { messages } as never, {});
+  const projection = events.find((event) => event.event === "context_projection")!;
+  assert.ok(projection);
+  const expected =
+    Number(projection.messagesBeforeBytes) - Number(projection.messagesAfterBytes);
+  assert.ok(expected > 0);
+  assert.equal(projection.savedBytes, expected);
+});
+
 await test("exhausted output budget is observable without logging the rejected payload", async () => {
   const events: Record<string, unknown>[] = [];
   const fakeStream = ((_model, _context, options) =>

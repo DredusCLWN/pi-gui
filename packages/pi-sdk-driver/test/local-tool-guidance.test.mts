@@ -491,6 +491,14 @@ await test("opt-in modes and new tools only appear when present or enabled", () 
   assert.match(withResearch, /read-only subagent/);
 });
 
+await test("guidance directs codemode to return only the needed answer from large outputs", () => {
+  for (const compact of [false, true]) {
+    const text = buildLocalToolGuidance(["read", "bash", "codemode"], { compact });
+    assert.match(text, /filter large output in codemode/i);
+    assert.match(text, /print only the needed answer or excerpt/i);
+  }
+});
+
 await test("registered guidance flags stay in sync with the snapshot record", async () => {
   const { localToolGuidanceExtension } = await import("../dist/local-tool-guidance.js");
   const { localSessionFlags } = await import("../dist/session-flags.js");

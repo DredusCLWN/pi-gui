@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
 import { transcriptOutputTool, savedToolOutput } from "../dist/transcript-output.js";
+import { shellOutputReference } from "../dist/saved-shell-output.js";
 
 const user = (id: string, text: string) => ({
   id,
@@ -120,4 +125,45 @@ await test("search offsets use exactly the same text view as paged ID reads", as
   const hit = data.hits[0]!;
   const read = savedToolOutput(branch as never, hit.id, hit.offset, 200);
   assert.equal(read.slice(read.indexOf("\n") + 1), hit.excerpt);
+});
+
+await test("saved output search returns bounded snippets and indexes full saved shell output", async () => {
+  const full = "начало ".repeat(900) + "PEARL-7138" + " хвост".repeat(900);
+  const path = join(tmpdir(), `pi-gui-shell-${Date.now()}-${randomBytes(4).toString("hex")}.log`);
+  await writeFile(path, full, "utf8");
+  try {
+    const branch = [
+      {
+        id: "record",
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolName: "bash",
+          toolCallId: "capped-search",
+          isError: false,
+          content: [
+            {
+              type: "text",
+              text: "head\n[Shell output capped at 12000 chars: middle 50000 chars omitted.]\ntail",
+            },
+          ],
+          details: { piGuiSavedOutput: shellOutputReference(path, full) },
+        },
+      },
+    ];
+    const result = await search(branch, { id: "capped-search", query: "PEARL-7138" });
+    const data = JSON.parse(result.slice(result.indexOf('{"hits":'))) as {
+      hits: { id: string; snippet: string }[];
+    };
+    assert.equal(data.hits.length, 1);
+    assert.equal(data.hits[0]!.id, "capped-search");
+    assert.match(data.hits[0]!.snippet, /PEARL-7138/);
+    assert.ok(
+      Buffer.byteLength(data.hits[0]!.snippet, "utf8") <= 800,
+      `snippet is ${Buffer.byteLength(data.hits[0]!.snippet, "utf8")} bytes`,
+    );
+    assert.doesNotMatch(result, /\uFFFD/);
+  } finally {
+    await rm(path, { force: true });
+  }
 });

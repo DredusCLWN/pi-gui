@@ -56,6 +56,9 @@ export function buildLocalToolGuidance(
           : ""
       }Use injected bindings (tools, store, load, ALL_TOOLS, searchTools, describeTool, describeNamespace, image); describeNamespace, searchTools, describeTool and ALL_TOOLS are globals, not members of tools; never redeclare those names with const/let/var. Failure→inspect what was already applied before retry.`,
     );
+    lines.push(
+      "Large output: filter large output in codemode (JSON, logs, grep over many files); print only the needed answer or excerpt, not raw data.",
+    );
   }
   if (has("read"))
     lines.push(

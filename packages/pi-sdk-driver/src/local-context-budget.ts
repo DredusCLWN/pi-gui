@@ -958,13 +958,16 @@ export function withLocalContextBudget(
                 payload && typeof payload === "object" && "tools" in payload ? payload.tools : [];
               const finalTools =
                 request && typeof request === "object" && "tools" in request ? request.tools : [];
+              const messagesBeforeBytes = bytes(context.messages);
+              const messagesAfterBytes = bytes(projectedMessages);
               diagnostic({
                 event: "context_projection",
                 measurement: "json_utf8_bytes",
                 summarizing: summary,
                 contextWindow: model.contextWindow,
-                messagesBeforeBytes: bytes(context.messages),
-                messagesAfterBytes: bytes(projectedMessages),
+                messagesBeforeBytes,
+                messagesAfterBytes,
+                savedBytes: Math.max(0, messagesBeforeBytes - messagesAfterBytes),
                 systemMessagesBytes: bytes(
                   context.messages.filter((message) => message.role === "system"),
                 ),
