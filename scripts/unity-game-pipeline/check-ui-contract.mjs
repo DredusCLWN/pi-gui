@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { loadManifest, validateManifest } from "./asset-manifest.mjs";
 import { decodePng } from "./check-visuals.mjs";
 import { validateCapturesSidecar } from "./game-browser-common.mjs";
+import { detectProjectPlatform } from "./game-platform.mjs";
 
 export const PALETTE_ROLES = ["background", "surface", "text", "primary", "accent", "danger"];
 export const UI_LAYOUT_KEYS = ["menu", "hud", "cards"];
@@ -120,11 +121,13 @@ export function validateUiContract(style, manifest) {
 
 /** Removes comments so a font/icon/copy mention in a comment cannot satisfy a gate. */
 function stripSourceComments(source, extension) {
-  const preserveStrings = extension !== ".html" && extension !== ".css";
+  const isMarkup = extension === ".html" || extension === ".uxml";
+  const isCss = extension === ".css" || extension === ".uss";
+  const preserveStrings = !isMarkup && !isCss;
   let output = "";
   let index = 0;
   while (index < source.length) {
-    if (extension === ".html" && source.startsWith("<!--", index)) {
+    if (isMarkup && source.startsWith("<!--", index)) {
       const end = source.indexOf("-->", index + 4);
       if (end < 0) break;
       index = end + 3;
@@ -191,27 +194,37 @@ export function validateRenderedPng(absolutePath, label, errors) {
   }
 }
 
+const UNITY_SOURCE_EXTENSIONS = new Set([".cs", ".uxml", ".uss", ".shader", ".hlsl", ".cginc"]);
+
+function collectTreeSourceText(dir, extensions, chunks) {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (
+        ["node_modules", "dist", "Library", "Temp", "obj", "Builds", "Build"].includes(entry.name)
+      ) {
+        continue;
+      }
+      collectTreeSourceText(full, extensions, chunks);
+    } else if (entry.isFile() && extensions.has(extname(entry.name).toLowerCase())) {
+      const extension = extname(entry.name).toLowerCase();
+      chunks.push(stripSourceComments(readFileSync(full, "utf8"), extension));
+    }
+  }
+}
+
 export function collectUiSourceText(projectRoot) {
   const chunks = [];
+  if (detectProjectPlatform(projectRoot) === "unity") {
+    collectTreeSourceText(join(projectRoot, "Assets"), UNITY_SOURCE_EXTENSIONS, chunks);
+    return chunks.join("\n");
+  }
   const indexHtml = join(projectRoot, "index.html");
   if (existsSync(indexHtml)) {
     chunks.push(stripSourceComments(readFileSync(indexHtml, "utf8"), ".html"));
   }
-  const srcDir = join(projectRoot, "src");
-  if (!existsSync(srcDir)) return chunks.join("\n");
-  const visit = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (["node_modules", "dist"].includes(entry.name)) continue;
-        visit(full);
-      } else if (entry.isFile() && SOURCE_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
-        const extension = extname(entry.name).toLowerCase();
-        chunks.push(stripSourceComments(readFileSync(full, "utf8"), extension));
-      }
-    }
-  };
-  visit(srcDir);
+  collectTreeSourceText(join(projectRoot, "src"), SOURCE_EXTENSIONS, chunks);
   return chunks.join("\n");
 }
 
@@ -221,6 +234,7 @@ export function checkUiContract(options = {}) {
     options.manifestPath ?? join(projectRoot, "GameDesign/asset-manifest.json"),
   );
   const stylePath = resolve(options.stylePath ?? join(projectRoot, "GameDesign/style-bible.json"));
+  const platform = detectProjectPlatform(projectRoot);
   const manifest = loadManifest(manifestPath);
   const style = JSON.parse(readFileSync(stylePath, "utf8"));
   const errors = validateManifest(manifest, { projectRoot, style });
@@ -238,46 +252,69 @@ export function checkUiContract(options = {}) {
   const outsideFontFaces = sourceText.replace(/@font-face\s*\{[^}]*\}/gi, "");
   const declaredFamilies = [];
 
-  if (fontAsset?.path) {
-    const fontFile = basename(fontAsset.path);
-    const matchingFaces = fontFaceBlocks.filter((block) => block.includes(fontFile));
-    if (!sourceText.includes(fontFile) || matchingFaces.length === 0) {
-      errors.push(
-        `downloaded font ${fontFile} is not referenced in an @font-face rule in src/index.html; declare @font-face and use it in UI CSS`,
-      );
-    }
-    for (const block of matchingFaces) {
-      const family = /font-family\s*:\s*(['"]?)([^;'"}]+)\1/i.exec(block)?.[2]?.trim();
-      if (!family) {
-        errors.push(`@font-face for downloaded font ${fontFile} must declare font-family`);
-      } else if (!declaredFamilies.includes(family)) {
-        declaredFamilies.push(family);
+  if (platform === "unity") {
+    if (fontAsset?.path) {
+      const fontFile = basename(fontAsset.path);
+      if (!sourceText.includes(fontFile) && !sourceText.includes(String(fontAsset.id))) {
+        errors.push(
+          `downloaded font ${fontFile} is not referenced in Unity source (Assets/**/*.cs|uss|uxml); reference the font asset in a stylesheet or script`,
+        );
       }
     }
-  }
-  if (fontFaceBlocks.length === 0) {
-    errors.push("UI usage requires an @font-face declaration for the downloaded font");
-  }
-  const familyUsedOutside = declaredFamilies.some((family) => {
-    const escaped = family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`font-family\\s*:[^;{}]*${escaped}`, "i").test(outsideFontFaces);
-  });
-  if (declaredFamilies.length > 0 && !familyUsedOutside) {
-    errors.push(
-      `downloaded font family "${declaredFamilies[0]}" is not used by a font-family rule outside @font-face`,
-    );
-  }
-  if (!/font-family\s*:/i.test(outsideFontFaces)) {
-    errors.push("UI usage requires explicit font-family rules using the downloaded font");
-  }
-  if (iconAssets.length > 0) {
-    const usedIcon = iconAssets.some(
-      (asset) => asset?.path && sourceText.includes(basename(asset.path)),
-    );
-    if (!usedIcon) {
-      errors.push(
-        "downloaded icon/UI asset is not referenced in src/index.html; use real downloaded icons/panels instead of emoji or improvised shapes",
+    if (iconAssets.length > 0) {
+      const usedIcon = iconAssets.some(
+        (asset) =>
+          asset?.path &&
+          (sourceText.includes(basename(asset.path)) || sourceText.includes(String(asset.id))),
       );
+      if (!usedIcon) {
+        errors.push(
+          "downloaded icon/UI asset is not referenced in Unity source (Assets/**/*.cs|uss|uxml)",
+        );
+      }
+    }
+  } else {
+    if (fontAsset?.path) {
+      const fontFile = basename(fontAsset.path);
+      const matchingFaces = fontFaceBlocks.filter((block) => block.includes(fontFile));
+      if (!sourceText.includes(fontFile) || matchingFaces.length === 0) {
+        errors.push(
+          `downloaded font ${fontFile} is not referenced in an @font-face rule in src/index.html; declare @font-face and use it in UI CSS`,
+        );
+      }
+      for (const block of matchingFaces) {
+        const family = /font-family\s*:\s*(['"]?)([^;'"}]+)\1/i.exec(block)?.[2]?.trim();
+        if (!family) {
+          errors.push(`@font-face for downloaded font ${fontFile} must declare font-family`);
+        } else if (!declaredFamilies.includes(family)) {
+          declaredFamilies.push(family);
+        }
+      }
+    }
+    if (fontFaceBlocks.length === 0) {
+      errors.push("UI usage requires an @font-face declaration for the downloaded font");
+    }
+    const familyUsedOutside = declaredFamilies.some((family) => {
+      const escaped = family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`font-family\\s*:[^;{}]*${escaped}`, "i").test(outsideFontFaces);
+    });
+    if (declaredFamilies.length > 0 && !familyUsedOutside) {
+      errors.push(
+        `downloaded font family "${declaredFamilies[0]}" is not used by a font-family rule outside @font-face`,
+      );
+    }
+    if (!/font-family\s*:/i.test(outsideFontFaces)) {
+      errors.push("UI usage requires explicit font-family rules using the downloaded font");
+    }
+    if (iconAssets.length > 0) {
+      const usedIcon = iconAssets.some(
+        (asset) => asset?.path && sourceText.includes(basename(asset.path)),
+      );
+      if (!usedIcon) {
+        errors.push(
+          "downloaded icon/UI asset is not referenced in src/index.html; use real downloaded icons/panels instead of emoji or improvised shapes",
+        );
+      }
     }
   }
   for (const role of PALETTE_ROLES) {
@@ -296,7 +333,7 @@ export function checkUiContract(options = {}) {
     for (const preview of UI_PREVIEW_FILES) {
       validateRenderedPng(join(projectRoot, preview), `${preview} UI preview screenshot`, errors);
     }
-    if (existsSync(join(projectRoot, "package.json"))) {
+    if (platform === "web") {
       errors.push(...validateCapturesSidecar(projectRoot, UI_PREVIEW_FILES));
     }
   }

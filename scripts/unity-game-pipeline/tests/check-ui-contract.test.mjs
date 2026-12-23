@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { encodePng, generateSprites } from "../generate-sprites.mjs";
 import { checkUiContract } from "../check-ui-contract.mjs";
+import { hashBuildDirectory } from "../game-browser-common.mjs";
 
 function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -147,6 +148,9 @@ function makeUiFixture() {
     JSON.stringify({ version: 1, assets: [fontEntry, iconEntry] }, null, 2),
   );
   mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
+  mkdirSync(join(root, "dist"), { recursive: true });
+  writeFileSync(join(root, "dist/index.html"), "<!doctype html><title>UI Contract</title>");
+  const buildHash = hashBuildDirectory(join(root, "dist"));
   const menuPng = previewPng(0);
   const hudPng = previewPng(1);
   writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), menuPng);
@@ -160,10 +164,13 @@ function makeUiFixture() {
         capturedAt: new Date().toISOString(),
         browser: "Chromium",
         viewport: { width: 1280, height: 720 },
+        buildHash,
         fontLoaded: true,
         iconLoaded: true,
         consoleErrors: [],
         requestFailures: [],
+        errors: [],
+        ok: true,
         captures: [
           {
             file: "GameDesign/previews/ui-menu.png",
@@ -259,6 +266,43 @@ test("UI contract gate rejects text previews and comment-only font/icon referenc
     assert.match(errors, /downloaded font.*not referenced/);
     assert.match(errors, /@font-face/);
     assert.match(errors, /downloaded icon\/UI asset is not referenced/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("UI contract gate rejects stale sidecar buildHash and missing build output", () => {
+  const f = makeUiFixture();
+  try {
+    writeFileSync(join(f.root, "dist/index.html"), "<!doctype html><title>UI Contract v2</title>");
+    const stale = checkUiContract({ projectRoot: f.root });
+    assert.equal(stale.ok, false);
+    assert.match(stale.errors.join("\n"), /captures\.json is stale.*buildHash/);
+    rmSync(join(f.root, "dist"), { recursive: true, force: true });
+    const missing = checkUiContract({ projectRoot: f.root });
+    assert.equal(missing.ok, false);
+    assert.match(missing.errors.join("\n"), /current build output is missing/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("UI contract gate accepts a Unity project without web @font-face or captures sidecar", () => {
+  const f = makeUiFixture();
+  try {
+    rmSync(join(f.root, "package.json"));
+    rmSync(join(f.root, "src"), { recursive: true, force: true });
+    rmSync(join(f.root, "GameDesign/captures.json"));
+    rmSync(join(f.root, "dist"), { recursive: true, force: true });
+    mkdirSync(join(f.root, "ProjectSettings"), { recursive: true });
+    writeFileSync(join(f.root, "ProjectSettings/ProjectSettings.asset"), "productName: UI\n");
+    mkdirSync(join(f.root, "Assets/Game/UI"), { recursive: true });
+    writeFileSync(
+      join(f.root, "Assets/Game/UI/Hud.uss"),
+      `.hud { -unity-font-definition: url("lighthouse-display.woff2"); background-color: #0E161B; color: #F2EAD9; }\n.icon { background-image: url("hud-lantern.png"); border-color: #243642 #2A9D8F #E9C46A #E76F51; }\n`,
+    );
+    const result = checkUiContract({ projectRoot: f.root });
+    assert.equal(result.ok, true, result.errors.join("\n"));
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

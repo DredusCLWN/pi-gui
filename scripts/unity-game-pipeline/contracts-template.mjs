@@ -11,6 +11,18 @@ export function createIntakeAnswersTemplate() {
     scope: "",
     summary: "",
     motifs: { allowed: [], forbidden: [] },
+    confirmation: { confirmedByUser: false, userQuote: "", confirmedAt: "" },
+  };
+}
+
+export function createUnityEvidenceTemplate() {
+  return {
+    version: 1,
+    generatedAt: "",
+    editMode: { command: "", passed: 0, failed: 0 },
+    playMode: { command: "", passed: 0, failed: 0 },
+    build: { target: "WebGL", outputPath: "Builds/WebGL", stripping: "High" },
+    metrics: { avgFrameMs: 0, p95FrameMs: 0, drawCalls: 0, triangles: 0, heapMB: 0 },
   };
 }
 
@@ -26,6 +38,7 @@ export function createContractsTemplate() {
       askedTopics: [],
       userConfirmed: false,
       summary: "",
+      confirmation: { confirmedByUser: false, userQuote: "", confirmedAt: "" },
     },
     gameplay: {
       title: "",
@@ -36,6 +49,7 @@ export function createContractsTemplate() {
       loseCondition: "",
       restart: "",
       targetSessionSeconds: 0,
+      verifyFlows: [],
     },
     audio: {
       autoplayUnlock: true,
@@ -83,6 +97,7 @@ export function createContractsTemplate() {
       },
       screenshots: [],
       perfReport: "GameDesign/perf-report.json",
+      verifyReport: "GameDesign/verify-report.json",
       evidence: "GameDesign/qa-evidence.md",
     },
     attribution: {
@@ -94,7 +109,7 @@ export function createContractsTemplate() {
 
 export const INTAKE_TEMPLATE = `# Intake Questions — ask the user BEFORE TZ/code
 
-Do not write TZ, contracts, or gameplay/UI/audio code until the user answers these questions and confirms the summary. Fill \`GameDesign/intake-answers.json\` and run \`npm run game:apply-intake\` (or \`node Tools/GamePipeline/gameflow.mjs apply-intake\`); it records confirmed answers in \`GameDesign/contracts.json -> intake\` (\`askedTopics\` must include \`genre\`, \`theme\`, \`mood\`, \`gameplay\`, \`screen-flow\`, \`ui\`, \`audio\`, \`scope\`; \`userConfirmed: true\`; \`summary\`), updates style theme/genre/mood and writes approval to \`GameDesign/decisions.md\`.
+Do not write TZ, contracts, or gameplay/UI/audio code until the user answers these questions and confirms the summary. Fill \`GameDesign/intake-answers.json\` **including the user's real confirmation** in \`confirmation: { confirmedByUser: true, userQuote: "<quote of the user's confirmation>", confirmedAt: "<ISO timestamp>" }\`, then run \`npm run game:apply-intake\` (or \`node Tools/GamePipeline/gameflow.mjs apply-intake\`). Without that explicit confirmation the tool rejects the file and does not set \`userConfirmed\`; it records confirmed answers in \`GameDesign/contracts.json -> intake\` (\`askedTopics\` must include \`genre\`, \`theme\`, \`mood\`, \`gameplay\`, \`screen-flow\`, \`ui\`, \`audio\`, \`scope\`; \`userConfirmed: true\`; \`summary\`; \`confirmation\`), updates style theme/genre/mood and writes approval to \`GameDesign/decisions.md\`.
 
 1. **Genre / theme / mood**: what genre, setting/theme, mood, target audience and visual tone? What is out of bounds (motifs, gore, humor, modern/sci-fi elements)?
 2. **Gameplay / screen-flow**: what are the core player verbs, win/lose conditions, restart behavior, target session length, required states/screens (menu, playing, pause, gameover, victory, settings, etc.) and how do they transition?
@@ -102,7 +117,7 @@ Do not write TZ, contracts, or gameplay/UI/audio code until the user answers the
 4. **Audio**: what sound style/timbre, required cues (music/ambient/footsteps/actions/hurt/win/lose/UI), mute/volume expectations and licensing constraints?
 5. **Scope / platforms**: target devices/viewports, must-have features, stretch vs out-of-scope, and any explicit exceptions.
 
-After answers are confirmed, fill every section of \`GameDesign/contracts.json\` (gameplay, audio cues, copy, feel, save, controls/accessibility, perfQa evidence, attribution), put reference-only files in \`GameDesign/references/\` (never style-anchors), and run \`npm run game:next\` / \`npm run game:final\` (or \`node Tools/GamePipeline/gameflow.mjs final\`). The final gate runs real Playwright capture/verify (\`captures.json\` sidecar + \`perf-report.json\`), all contract/asset/UI gates and git state; partial \`npm run check\` is not completion evidence.
+After answers are confirmed, fill every section of \`GameDesign/contracts.json\` (gameplay + \`gameplay.verifyFlows\` covering every state and win/lose/credits texts, audio cues/volume controls, copy, feel, save, controls/accessibility, perfQa evidence/verifyReport, attribution), put reference-only files in \`GameDesign/references/\` (never style-anchors), and run \`npm run game:next\` / \`npm run game:final\` (or \`node Tools/GamePipeline/gameflow.mjs final\`). The final gate requires fresh build, real Playwright capture/verify (\`captures.json\` + \`verify-report.json\` + \`perf-report.json\` with matching buildHash), all contract/asset/UI gates and git state; partial \`npm run check\` is not completion evidence.
 `;
 
 export const ATTRIBUTION_TEMPLATE = `# Attribution

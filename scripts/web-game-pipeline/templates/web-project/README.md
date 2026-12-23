@@ -17,12 +17,12 @@ Run `npm run game:status` / `npm run game:next` and do only the next phase. The 
 ## Commands
 
 - `npm run game:status` / `npm run game:next` — phase status and one next action (no need to re-read all docs).
-- `npm run game:apply-intake` — validates `GameDesign/intake-answers.json`, writes `contracts.json -> intake`, `style-bible.json` theme/genre/mood, `intake.md`, `decisions.md` approval.
+- `npm run game:apply-intake` — validates `GameDesign/intake-answers.json` including the user's real `confirmation: { confirmedByUser, userQuote, confirmedAt }` (refuses without it and never self-confirms), writes `contracts.json -> intake`, `style-bible.json` theme/genre/mood, `intake.md`, `decisions.md` approval.
 - `npm run game:gate <intake|style|assets|gameplay|ui|evidence|final>` — phase gate.
 - `npm run game:capture` — Playwright production-preview capture: real `ui-menu.png` / `ui-hud.png` + contract screenshots, `GameDesign/captures.json` sidecar, `GameDesign/perf-report.json`.
-- `npm run game:verify` — Playwright contract runner: states, copy, font/icon network load, AudioContext gesture unlock, keyboard focus, viewports, overflow/touch targets; writes `GameDesign/verify-report.json`.
+- `npm run game:verify` — Playwright contract runner: executes `gameplay.verifyFlows` (click/key/wait actions, expectPhase, rendered expectText for win/lose/credits/restart), menu/controls copy, font/icon network load, AudioContext gesture unlock, visible volume controls for master/music/sfx, keyboard focus, viewports/overflow/touch targets, reduced-motion load; writes `GameDesign/verify-report.json` with the current `buildHash`.
 - `npm run game:checkpoint -- "message"` — git commit checkpoint.
-- `npm run game:final` / `npm run check:final` — canonical final gate (runs check, attribution, capture/verify, assets/ui/contract gates, git state).
+- `npm run game:final` / `npm run check:final` — canonical final gate (requires scripts check/game:capture/game:verify; runs build, attribution, capture/verify, freshness checks for captures/verify/perf buildHash, assets/ui/contract gates, git state). Missing scripts are a hard failure, not skipped.
 - `npm run asset:search` / `npm run asset:fetch` / `npm run asset:register` / `npm run asset:convert-audio` — wrappers with web `--dest-root public/assets` defaults.
 - `npm run check` — typecheck + Vitest unit tests (`tests/unit`) + production build + `dist` bundle budget (partial dev check).
 - `npm run test:e2e` — Playwright browser smoke that builds and serves `dist` via `vite preview`; writes `GameDesign/previews/web-start.png` and `web-collected.png`.
@@ -35,7 +35,7 @@ Run `npm run game:status` / `npm run game:next` and do only the next phase. The 
 
 ## Game contracts and intake
 
-Before TZ or code, ask the user the mandatory intake questions in `GameDesign/intake.md` (genre/theme/mood, gameplay/screen-flow, UI references/tone, audio style/cues, scope), fill `GameDesign/intake-answers.json` and run `npm run game:apply-intake`. Then fill gameplay, audio, copy, feel, save, controls, perfQa and attribution contracts in `GameDesign/contracts.json`. UI references are structured `{source,title,takeaway}` objects and reference files live in `GameDesign/references/` (never in style anchors). `npm run check:contracts` fails unconfirmed intake, placeholder/unknown audio cues, missing copy strings, missing feel mappings, unused save keys, touch targets <44px, missing real captures/perf/QA evidence, or missing non-CC0 attribution.
+Before TZ or code, ask the user the mandatory intake questions in `GameDesign/intake.md` (genre/theme/mood, gameplay/screen-flow, UI references/tone, audio style/cues, scope), fill `GameDesign/intake-answers.json` including the user's real confirmation quote/timestamp, and run `npm run game:apply-intake`. Then fill gameplay (including runtime `verifyFlows` for every state and win/lose/credits), audio, copy, feel, save, controls, perfQa/verifyReport and attribution contracts in `GameDesign/contracts.json`. UI references are structured `{source,title,takeaway}` objects and reference files live in `GameDesign/references/` (never in style anchors). `npm run check:contracts` fails unconfirmed/unquoted intake, missing verifyFlows coverage, placeholder/unknown audio cues, missing copy strings, missing feel mappings, unused save keys, touch targets <44px, stale/missing verify-report/perf buildHash, or missing non-CC0 attribution.
 
 ## Asset pipeline
 

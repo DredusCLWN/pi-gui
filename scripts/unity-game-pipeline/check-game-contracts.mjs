@@ -4,6 +4,8 @@ import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
 import { collectUiSourceText, validateRenderedPng } from "./check-ui-contract.mjs";
+import { hashBuildDirectory } from "./game-browser-common.mjs";
+import { detectProjectPlatform } from "./game-platform.mjs";
 
 export const REQUIRED_INTAKE_TOPICS = [
   "genre",
@@ -90,7 +92,13 @@ function measureStartupBundle(buildDir) {
 }
 
 function resolveBuildDir(projectRoot, perfQa, options) {
-  if (nonEmptyString(options.buildDir)) return resolve(projectRoot, options.buildDir);
+  if (nonEmptyString(options.buildDir)) {
+    try {
+      return resolveInsideProject(projectRoot, options.buildDir);
+    } catch {
+      return null;
+    }
+  }
   if (nonEmptyString(perfQa?.buildDir)) {
     try {
       return resolveInsideProject(projectRoot, perfQa.buildDir);
@@ -154,6 +162,8 @@ export function checkGameContracts(options = {}) {
   const contracts = JSON.parse(readFileSync(contractsPath, "utf8"));
   const manifest = loadManifest(manifestPath);
   const style = JSON.parse(readFileSync(stylePath, "utf8"));
+  const platform = detectProjectPlatform(projectRoot);
+  const isWeb = platform !== "unity";
   errors.push(...validateManifest(manifest, { projectRoot, style }));
   const sourceText = collectUiSourceText(projectRoot);
   const decisionsText = decisionsTextFor(projectRoot, contracts);
@@ -187,9 +197,34 @@ export function checkGameContracts(options = {}) {
     if (!nonEmptyString(intake.summary)) {
       errors.push("contracts.intake.summary must record the user's confirmed answers");
     }
+    const confirmation = intake.confirmation;
+    if (!confirmation || confirmation.confirmedByUser !== true) {
+      errors.push(
+        "contracts.intake.confirmation.confirmedByUser must be true after the user confirms the intake answers",
+      );
+    }
+    if (!nonEmptyString(confirmation?.userQuote)) {
+      errors.push(
+        "contracts.intake.confirmation.userQuote must quote the user's actual intake confirmation",
+      );
+    }
+    if (
+      !nonEmptyString(confirmation?.confirmedAt) ||
+      Number.isNaN(Date.parse(String(confirmation?.confirmedAt)))
+    ) {
+      errors.push("contracts.intake.confirmation.confirmedAt must be an ISO timestamp");
+    }
     if (!hasRecordedIntakeApproval(decisionsText)) {
       errors.push(
         "GameDesign/decisions.md must record the user's intake approval (a boolean or summary in contracts.json alone is not enough)",
+      );
+    }
+    if (
+      nonEmptyString(confirmation?.userQuote) &&
+      !decisionsText.includes(confirmation.userQuote.trim())
+    ) {
+      errors.push(
+        "GameDesign/decisions.md must include the user's intake confirmation quote (confirmation.userQuote)",
       );
     }
   }
@@ -275,6 +310,76 @@ export function checkGameContracts(options = {}) {
         if (unreachable.length > 0) {
           errors.push(
             `contracts.gameplay.states has unreachable state(s) from "menu": ${unreachable.join(", ")}`,
+          );
+        }
+      }
+    }
+    if (isWeb) {
+      const flows = Array.isArray(gameplay.verifyFlows) ? gameplay.verifyFlows : [];
+      if (flows.length === 0) {
+        errors.push(
+          "contracts.gameplay.verifyFlows must define real browser flows for every declared state",
+        );
+      } else {
+        const flowIds = new Set();
+        const coveredPhases = new Set();
+        let hasRestart = false;
+        for (const [index, flow] of flows.entries()) {
+          const label = `contracts.gameplay.verifyFlows[${index}]`;
+          if (!flow || typeof flow !== "object" || Array.isArray(flow)) {
+            errors.push(`${label} must be an object`);
+            continue;
+          }
+          if (!nonEmptyString(flow.id)) errors.push(`${label}.id is required`);
+          else if (flowIds.has(flow.id)) errors.push(`${label}.id duplicates ${flow.id}`);
+          else flowIds.add(flow.id);
+          if (!nonEmptyString(flow.expectPhase)) {
+            errors.push(`${label}.expectPhase is required`);
+          } else {
+            coveredPhases.add(flow.expectPhase);
+          }
+          if (flow.restart === true || /restart/i.test(String(flow.id ?? ""))) {
+            hasRestart = true;
+          }
+          if (!Array.isArray(flow.actions)) {
+            errors.push(`${label}.actions must be an array`);
+          } else {
+            for (const [actionIndex, action] of flow.actions.entries()) {
+              const actionLabel = `${label}.actions[${actionIndex}]`;
+              if (!action || typeof action !== "object" || !nonEmptyString(action.type)) {
+                errors.push(`${actionLabel}.type is required`);
+                continue;
+              }
+              if (["click", "waitFor"].includes(action.type) && !nonEmptyString(action.selector)) {
+                errors.push(`${actionLabel}.selector is required for ${action.type}`);
+              }
+              if (action.type === "key" && !nonEmptyString(action.key)) {
+                errors.push(`${actionLabel}.key is required for key action`);
+              }
+              if (!["click", "key", "waitFor", "wait"].includes(action.type)) {
+                errors.push(
+                  `${actionLabel}.type must be click, key, waitFor or wait (got ${String(action.type)})`,
+                );
+              }
+            }
+          }
+          if (flow.expectText !== undefined) {
+            if (!nonEmptyStringArray(flow.expectText, 0)) {
+              errors.push(`${label}.expectText must be an array of non-empty strings`);
+            }
+          }
+        }
+        for (const state of states) {
+          if (state === "menu") continue;
+          if (!coveredPhases.has(state)) {
+            errors.push(
+              `contracts.gameplay.verifyFlows must include a runtime flow with expectPhase "${state}"`,
+            );
+          }
+        }
+        if (!hasRestart) {
+          errors.push(
+            'contracts.gameplay.verifyFlows must include a restart flow (restart: true or id containing "restart")',
           );
         }
       }
@@ -368,6 +473,27 @@ export function checkGameContracts(options = {}) {
         for (const text of requiredStrings[screen]) {
           if (!sourceText.includes(text)) {
             errors.push(`copy string for ${screen} is not rendered in src/index.html: "${text}"`);
+          }
+        }
+      }
+      if (isWeb) {
+        const flowTexts = Array.isArray(contracts.gameplay?.verifyFlows)
+          ? contracts.gameplay.verifyFlows.flatMap((flow) =>
+              Array.isArray(flow?.expectText) ? flow.expectText : [],
+            )
+          : [];
+        for (const screen of ["win", "lose", "credits"]) {
+          for (const text of Array.isArray(requiredStrings[screen])
+            ? requiredStrings[screen]
+            : []) {
+            if (
+              nonEmptyString(text) &&
+              !flowTexts.some((entry) => nonEmptyString(entry) && String(entry).includes(text))
+            ) {
+              errors.push(
+                `copy.requiredStrings.${screen} string "${text}" must be asserted in a gameplay.verifyFlows expectText so runtime verify proves it is rendered`,
+              );
+            }
           }
         }
       }
@@ -529,6 +655,7 @@ export function checkGameContracts(options = {}) {
     }
     const buildDir = resolveBuildDir(projectRoot, perfQa, options);
     let measuredStartupBytes;
+    let measuredBuildHash;
     if (buildDir === null) {
       errors.push("contracts.perfQa.buildDir must stay inside the project root");
     } else if (!buildDir) {
@@ -542,6 +669,9 @@ export function checkGameContracts(options = {}) {
         errors.push(
           `perfQa build output ${buildDir} has no non-empty startup bundle files (index.html/js/css/wasm/data)`,
         );
+      }
+      if (startup.count > 0 && startup.bytes > 0) {
+        measuredBuildHash = hashBuildDirectory(buildDir);
       }
       if (
         isPositiveNumber(metrics?.initialBundleBytes) &&
@@ -559,6 +689,13 @@ export function checkGameContracts(options = {}) {
       if (reportFile) {
         try {
           const report = JSON.parse(readFileSync(reportFile, "utf8"));
+          if (typeof report.buildHash !== "string" || !/^[0-9a-f]{64}$/.test(report.buildHash)) {
+            errors.push("perf report must contain the 64-char buildHash of the measured build");
+          } else if (measuredBuildHash && report.buildHash !== measuredBuildHash) {
+            errors.push(
+              "perf report is stale: buildHash does not match the current build output; rebuild and rerun capture/Unity evidence",
+            );
+          }
           if (report.initialBundleBytes !== undefined) {
             if (!isPositiveNumber(report.initialBundleBytes)) {
               errors.push("perf report initialBundleBytes must be > 0");
@@ -622,6 +759,35 @@ export function checkGameContracts(options = {}) {
           }
         } catch (error) {
           errors.push(`perf report is not valid JSON: ${error.message}`);
+        }
+      }
+    }
+    if (isWeb) {
+      if (!nonEmptyString(perfQa.verifyReport)) {
+        errors.push("contracts.perfQa.verifyReport path is required for web projects");
+      } else {
+        const verifyFile = checkFile(projectRoot, perfQa.verifyReport, "verify report", errors);
+        if (verifyFile) {
+          try {
+            const verify = JSON.parse(readFileSync(verifyFile, "utf8"));
+            if (verify.ok !== true) {
+              errors.push("verify report is not green (ok must be true)");
+            }
+            if (Array.isArray(verify.failures) && verify.failures.length > 0) {
+              errors.push(
+                `verify report records failures: ${verify.failures.slice(0, 4).join(" | ")}`,
+              );
+            }
+            if (typeof verify.buildHash !== "string" || !/^[0-9a-f]{64}$/.test(verify.buildHash)) {
+              errors.push("verify report must contain the 64-char buildHash");
+            } else if (measuredBuildHash && verify.buildHash !== measuredBuildHash) {
+              errors.push(
+                "verify report is stale: buildHash does not match the current build output; rerun npm run game:verify",
+              );
+            }
+          } catch (error) {
+            errors.push(`verify report is not valid JSON: ${error.message}`);
+          }
         }
       }
     }

@@ -7,6 +7,7 @@ import test from "node:test";
 import { synthesizeSfx } from "../generate-sfx.mjs";
 import { encodePng } from "../generate-sprites.mjs";
 import { checkGameContracts } from "../check-game-contracts.mjs";
+import { hashBuildDirectory } from "../game-browser-common.mjs";
 
 function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -59,6 +60,11 @@ function makeContracts() {
       askedTopics: ["genre", "theme", "mood", "gameplay", "screen-flow", "ui", "audio", "scope"],
       userConfirmed: true,
       summary: "User confirmed tense top-down horror arcade in an abandoned lighthouse.",
+      confirmation: {
+        confirmedByUser: true,
+        userQuote: "Confirmed tense top-down horror arcade",
+        confirmedAt: "2026-01-01T00:00:00.000Z",
+      },
     },
     gameplay: {
       title: "Test Game",
@@ -77,6 +83,49 @@ function makeContracts() {
       loseCondition: "hp reaches zero",
       restart: "restart run with fresh state",
       targetSessionSeconds: 180,
+      verifyFlows: [
+        {
+          id: "start",
+          expectPhase: "playing",
+          actions: [{ type: "click", selector: "[data-testid=start]" }],
+        },
+        {
+          id: "pause",
+          expectPhase: "paused",
+          actions: [
+            { type: "click", selector: "[data-testid=start]" },
+            { type: "key", key: "Escape" },
+          ],
+        },
+        {
+          id: "gameover",
+          expectPhase: "gameover",
+          actions: [
+            { type: "click", selector: "[data-testid=start]" },
+            { type: "click", selector: "[data-testid=lose]" },
+          ],
+          expectText: ["Game Over"],
+        },
+        {
+          id: "victory",
+          expectPhase: "victory",
+          actions: [
+            { type: "click", selector: "[data-testid=start]" },
+            { type: "click", selector: "[data-testid=win]" },
+          ],
+          expectText: ["Victory", "Made with free assets"],
+        },
+        {
+          id: "restart",
+          restart: true,
+          expectPhase: "playing",
+          actions: [
+            { type: "click", selector: "[data-testid=start]" },
+            { type: "click", selector: "[data-testid=lose]" },
+            { type: "click", selector: "[data-testid=restart]" },
+          ],
+        },
+      ],
     },
     audio: {
       autoplayUnlock: true,
@@ -147,6 +196,7 @@ function makeContracts() {
       },
       screenshots: ["ui-menu.png", "ui-hud.png"],
       perfReport: "GameDesign/perf-report.json",
+      verifyReport: "GameDesign/verify-report.json",
       evidence: "GameDesign/qa-evidence.md",
     },
     attribution: {
@@ -234,8 +284,9 @@ export const saveKey = "test-game.save.v1";
   writeFileSync(join(root, "dist/assets/index.js"), "export const game = 'ready';\n");
   writeFileSync(
     join(root, "GameDesign/decisions.md"),
-    "# Decisions\n\n## Intake\n\n- User confirmed all intake answers.\n",
+    '# Decisions\n\n## Intake\n\n- User confirmed all intake answers: "Confirmed tense top-down horror arcade".\n',
   );
+  const buildHash = hashBuildDirectory(join(root, "dist"));
   writeJson(root, "GameDesign/perf-report.json", {
     environment: "Chromium production preview",
     avgFrameMs: 8,
@@ -243,6 +294,13 @@ export const saveKey = "test-game.save.v1";
     drawCalls: 20,
     triangles: 1000,
     heapMB: 50,
+    buildHash,
+  });
+  writeJson(root, "GameDesign/verify-report.json", {
+    ok: true,
+    buildHash,
+    checks: ["start"],
+    failures: [],
   });
   writeFileSync(join(root, "GameDesign/qa-evidence.md"), "# QA evidence\n\nE2E passed.\n");
   writeFileSync(
@@ -372,7 +430,7 @@ test("game contracts gate requires recorded intake and deviation approval", () =
     writeJson(f.root, "GameDesign/contracts.json", approved);
     writeFileSync(
       join(f.root, "GameDesign/decisions.md"),
-      "# Decisions\n\n## Intake\n\n- User confirmed intake answers.\n",
+      '# Decisions\n\n## Intake\n\n- User confirmed intake answers: "Confirmed tense top-down horror arcade".\n',
     );
     writeJson(f.root, "GameDesign/perf-report.json", {
       environment: "Chromium production preview",
@@ -382,6 +440,7 @@ test("game contracts gate requires recorded intake and deviation approval", () =
       triangles: 1000,
       heapMB: 50,
       deviationReason: "weak GPU profile approved",
+      buildHash: hashBuildDirectory(join(f.root, "dist")),
     });
     const unrecordedDeviation = checkGameContracts({ projectRoot: f.root });
     assert.equal(unrecordedDeviation.ok, false);
@@ -391,7 +450,7 @@ test("game contracts gate requires recorded intake and deviation approval", () =
     );
     writeFileSync(
       join(f.root, "GameDesign/decisions.md"),
-      "# Decisions\n\n## Intake\n\n- User confirmed intake answers.\n- Approved deviation: weak GPU profile approved.\n",
+      '# Decisions\n\n## Intake\n\n- User confirmed intake answers: "Confirmed tense top-down horror arcade".\n- Approved deviation: weak GPU profile approved.\n',
     );
     assert.equal(checkGameContracts({ projectRoot: f.root }).ok, true);
   } finally {
@@ -410,6 +469,7 @@ test("game contracts gate rejects missing perf evidence and incomplete attributi
       drawCalls: 20,
       triangles: 1000,
       heapMB: 50,
+      buildHash: hashBuildDirectory(join(f.root, "dist")),
     });
     writeFileSync(join(f.root, "ATTRIBUTION.md"), "# Attribution\n\nNo fonts listed.\n");
     const result = checkGameContracts({ projectRoot: f.root });
@@ -418,6 +478,43 @@ test("game contracts gate rejects missing perf evidence and incomplete attributi
     assert.match(errors, /perfQa screenshot is missing: GameDesign\/previews\/ui-hud\.png/);
     assert.match(errors, /avgFrameMs 30 exceeds contract 16\.7 without deviationReason/);
     assert.match(errors, /missing required attribution for font\/test-display/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate requires runtime verifyFlows coverage and fresh verify/perf buildHash", () => {
+  const f = makeFixture();
+  try {
+    const noFlows = structuredClone(f.contracts);
+    noFlows.gameplay.verifyFlows = [];
+    writeJson(f.root, "GameDesign/contracts.json", noFlows);
+    const missingFlows = checkGameContracts({ projectRoot: f.root });
+    assert.equal(missingFlows.ok, false);
+    assert.match(missingFlows.errors.join("\n"), /verifyFlows must define real browser flows/);
+
+    writeJson(f.root, "GameDesign/contracts.json", f.contracts);
+    writeJson(f.root, "GameDesign/verify-report.json", {
+      ok: false,
+      buildHash: "0".repeat(64),
+      failures: ["flow victory failed"],
+    });
+    writeJson(f.root, "GameDesign/perf-report.json", {
+      environment: "test",
+      avgFrameMs: 8,
+      drawCalls: 20,
+      triangles: 1000,
+      heapMB: 50,
+      initialBundleBytes: 100,
+      buildHash: "0".repeat(64),
+    });
+    const stale = checkGameContracts({ projectRoot: f.root });
+    assert.equal(stale.ok, false);
+    const errors = stale.errors.join("\n");
+    assert.match(errors, /verify report is not green/);
+    assert.match(errors, /verify report records failures/);
+    assert.match(errors, /verify report is stale.*buildHash/);
+    assert.match(errors, /perf report is stale.*buildHash/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

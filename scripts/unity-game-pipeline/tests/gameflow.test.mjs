@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { createContractsTemplate, createIntakeAnswersTemplate } from "../contracts-template.mjs";
@@ -12,13 +12,17 @@ import {
   gameNext,
   runCheckpoint,
   runFinal,
+  runGate,
   validateStyleGate,
 } from "../gameflow.mjs";
 import {
   buildCapturesSidecar,
   buildPerfReport,
   collectStartupBundleSize,
+  hashBuildDirectory,
+  resolveBuildDir,
   validateCapturesSidecar,
+  validateVerifyReport,
 } from "../game-browser-common.mjs";
 import { registerAssets } from "../register-asset.mjs";
 import { encodePng } from "../generate-sprites.mjs";
@@ -88,6 +92,11 @@ test("apply-intake records confirmed answers, style theme/mood/motifs and decisi
       scope: "desktop and mobile browser, vertical slice",
       summary: "User confirmed the lighthouse survival horror slice.",
       motifs: { allowed: ["lantern", "fog"], forbidden: ["neon"] },
+      confirmation: {
+        confirmedByUser: true,
+        userQuote: "Yes, build the lighthouse survival horror slice",
+        confirmedAt: "2026-01-01T00:00:00.000Z",
+      },
     };
     const result = applyIntake(root, answers);
     assert.equal(result.ok, true, result.errors.join("\n"));
@@ -108,10 +117,26 @@ test("apply-intake records confirmed answers, style theme/mood/motifs and decisi
     assert.deepEqual(style.motifs.allowed, ["lantern", "fog"]);
     assert.match(
       readFileSync(join(root, "GameDesign/decisions.md"), "utf8"),
-      /User confirmed intake/,
+      /User confirmed intake.*Yes, build the lighthouse survival horror slice/,
     );
     assert.match(readFileSync(join(root, "GameDesign/intake.md"), "utf8"), /lighthouse/);
     assert.equal(gameNext(root).phase, "style");
+
+    const unconfirmed = baseProject();
+    try {
+      const rejected = applyIntake(unconfirmed, {
+        ...answers,
+        confirmation: { confirmedByUser: false, userQuote: "", confirmedAt: "" },
+      });
+      assert.equal(rejected.ok, false);
+      assert.match(rejected.errors.join("\n"), /confirmation\.confirmedByUser/);
+      const contracts = JSON.parse(
+        readFileSync(join(unconfirmed, "GameDesign/contracts.json"), "utf8"),
+      );
+      assert.equal(contracts.intake.userConfirmed, false);
+    } finally {
+      rmSync(unconfirmed, { recursive: true, force: true });
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -180,6 +205,7 @@ test("browser evidence helpers build perf/captures sidecars and reject tampered 
     const bundle = collectStartupBundleSize(join(root, "dist"));
     assert.equal(bundle.count, 2);
     assert.ok(bundle.bytes > 0);
+    const buildHash = hashBuildDirectory(join(root, "dist"));
     const perf = buildPerfReport({
       environment: "test",
       avgFrameMs: 8.123,
@@ -188,7 +214,7 @@ test("browser evidence helpers build perf/captures sidecars and reject tampered 
       triangles: 100,
       heapMB: 12.345,
       initialBundleBytes: bundle.bytes,
-      buildHash: "abc",
+      buildHash,
     });
     assert.equal(perf.avgFrameMs, 8.12);
     assert.equal(perf.heapMB, 12.35);
@@ -199,7 +225,7 @@ test("browser evidence helpers build perf/captures sidecars and reject tampered 
     const hash = createHash("sha256").update(png).digest("hex");
     const sidecar = buildCapturesSidecar({
       viewport: { width: 1280, height: 720 },
-      buildHash: "abc",
+      buildHash,
       phaseBefore: "menu",
       phaseAfter: "playing",
       startActionFound: true,
@@ -231,8 +257,66 @@ test("browser evidence helpers build perf/captures sidecars and reject tampered 
       validateCapturesSidecar(root, ["GameDesign/previews/ui-menu.png"]).join("\n"),
       /sha256 mismatch/,
     );
+    writeFileSync(join(root, "dist/assets/app.js"), "console.log('changed');");
+    const stale = validateCapturesSidecar(root, [
+      "GameDesign/previews/ui-menu.png",
+      "GameDesign/previews/ui-hud.png",
+    ]);
+    assert.match(stale.join("\n"), /stale.*buildHash/);
+    writeFileSync(join(root, "GameDesign/verify-report.json"), "{}");
+    assert.match(
+      validateVerifyReport(root, hashBuildDirectory(join(root, "dist"))).join("\n"),
+      /not green/,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("gameflow evidence gate and final refuse missing scripts, empty steps and stale artifacts", () => {
+  const root = baseProject();
+  try {
+    writeJson(root, "package.json", { scripts: {} });
+    const evidence = runGate(root, "evidence");
+    assert.equal(evidence.ok, false);
+    assert.match(evidence.errors.join("\n"), /scripts\.game:capture/);
+    mkdirSync(join(root, "Tools/GamePipeline"), { recursive: true });
+    for (const tool of [
+      "check-assets.mjs",
+      "check-production-assets.mjs",
+      "check-ui-contract.mjs",
+      "check-game-contracts.mjs",
+      "license-report.mjs",
+      "game-capture.mjs",
+      "game-verify.mjs",
+    ]) {
+      writeFileSync(join(root, "Tools/GamePipeline", tool), "process.exit(0);\n");
+    }
+    const final = runFinal(root);
+    assert.equal(final.ok, false);
+    assert.ok(final.steps.some((step) => step.label === "web project scripts" && !step.ok));
+    assert.match(final.steps.at(-1).output, /scripts\.check/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("resolveBuildDir rejects sibling traversal and symlink escapes", () => {
+  const root = baseProject();
+  try {
+    const sibling = `${root}-evil`;
+    mkdirSync(join(root, "dist"), { recursive: true });
+    mkdirSync(sibling, { recursive: true });
+    writeFileSync(join(root, "dist/index.html"), "ok");
+    assert.equal(
+      resolveBuildDir(root, { perfQa: { buildDir: `../${basename(root)}-evil` } }),
+      null,
+    );
+    assert.equal(resolveBuildDir(root, { perfQa: { buildDir: sibling } }), null);
+    assert.equal(resolveBuildDir(root, { perfQa: { buildDir: "dist" } }), join(root, "dist"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(`${root}-evil`, { recursive: true, force: true });
   }
 });
 

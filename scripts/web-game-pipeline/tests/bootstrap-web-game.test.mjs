@@ -164,6 +164,18 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.ok(existsSync(join(target, "GameDesign/intake-answers.json")));
     assert.ok(existsSync(join(target, "GameDesign/qa-evidence.md")));
     assert.ok(existsSync(join(target, "GameDesign/references/README.md")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-unity-evidence.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/game-platform.mjs")));
+    const scaffoldContracts = JSON.parse(
+      readFileSync(join(target, "GameDesign/contracts.json"), "utf8"),
+    );
+    assert.ok(Array.isArray(scaffoldContracts.gameplay.verifyFlows));
+    assert.equal(scaffoldContracts.perfQa.verifyReport, "GameDesign/verify-report.json");
+    assert.equal(
+      JSON.parse(readFileSync(join(target, "GameDesign/intake-answers.json"), "utf8")).confirmation
+        .confirmedByUser,
+      false,
+    );
     assert.ok(existsSync(join(target, "ATTRIBUTION.md")));
     const contracts = JSON.parse(readFileSync(join(target, "GameDesign/contracts.json"), "utf8"));
     assert.equal(contracts.version, 1);

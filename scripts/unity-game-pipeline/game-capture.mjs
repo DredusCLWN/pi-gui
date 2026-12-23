@@ -289,6 +289,7 @@ async function main() {
       iconLoaded,
       consoleErrors,
       requestFailures,
+      errors,
       title: pageInfo.title,
       textSample: pageInfo.text.slice(0, 500),
       captures: captured.map(({ buffer: _buffer, ...entry }) => entry),
