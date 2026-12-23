@@ -660,7 +660,7 @@ export const en = {
     "Read-only counts from the local lifecycle audit. Prompts and command text are never included.",
   "settings.diagnostics.summary.title": "Recent events",
   "settings.diagnostics.summary.value":
-    "Approvals: {approvals} · Denials: {denials} · Compactions: {compactions} · Context overflows: {overflows}",
+    "Approvals: {approvals} · Denials: {denials} · Compactions: {compactions} · Context overflows: {overflows} · Context saved: {saved}",
   "settings.diagnostics.loading": "Reading…",
   "settings.diagnostics.unavailable": "Diagnostics unavailable.",
   "settings.diagnostics.openFolder": "Open log folder",

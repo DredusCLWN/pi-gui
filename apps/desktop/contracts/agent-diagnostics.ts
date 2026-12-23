@@ -6,6 +6,8 @@ export interface AgentDiagnosticsSummary {
   readonly shellExec: number;
   readonly compactions: number;
   readonly contextOverflows: number;
+  readonly contextProjections: number;
+  readonly contextSavedBytes: number;
   readonly updatedAt?: string;
 }
 

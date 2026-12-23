@@ -15,6 +15,8 @@ export function summarizeLifecycleLines(lines: readonly string[]): AgentDiagnost
   let shellExec = 0;
   let compactions = 0;
   let contextOverflows = 0;
+  let contextProjections = 0;
+  let contextSavedBytes = 0;
   let updatedAt: string | undefined;
   for (const line of lines) {
     const trimmed = line.trim();
@@ -44,6 +46,12 @@ export function summarizeLifecycleLines(lines: readonly string[]): AgentDiagnost
       case "context_overflow":
         contextOverflows += 1;
         break;
+      case "context_projection":
+        contextProjections += 1;
+        if (typeof record.savedBytes === "number" && Number.isFinite(record.savedBytes)) {
+          contextSavedBytes += Math.max(0, Math.trunc(record.savedBytes));
+        }
+        break;
       default:
         break;
     }
@@ -55,6 +63,8 @@ export function summarizeLifecycleLines(lines: readonly string[]): AgentDiagnost
     shellExec,
     compactions,
     contextOverflows,
+    contextProjections,
+    contextSavedBytes,
     ...(updatedAt ? { updatedAt } : {}),
   };
 }

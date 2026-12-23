@@ -3,6 +3,14 @@ import type { AgentDiagnostics } from "../../../contracts/agent-diagnostics";
 import { useI18n } from "../../i18n";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
+/** Deterministic byte size for the diagnostics summary; counts, never payloads. */
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${Math.trunc(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /**
  * Read-only health view: counts from the local lifecycle audit plus the folder that holds the
  * audit and crash logs. It reads once on mount; opening the folder is the only action.
@@ -53,6 +61,7 @@ export function SettingsDiagnosticsSection() {
                 denials: summary.denials,
                 compactions: summary.compactions,
                 overflows: summary.contextOverflows,
+                saved: formatBytes(summary.contextSavedBytes),
               })
             : failed
               ? t("settings.diagnostics.unavailable")

@@ -657,7 +657,7 @@ export const ru = {
     "Счётчики из локального журнала событий. Промпты и тексты команд не включаются.",
   "settings.diagnostics.summary.title": "Последние события",
   "settings.diagnostics.summary.value":
-    "Разрешения: {approvals} · Отказы: {denials} · Сжатия: {compactions} · Переполнения контекста: {overflows}",
+    "Разрешения: {approvals} · Отказы: {denials} · Сжатия: {compactions} · Переполнения контекста: {overflows} · Сэкономлено контекста: {saved}",
   "settings.diagnostics.loading": "Чтение…",
   "settings.diagnostics.unavailable": "Диагностика недоступна.",
   "settings.diagnostics.openFolder": "Открыть папку журналов",

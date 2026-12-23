@@ -30,8 +30,38 @@ test("lifecycle counts ignore malformed and unknown lines", () => {
     shellExec: 1,
     compactions: 1,
     contextOverflows: 1,
+    contextProjections: 0,
+    contextSavedBytes: 0,
     updatedAt: "2026-01-01T00:00:06.000Z",
   });
+});
+
+test("lifecycle counts aggregate projection events and saved bytes", () => {
+  const summary = summarizeLifecycleLines([
+    JSON.stringify({
+      ts: "2026-01-01T00:00:00.000Z",
+      event: "context_projection",
+      savedBytes: 1500,
+    }),
+    JSON.stringify({
+      ts: "2026-01-01T00:00:01.000Z",
+      event: "context_projection",
+      savedBytes: 250,
+    }),
+    JSON.stringify({
+      ts: "2026-01-01T00:00:02.000Z",
+      event: "context_projection",
+      savedBytes: -40,
+    }),
+    JSON.stringify({
+      ts: "2026-01-01T00:00:03.000Z",
+      event: "context_projection",
+      savedBytes: "bad",
+    }),
+  ]);
+  expect(summary.contextProjections).toBe(4);
+  expect(summary.contextSavedBytes).toBe(1750);
+  expect(summary.updatedAt).toBe("2026-01-01T00:00:03.000Z");
 });
 
 test("diagnostics report a missing audit without failing", async () => {
