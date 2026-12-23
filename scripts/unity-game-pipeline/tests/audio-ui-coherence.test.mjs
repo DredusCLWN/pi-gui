@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { deflateSync } from "node:zlib";
 import { synthesizeSfx } from "../generate-sfx.mjs";
 import { encodePng } from "../generate-sprites.mjs";
 import { analyzeAudioBuffer, validateAudioContract } from "../check-audio-contract.mjs";
+import { decodePng } from "../check-visuals.mjs";
 import { validateUiCoherence } from "../check-ui-coherence.mjs";
 
 function makeWav({ sampleRate = 22050, seconds = 0.18, noise = false } = {}) {
@@ -194,6 +196,63 @@ function palettePng(colors) {
   return encodePng(width, height, rgba);
 }
 
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length, 0);
+  const payload = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(payload), 0);
+  return Buffer.concat([length, payload, crc]);
+}
+
+function indexedPalettePng(colors, width = 96, height = 96, bitDepth = 4) {
+  const palette = Buffer.alloc(colors.length * 3);
+  colors.forEach((hex, index) => {
+    palette[index * 3] = parseInt(hex.slice(1, 3), 16);
+    palette[index * 3 + 1] = parseInt(hex.slice(3, 5), 16);
+    palette[index * 3 + 2] = parseInt(hex.slice(5, 7), 16);
+  });
+  const stride = Math.ceil((width * bitDepth) / 8);
+  const raw = Buffer.alloc((stride + 1) * height);
+  const perByte = 8 / bitDepth;
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (stride + 1);
+    raw[rowStart] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const colorIndex = Math.floor((x / width) * colors.length) % colors.length;
+      const byteIndex = Math.floor(x / perByte);
+      const shift = 8 - bitDepth - (x % perByte) * bitDepth;
+      raw[rowStart + 1 + byteIndex] |= colorIndex << shift;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = bitDepth;
+  ihdr[9] = 3;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("PLTE", palette),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 function uiFixture() {
   const root = mkdtempSync(join(tmpdir(), "pigui-ui-coherence-"));
   mkdirSync(join(root, "public/assets/icons"), { recursive: true });
@@ -310,6 +369,29 @@ test("UI coherence accepts grounded semantic icons and palette, rejects semantic
     const contrast = validateUiCoherence(badContrast, f.manifest, f.contracts, f.root);
     assert.equal(contrast.ok, false);
     assert.match(contrast.errors.join("\n"), /contrast .* is below textContrast/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("UI coherence accepts indexed palette PNG references and rejects loose palette tolerance", () => {
+  const f = uiFixture();
+  try {
+    const indexed = indexedPalettePng(Object.values(PALETTE));
+    const decoded = decodePng(indexed);
+    assert.equal(decoded.width, 96);
+    assert.equal(decoded.height, 96);
+    assert.equal(decoded.channels, 3);
+    writeFileSync(join(f.root, "GameDesign/references/ui-ref-1.png"), indexed);
+    writeFileSync(join(f.root, "GameDesign/references/ui-ref-2.png"), indexed);
+    const result = validateUiCoherence(f.style, f.manifest, f.contracts, f.root);
+    assert.equal(result.ok, true, result.errors.join("\n"));
+
+    const loose = structuredClone(f.style);
+    loose.uiContract.paletteRules.paletteMatchTolerance = 90;
+    const looseResult = validateUiCoherence(loose, f.manifest, f.contracts, f.root);
+    assert.equal(looseResult.ok, false);
+    assert.match(looseResult.errors.join("\n"), /paletteMatchTolerance must be within \[20, 75\]/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

@@ -25,6 +25,7 @@ export function decodePng(buffer) {
   let bitDepth = 0;
   let colorType = 0;
   let interlace = 0;
+  let palette = null;
   const idat = [];
   let offset = 8;
   while (offset + 8 <= buffer.length) {
@@ -38,42 +39,89 @@ export function decodePng(buffer) {
       bitDepth = data[8];
       colorType = data[9];
       interlace = data[12];
-    } else if (type === "IDAT") idat.push(data);
+    } else if (type === "PLTE") palette = data;
+    else if (type === "IDAT") idat.push(data);
     else if (type === "IEND") break;
     offset += 12 + length;
   }
   if (!width || !height) throw new Error("PNG has no IHDR");
-  if (bitDepth !== 8 || interlace !== 0 || (colorType !== 2 && colorType !== 6)) {
+  if (interlace !== 0) {
     throw new Error(
       `unsupported PNG format: depth=${bitDepth} color=${colorType} interlace=${interlace}`,
     );
   }
-  const channels = colorType === 6 ? 4 : 3;
-  const stride = width * channels;
-  const raw = inflateSync(Buffer.concat(idat));
-  if (raw.length < (stride + 1) * height) throw new Error("PNG image data is truncated");
-  const pixels = Buffer.alloc(stride * height);
-  let prev = Buffer.alloc(stride);
-  for (let y = 0; y < height; y += 1) {
-    const rowStart = y * (stride + 1);
-    const filter = raw[rowStart];
-    const row = raw.subarray(rowStart + 1, rowStart + 1 + stride);
-    const out = pixels.subarray(y * stride, (y + 1) * stride);
-    for (let i = 0; i < stride; i += 1) {
-      const left = i >= channels ? out[i - channels] : 0;
-      const up = prev[i];
-      const upLeft = i >= channels ? prev[i - channels] : 0;
-      let value = row[i];
-      if (filter === 1) value = (value + left) & 0xff;
-      else if (filter === 2) value = (value + up) & 0xff;
-      else if (filter === 3) value = (value + Math.floor((left + up) / 2)) & 0xff;
-      else if (filter === 4) value = (value + paeth(left, up, upLeft)) & 0xff;
-      else if (filter !== 0) throw new Error(`unsupported PNG filter ${filter}`);
-      out[i] = value;
+  const unfilterRows = (stride, bytesPerPixel) => {
+    const raw = inflateSync(Buffer.concat(idat));
+    if (raw.length < (stride + 1) * height) throw new Error("PNG image data is truncated");
+    const rows = Buffer.alloc(stride * height);
+    let prev = Buffer.alloc(stride);
+    for (let y = 0; y < height; y += 1) {
+      const rowStart = y * (stride + 1);
+      const filter = raw[rowStart];
+      const row = raw.subarray(rowStart + 1, rowStart + 1 + stride);
+      const out = rows.subarray(y * stride, (y + 1) * stride);
+      for (let i = 0; i < stride; i += 1) {
+        const left = i >= bytesPerPixel ? out[i - bytesPerPixel] : 0;
+        const up = prev[i];
+        const upLeft = i >= bytesPerPixel ? prev[i - bytesPerPixel] : 0;
+        let value = row[i];
+        if (filter === 1) value = (value + left) & 0xff;
+        else if (filter === 2) value = (value + up) & 0xff;
+        else if (filter === 3) value = (value + Math.floor((left + up) / 2)) & 0xff;
+        else if (filter === 4) value = (value + paeth(left, up, upLeft)) & 0xff;
+        else if (filter !== 0) throw new Error(`unsupported PNG filter ${filter}`);
+        out[i] = value;
+      }
+      prev = out;
     }
-    prev = out;
+    return rows;
+  };
+
+  if (colorType === 2 || colorType === 6) {
+    if (bitDepth !== 8) {
+      throw new Error(
+        `unsupported PNG format: depth=${bitDepth} color=${colorType} interlace=${interlace}`,
+      );
+    }
+    const channels = colorType === 6 ? 4 : 3;
+    const stride = width * channels;
+    const pixels = unfilterRows(stride, channels);
+    return { width, height, channels, pixels };
   }
-  return { width, height, channels, pixels };
+
+  if (colorType === 3) {
+    if (![1, 2, 4, 8].includes(bitDepth)) {
+      throw new Error(`unsupported indexed PNG bit depth: depth=${bitDepth} color=${colorType}`);
+    }
+    if (!palette || palette.length < 3 || palette.length % 3 !== 0) {
+      throw new Error("indexed PNG is missing a valid PLTE chunk");
+    }
+    const stride = Math.ceil((width * bitDepth) / 8);
+    const rows = unfilterRows(stride, 1);
+    const paletteEntries = Math.floor(palette.length / 3);
+    const mask = (1 << bitDepth) - 1;
+    const pixels = Buffer.alloc(width * height * 3);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const bitIndex = x * bitDepth;
+        const byte = rows[y * stride + (bitIndex >> 3)];
+        const shift = 8 - bitDepth - (bitIndex & 7);
+        const index = (byte >> shift) & mask;
+        if (index >= paletteEntries) {
+          throw new Error(`indexed PNG pixel references missing palette entry ${index}`);
+        }
+        const offset = (y * width + x) * 3;
+        pixels[offset] = palette[index * 3];
+        pixels[offset + 1] = palette[index * 3 + 1];
+        pixels[offset + 2] = palette[index * 3 + 2];
+      }
+    }
+    return { width, height, channels: 3, pixels };
+  }
+
+  throw new Error(
+    `unsupported PNG format: depth=${bitDepth} color=${colorType} interlace=${interlace}`,
+  );
 }
 
 function paletteRgb(palette) {

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest } from "./asset-manifest.mjs";
 import { collectUiSourceText } from "./check-ui-contract.mjs";
+import { decodePng } from "./check-visuals.mjs";
 import {
   hashBuildDirectory,
   resolveBuildDir,
+  sha256File,
   startPreviewServer,
   stopPreviewServer,
 } from "./game-browser-common.mjs";
@@ -111,6 +113,37 @@ async function runActions(page, actions, label, failures) {
           continue;
         }
         await page.keyboard.press(action.key);
+        await page.waitForTimeout(120);
+      } else if (action.type === "keyDown") {
+        if (!nonEmpty(action.key)) {
+          failures.push(`${prefix} keyDown requires key`);
+          continue;
+        }
+        await page.keyboard.down(action.key);
+        await page.waitForTimeout(120);
+      } else if (action.type === "keyUp") {
+        if (!nonEmpty(action.key)) {
+          failures.push(`${prefix} keyUp requires key`);
+          continue;
+        }
+        await page.keyboard.up(action.key);
+        await page.waitForTimeout(120);
+      } else if (action.type === "hold") {
+        if (!nonEmpty(action.key)) {
+          failures.push(`${prefix} hold requires key`);
+          continue;
+        }
+        const ms = Number(action.ms);
+        if (!(ms > 0) || ms > 120000) {
+          failures.push(`${prefix} hold requires ms within (0, 120000]`);
+          continue;
+        }
+        await page.keyboard.down(action.key);
+        try {
+          await page.waitForTimeout(ms);
+        } finally {
+          await page.keyboard.up(action.key);
+        }
         await page.waitForTimeout(120);
       } else if (action.type === "waitFor") {
         if (!nonEmpty(action.selector)) {
@@ -463,6 +496,7 @@ async function main() {
       );
     }
     await baseContext.close();
+    const flowScreenshots = [];
 
     for (const flow of flows) {
       if (!flow || !nonEmpty(flow.id) || !nonEmpty(flow.expectPhase)) {
@@ -512,6 +546,34 @@ async function main() {
         verifiedUiRoles,
         `flow ${flow.id}`,
       );
+      if (actualPhase && actualPhase !== "menu") {
+        const safeId =
+          String(flow.id)
+            .replace(/[^a-zA-Z0-9_-]+/g, "-")
+            .replace(/^-+|-+$/g, "") || `flow-${flow.id}`;
+        const relativeFile = `GameDesign/previews/flow-${safeId}.png`;
+        const absoluteFile = join(projectRoot, relativeFile);
+        try {
+          mkdirSync(dirname(absoluteFile), { recursive: true });
+          await page.screenshot({ path: absoluteFile });
+          const buffer = readFileSync(absoluteFile);
+          const image = decodePng(buffer);
+          flowScreenshots.push({
+            flowId: flow.id,
+            phase: actualPhase,
+            file: relativeFile,
+            sha256: sha256File(absoluteFile),
+            bytes: buffer.length,
+            width: image.width,
+            height: image.height,
+          });
+          checks.push(`flow ${flow.id}: screenshot ${relativeFile}`);
+        } catch (error) {
+          failures.push(
+            `flow ${flow.id}: screenshot failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
       await context.close();
     }
 
@@ -552,6 +614,7 @@ async function main() {
       buildHash,
       checks,
       failures,
+      screenshots: flowScreenshots,
       sourceScanned: collectUiSourceText(projectRoot).length > 0,
     };
     writeFileSync(

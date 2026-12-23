@@ -296,11 +296,26 @@ export const saveKey = "test-game.save.v1";
     heapMB: 50,
     buildHash,
   });
+  const flowScreenshots = ["playing", "paused", "gameover", "victory"].map((phase, index) => {
+    const file = `GameDesign/previews/flow-${phase}.png`;
+    const png = previewPng(index + 2);
+    writeFileSync(join(root, file), png);
+    return {
+      flowId: phase,
+      phase,
+      file,
+      sha256: sha256(png),
+      bytes: png.length,
+      width: 160,
+      height: 120,
+    };
+  });
   writeJson(root, "GameDesign/verify-report.json", {
     ok: true,
     buildHash,
     checks: ["start"],
     failures: [],
+    screenshots: flowScreenshots,
   });
   writeFileSync(join(root, "GameDesign/qa-evidence.md"), "# QA evidence\n\nE2E passed.\n");
   writeFileSync(
@@ -478,6 +493,37 @@ test("game contracts gate rejects missing perf evidence and incomplete attributi
     assert.match(errors, /perfQa screenshot is missing: GameDesign\/previews\/ui-hud\.png/);
     assert.match(errors, /avgFrameMs 30 exceeds contract 16\.7 without deviationReason/);
     assert.match(errors, /missing required attribution for font\/test-display/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("game contracts gate validates hold/key actions and requires flow-state screenshots", () => {
+  const f = makeFixture();
+  try {
+    const contracts = structuredClone(f.contracts);
+    contracts.gameplay.verifyFlows[1].actions.push(
+      { type: "keyDown", key: "KeyW" },
+      { type: "hold", key: "KeyW", ms: 400 },
+      { type: "keyUp", key: "KeyW" },
+    );
+    writeJson(f.root, "GameDesign/contracts.json", contracts);
+    assert.equal(checkGameContracts({ projectRoot: f.root }).ok, true);
+
+    const badHold = structuredClone(f.contracts);
+    badHold.gameplay.verifyFlows[1].actions.push({ type: "hold", key: "KeyW", ms: 0 });
+    writeJson(f.root, "GameDesign/contracts.json", badHold);
+    const holdResult = checkGameContracts({ projectRoot: f.root });
+    assert.equal(holdResult.ok, false);
+    assert.match(holdResult.errors.join("\n"), /ms must be within \(0, 120000\] for hold action/);
+
+    writeJson(f.root, "GameDesign/contracts.json", f.contracts);
+    const verify = JSON.parse(readFileSync(join(f.root, "GameDesign/verify-report.json"), "utf8"));
+    verify.screenshots = verify.screenshots.filter((entry) => entry.phase !== "victory");
+    writeJson(f.root, "GameDesign/verify-report.json", verify);
+    const missingShot = checkGameContracts({ projectRoot: f.root });
+    assert.equal(missingShot.ok, false);
+    assert.match(missingShot.errors.join("\n"), /flow screenshot for phase "victory"/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

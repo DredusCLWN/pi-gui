@@ -66,7 +66,7 @@ npm run test:e2e     # Playwright smoke + screenshots into GameDesign/previews/
 - Do not replace the smoke test with a stubbed unit test; the rendered WebGL canvas and real DOM interaction must be exercised.
 - If Playwright browsers are not installed, run `npx playwright install chromium` in the project as a deliberate setup step and report it; do not claim browser verification without it.
 - No token/credential is ever written to the repo, manifest, or logs; free-only asset policy applies.
-- Final proof requires a fresh green `npm run game:final` (`check:final` alias): it requires scripts check/game:capture/game:verify, runs build, capture/verifyFlows in Chromium, freshness checks for captures/verify/perf buildHash, `check:production-assets`, `check:ui`, `check:contracts`, attribution and git state. Unfinished builds and stale sidecars/perf/verify reports are rejected.
+- Final proof requires a fresh green `npm run game:final` (`check:final` alias): it requires scripts check/game:capture/game:verify, runs build, capture/verifyFlows in Chromium (including real flow-state screenshots and hold/keyDown/keyUp actions), freshness checks for captures/verify/perf buildHash, `check:production-assets`, `check:ui`, `check:contracts`, attribution and git state. Unfinished builds and stale sidecars/perf/verify reports are rejected. `npm run game:gate final` validates existing evidence read-only without rewriting `qa-evidence.md`; `npm run game:checkpoint` commits source only (no generated evidence/.pi) and refuses staged secrets. Run the agent from the project root (restart the session there after CLI bootstrap).
 
 ## Verification status of this scaffold
 

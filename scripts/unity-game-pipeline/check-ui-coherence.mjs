@@ -270,9 +270,9 @@ export function validateUiCoherence(style, manifest, contracts, projectRoot = ".
     const tolerance =
       typeof paletteRules.paletteMatchTolerance === "number"
         ? paletteRules.paletteMatchTolerance
-        : 60;
-    if (!(tolerance >= 20) || tolerance > 120) {
-      errors.push("style.uiContract.paletteRules.paletteMatchTolerance must be within [20, 120]");
+        : 50;
+    if (!(tolerance >= 20) || tolerance > 75) {
+      errors.push("style.uiContract.paletteRules.paletteMatchTolerance must be within [20, 75]");
     }
     const referenceColors = [];
     for (const [index, reference] of referenceImages.entries()) {

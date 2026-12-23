@@ -4,7 +4,7 @@ import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
 import { collectUiSourceText, validateRenderedPng } from "./check-ui-contract.mjs";
-import { hashBuildDirectory } from "./game-browser-common.mjs";
+import { hashBuildDirectory, sha256File } from "./game-browser-common.mjs";
 import { detectProjectPlatform } from "./game-platform.mjs";
 
 export const REQUIRED_INTAKE_TOPICS = [
@@ -353,12 +353,28 @@ export function checkGameContracts(options = {}) {
               if (["click", "waitFor"].includes(action.type) && !nonEmptyString(action.selector)) {
                 errors.push(`${actionLabel}.selector is required for ${action.type}`);
               }
-              if (action.type === "key" && !nonEmptyString(action.key)) {
-                errors.push(`${actionLabel}.key is required for key action`);
+              if (
+                ["key", "keyDown", "keyUp", "hold"].includes(action.type) &&
+                !nonEmptyString(action.key)
+              ) {
+                errors.push(`${actionLabel}.key is required for ${action.type} action`);
               }
-              if (!["click", "key", "waitFor", "wait"].includes(action.type)) {
+              if (
+                action.type === "hold" &&
+                !(Number(action.ms) > 0 && Number(action.ms) <= 120000)
+              ) {
+                errors.push(`${actionLabel}.ms must be within (0, 120000] for hold action`);
+              }
+              if (action.type === "wait" && !(Number(action.ms) >= 0)) {
+                errors.push(`${actionLabel}.ms must be a non-negative number for wait action`);
+              }
+              if (
+                !["click", "key", "keyDown", "keyUp", "hold", "waitFor", "wait"].includes(
+                  action.type,
+                )
+              ) {
                 errors.push(
-                  `${actionLabel}.type must be click, key, waitFor or wait (got ${String(action.type)})`,
+                  `${actionLabel}.type must be click, key, keyDown, keyUp, hold, waitFor or wait (got ${String(action.type)})`,
                 );
               }
             }
@@ -784,6 +800,47 @@ export function checkGameContracts(options = {}) {
               errors.push(
                 "verify report is stale: buildHash does not match the current build output; rerun npm run game:verify",
               );
+            }
+            const flowScreenshots = Array.isArray(verify.screenshots) ? verify.screenshots : [];
+            const expectedFlowPhases = [
+              ...new Set(
+                (Array.isArray(gameplay?.verifyFlows) ? gameplay.verifyFlows : [])
+                  .map((flow) => (nonEmptyString(flow?.expectPhase) ? flow.expectPhase.trim() : ""))
+                  .filter((phase) => phase && phase !== "menu"),
+              ),
+            ];
+            for (const phase of expectedFlowPhases) {
+              const shot = flowScreenshots.find(
+                (entry) =>
+                  entry &&
+                  typeof entry === "object" &&
+                  entry.phase === phase &&
+                  nonEmptyString(entry.file),
+              );
+              if (!shot) {
+                errors.push(
+                  `verify report must include a real flow screenshot for phase "${phase}" (run npm run game:verify)`,
+                );
+                continue;
+              }
+              const rel = String(shot.file).replaceAll("\\", "/");
+              const absolute = projectFile(projectRoot, rel);
+              if (!absolute) {
+                errors.push(`verify flow screenshot is missing: ${rel}`);
+                continue;
+              }
+              validateRenderedPng(absolute, `verify flow screenshot ${rel}`, errors);
+              if (!nonEmptyString(shot.sha256) || !/^[0-9a-f]{64}$/.test(shot.sha256)) {
+                errors.push(`verify flow screenshot ${rel} must include the 64-char sha256`);
+              } else {
+                try {
+                  if (sha256File(absolute) !== shot.sha256) {
+                    errors.push(`verify flow screenshot ${rel} sha256 mismatch with verify report`);
+                  }
+                } catch (error) {
+                  errors.push(`verify flow screenshot ${rel} is unreadable: ${error.message}`);
+                }
+              }
             }
           } catch (error) {
             errors.push(`verify report is not valid JSON: ${error.message}`);
