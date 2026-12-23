@@ -9,6 +9,7 @@ import {
   openNewThread,
   rejectDeferredComposerSuggestion,
   resolveDeferredComposerSuggestion,
+  selectSession,
   setDeferredComposerSuggestionMode,
   waitForDeferredComposerSuggestionRequest,
   waitForWorkspaceByPath,
@@ -208,6 +209,16 @@ test("composer shows one contextual next-step ghost after a completed turn and c
 
     await composer.fill("");
     await expect(ghostTail).toHaveText(suggestion);
+    await composer.fill("/goal начинай реализацию игры");
+    await expect(window.getByTestId("applied-slash-command")).toHaveText("/goal");
+    await expect(ghost).toBeVisible();
+    await expect(ghostTail).toHaveText(suggestion);
+    await composer.press("Tab");
+    await expect(composer).toHaveValue(`/goal начинай реализацию игры ${suggestion}`);
+    await expect(ghost).toHaveCount(0);
+
+    await composer.fill("");
+    await expect(ghostTail).toHaveText(suggestion);
     await emitTestSessionEvent(harness, {
       type: "sessionUpdated",
       sessionRef,
@@ -241,7 +252,7 @@ test("composer shows one contextual next-step ghost after a completed turn and c
   }
 });
 
-test("composer skips model hints for drafts, stopped turns and failed turns without a reply", async () => {
+test("composer shows hints for drafts and skips stopped turns and failed turns without a reply", async () => {
   test.setTimeout(60_000);
   const workspacePath = await makeWorkspace("composer-contextual-skip");
   const harness = await launchDesktop(await makeUserDataDir(), {
@@ -324,7 +335,14 @@ test("composer skips model hints for drafts, stopped turns and failed turns with
       text: "Сборка исправлена.",
     });
     await emitCompleted("skip-run-1", "completed");
-    await expect(waitForDeferredComposerSuggestionRequest(harness, 1500)).rejects.toThrow();
+    const draftRequest = await waitForDeferredComposerSuggestionRequest(harness);
+    expect(draftRequest.model).toEqual({ provider: "test-provider", modelId: "test-model" });
+    await resolveDeferredComposerSuggestion(harness, "Запусти проверки и покажи результат");
+    const draftGhost = window.getByTestId("composer-suggestion");
+    const draftGhostTail = window.getByTestId("composer-suggestion-tail");
+    await expect(draftGhost).toBeVisible();
+    await expect(draftGhostTail).toHaveText("Запусти проверки и покажи результат");
+    await expect(composer).toHaveValue("черновик");
 
     await composer.fill("");
     await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe("");
@@ -396,6 +414,103 @@ test("composer shows no built-in suggestions for empty or drafted composers", as
     await expect(newThreadGhost).toHaveCount(0);
     await newThreadComposer.press("Tab");
     await expect(newThreadComposer).toHaveValue("добавь");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("composer keeps a hint for a chat that finishes while another chat is selected", async () => {
+  test.setTimeout(60_000);
+  const workspacePath = await makeWorkspace("composer-suggestions-background");
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Background work");
+    const state = await getDesktopState(window);
+    const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
+    const session = workspace?.sessions.find((entry) => entry.id === state.selectedSessionId);
+    if (!workspace || !session) throw new Error("Expected a selected session");
+    const sessionRef = { workspaceId: workspace.id, sessionId: session.id };
+    const workspaceRef = {
+      workspaceId: workspace.id,
+      path: workspace.path,
+      displayName: workspace.name,
+    };
+
+    await createNamedThread(window, "Other chat");
+    await setDeferredComposerSuggestionMode(harness);
+    const composer = window.getByTestId("composer");
+    await composer.fill("черновик в другом чате");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("черновик в другом чате");
+
+    const now = new Date().toISOString();
+    const config = { provider: "test-provider", modelId: "test-model" };
+    await emitTestSessionEvent(harness, {
+      type: "transcriptItemAppended",
+      sessionRef,
+      timestamp: now,
+      item: {
+        kind: "message",
+        id: "background-user-1",
+        role: "user",
+        text: "Исправь сборку",
+        createdAt: now,
+      },
+    });
+    await emitTestSessionEvent(harness, {
+      type: "sessionUpdated",
+      sessionRef,
+      timestamp: now,
+      runId: "background-run-1",
+      snapshot: {
+        ref: sessionRef,
+        workspace: workspaceRef,
+        title: session.title,
+        status: "running",
+        updatedAt: now,
+        runningRunId: "background-run-1",
+        config,
+      },
+    });
+    await emitTestSessionEvent(harness, {
+      type: "assistantDelta",
+      sessionRef,
+      timestamp: now,
+      runId: "background-run-1",
+      text: "Сборка исправлена.",
+    });
+    await emitTestSessionEvent(harness, {
+      type: "runCompleted",
+      sessionRef,
+      timestamp: now,
+      runId: "background-run-1",
+      snapshot: {
+        ref: sessionRef,
+        workspace: workspaceRef,
+        title: session.title,
+        status: "idle",
+        updatedAt: now,
+        lastRunOutcome: "completed",
+        config,
+      },
+    });
+
+    const request = await waitForDeferredComposerSuggestionRequest(harness);
+    expect(request.model).toEqual({ provider: "test-provider", modelId: "test-model" });
+    const suggestion = "Запусти проверки и покажи результат. Убедись, что все тесты проходят.";
+    await expect(window.getByTestId("composer-suggestion")).toHaveCount(0);
+    await resolveDeferredComposerSuggestion(harness, suggestion);
+    await expect(window.getByTestId("composer-suggestion")).toHaveCount(0);
+
+    await selectSession(window, "Background work");
+    await expect(window.getByTestId("composer-suggestion")).toBeVisible();
+    await expect(window.getByTestId("composer-suggestion-tail")).toHaveText(suggestion);
   } finally {
     await harness.close();
   }

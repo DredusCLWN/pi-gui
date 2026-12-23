@@ -5747,11 +5747,6 @@ export class DesktopAppStore {
     this.emit();
   }
 
-  private hasComposerDraftForSuggestion(key: string): boolean {
-    const draft = this.sessionState.composerDraftsBySession.get(key);
-    return draft !== undefined ? draft.length > 0 : this.state.composerDraft.length > 0;
-  }
-
   private scheduleComposerSuggestion(
     sessionRef: SessionRef,
     options: {
@@ -5767,16 +5762,8 @@ export class DesktopAppStore {
       return;
     }
     this.clearComposerSuggestion(sessionRef);
-    if (!this.isSelectedSession(sessionRef)) {
-      console.info(`[composer-suggestion] skipped session=${key} reason=not-selected`);
-      return;
-    }
     if (options.outcome === "stopped") {
       console.info(`[composer-suggestion] skipped session=${key} reason=stopped`);
-      return;
-    }
-    if (this.hasComposerDraftForSuggestion(key)) {
-      console.info(`[composer-suggestion] skipped session=${key} reason=draft`);
       return;
     }
     if (
@@ -5836,8 +5823,6 @@ export class DesktopAppStore {
         return;
       }
       if (
-        !this.isSelectedSession(sessionRef) ||
-        this.hasComposerDraftForSuggestion(key) ||
         (this.sessionState.queuedComposerMessagesBySession.get(key)?.length ?? 0) > 0 ||
         !this.sessionFromState(sessionRef)
       ) {

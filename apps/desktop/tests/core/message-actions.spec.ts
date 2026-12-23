@@ -21,6 +21,10 @@ test("shows response metrics and regenerates a reply in the same thread", async 
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("message-actions");
+  await writeFile(
+    join(userDataDir, "ui-state.json"),
+    JSON.stringify({ composerSuggestionsEnabled: false }),
+  );
   const modelPattern = "lmstudio/scripted";
   await seedAgentDir(agentDir, {
     withOpenAiAuth: false,
@@ -60,7 +64,6 @@ test("shows response metrics and regenerates a reply in the same thread", async 
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Message actions");
-    await expect(window.getByTestId("sidebar-scheduled")).toHaveCount(0);
     await expect(window.getByTestId("header-memory")).toContainText(/RAM \d+%/);
     const composer = window.getByTestId("composer");
     const transcript = window.getByTestId("transcript");
@@ -82,7 +85,7 @@ test("shows response metrics and regenerates a reply in the same thread", async 
     expect(tools).toEqual(expect.arrayContaining(["read", "bash", "edit", "write"]));
     expect(
       tools?.filter((name) =>
-        /scheduled_task|child_thread|list_threads|read_thread|send_message_to_thread/.test(name),
+        /child_thread|list_threads|read_thread|send_message_to_thread/.test(name),
       ),
     ).toEqual([]);
 

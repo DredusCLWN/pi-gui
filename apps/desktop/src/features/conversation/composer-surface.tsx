@@ -139,19 +139,20 @@ export function ComposerSurface({
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
   const dragDepthRef = useRef(0);
 
-  const rawSuggestion =
-    showSlashMenu ||
-    showSlashOptionMenu ||
-    showMentionMenu ||
-    activeSlashCommand ||
-    appliedSlashCommand ||
-    composerDraft.length !== 0
-      ? undefined
-      : suggestionContext?.nextStepSuggestion?.trim() || undefined;
+  const rawSuggestion = suggestionContext?.nextStepSuggestion?.trim() || undefined;
   const suggestion =
-    rawSuggestion && caretAtEnd && !composing && dismissedDraft !== composerDraft
+    rawSuggestion &&
+    !showSlashMenu &&
+    !showSlashOptionMenu &&
+    !showMentionMenu &&
+    !activeSlashCommand &&
+    caretAtEnd &&
+    !composing &&
+    dismissedDraft !== composerDraft
       ? rawSuggestion
       : undefined;
+  const needsSuggestionSpace =
+    Boolean(suggestion) && composerDraft.length > 0 && !/\s$/.test(composerDraft);
 
   const syncCaret = (element: HTMLTextAreaElement) => {
     const atEnd =
@@ -162,7 +163,7 @@ export function ComposerSurface({
 
   const acceptSuggestion = () => {
     if (!suggestion) return;
-    const next = `${composerDraft}${suggestion}`;
+    const next = `${composerDraft}${needsSuggestionSpace ? " " : ""}${suggestion}`;
     setComposerDraft(next);
     setDismissedDraft(next);
     requestAnimationFrame(() => {
@@ -484,7 +485,7 @@ export function ComposerSurface({
             >
               <span className="composer__ghost-typed">{composerDraft}</span>
               <span
-                className="composer__ghost-tail"
+                className={`composer__ghost-tail${needsSuggestionSpace ? " composer__ghost-tail--separated" : ""}`}
                 data-testid={`${textareaTestId}-suggestion-tail`}
               >
                 {suggestion}

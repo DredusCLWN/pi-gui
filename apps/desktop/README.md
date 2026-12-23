@@ -13,21 +13,24 @@ New chats are named from their first message using the selected model: one short
 tool-free request, at most 800 source characters and 48 output tokens, with thinking off.
 Manual names are preserved. If generation is unavailable, a short message preview is used.
 
-After a completed or failed turn in the selected chat, the composer asks the same
-selected model for a next step and how to verify it in two short sentences (at most
+After a completed or failed turn in a chat, the composer asks the same selected
+model for a next step and how to verify it in two short sentences (at most
 400 output characters; thinking off, no tools, at most 1024 output tokens — a ceiling
-that leaves headroom for reasoning models, 20-second timeout). Generation waits 600 ms and is cancelled if a
-draft, queued follow-up or new run appears; stopped turns and failed turns without
-an assistant reply are skipped. Only the latest user turn is summarized (at most
-1600 characters, tool labels instead of raw outputs, GitHub tokens redacted).
-Provider-reported usage is written to the app log as `[composer-suggestion] usage`.
-If a reasoning model truncates before emitting text, the request retries once with a
-2048-token ceiling; empty or generic acknowledgements such as `Ок,` get one corrective
-retry and are otherwise dropped. The hint is ephemeral and is cleared on the next send
-or run start; Tab accepts it, Escape dismisses it. There are no built-in deterministic
-hints: if generation fails or no model is configured, the composer shows no suggestion. The feature can be
-disabled in Settings → General → Composer suggestions; disabling it also cancels
-pending requests and clears existing hints.
+that leaves headroom for reasoning models, 20-second timeout). Generation waits 600 ms
+and is cancelled by a queued follow-up or a new run; stopped turns and failed turns
+without an assistant reply are skipped. A turn that finishes in a background chat still
+generates its hint, which is kept for that chat and shown on return; typing a draft
+does not hide it, and Tab appends the suggestion after a separating space when needed.
+Only the latest user turn is summarized (at most 1600 characters, tool labels instead
+of raw outputs, GitHub tokens redacted). Provider-reported usage is written to the app
+log as `[composer-suggestion] usage`. If a reasoning model truncates before emitting
+text, the request retries once with a 2048-token ceiling; empty or generic
+acknowledgements such as `Ок,` get one corrective retry and are otherwise dropped. The
+hint is ephemeral and is cleared on the next send or run start; Tab accepts it, Escape
+dismisses it. There are no built-in deterministic hints: if generation fails or no
+model is configured, the composer shows no suggestion. The feature can be disabled in
+Settings → General → Composer suggestions; disabling it also cancels pending requests
+and clears existing hints.
 
 ### Reconnects and provider errors
 

@@ -1165,6 +1165,11 @@
   opacity: 0.72;
 }
 
+.composer__ghost-tail--separated::before {
+  content: " ";
+  white-space: pre-wrap;
+}
+
 .composer__input--new-thread .composer__ghost {
   font-size: 15px;
   line-height: 1.55;
