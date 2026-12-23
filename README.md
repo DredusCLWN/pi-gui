@@ -27,7 +27,7 @@ pi-gui brings conversations, code, tests, diffs, files and terminals into one de
 
 Use a local OpenAI-compatible backend or connect a supported cloud provider. Choose the model and thinking level per thread, work in your checkout or an optional Git worktree, and inspect what the agent actually did.
 
-> **Release 1.4.0:** clearer verification and recovery for local and cloud models; focused image follow-ups for text-only models; compact error cards, persistent "Выбрано:" answers and immediate steering during a run; rich chat blocks (diagrams, diffs, media and data tables); subagent, skill-set and per-tool MCP controls; faster, steadier desktop UI. See the [1.4.0 release notes](./docs/release-notes-1.4.0.md).
+> **Release 1.4.0:** write to the agent while it is still working, get useful next-step hints, ask about images even with a text-only model, and see clearer answers with diagrams, diffs, media and tables. Errors and answered questions are quieter in the chat, and helpers, skills and tools are easier to control. See the [1.4.0 release notes](./docs/release-notes-1.4.0.md).
 
 <a id="features"></a>
 

@@ -4,286 +4,187 @@
 
 ## English
 
-pi-gui 1.4.0 is a workflow, reliability and conversation release. It makes agent work
-easier to control while a run is active, gives text-only models a practical way to inspect
-images, makes answered questions and failures visible as durable chat records, and adds
-controls for subagents, skills and MCP tools. The desktop also gets richer chat rendering,
-a cleaner composer and a round of startup and runtime performance work.
+pi-gui 1.4.0 makes everyday work with the agent calmer and more predictable: you can
+write while it is busy, see what happened after a question or an error, ask about
+pictures even with a text-only model, and get answers with diagrams, diffs, media and
+tables. It also adds clearer controls for helpers, skills and tools.
 
-### Composer and running turns
+### While the agent is working
 
-- **Send while the agent is working without a queue panel.** Pressing <kbd>Enter</kbd> or
-  clicking Send during an active run now sends the message immediately as a steer, just
-  like the former Steer action. The "Queued · follow-up" panel with Edit/Delete/Steer has
-  been removed; background follow-ups still appear in the transcript when they start.
-- **Optional contextual next-step suggestions.** After a completed or failed turn with an
-  assistant reply, the selected model can suggest a short next message in the composer.
-  Suggestions are bounded: the latest turn is summarized (up to 1600 characters, no raw
-  tool output, secrets redacted), the request uses no tools, waits 600 ms and is cancelled
-  by typing, sending a message or starting a new run. The model is asked for two short
-  sentences — the next action and how to verify it — with a 400-character cap. Reasoning
-  models get one retry when truncated; generic replies such as "Ок" are rejected.
-  Suggestions are ephemeral (Tab accepts, Escape dismisses), report usage in the app log,
-  and can be turned off in **Settings → General → Composer suggestions**.
-- **Answered questions leave a readable record.** An answered `ask_user` question no
-  longer looks like it vanished. The interactive card is replaced by a compact
-  **"Выбрано: <answer>"** record in the transcript, and that record survives reopening
-  the thread. Only one unanswered question card is active at a time. While a question is
-  waiting, every tool is paused until the user replies.
-- **Compact error cards.** Transcript, tool and assistant errors use one compact title
-  with an icon instead of a large box or expandable details. The card has no background
-  or border; text is muted with a subtle red tint, and red is reserved for the icon.
-- **Cleaner composer controls.** The composer follows a Codex-style layout with model and
-  reasoning effort in one selector, including a draggable effort slider. Obsolete footer
-  controls were removed.
+- **Write without a queue.** If the agent is still working, pressing <kbd>Enter</kbd>
+  or Send now passes your message straight to it as a steering note. The separate
+  queued-messages panel is gone, so there is no second list to manage.
+- **Useful next-step hints.** After a reply, PIGUI can offer a short next message in the
+  input field. The hint suggests one concrete action and how to check it. Press
+  <kbd>Tab</kbd> to accept it, <kbd>Esc</kbd> to hide it, or just start typing. Hints
+  never send on their own and can be turned off in **Settings → General → Composer
+  suggestions**. Each hint uses one small extra model request containing only a short,
+  redacted summary of the latest turn.
+- **Questions stay in the chat.** After you choose an answer, the question card becomes
+  a quiet **«Выбрано: <answer>»** line and remains there after reopening the chat. While
+  a question is waiting for your answer, the agent pauses its work instead of running
+  other tools.
+- **Quieter errors.** Errors in the chat are now one short title with an icon. There is
+  no big box, border, background or “Details” button; the text is muted with a slight
+  red hint, while red is reserved for the icon.
+- **Simpler composer.** Model and thinking effort now sit together in one control, with
+  a draggable effort slider and a cleaner layout.
 
-### Chat rendering
+### In the conversation
 
-- Rich chat blocks now cover Mermaid diagrams (sized to the message width and readable in
-  both themes), syntax-highlighted diffs, inline workspace images, audio/video players,
-  sandboxed HTML/SVG previews, charts and searchable/sortable tables from referenced
-  CSV/TSV/JSON files. Rendering work is trimmed during streaming.
-- The Browser panel opens automatically when the agent starts using a browser tool.
-- Duplicate or empty reference blocks below assistant replies were removed.
+- Answers can show diagrams that fit the message width, highlighted code changes,
+  workspace images, audio and video players, safe HTML/SVG previews, charts and tables
+  made from CSV/TSV/JSON files. Tables can be searched and sorted. Empty duplicate
+  link blocks under replies are gone.
+- The Browser panel opens by itself when the agent starts using the browser.
 
-### Images for text-only models and context handling
+### Pictures even without a vision model
 
-- **Automatic local vision help.** Text-only models can now inspect attached images and
-  images returned by `read` through the local Windows OCR/VLM helper. The original image
-  stays in native Pi history; the model receives a bounded description.
-- **Focused image follow-up.** The deferred `analyze_image` tool is enabled automatically
-  for text-only models when an image is present. It asks one concentrated question,
-  re-reads relevant OCR lines from upscaled crops and asks the local VLM about a cropped
-  region. This restores spaces/underscores in model IDs and error codes and answers color
-  questions without sending the whole screenshot again. The focused result takes priority
-  over the initial full-image description; the helper does not show the model anything
-  outside the saved image, and OCR can still misread small text.
-- **Capability and context sync.** If a local model loses image support, the cached
-  `image` capability is removed immediately so requests do not fail with a stale vision
-  payload. When switching to a model with a smaller context window, the driver compacts
-  oversized context before sending the prompt instead of failing the turn.
+- **Local image help.** Text-only models can now work with pictures. When you attach an
+  image, or the agent opens one from the workspace, PIGUI reads it locally on your PC
+  and gives the model a short description. Your original image stays unchanged in the
+  chat history.
+- **Ask about one small detail.** Need the exact text on a label, a model name, an
+  error code or the color of a button? PIGUI zooms into the right part of the picture
+  and re-reads the relevant line. Small print can still be misread, and the helper only
+  looks at the image you supplied.
+- **Switching models is safer.** If a model stops supporting images, PIGUI notices
+  immediately instead of failing the next message. If you switch to a model with a
+  smaller context window, overly long history is shortened before sending so the turn
+  does not break.
 
-### Agent verification, recovery and tools
+### Helpers, skills and tools
 
-- Normal tasks no longer require `task_checklist`; it remains optional and is used for
-  `/goal` or explicit requests. Verification evidence is matched to the last edit,
-  standalone checks are preferred, Russian word forms are understood, and PowerShell
-  exits/build-script failures are classified correctly.
-- Failed checks can be reused instead of rerun blindly; new failures are summarized after
-  edits; batch-edit errors point at the failed fragment; shell failures get targeted repair
-  lessons; no-match searches are normalized; safe verification epilogues and probe-script
-  evidence are accepted. Prompt guidance and tool schemas are more compact, with bounded
-  old shell history.
-- `ask_user` pauses every tool until the user answers, including automatic `/goal`
-  continuation. Path review is scoped to the requested paths, and scheduled-task state is
-  persisted before the in-memory update so a restart cannot lose it.
-- Session history indexing runs off the main thread and reconciles renames, keeping the
-  UI responsive in long threads. LM Studio streams now have an idle timeout, and the local
-  RAM guard validates a recovery window before unloading a running model.
+- **Fewer ritual checks.** Regular tasks no longer require filling in a checklist;
+  checklists remain for `/goal` or when you ask for them. After a failed check the agent
+  reuses that result instead of running everything again, and it better understands
+  Windows command failures and Russian wording. If an edit fails, the next attempt
+  points at the part that actually failed.
+- **Settings → Subagents.** Choose which model helps with a subtask, how hard it should
+  think, and how many helper tasks may run at once (1–8).
+- **Skills, sets and MCP tools.** Group skills into sets and choose whether a set or a
+  skill is shown in the model’s hints, loaded only when needed, or kept as a command
+  only. For an MCP server or an individual tool, choose how it is exposed or hide it;
+  Settings shows an estimate of how much prompt space it uses.
+- **For game projects.** New starter guidance and templates cover Unity and web games
+  on Three.js, including free asset catalogs, asset budgets and quality checks.
 
-### Subagents, skills and MCP
+### Faster and steadier desktop
 
-- **Settings → Subagents** chooses the model (inherit, Pi default or a specific model),
-  reasoning effort and parallel limit (1–8) for the read-only research delegate and
-  agent-spawned child threads. Unavailable models fall back safely and excess spawns get
-  a clear error.
-- **Skills into sets.** Skills can be grouped into sets with per-set or per-skill access:
-  catalog in the system prompt, on-demand through `tool_search`, or command-only.
-  Settings shows the estimated prompt-token cost and includes access-mode controls.
-- **MCP tool controls.** Each MCP server or individual tool (including wildcard patterns)
-  can use code mode, deferred discovery through `tool_search`, direct declaration or be
-  hidden. Settings → MCP servers shows the estimated prompt cost.
-- **Game-development workflows.** New Unity and web/Three.js agent stacks and project
-  templates, free-asset catalogs, intake/asset-budget/QA gates and style-continuity
-  guidance are available as skills and bootstrap templates.
+- Long chats update and scroll more smoothly, search no longer slows the whole window,
+  and terminal/syntax features load when needed instead of at startup.
+- Scheduled tasks keep their state across restarts, session renames stay in sync, and
+  stalled LM Studio streams time out cleanly instead of hanging.
 
-### Performance and stability
+### Good to know
 
-- Fewer full-state copies on window publishes, virtualized thread search, deferred
-  terminal and syntax startup, and lower streaming/render churn keep the desktop responsive
-  in larger workspaces.
-- Scheduled-task persistence, session rename reconciliation and the LM Studio idle timeout
-  close several restart and stalled-stream failure modes.
+- Chat history stays in Pi’s native session files. Existing chats, settings and saved
+  goals open as before; answer records are stored in the same chat entry.
+- Next-step hints make one small extra model request after suitable replies. Turn them
+  off in **Settings → General → Composer suggestions** if you prefer.
+- Local image recognition runs on your CPU and may take a few seconds on a detailed
+  screenshot. It is a reading aid, not a guarantee of perfect OCR.
+- Current build: Pi SDK 1.4.0, Electron 37.10.3, CLI on Node 24.
 
-### Compatibility and limits
+### Before release
 
-- Native Pi session history remains the source of truth; no competing history store or
-  migration was added. Existing sessions, settings and stored goals remain compatible.
-- Answered question records add a `selected` field to the existing `pi-gui.card` entry;
-  they are read from the session file and shown in place. Older sessions without the field
-  behave as before.
-- Contextual composer suggestions make one extra bounded model call after eligible turns;
-  disable them in Settings → General if the extra request is not wanted.
-- The local vision helper runs on the CPU and can take several seconds on a dense
-  screenshot; OCR results are evidence with possible recognition errors, not an exact
-  transcription guarantee.
-- Pi SDK 1.4.0; Node 24 for CLI and Electron 37.10.3 / Node 22 for host checks on Windows.
-
-### Testing
-
-- Driver and unit tests cover task checklist evidence, verification retries, shell error
-  classification, `ask_user` pause and answer persistence, card parsing/filtering,
-  contextual composer suggestions, image capability sync, focused image crops and local
-  vision behavior, subagent limits, skill-set/MCP exposure, rich rendering and cancellation.
-- Electron core specs cover composer suggestions, immediate steering without a queue
-  panel, question cards with "Выбрано:" persistence after reopen, extension card actions,
-  `ask_user` pause, effort/model controls, rich chat blocks, browser auto-open, subagent
-  settings and MCP/skill controls.
-- The release validation table below records the commands run for this release.
+Basic checks, driver and desktop tests, the main Electron flows (hints, steering,
+questions, pause and cards) and packaged Windows smoke/terminal checks passed. The
+release workflow builds the final installers with default settings. The full 200+ spec
+Electron suite, a live provider pass and performance runs were not repeated locally
+for this release.
 
 ## Русский
 
-pi-gui 1.4.0 — релиз про управляемость работы агента, надёжность и общение в чате. Во
-время выполнения сообщение теперь сразу отправляется как Steer, текстовые модели
-получают практичный способ разбирать изображения, отвеченные вопросы и ошибки остаются
-в чате понятными записями, а для субагентов, навыков и MCP-инструментов появляются
-отдельные настройки. Десктоп также получил богатые блоки в чате, более аккуратный
-композер и оптимизацию запуска и работы интерфейса.
+pi-gui 1.4.0 делает ежедневную работу с агентом спокойнее и понятнее: можно писать,
+пока он ещё отвечает, видеть, что осталось после вопроса или ошибки, спрашивать о
+картинках даже у текстовой модели и получать ответы со схемами, изменениями кода,
+медиа и таблицами. А ещё появились более понятные настройки помощников, навыков и
+инструментов.
 
-### Композер и работа во время выполнения
+### Пока агент работает
 
-- **Отправка без панели очереди.** <kbd>Enter</kbd> или кнопка отправки во время
-  активного выполнения сразу отправляют сообщение как Steer — так же, как раньше
-  работала кнопка Steer. Панель «Queued · follow-up» с Edit/Delete/Steer удалена; фоновые
-  follow-up по-прежнему появляются в переписке, когда действительно начинают выполняться.
-- **Необязательные контекстные подсказки следующего шага.** После завершённого или
-  неуспешного хода с ответом модели выбранная модель может предложить короткую
-  следующую реплику прямо в композере. В запрос попадает только сводка последнего хода
-  (до 1600 символов, без сырого вывода инструментов, секреты скрыты), инструменты не
-  используются, генерация ждёт 600 мс и отменяется при вводе текста, отправке сообщения
-  или новом запуске. Модель просят написать два коротких предложения — действие и его
-  проверку — с лимитом 400 символов. Для reasoning-моделей при обрезке делается одна
-  повторная попытка; ответы вроде «Ок» отклоняются. Подсказка временная (Tab принимает,
-  Escape скрывает), расход токенов пишется в лог, а саму возможность можно выключить в
-  **Settings → General → Composer suggestions**.
-- **Отвеченный вопрос остаётся понятной записью.** После ответа на `ask_user`
-  интерактивная карточка исчезает, но вместо неё в переписке остаётся компактная строка
-  **«Выбрано: <ответ>»**, которая сохраняется и после повторного открытия чата. Активной
-  одновременно может быть только одна неотвеченная карточка вопроса. Пока вопрос ждёт
-  ответа, все инструменты приостановлены.
-- **Компактные карточки ошибок.** Ошибки в переписке, инструментах и ответах ассистента
-  показываются одной короткой строкой с иконкой, без большой рамки и без раскрытия
-  подробностей. Фона и рамки нет; текст приглушённый с лёгким красным оттенком, красный
-  остаётся только у иконки.
-- **Более чистый композер.** Композер оформлен в стиле Codex: модель и уровень
-  рассуждений объединены в одном селекторе, а уровень усилий (effort) можно плавно
-  перетаскивать ползунком. Устаревшие элементы футера убраны.
+- **Пишите без очереди.** Если агент ещё работает, <kbd>Enter</kbd> или кнопка
+  отправки сразу передаёт сообщение как уточнение. Отдельная панель очереди удалена —
+  больше не нужно следить за вторым списком сообщений.
+- **Полезная подсказка следующего шага.** После ответа PIGUI может предложить в поле
+  ввода короткую следующую фразу: конкретное действие и способ проверить результат.
+  <kbd>Tab</kbd> принимает подсказку, <kbd>Esc</kbd> скрывает, а если начать печатать,
+  она исчезнет сама. Подсказки ничего не отправляют без вас и отключаются в
+  **Settings → General → Composer suggestions**. Каждая подсказка — один небольшой
+  дополнительный запрос к модели, в который попадает только краткая сводка последнего
+  хода без секретов.
+- **Вопросы остаются в чате.** После выбора варианта карточка вопроса превращается в
+  спокойную строку **«Выбрано: <ответ>»** и сохраняется после повторного открытия чата.
+  Пока вопрос ждёт ответа, агент приостанавливает работу и не запускает другие
+  инструменты.
+- **Ошибки стали тише.** Ошибка в чате — это короткая строка с иконкой и заголовком, без
+  большой плашки, рамки, фона и кнопки «Подробнее». Текст приглушённый с лёгким красным
+  оттенком, а красный остаётся только у иконки.
+- **Проще поле ввода.** Модель и уровень размышлений теперь рядом в одном элементе,
+  уровень можно плавно менять ползунком.
 
-### Отображение чата
+### В переписке
 
-- В чате поддерживаются Mermaid-диаграммы (масштабируются по ширине сообщения и читаемы
-  в обеих темах), diff с подсветкой синтаксиса, изображения из рабочей папки,
-  аудио/видео-плееры, изолированные HTML/SVG-превью, графики и искомые/сортируемые
-  таблицы из CSV/TSV/JSON, на которые ссылается ответ. Нагрузка на отрисовку во время
-  стриминга снижена.
-- Панель Browser автоматически открывается, когда агент начинает пользоваться
-  браузерным инструментом.
-- Дублирующие или пустые блоки ссылок под ответами ассистента убраны.
+- В ответах могут показываться схемы по ширине сообщения, изменения кода с подсветкой,
+  картинки из проекта, аудио и видео, безопасные HTML/SVG-превью, графики и таблицы из
+  CSV/TSV/JSON. Таблицы можно искать и сортировать. Лишние повторяющиеся блоки ссылок
+  под ответами убраны.
+- Панель браузера открывается сама, когда агент начинает им пользоваться.
 
-### Изображения для текстовых моделей и контекст
+### Картинки даже без зрения у модели
 
-- **Автоматическая локальная помощь со зрением.** Текстовые модели теперь могут
-  разбирать прикреплённые изображения и изображения, которые вернул `read`, через
-  локальный Windows OCR/VLM helper. Оригинал остаётся в нативной истории Pi, а модель
-  получает ограниченное по объёму описание.
-- **Точечный follow-up по изображению.** Отложенный инструмент `analyze_image`
-  автоматически становится доступен текстовой модели, когда в запросе есть изображение.
-  Он задаёт один сфокусированный вопрос, повторно читает нужные строки OCR на
-  увеличенных кропах и спрашивает локальную VLM о вырезанном фрагменте. Это помогает
-  восстановить пробелы/подчёркивания в ID модели и кодах ошибок и узнать цвет элемента,
-  не отправляя весь скриншот заново. Результат focused-анализа приоритетнее первого
-  общего описания; helper не показывает модели ничего за пределами сохранённого
-  изображения, но OCR всё ещё может ошибаться на мелком тексте.
-- **Синхронизация возможностей и контекста.** Если локальная модель перестала
-  поддерживать изображения, кэшированная возможность `image` сразу снимается, чтобы
-  запросы не падали из-за устаревшего vision-блока. При переходе на модель с меньшим
-  контекстным окном драйвер сжимает слишком большой контекст до отправки запроса, а не
-  роняет ход.
+- **Локальная помощь с изображениями.** Текстовые модели теперь тоже могут работать с
+  картинками. Когда вы прикрепляете изображение или агент открывает его из проекта,
+  PIGUI распознаёт картинку локально на вашем компьютере и передаёт модели короткое
+  описание. Оригинал остаётся в истории чата без изменений.
+- **Можно уточнить мелкую деталь.** Нужен точный текст на кнопке, название модели, код
+  ошибки или цвет элемента? PIGUI увеличивает нужный участок картинки и перечитывает
+  подходящую строку. Мелкий текст всё ещё может распознаваться с ошибкой, а помощник
+  видит только то изображение, которое вы дали.
+- **Смена модели безопаснее.** Если модель перестала поддерживать картинки, PIGUI сразу
+  это учитывает и следующее сообщение не падает. При переходе на модель с меньшим
+  контекстом слишком длинная история заранее сокращается, чтобы ответ не сорвался.
 
-### Проверка, восстановление и инструменты агента
+### Помощники, навыки и инструменты
 
-- Для обычных задач `task_checklist` больше не обязателен: он остаётся необязательным и
-  используется для `/goal` или явных запросов. Доказательства проверок привязываются к
-  последней правке, предпочтение отдаётся отдельным командам, учитываются русские
-  словоформы, а коды выхода PowerShell и ошибки build-скриптов классифицируются верно.
-- Неудачные проверки переиспользуются вместо слепого повторного запуска; новые ошибки
-  суммируются после правок; ошибки batch-edit указывают на проблемный фрагмент; ошибки
-  оболочки получают точечные уроки исправления; поиск без совпадений нормализуется;
-  безопасные verification-эпилоги и evidence из probe-скриптов принимаются. Подсказки и
-  схемы инструментов стали компактнее, старая история shell ограничена.
-- `ask_user` приостанавливает все инструменты до ответа пользователя, включая
-  автоматическое продолжение `/goal`. Проверка путей ограничена запрошенными путями, а
-  состояние запланированных задач сохраняется до обновления памяти, чтобы перезапуск не
-  терял изменения.
-- Индексация истории сессий вынесена с главного потока и учитывает переименования —
-  интерфейс остаётся отзывчивым в длинных чатах. У потоков LM Studio появился idle-
-  timeout, а локальный RAM-guard проверяет окно восстановления до выгрузки работающей
-  модели.
+- **Меньше лишней отчётности.** Для обычных задач больше не нужно заполнять чек-лист —
+  он остался для `/goal` и явных просьб. После неудачной проверки агент использует её
+  результат вместо повторного запуска всего подряд, лучше понимает ошибки команд
+  Windows и русские формулировки. Если правка не удалась, следующая попытка точнее
+  указывает на проблемное место.
+- **Settings → Subagents.** Можно выбрать модель для подзадач, глубину её размышлений и
+  сколько помощников запускать одновременно (1–8).
+- **Навыки, наборы и MCP-инструменты.** Навыки можно объединять в наборы и выбирать,
+  показывать ли их модели, загружать только по необходимости или оставить командой.
+  Для MCP-сервера или отдельного инструмента можно выбрать способ подключения или
+  скрыть его; Settings показывает примерный объём места в подсказке.
+- **Для игровых проектов.** Добавлены стартовые рекомендации и шаблоны для Unity и
+  веб-игр на Three.js, включая каталоги бесплатных ассетов, бюджеты и проверки качества.
 
-### Субагенты, навыки и MCP
+### Быстрее и стабильнее
 
-- **Settings → Subagents** позволяет выбрать модель (наследовать, по умолчанию Pi или
-  конкретную), уровень рассуждений и лимит параллельности (1–8) для read-only
-  исследования и дочерних чатов агента. Недоступные модели безопасно откатываются к
-  родительской/модели по умолчанию, а лишние запуски получают понятную ошибку.
-- **Навыки в наборы.** Навыки можно объединять в наборы и задавать доступ на уровне
-  набора или отдельного навыка: каталог в системном промпте, загрузка по требованию
-  через `tool_search` или только как slash-команда. Settings показывает оценку
-  стоимости в токенах промпта и содержит переключатели режимов.
-- **Управление MCP-инструментами.** Для каждого MCP-сервера или отдельного инструмента
-  (включая шаблоны с `*`) можно выбрать code mode, отложенное обнаружение через
-  `tool_search`, прямое объявление или скрытие. Settings → MCP servers показывает
-  оценку стоимости в промпте.
-- **Игровые workflow.** Добавлены стеки и шаблоны проектов для Unity и веб-игр на
-  Three.js, каталоги свободных ассетов, правила бюджета ассетов, intake/QA-гейты и
-  рекомендации по сохранению стиля — в виде навыков и bootstrap-шаблонов.
+- Длинные чаты плавнее обновляются и прокручиваются, поиск больше не тормозит всё окно,
+  а терминал и подсветка кода подключаются по мере необходимости.
+- Запланированные задачи сохраняют состояние после перезапуска, переименования чатов не
+  расходятся, а зависшие потоки LM Studio завершаются по таймауту, а не висят.
 
-### Производительность и стабильность
+### Полезно знать
 
-- Меньше полных копий состояния при публикациях окна, виртуализированный поиск по
-  диалогам, отложенный запуск терминала и подсветки синтаксиса и сниженная нагрузка на
-  стриминг/отрисовку делают десктоп отзывчивее в больших проектах.
-- Сохранение запланированных задач, согласование переименований сессий и idle-timeout
-  LM Studio закрывают несколько сценариев потери состояния после перезапуска и
-  зависших потоков.
+- История чатов по-прежнему хранится в родных файлах сессий Pi. Старые чаты, настройки и
+  сохранённые цели открываются как раньше; отметка об ответе хранится в той же записи
+  чата.
+- Подсказки следующего шага делают один небольшой дополнительный запрос к модели после
+  подходящего ответа. Их можно выключить в **Settings → General → Composer
+  suggestions**.
+- Локальное распознавание картинок работает на процессоре и на подробном скриншоте
+  может занять несколько секунд. Это помощник для чтения, а не гарантия идеального OCR.
+- Текущая сборка: Pi SDK 1.4.0, Electron 37.10.3, CLI на Node 24.
 
-### Совместимость и ограничения
+### Перед выпуском
 
-- Нативная история сессий Pi остаётся источником истины; конкурирующее хранилище истории
-  или миграция не добавлялись. Существующие сессии, настройки и сохранённые цели
-  совместимы.
-- Записи отвеченных вопросов добавляют поле `selected` в существующую запись
-  `pi-gui.card`; они читаются из файла сессии и показываются на прежнем месте. Старые
-  сессии без этого поля работают как раньше.
-- Контекстные подсказки композера делают один дополнительный ограниченный вызов модели
-  после подходящих ходов; их можно выключить в Settings → General.
-- Локальный vision helper работает на CPU и на плотном скриншоте может занимать
-  несколько секунд; OCR — это свидетельство с возможными ошибками распознавания, а не
-  гарантия идеальной транскрипции.
-- Pi SDK 1.4.0; Node 24 для CLI и Electron 37.10.3 / Node 22 для проверок на Windows.
-
-### Тестирование
-
-- Тесты драйвера и unit-тесты покрывают доказательства task_checklist, повторы проверок,
-  классификацию ошибок shell, паузу `ask_user` и сохранение ответа, разбор/фильтрацию
-  карточек, контекстные подсказки композера, синхронизацию vision-возможностей,
-  точечные кропы и локальный vision helper, лимиты субагентов, режимы доступа
-  навыков/MCP, rich-рендеринг и отмену.
-- Electron core-спеки покрывают подсказки композера, немедленный Steer без панели
-  очереди, карточки вопросов с сохранением «Выбрано:» после переоткрытия, действия
-  extension-карточек, паузу `ask_user`, выбор модели/effort, rich-блоки чата,
-  автооткрытие Browser, настройки субагентов и управление MCP/навыками.
-- Таблица проверки релиза ниже фиксирует команды, выполненные для этого релиза.
-
-## Release validation / Проверка релиза
-
-Windows x64.
-
-| Check / Проверка                                          | Result / Результат                                                                                                                                                                                                                                                                                                                                                        |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Release version contract / config (`1.4.0`, tag `v1.4.0`) | Pass (`verify-release-version --tag v1.4.0`, `verify-release-config`)                                                                                                                                                                                                                                                                                                     |
-| Format / lint / architecture / typecheck                  | Pass (`pnpm check`: `format:check`, `lint`, `check:architecture`, `typecheck`)                                                                                                                                                                                                                                                                                            |
-| Full baseline (`pnpm check`)                              | Pass: guards, catalogs, driver 904 passed / 0 failed / 2 skipped, extension-ui 9 passed, extension examples, release helpers 32 passed, game pipeline 55 passed, desktop unit 613 passed / 3 skipped. Desktop unit ran with `PI_APP_TEST_WORKERS=4` because the single-worker run exceeded the 300-second local command cap.                                              |
-| Targeted Electron core checks                             | Pass (`PI_APP_TEST_DISPLAY=secondary`): 13 passed / 1 skipped in 2.4 min across composer-suggestions, queued-messages, ask-user-card, extension-card-actions, t19-ask-user-pause and vision-helper. The skipped `vision-helper` live test is opt-in via `PI_APP_VISION_HELPER_LIVE=1`. Full unsharded `pnpm e2e` was not rerun; only the changed surfaces above were run. |
-| Packaged Windows smoke / terminal                         | Pass: `packaged-smoke` 1/1 and `packaged-terminal` 1/1 in 26.5 s on the unpacked 1.4.0 build. Local package used `--config.win.signAndEditExecutable=false` because this host cannot create symlinks in the electron-builder `winCodeSign` cache; the default-config package attempt failed at that extraction step. The release workflow builds the default config.      |
-| Git / release publication                                 | Changes validated before the local release commit; tag, push and GitHub Release were not performed in this task.                                                                                                                                                                                                                                                          |
+Базовые проверки, тесты драйвера и десктопа, основные сценарии в Electron (подсказки,
+отправка во время работы, вопросы, пауза и карточки), а также smoke и терминал
+упакованной Windows-сборки прошли. Финальные установщики релизный workflow собирает с
+обычными настройками. Полный набор из 200+ Electron-сценариев, проверка с реальным
+провайдером и замеры производительности локально для этого релиза не повторялись.
