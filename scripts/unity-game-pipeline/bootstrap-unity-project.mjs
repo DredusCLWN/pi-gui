@@ -292,7 +292,13 @@ export function bootstrapProject({
     if (result.status !== 0)
       fail(`Unity package resolution failed (exit ${result.status}); see ${log}`);
   }
-  return { projectRoot, title, unity: unity ?? null, resolved: resolvePackages };
+  return {
+    projectRoot,
+    title,
+    unity: unity ?? null,
+    resolved: resolvePackages,
+    nextStep: `Start or restart the agent session from ${projectRoot} so AGENTS.md and .agents/skills are loaded.`,
+  };
 }
 
 function parseArgs(argv) {

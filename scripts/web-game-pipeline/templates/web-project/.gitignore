@@ -11,3 +11,4 @@ __pycache__/
 debug-*.json
 GameDesign/**/*.mp4
 .DS_Store
+.pi/

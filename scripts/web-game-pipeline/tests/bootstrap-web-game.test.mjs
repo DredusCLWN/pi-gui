@@ -24,6 +24,8 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
       installPackages: false,
     });
     assert.equal(result.projectRoot, target);
+    assert.match(result.nextStep, /Start or restart the agent session from/);
+    assert.match(readFileSync(join(target, ".gitignore"), "utf8"), /^\.pi\/$/m);
     const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
     assert.equal(pkg.name, "my-web-game");
     assert.equal(pkg.type, "module");

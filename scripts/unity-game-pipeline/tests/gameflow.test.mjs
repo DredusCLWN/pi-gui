@@ -182,15 +182,136 @@ test("gameflow checkpoint commits changed files and reports clean tree on repeat
   try {
     const init = spawnSync("git", ["init", root], { encoding: "utf8" });
     assert.equal(init.status, 0);
+    mkdirSync(join(root, ".pi"), { recursive: true });
+    writeFileSync(join(root, ".pi/project-notes.json"), "{}\n");
+    mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
+    writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), "preview\n");
+    writeFileSync(join(root, "GameDesign/perf-report.json"), "{}\n");
     const result = runCheckpoint(root, "test: initial contract files");
     assert.equal(result.ok, true, result.errors?.join("\n"));
     const log = spawnSync("git", ["log", "--oneline", "-1"], { cwd: root, encoding: "utf8" });
     assert.match(log.stdout, /test: initial contract files/);
+    const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout;
+    assert.doesNotMatch(tracked, /\.pi\//, "local PIGUI metadata must never be committed");
+    assert.doesNotMatch(
+      tracked,
+      /GameDesign\/previews\//,
+      "generated previews must not be committed",
+    );
+    assert.doesNotMatch(tracked, /GameDesign\/perf-report\.json/);
     const repeat = runCheckpoint(root, "noop");
     assert.equal(repeat.ok, true);
     assert.match(repeat.message, /nothing to commit/);
     const status = getGameflowStatus(root);
     assert.ok(status.phases.some((phase) => phase.phase === "final"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("gameflow checkpoint refuses staged secret material", () => {
+  const root = baseProject();
+  try {
+    assert.equal(spawnSync("git", ["init", root], { encoding: "utf8" }).status, 0);
+    const fakeToken = ["sk", "test1234567890abcdefghij"].join("-");
+    writeFileSync(join(root, "secrets.txt"), `const TOKEN = '${fakeToken}';\n`);
+    const result = runCheckpoint(root, "test: should not commit secret");
+    assert.equal(result.ok, false);
+    assert.match(result.errors.join("\n"), /possible secrets; refusing to commit/);
+    const head = spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.notEqual(head.status, 0, "secret refusal must not create a commit");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("game:gate final validates existing evidence read-only and never rewrites qa-evidence", () => {
+  const root = baseProject();
+  try {
+    assert.equal(spawnSync("git", ["init", root], { encoding: "utf8" }).status, 0);
+    writeJson(root, "package.json", {
+      scripts: {
+        check: "echo check",
+        "game:capture": "echo capture",
+        "game:verify": "echo verify",
+      },
+    });
+    writeFileSync(join(root, "README.md"), "# Temp game\n");
+    mkdirSync(join(root, "Tools/GamePipeline"), { recursive: true });
+    for (const tool of [
+      "check-assets.mjs",
+      "check-production-assets.mjs",
+      "check-ui-contract.mjs",
+      "check-ui-coherence.mjs",
+      "check-audio-contract.mjs",
+      "check-game-contracts.mjs",
+      "license-report.mjs",
+      "game-capture.mjs",
+      "game-verify.mjs",
+    ]) {
+      writeFileSync(join(root, "Tools/GamePipeline", tool), "process.exit(0);\n");
+    }
+    mkdirSync(join(root, "dist"), { recursive: true });
+    writeFileSync(join(root, "dist/index.html"), "<!doctype html><title>Temp</title>\n");
+    const committed = runCheckpoint(root, "test: fixture source");
+    assert.equal(committed.ok, true, committed.errors?.join("\n"));
+
+    const buildHash = hashBuildDirectory(join(root, "dist"));
+    mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
+    const png = encodePng(80, 80, Buffer.alloc(80 * 80 * 4, 255));
+    writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), png);
+    writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), png);
+    const sha256 = createHash("sha256").update(png).digest("hex");
+    writeJson(
+      root,
+      "GameDesign/captures.json",
+      buildCapturesSidecar({
+        viewport: { width: 1280, height: 720 },
+        buildHash,
+        phaseBefore: "menu",
+        phaseAfter: "playing",
+        startActionFound: true,
+        fontLoaded: true,
+        iconLoaded: true,
+        captures: [
+          { file: "GameDesign/previews/ui-menu.png", phase: "menu", sha256, bytes: png.length },
+          { file: "GameDesign/previews/ui-hud.png", phase: "playing", sha256, bytes: png.length },
+        ],
+      }),
+    );
+    writeJson(root, "GameDesign/perf-report.json", {
+      avgFrameMs: 8,
+      drawCalls: 1,
+      triangles: 1,
+      heapMB: 1,
+      buildHash,
+    });
+    writeJson(root, "GameDesign/verify-report.json", {
+      ok: true,
+      buildHash,
+      checks: ["menu"],
+      failures: [],
+    });
+    const passText = "# QA Evidence\n\nFinal gate status: PASS\n\nKEEP-READONLY\n";
+    writeFileSync(join(root, "GameDesign/qa-evidence.md"), passText);
+    writeFileSync(join(root, "ATTRIBUTION.md"), "# Attribution\n");
+
+    const readOnlyPass = runGate(root, "final");
+    assert.equal(readOnlyPass.ok, true, readOnlyPass.errors.join("\n"));
+    assert.equal(readFileSync(join(root, "GameDesign/qa-evidence.md"), "utf8"), passText);
+
+    const failText = "# QA Evidence\n\nFinal gate status: FAIL\n";
+    writeFileSync(join(root, "GameDesign/qa-evidence.md"), failText);
+    const readOnlyFail = runGate(root, "final");
+    assert.equal(readOnlyFail.ok, false);
+    assert.equal(
+      readFileSync(join(root, "GameDesign/qa-evidence.md"), "utf8"),
+      failText,
+      "gate final must not overwrite qa-evidence.md",
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

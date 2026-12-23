@@ -16,6 +16,8 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
       gitInit: false,
     });
     assert.equal(result.projectRoot, target);
+    assert.match(result.nextStep, /Start or restart the agent session from/);
+    assert.match(readFileSync(join(target, ".gitignore"), "utf8"), /^\.pi\/$/m);
     assert.match(
       readFileSync(join(target, "ProjectSettings/ProjectVersion.txt"), "utf8"),
       /6000\.3\.24f1/,

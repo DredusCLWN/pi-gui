@@ -34,6 +34,46 @@ const GENERATED_EVIDENCE_PATHS = [
   "GameDesign/license-report.md",
   "ATTRIBUTION.md",
 ];
+const LOCAL_METADATA_PATHS = [".pi/"];
+const CHECKPOINT_EXCLUDES = [...GENERATED_EVIDENCE_PATHS, ...LOCAL_METADATA_PATHS].map((entry) =>
+  entry.replace(/\/$/, ""),
+);
+const SECRET_PATTERNS = [
+  { name: "private key", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+  { name: "AWS access key", pattern: /\bAKIA[0-9A-Z]{16}\b/ },
+  { name: "GitHub token", pattern: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
+  { name: "sk token", pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
+  { name: "Slack token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
+  { name: "Bearer token", pattern: /\bBearer\s+[A-Za-z0-9._-]{20,}/i },
+  {
+    name: "API secret assignment",
+    pattern:
+      /\b(?:SKETCHFAB_API_TOKEN|FREESOUND_[A-Z0-9_]*KEY|API[_-]?KEY|SECRET[_-]?KEY)\b\s*[:=]\s*["'](?![<${\s])[^"']{12,}["']/i,
+  },
+];
+const REQUIRED_PIPELINE_TOOLS = {
+  unity: [
+    "check-assets.mjs",
+    "check-production-assets.mjs",
+    "check-ui-contract.mjs",
+    "check-ui-coherence.mjs",
+    "check-audio-contract.mjs",
+    "check-game-contracts.mjs",
+    "license-report.mjs",
+    "check-unity-evidence.mjs",
+  ],
+  web: [
+    "check-assets.mjs",
+    "check-production-assets.mjs",
+    "check-ui-contract.mjs",
+    "check-ui-coherence.mjs",
+    "check-audio-contract.mjs",
+    "check-game-contracts.mjs",
+    "license-report.mjs",
+    "game-capture.mjs",
+    "game-verify.mjs",
+  ],
+};
 
 function parseArgs(argv) {
   const args = {};
@@ -387,6 +427,12 @@ function writeQaEvidence(projectRoot, stepResults, extra = {}) {
   writeText(projectPaths(projectRoot).qaEvidence, lines.join("\n"));
 }
 
+function isLocalMetadataPath(path) {
+  return LOCAL_METADATA_PATHS.some(
+    (prefix) => path === prefix.replace(/\/$/, "") || path.startsWith(prefix),
+  );
+}
+
 function gitStatus(projectRoot) {
   if (!existsSync(join(projectRoot, ".git"))) return { ok: false, error: "no git repository" };
   const head = run("git", ["rev-parse", "--verify", "HEAD"], projectRoot, { label: "git HEAD" });
@@ -400,6 +446,7 @@ function gitStatus(projectRoot) {
     .map((line) => line.slice(3).trim().replace(/^"|"$/g, "").replaceAll("\\", "/"))
     .filter(
       (path) =>
+        !isLocalMetadataPath(path) &&
         !GENERATED_EVIDENCE_PATHS.some((prefix) => path === prefix || path.startsWith(prefix)),
     );
   if (dirty.length) {
@@ -524,29 +571,7 @@ export function runFinal(projectRoot, options = {}) {
   const root = resolve(projectRoot);
   const platform = detectProjectPlatform(root);
   const steps = [];
-  const requiredTools =
-    platform === "unity"
-      ? [
-          "check-assets.mjs",
-          "check-production-assets.mjs",
-          "check-ui-contract.mjs",
-          "check-ui-coherence.mjs",
-          "check-audio-contract.mjs",
-          "check-game-contracts.mjs",
-          "license-report.mjs",
-          "check-unity-evidence.mjs",
-        ]
-      : [
-          "check-assets.mjs",
-          "check-production-assets.mjs",
-          "check-ui-contract.mjs",
-          "check-ui-coherence.mjs",
-          "check-audio-contract.mjs",
-          "check-game-contracts.mjs",
-          "license-report.mjs",
-          "game-capture.mjs",
-          "game-verify.mjs",
-        ];
+  const requiredTools = REQUIRED_PIPELINE_TOOLS[platform] ?? REQUIRED_PIPELINE_TOOLS.web;
   for (const requiredTool of requiredTools) {
     if (!existsSync(join(root, "Tools/GamePipeline", requiredTool))) {
       steps.push({
@@ -744,7 +769,7 @@ export function runGate(projectRoot, phase) {
     return { ok: capture.ok, errors, steps: capture.steps };
   }
   if (phase === "final") {
-    const result = runFinal(root);
+    const result = validateFinalReadOnly(root);
     return {
       ok: result.ok,
       errors: result.ok
@@ -754,6 +779,135 @@ export function runGate(projectRoot, phase) {
     };
   }
   return { ok: false, errors: [`unknown phase: ${phase}; use ${PHASES.join("|")}`], steps: [] };
+}
+
+export function validateFinalReadOnly(projectRoot) {
+  const root = resolve(projectRoot);
+  const platform = detectProjectPlatform(root);
+  const steps = [];
+  const requiredTools = REQUIRED_PIPELINE_TOOLS[platform] ?? REQUIRED_PIPELINE_TOOLS.web;
+  for (const requiredTool of requiredTools) {
+    if (!existsSync(join(root, "Tools/GamePipeline", requiredTool))) {
+      steps.push(
+        failStep("required pipeline tools", [
+          `required pipeline tool is missing: Tools/GamePipeline/${requiredTool}`,
+        ]),
+      );
+    }
+  }
+  if (steps.length > 0) return { ok: false, steps };
+
+  if (platform === "web") {
+    const scriptErrors = [];
+    if (!existsSync(pathsPackage(root))) {
+      scriptErrors.push("package.json is required for a web game project");
+    } else {
+      for (const script of ["check", "game:capture", "game:verify"]) {
+        if (!hasNpmScript(root, script)) {
+          scriptErrors.push(`package.json scripts.${script} is required for game:final`);
+        }
+      }
+    }
+    steps.push({
+      label: "web project scripts",
+      ok: scriptErrors.length === 0,
+      status: scriptErrors.length === 0 ? 0 : 1,
+      output: scriptErrors.join("\n"),
+    });
+  }
+
+  const checks = [
+    [
+      "check-assets.mjs",
+      [
+        "--project",
+        ".",
+        "--manifest",
+        "GameDesign/asset-manifest.json",
+        "--style",
+        "GameDesign/style-bible.json",
+      ],
+      "check-assets",
+    ],
+    ["check-production-assets.mjs", ["--project", "."], "check-production-assets"],
+    ["check-audio-contract.mjs", ["--project", "."], "check-audio-contract"],
+    ["check-ui-contract.mjs", ["--project", "."], "check-ui-contract"],
+    ["check-ui-coherence.mjs", ["--project", "."], "check-ui-coherence"],
+    ["check-game-contracts.mjs", ["--project", "."], "check-game-contracts"],
+  ];
+  for (const [file, args, label] of checks) {
+    steps.push(nodeTool(root, file, args, label));
+  }
+
+  if (platform === "unity") {
+    const evidence = checkUnityEvidence(root, { writePerfReport: false });
+    steps.push({
+      label: "unity-evidence",
+      ok: evidence.ok,
+      status: evidence.ok ? 0 : 1,
+      output: evidence.errors.join("\n"),
+    });
+    const perfErrors = perfReportFreshnessErrors(root);
+    steps.push({
+      label: "perf report freshness",
+      ok: perfErrors.length === 0,
+      status: perfErrors.length === 0 ? 0 : 1,
+      output: perfErrors.join("\n"),
+    });
+  } else {
+    const hash = currentBuildHash(root);
+    const sidecarErrors = validateCapturesSidecar(root, UI_PREVIEW_FILES, {
+      expectedBuildHash: hash,
+    });
+    steps.push({
+      label: "captures sidecar freshness",
+      ok: sidecarErrors.length === 0,
+      status: sidecarErrors.length === 0 ? 0 : 1,
+      output: sidecarErrors.join("\n"),
+    });
+    const verifyErrors = validateVerifyReport(root, hash);
+    steps.push({
+      label: "verify report freshness",
+      ok: verifyErrors.length === 0,
+      status: verifyErrors.length === 0 ? 0 : 1,
+      output: verifyErrors.join("\n"),
+    });
+    const perfErrors = perfReportFreshnessErrors(root);
+    steps.push({
+      label: "perf report freshness",
+      ok: perfErrors.length === 0,
+      status: perfErrors.length === 0 ? 0 : 1,
+      output: perfErrors.join("\n"),
+    });
+  }
+
+  const qaPath = join(root, "GameDesign/qa-evidence.md");
+  const qaText = existsSync(qaPath) ? readFileSync(qaPath, "utf8") : "";
+  const qaOk =
+    qaText.includes("Final gate status: PASS") && !qaText.includes("Final gate status: FAIL");
+  steps.push({
+    label: "qa-evidence final status",
+    ok: qaOk,
+    status: qaOk ? 0 : 1,
+    output: qaOk
+      ? "qa-evidence.md records a green final gate"
+      : "qa-evidence.md has no green Final gate status: PASS",
+  });
+  const attributionOk = existsSync(join(root, "ATTRIBUTION.md"));
+  steps.push({
+    label: "ATTRIBUTION.md",
+    ok: attributionOk,
+    status: attributionOk ? 0 : 1,
+    output: attributionOk ? "present" : "ATTRIBUTION.md is missing (run game:gate assets)",
+  });
+  const git = gitStatus(root);
+  steps.push({
+    label: "git final state",
+    ok: git.ok,
+    status: git.ok ? 0 : 1,
+    output: git.ok ? "committed source; only generated evidence may be modified" : git.error,
+  });
+  return { ok: steps.every((step) => step.ok), steps };
 }
 
 export function getGameflowStatus(projectRoot) {
@@ -854,6 +1008,7 @@ export function gameNext(projectRoot) {
     final: [
       "Phase: final",
       'Action: run `npm run game:final`, fix failures, commit source with `npm run game:checkpoint -- "message"`, then rerun `npm run game:final`.',
+      "`npm run game:final` is the canonical completion run and writes evidence; `npm run game:gate final` is read-only validation of the existing evidence (safe for a final standalone check after game:final).",
       "Do NOT claim done without a fresh green `npm run game:final` (exit 0).",
     ],
   };
@@ -865,13 +1020,51 @@ export function gameNext(projectRoot) {
   };
 }
 
+function scanStagedSecrets(root) {
+  const diff = run("git", ["diff", "--cached", "--unified=0", "--no-color"], root, {
+    label: "git diff --cached",
+  });
+  if (!diff.ok) return [];
+  const hits = new Set();
+  let currentFile = "staged file";
+  for (const line of String(diff.stdout ?? "").split(/\r?\n/)) {
+    if (line.startsWith("+++ b/")) {
+      currentFile = line.slice(6);
+      continue;
+    }
+    if (!line.startsWith("+") || line.startsWith("+++")) continue;
+    const added = line.slice(1);
+    for (const { name, pattern } of SECRET_PATTERNS) {
+      if (pattern.test(added)) hits.add(`${currentFile}: ${name}`);
+    }
+  }
+  return [...hits];
+}
+
 export function runCheckpoint(projectRoot, message = "chore: checkpoint") {
   const root = resolve(projectRoot);
   if (!existsSync(join(root, ".git"))) return { ok: false, errors: ["not a git repository"] };
-  const add = run("git", ["add", "-A"], root, { label: "git add -A" });
+  const addArgs = [
+    "add",
+    "-A",
+    "--",
+    ".",
+    ...CHECKPOINT_EXCLUDES.map((entry) => `:(exclude)${entry}`),
+  ];
+  const add = run("git", addArgs, root, { label: "git add source files" });
   if (!add.ok) return { ok: false, errors: [add.output] };
   const diff = run("git", ["diff", "--cached", "--quiet"], root, { label: "git diff --cached" });
   if (diff.ok) return { ok: true, message: "nothing to commit" };
+  const secretHits = scanStagedSecrets(root);
+  if (secretHits.length > 0) {
+    run("git", ["reset", "-q"], root, { label: "git reset staged secrets" });
+    return {
+      ok: false,
+      errors: [
+        `staged changes contain possible secrets; refusing to commit: ${secretHits.join(", ")}`,
+      ],
+    };
+  }
   const name = run("git", ["config", "user.name"], root, { label: "git config user.name" });
   const email = run("git", ["config", "user.email"], root, { label: "git config user.email" });
   const commitArgs = [

@@ -296,7 +296,12 @@ export function bootstrapWebProject({
       );
     }
   }
-  return { projectRoot, title: title.trim(), installed: installPackages };
+  return {
+    projectRoot,
+    title: title.trim(),
+    installed: installPackages,
+    nextStep: `Start or restart the agent session from ${projectRoot} so AGENTS.md and .agents/skills are loaded.`,
+  };
 }
 
 function parseArgs(argv) {
