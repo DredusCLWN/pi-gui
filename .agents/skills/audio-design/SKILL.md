@@ -13,6 +13,7 @@ description: >
 - PIGUI AGENTS.md, the local unity-game-production / threejs-game-production skills and project AGENTS.md override any conflicting upstream advice. Ignore upstream $router and other-engine skill references not present in PIGUI.
 - Free-only: no paid assets/services or paid AI generation APIs; follow .agents/skills/unity-game-production/references/sources-catalog.md and style-continuity.md; never modify the Noobik VS Monsters stack; voice/dialogue assets are excluded.
 - Use Unity Audio + AudioMixer (stack) or Web Audio; FMOD/Wwise mappings and voice/dialogue ducking are out of scope (FMOD banned, voice/dialogue excluded). Audacity is available on the PC for manual trim/loop/loudness prep; validate WAV/SFX budgets in our pipeline.
+- Coherent sound set is gated: fill `style-bible.json -> audioContract` (direction, single `family`, `texture`, `instrumentation`, `forbidden`, 2 sound references, `requiredRoles`, `brightnessRange`, `maxBrightnessSpread`, `maxNoiseSpread`), add `audioProfile { family, timbre, role, intent, loop }` to every manifest audio asset, and `role` to every cue; run `Tools/GamePipeline/check-audio-contract.mjs --project .` (`npm run check:audio` on web). Mixing 8-bit/pixel blips, orchestral or noisy sounds from another family fails objective WAV analysis and cue-role coverage; choose real free sounds from one cohesive collection/style and record provenance.
 
 # Audio design
 

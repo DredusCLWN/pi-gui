@@ -96,6 +96,8 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Tests/EditMode/GameProgressTests.cs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-unity-evidence.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/game-platform.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-audio-contract.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-ui-coherence.mjs")));
     assert.ok(existsSync(join(target, "GameDesign/unity-evidence.json")));
     assert.equal(
       JSON.parse(readFileSync(join(target, "GameDesign/intake-answers.json"), "utf8")).confirmation

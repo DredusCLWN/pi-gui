@@ -530,6 +530,8 @@ export function runFinal(projectRoot, options = {}) {
           "check-assets.mjs",
           "check-production-assets.mjs",
           "check-ui-contract.mjs",
+          "check-ui-coherence.mjs",
+          "check-audio-contract.mjs",
           "check-game-contracts.mjs",
           "license-report.mjs",
           "check-unity-evidence.mjs",
@@ -538,6 +540,8 @@ export function runFinal(projectRoot, options = {}) {
           "check-assets.mjs",
           "check-production-assets.mjs",
           "check-ui-contract.mjs",
+          "check-ui-coherence.mjs",
+          "check-audio-contract.mjs",
           "check-game-contracts.mjs",
           "license-report.mjs",
           "game-capture.mjs",
@@ -600,7 +604,9 @@ export function runFinal(projectRoot, options = {}) {
       "check-assets",
     ],
     ["check-production-assets.mjs", ["--project", "."], "check-production-assets"],
+    ["check-audio-contract.mjs", ["--project", "."], "check-audio-contract"],
     ["check-ui-contract.mjs", ["--project", "."], "check-ui-contract"],
+    ["check-ui-coherence.mjs", ["--project", "."], "check-ui-coherence"],
   ];
   for (const [file, args, label] of checks) {
     steps.push(nodeTool(root, file, args, label));
@@ -689,12 +695,21 @@ export function runGate(projectRoot, phase) {
         "check-assets",
       ),
       nodeTool(root, "check-production-assets.mjs", ["--project", "."], "check-production-assets"),
+      nodeTool(root, "check-audio-contract.mjs", ["--project", "."], "check-audio-contract"),
     );
     return { ok: steps.every((s) => s.ok), errors: [], steps };
   }
   if (phase === "ui") {
     const result = checkUiContract({ projectRoot: root });
-    return { ok: result.ok, errors: result.errors, steps: [] };
+    const coherence = nodeTool(
+      root,
+      "check-ui-coherence.mjs",
+      ["--project", "."],
+      "check-ui-coherence",
+    );
+    const errors = [...result.errors];
+    if (!coherence.ok) errors.push(coherence.output.slice(-1200));
+    return { ok: result.ok && coherence.ok, errors, steps: [coherence] };
   }
   if (phase === "gameplay") {
     if (detectProjectPlatform(root) === "unity") {

@@ -16,9 +16,11 @@ const PIPELINE_DIR = dirname(fileURLToPath(import.meta.url)) + "/..";
 const TOOLS = [
   "asset-manifest.mjs",
   "check-assets.mjs",
+  "check-audio-contract.mjs",
   "check-game-contracts.mjs",
   "check-production-assets.mjs",
   "check-ui-contract.mjs",
+  "check-ui-coherence.mjs",
   "check-visuals.mjs",
   "check-unity-evidence.mjs",
   "game-browser-common.mjs",
@@ -44,6 +46,23 @@ function png(seed) {
   return encodePng(96, 96, rgba);
 }
 
+function palettePng(colors) {
+  const width = 96;
+  const height = 96;
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const hex = colors[Math.floor((x / width) * colors.length) % colors.length];
+      const offset = (y * width + x) * 4;
+      rgba[offset] = parseInt(hex.slice(1, 3), 16);
+      rgba[offset + 1] = parseInt(hex.slice(3, 5), 16);
+      rgba[offset + 2] = parseInt(hex.slice(5, 7), 16);
+      rgba[offset + 3] = 255;
+    }
+  }
+  return encodePng(width, height, rgba);
+}
+
 function makeUnityFixture() {
   const root = mkdtempSync(join(tmpdir(), "pigui-unity-pipeline-"));
   mkdirSync(join(root, "ProjectSettings"), { recursive: true });
@@ -52,11 +71,11 @@ function makeUnityFixture() {
   mkdirSync(join(root, "Assets/Game/UI"), { recursive: true });
   writeFileSync(
     join(root, "Assets/Game/Scripts/GameController.cs"),
-    `public class GameController {\n  string title = "Unity Proj";\n  string menu = "Play";\n  string win = "Victory";\n  string lose = "Game Over";\n  string controls = "WASD to move";\n  string credits = "Made with free assets";\n  string cue = "pickup";\n  string feel = "pickup";\n  string saveKey = "unity-proj.save.v1";\n}\n`,
+    `public class GameController {\n  string title = "Unity Proj";\n  string menu = "Play";\n  string win = "Victory";\n  string lose = "Game Over";\n  string controls = "WASD to move";\n  string credits = "Made with free assets";\n  string cue = "pickup";\n  string feel = "pickup";\n  string winCue = "win";\n  string saveKey = "unity-proj.save.v1";\n}\n`,
   );
   writeFileSync(
     join(root, "Assets/Game/UI/Hud.uss"),
-    `.hud { -unity-font-definition: url("unity-font.woff2"); color: #F2EAD9; background-color: #0E161B; border-color: #243642 #2A9D8F #E9C46A #E76F51; }\n.icon { background-image: url("hud-icon.png"); }\n`,
+    `.hud { -unity-font-definition: url("unity-font.woff2"); color: #F2EAD9; background-color: #0E161B; border-color: #243642 #2A9D8F #E9C46A #E76F51; }\n.pause { background-image: url("pause-icon.png"); }\n.play { background-image: url("play-icon.png"); }\n`,
   );
   const toolsDir = join(root, "Tools/GamePipeline");
   mkdirSync(toolsDir, { recursive: true });
@@ -74,10 +93,16 @@ function makeUnityFixture() {
   mkdirSync(join(root, "public/assets/fonts"), { recursive: true });
   mkdirSync(join(root, "public/assets/icons"), { recursive: true });
   mkdirSync(join(root, "GameDesign/previews/style-anchors"), { recursive: true });
+  mkdirSync(join(root, "GameDesign/references"), { recursive: true });
   writeFileSync(join(root, "public/assets/audio/pickup.wav"), synthesizeSfx("collect"));
+  writeFileSync(join(root, "public/assets/audio/win.wav"), synthesizeSfx("collect"));
   writeFileSync(join(root, "public/assets/fonts/unity-font.woff2"), Buffer.from("wOF2-unity"));
-  writeFileSync(join(root, "public/assets/icons/hud-icon.png"), png(1));
-  writeFileSync(join(root, "public/assets/icons/hud-sprite.png"), png(2));
+  writeFileSync(join(root, "public/assets/icons/play-icon.png"), png(1));
+  writeFileSync(join(root, "public/assets/icons/pause-icon.png"), png(2));
+  writeFileSync(join(root, "public/assets/icons/hud-sprite.png"), png(3));
+  const palette = ["#0E161B", "#243642", "#2A9D8F", "#E9C46A", "#E76F51", "#F2EAD9"];
+  writeFileSync(join(root, "GameDesign/references/ui-ref-1.png"), palettePng(palette));
+  writeFileSync(join(root, "GameDesign/references/ui-ref-2.png"), palettePng(palette));
   for (let i = 0; i < 4; i += 1) {
     writeFileSync(join(root, `GameDesign/previews/style-anchors/anchor-${i}.png`), png(10 + i));
   }
@@ -118,6 +143,51 @@ function makeUnityFixture() {
       },
       layout: { menu: "framed menu", hud: "corner HUD", cards: "three cards" },
       forbidden: ["system-font", "emoji-icons", "generic-dark-panels"],
+      elementSemantics: {
+        requiredRoles: ["start", "pause"],
+        elements: [
+          {
+            role: "start",
+            screen: "menu",
+            label: "Play",
+            meaning: "starts a new run",
+            iconAsset: "icon/play",
+          },
+          {
+            role: "pause",
+            screen: "playing",
+            label: "Pause",
+            meaning: "pauses the active run",
+            iconAsset: "icon/pause",
+          },
+        ],
+      },
+      paletteRules: {
+        rationale: "Muted sea-glass and cream palette matches the lonely lighthouse mood",
+        maxSaturation: 0.85,
+        textContrast: 4.5,
+        uiContrast: 3,
+        referenceImages: [
+          { file: "GameDesign/references/ui-ref-1.png", takeaway: "framed lighthouse menu" },
+          { file: "GameDesign/references/ui-ref-2.png", takeaway: "corner HUD contrast" },
+        ],
+      },
+    },
+    audioContract: {
+      direction: "soft retro lighthouse tension",
+      family: "soft-retro",
+      mood: "tense and lonely",
+      texture: ["soft", "retro"],
+      instrumentation: ["muted synth", "short pulses"],
+      forbidden: ["chiptune", "orchestral"],
+      references: [
+        { source: "Freesound", title: "Soft UI tick", takeaway: "short dry confirmation" },
+        { source: "Kenney", title: "Interface Sounds", takeaway: "soft muted pickup" },
+      ],
+      requiredRoles: ["pickup", "win"],
+      brightnessRange: [0, 1],
+      maxBrightnessSpread: 0.25,
+      maxNoiseSpread: 0.35,
     },
     anchors: [0, 1, 2, 3].map((i) => `GameDesign/previews/style-anchors/anchor-${i}.png`),
     assetPolicy: {
@@ -158,6 +228,34 @@ function makeUnityFixture() {
           "Kenney",
         ),
         fit,
+        audioProfile: {
+          family: "soft-retro",
+          timbre: "soft",
+          role: "pickup",
+          intent: "soft pickup confirmation for the lighthouse HUD",
+          loop: false,
+        },
+        license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
+      },
+      {
+        id: "audio/win",
+        kind: "audio",
+        path: "public/assets/audio/win.wav",
+        seconds: Number(wavInfo.seconds.toFixed(3)),
+        source: downloaded(
+          "kenney",
+          "https://kenney.nl/assets/interface-sounds",
+          "CC0-1.0",
+          "Kenney",
+        ),
+        fit,
+        audioProfile: {
+          family: "soft-retro",
+          timbre: "soft",
+          role: "win",
+          intent: "warm soft win confirmation",
+          loop: false,
+        },
         license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
       },
       {
@@ -175,9 +273,23 @@ function makeUnityFixture() {
         license: { spdx: "OFL-1.1", author: "Font Author", attribution: "OFL-1.1 Font Author" },
       },
       {
-        id: "icon/hud",
+        id: "icon/play",
         kind: "icon",
-        path: "public/assets/icons/hud-icon.png",
+        path: "public/assets/icons/play-icon.png",
+        title: "Play button icon",
+        uiRole: "start",
+        width: 96,
+        height: 96,
+        source: downloaded("kenney", "https://kenney.nl/assets/ui-pack", "CC0-1.0", "Kenney"),
+        fit,
+        license: { spdx: "CC0-1.0", author: "Kenney", attribution: "" },
+      },
+      {
+        id: "icon/pause",
+        kind: "icon",
+        path: "public/assets/icons/pause-icon.png",
+        title: "Pause button icon",
+        uiRole: "pause",
         width: 96,
         height: 96,
         source: downloaded("kenney", "https://kenney.nl/assets/ui-pack", "CC0-1.0", "Kenney"),
@@ -229,7 +341,10 @@ function makeUnityFixture() {
   contracts.audio = {
     autoplayUnlock: true,
     volumeControls: ["master", "music", "sfx"],
-    cues: [{ id: "pickup", intent: "pickup", assetId: "audio/pickup", bus: "sfx" }],
+    cues: [
+      { id: "pickup", role: "pickup", intent: "pickup", assetId: "audio/pickup", bus: "sfx" },
+      { id: "win", role: "win", intent: "win", assetId: "audio/win", bus: "sfx" },
+    ],
   };
   contracts.copy = {
     language: "en",

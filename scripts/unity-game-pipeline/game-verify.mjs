@@ -133,6 +133,91 @@ async function runActions(page, actions, label, failures) {
   await page.waitForTimeout(200);
 }
 
+async function verifyUiElementsForPhase(
+  page,
+  phase,
+  elements,
+  manifest,
+  failures,
+  checks,
+  verifiedRoles,
+  label,
+) {
+  if (!Array.isArray(elements) || elements.length === 0) return;
+  const matching = elements.filter(
+    (element) => element?.screen === phase || (phase === "playing" && element?.screen === "hud"),
+  );
+  for (const element of matching) {
+    const role = String(element.role ?? "")
+      .trim()
+      .toLowerCase();
+    if (!role) continue;
+    const selector = element.selector || `[data-ui-role="${role}"]`;
+    const locator = page.locator(selector).first();
+    const count = await locator.count();
+    if (count === 0 || !(await locator.isVisible().catch(() => false))) {
+      failures.push(`${label}: UI element role "${role}" is not visible (${selector})`);
+      continue;
+    }
+    const accessible = await locator.evaluate((node) => {
+      const parts = [
+        node.getAttribute("aria-label") ?? "",
+        node.getAttribute("title") ?? "",
+        node.textContent ?? "",
+        node.getAttribute("alt") ?? "",
+      ];
+      return parts.join(" ").replace(/\s+/g, " ").trim().toLowerCase();
+    });
+    let ok = true;
+    if (
+      nonEmpty(element.label) &&
+      !accessible.includes(String(element.label).trim().toLowerCase())
+    ) {
+      failures.push(
+        `${label}: UI element role "${role}" accessible label does not include "${element.label}" (got "${accessible}")`,
+      );
+      ok = false;
+    }
+    const iconAsset = manifest.assets.find((asset) => asset?.id === element.iconAsset);
+    if (iconAsset?.path) {
+      const iconFile = basename(iconAsset.path).toLowerCase();
+      const hasIcon = await locator.evaluate((node, expected) => {
+        const matches = (value) =>
+          String(value ?? "")
+            .toLowerCase()
+            .includes(expected);
+        const inspect = (item) => {
+          if (!item) return false;
+          if (
+            matches(item.currentSrc) ||
+            matches(item.src) ||
+            matches(item.getAttribute?.("src"))
+          ) {
+            return true;
+          }
+          if (matches(getComputedStyle(item).backgroundImage)) return true;
+          for (const image of item.querySelectorAll?.("img") ?? []) {
+            if (matches(image.currentSrc) || matches(image.src)) return true;
+          }
+          for (const child of item.querySelectorAll?.("*") ?? []) {
+            if (matches(getComputedStyle(child).backgroundImage)) return true;
+          }
+          return false;
+        };
+        return inspect(node) || inspect(node.closest?.("button, a, [role=button], img"));
+      }, iconFile);
+      if (!hasIcon) {
+        failures.push(
+          `${label}: UI element role "${role}" does not render declared icon ${iconAsset.path}`,
+        );
+        ok = false;
+      }
+    }
+    verifiedRoles.add(role);
+    if (ok) checks.push(`${label}: UI role ${role} visible with label/icon`);
+  }
+}
+
 function createBrowserContext(browser, options = {}) {
   return browser.newContext({
     viewport: { width: 1280, height: 720 },
@@ -197,6 +282,23 @@ async function main() {
     } else {
       checks.push(`initial phase: ${initialPhase || "n/a"}`);
     }
+    const uiElements = Array.isArray(style.uiContract?.elementSemantics?.elements)
+      ? style.uiContract.elementSemantics.elements
+      : [];
+    const uiRequiredRoles = Array.isArray(style.uiContract?.elementSemantics?.requiredRoles)
+      ? style.uiContract.elementSemantics.requiredRoles
+      : [];
+    const verifiedUiRoles = new Set();
+    await verifyUiElementsForPhase(
+      basePage,
+      initialPhase || "menu",
+      uiElements,
+      manifest,
+      failures,
+      checks,
+      verifiedUiRoles,
+      "menu",
+    );
     const initialText = await basePage.evaluate(() => document.body?.innerText ?? "");
     for (const text of contracts.copy?.requiredStrings?.menu ?? []) {
       if (!initialText.includes(text))
@@ -225,6 +327,16 @@ async function main() {
           failures.push(`controls copy missing from rendered DOM after start: "${text}"`);
         }
       }
+      await verifyUiElementsForPhase(
+        basePage,
+        playingPhase || "playing",
+        uiElements,
+        manifest,
+        failures,
+        checks,
+        verifiedUiRoles,
+        "playing",
+      );
       const cueCount = Array.isArray(contracts.audio?.cues) ? contracts.audio.cues.length : 0;
       if (cueCount > 0 && contracts.audio?.autoplayUnlock !== false) {
         const audioContexts = await basePage.evaluate(() => window.__gameAudioContexts ?? 0);
@@ -390,6 +502,16 @@ async function main() {
           }
         }
       }
+      await verifyUiElementsForPhase(
+        page,
+        actualPhase,
+        uiElements,
+        manifest,
+        failures,
+        checks,
+        verifiedUiRoles,
+        `flow ${flow.id}`,
+      );
       await context.close();
     }
 
@@ -405,6 +527,16 @@ async function main() {
     else checks.push("reduced-motion load passed");
     await reducedContext.close();
 
+    for (const requiredRole of uiRequiredRoles) {
+      const normalized = String(requiredRole ?? "")
+        .trim()
+        .toLowerCase();
+      if (normalized && !verifiedUiRoles.has(normalized)) {
+        failures.push(
+          `required UI semantic role "${requiredRole}" was not verified on any reached screen/flow`,
+        );
+      }
+    }
     if (arrays.consoleErrors.length) {
       failures.push(`console/page errors: ${arrays.consoleErrors.join(" | ")}`);
     }

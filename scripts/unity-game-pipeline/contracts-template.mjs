@@ -28,7 +28,9 @@ export function createUnityEvidenceTemplate() {
 
 export const REFERENCES_README = `# References (reference-only)
 
-Store local reference screenshots/thumbnails here with their source, title and concrete takeaway in \`style-bible.json -> uiContract.references\`. Do not put reference-only images into \`GameDesign/previews/style-anchors/\` and do not ship large videos in the repo.
+Store local reference screenshots/thumbnails here with their source, title and concrete takeaway in \`style-bible.json -> uiContract.references\`. For UI palette grounding keep at least 2 real reference PNGs here and list them in \`uiContract.paletteRules.referenceImages\` with takeaways; the coherence gate checks that declared palette roles actually appear in those references.
+
+Do not put reference-only images into \`GameDesign/previews/style-anchors/\` and do not ship large videos in the repo.
 `;
 
 export function createContractsTemplate() {

@@ -42,6 +42,79 @@ Also log the questions/answers in `GameDesign/intake.md` and `GameDesign/decisio
 
 Existing contracts also remain required: `style-bible.json` style/theme/genre/mood/motifs, `uiContract`, `assetPolicy`, `anchors`, production asset/search evidence and UI contract (`check-production-assets.mjs`, `check-ui-contract.mjs`).
 
+### Audio coherence (`style.audioContract` + `check-audio-contract.mjs`)
+
+Free-but-random sounds are rejected: all audio must belong to one declared sound family/timbre and cover declared cue roles. Add to `style-bible.json`:
+
+```json
+{
+  "audioContract": {
+    "direction": "soft analog lighthouse tension",
+    "family": "lighthouse-analog",
+    "mood": "lonely and tense",
+    "texture": ["soft", "analog"],
+    "instrumentation": ["muted synth", "wooden ticks"],
+    "forbidden": ["chiptune", "metal"],
+    "references": [
+      { "source": "Freesound", "title": "Soft UI ticks", "takeaway": "short dry ticks" },
+      { "source": "Kenney", "title": "Interface Sounds", "takeaway": "soft confirmations" }
+    ],
+    "requiredRoles": ["pickup", "win"],
+    "brightnessRange": [0.02, 0.45],
+    "maxBrightnessSpread": 0.2,
+    "maxNoiseSpread": 0.35
+  }
+}
+```
+
+Every audio asset in `asset-manifest.json` needs `audioProfile: { family, timbre, role, intent, loop }`: `family` must equal `audioContract.family`, `timbre` must be one of `texture`, `role` must be one of `requiredRoles`, metadata must not mention forbidden traits. Every `contracts.audio.cues[i]` needs a `role` matching the referenced asset's `audioProfile.role`; all required roles must be covered and every audio asset must be used. The gate measures real WAV features (spectral-centroid brightness and spectral flatness/noise) and rejects assets outside `brightnessRange` or sets whose brightness/noise spread exceeds `maxBrightnessSpread`/`maxNoiseSpread` — this catches mixing 8-bit blips with orchestral/noisy sounds.
+
+### UI coherence (`uiContract.elementSemantics` + `uiContract.paletteRules` + `check-ui-coherence.mjs`)
+
+Colours and icons must be grounded and semantically correct, not just present:
+
+```json
+{
+  "uiContract": {
+    "elementSemantics": {
+      "requiredRoles": ["start", "pause", "mute"],
+      "elements": [
+        {
+          "role": "start",
+          "screen": "menu",
+          "label": "Play",
+          "meaning": "starts a new run",
+          "iconAsset": "icon/play"
+        },
+        {
+          "role": "pause",
+          "screen": "playing",
+          "label": "Pause",
+          "meaning": "pauses the active run",
+          "iconAsset": "icon/pause"
+        }
+      ]
+    },
+    "paletteRules": {
+      "rationale": "muted sea-glass and cream match the lonely lighthouse mood",
+      "maxSaturation": 0.85,
+      "textContrast": 4.5,
+      "uiContrast": 3,
+      "paletteMatchTolerance": 60,
+      "referenceImages": [
+        { "file": "GameDesign/references/ui-ref-1.png", "takeaway": "framed lighthouse menu" },
+        { "file": "GameDesign/references/ui-ref-2.png", "takeaway": "muted teal HUD" }
+      ]
+    }
+  }
+}
+```
+
+- Supported roles and path/title keywords: `start` (play/start), `settings` (settings/gear/cog), `pause`, `mute` (mute/sound/audio/speaker/volume), `health` (health/heart/hp), `inventory` (inventory/backpack/bag), `restart`, `credits`, `back`, `primary_action` (action/attack/interact/use). Required roles must be unique, include `start`, and every required role needs an element.
+- Each `iconAsset` must be a downloaded `icon`/`ui` manifest asset with `uiRole` equal to the element role, and its path/title must contain the role keyword (a gear/settings icon cannot satisfy `pause` or `health`). The icon must be referenced by rendered source code.
+- `paletteRoles` must appear in source, stay under `maxSaturation`, satisfy WCAG contrast (`text` on `background`/`surface` >= `textContrast`; `primary`/`accent`/`danger` on `background` >= `uiContrast`), and each role color must be grounded within `paletteMatchTolerance` of a sampled pixel in at least 2 real reference PNGs stored under `GameDesign/references/` (never style anchors).
+- In web projects mark the rendered control with `data-ui-role="<role>"` (or provide `selector`) plus its label/icon; `game:verify` checks visibility, accessible label, and that the declared icon file is actually rendered on the corresponding screen/flow.
+
 ## 3. Local-model workflow and gates
 
 For local models do not read every reference at once. Run:
@@ -51,13 +124,15 @@ npm run game:status        # current phase and missing items
 npm run game:next          # ONE next phase/action
 npm run game:apply-intake  # after filling GameDesign/intake-answers.json
 npm run game:gate <phase>  # intake | style | assets | gameplay | ui | evidence | final
+npm run check:audio        # audio coherence: family/timbre/roles + measured WAV brightness/noise bounds and spread
+npm run check:ui           # check-ui-contract + check-ui-coherence (semantic icons, palette refs, contrast, saturation)
 npm run game:capture       # real Playwright previews + captures.json + perf-report.json (with buildHash)
-npm run game:verify        # runs gameplay.verifyFlows, rendered copy, volume controls, audio unlock, focus/viewports/reduced-motion
+npm run game:verify        # runs gameplay.verifyFlows, rendered copy, data-ui-role elements/labels/icons, volume controls, audio unlock, focus/viewports/reduced-motion
 npm run game:checkpoint -- "phase: message"
 npm run game:final         # ONLY completion proof (also check:final)
 ```
 
-`game:final` requires `package.json` scripts `check`, `game:capture`, `game:verify` and all pipeline tools; it runs dev check, license/ATTRIBUTION generation, Playwright capture/verify, asset/UI/contract gates and the git final state. Missing scripts are a hard failure (not skipped). Completion for a project with `GameDesign/contracts.json` requires a fresh successful `game:final`; `npm run check`, `typecheck`, or `test:e2e` alone are not final evidence. Reference-only files live in `GameDesign/references/` and can never be style anchors. UI previews are accepted only with a matching `GameDesign/captures.json` sidecar from `game:capture` whose `buildHash` matches the current `dist` build; stale sidecar/perf/verify reports are rejected.
+`game:final` requires `package.json` scripts `check`, `game:capture`, `game:verify` and all pipeline tools; it runs dev check, license/ATTRIBUTION generation, Playwright capture/verify, asset/audio/UI-coherence/contract gates and the git final state. Missing scripts are a hard failure (not skipped). Completion for a project with `GameDesign/contracts.json` requires a fresh successful `game:final`; `npm run check`, `typecheck`, or `test:e2e` alone are not final evidence. Reference-only files live in `GameDesign/references/` and can never be style anchors. UI previews are accepted only with a matching `GameDesign/captures.json` sidecar from `game:capture` whose `buildHash` matches the current `dist` build; stale sidecar/perf/verify reports are rejected.
 
 Unity projects use the same `node Tools/GamePipeline/gameflow.mjs status|next|gate|apply-intake|checkpoint|final` commands; gameplay/PlayMode proof still runs through live `unity-mcp`.
 

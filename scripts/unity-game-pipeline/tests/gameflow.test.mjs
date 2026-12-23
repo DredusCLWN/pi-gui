@@ -285,6 +285,8 @@ test("gameflow evidence gate and final refuse missing scripts, empty steps and s
       "check-assets.mjs",
       "check-production-assets.mjs",
       "check-ui-contract.mjs",
+      "check-ui-coherence.mjs",
+      "check-audio-contract.mjs",
       "check-game-contracts.mjs",
       "license-report.mjs",
       "game-capture.mjs",

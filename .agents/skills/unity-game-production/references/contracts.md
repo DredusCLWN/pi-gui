@@ -42,6 +42,12 @@ Also log the questions/answers in `GameDesign/intake.md` and `GameDesign/decisio
 
 Existing contracts also remain required: `style-bible.json` style/theme/genre/mood/motifs, `uiContract`, `assetPolicy`, `anchors`, production asset/search evidence and UI contract (`check-production-assets.mjs`, `check-ui-contract.mjs`).
 
+### Audio/UI coherence (both platforms)
+
+- `style.audioContract` + `audioProfile` on every audio asset + `role` on every cue are enforced by `check-audio-contract.mjs`: one family, texture palette, forbidden traits, 2 structured sound references, required role coverage, measured WAV brightness/noise bounds and max spread (mixing pixel/8-bit blips with orchestral/noisy sounds fails).
+- `style.uiContract.elementSemantics` + `paletteRules` are enforced by `check-ui-coherence.mjs`: semantic roles with downloaded icon assets (`uiRole` + path/title keyword match), source references, 2 real reference PNGs under `GameDesign/references/` grounding every palette role color, contrast thresholds and max saturation (neon/over-saturated UI fails). See the Three.js `references/contracts.md` for the exact schema/keywords.
+- Unity scans `Assets/**/*.cs|uss|uxml` for icon/palette references instead of `data-ui-role` DOM checks; the coherence gates run in `gameflow assets|ui|final` (including `check-audio-contract.mjs` and `check-ui-coherence.mjs`).
+
 ## 3. Local-model workflow and gates
 
 For local models do not read every reference at once. Run:

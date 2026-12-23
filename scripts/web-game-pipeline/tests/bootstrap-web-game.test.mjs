@@ -39,6 +39,9 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(pkg.scripts["check:assets"], /check-assets\.mjs/);
     assert.match(pkg.scripts["check:production-assets"], /check-production-assets\.mjs/);
     assert.match(pkg.scripts["check:ui"], /check-ui-contract\.mjs/);
+    assert.match(pkg.scripts["check:ui"], /check-ui-coherence\.mjs/);
+    assert.match(pkg.scripts["check:ui-coherence"], /check-ui-coherence\.mjs/);
+    assert.match(pkg.scripts["check:audio"], /check-audio-contract\.mjs/);
     assert.match(pkg.scripts["check:contracts"], /check-game-contracts\.mjs/);
     assert.match(pkg.scripts["game:final"], /gameflow\.mjs final/);
     assert.match(pkg.scripts["check:final"], /gameflow\.mjs final/);
@@ -166,6 +169,8 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.ok(existsSync(join(target, "GameDesign/references/README.md")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-unity-evidence.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/game-platform.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-audio-contract.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/check-ui-coherence.mjs")));
     const scaffoldContracts = JSON.parse(
       readFileSync(join(target, "GameDesign/contracts.json"), "utf8"),
     );
