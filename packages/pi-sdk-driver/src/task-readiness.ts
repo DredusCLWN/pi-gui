@@ -39,13 +39,24 @@ interface Readiness {
 
 const LATEST_EVIDENCE = /^(?:latest|last|last[-_ ]?(?:check|success|verification))$/i;
 
+function hasConfirmedGameIntake(projectRoot: string): boolean {
+  try {
+    const contracts = JSON.parse(
+      readFileSync(join(projectRoot, "GameDesign/contracts.json"), "utf8"),
+    ) as { intake?: { userConfirmed?: unknown } } | null;
+    return contracts?.intake?.userConfirmed === true;
+  } catch {
+    return false;
+  }
+}
+
 function gameProjectRoots(cwd: unknown): string[] {
   if (typeof cwd !== "string" || !cwd) return [];
   const start = resolve(cwd);
   const roots = new Set<string>();
   let current = start;
   for (;;) {
-    if (existsSync(join(current, "GameDesign/contracts.json"))) {
+    if (existsSync(join(current, "GameDesign/contracts.json")) && hasConfirmedGameIntake(current)) {
       roots.add(current);
       break;
     }
@@ -60,7 +71,9 @@ function gameProjectRoots(cwd: unknown): string[] {
         continue;
       }
       const child = resolve(start, entry.name);
-      if (existsSync(join(child, "GameDesign/contracts.json"))) roots.add(child);
+      if (existsSync(join(child, "GameDesign/contracts.json")) && hasConfirmedGameIntake(child)) {
+        roots.add(child);
+      }
     }
   } catch {
     return [];
@@ -1880,7 +1893,8 @@ function installTaskReadinessExtension(
       if (!["bash", "powershell"].includes(toolName)) return false;
       const command = typeof call?.arguments?.command === "string" ? call.arguments.command : "";
       if (!command || shellChangesOnlyTemporaryArtifacts(command)) return false;
-      if (toolConfirmedSourceChange(message.details)) return false;
+      // game:final regenerates evidence/build outputs, so its own workspace change is expected;
+      // the exact command and package script are still verified before accepting it.
       const target = resolveGameFinalTarget(cwd, command);
       return Boolean(target && gameProjectRoots(cwd).includes(target));
     }

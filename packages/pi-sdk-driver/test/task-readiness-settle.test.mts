@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { taskReadinessExtension } from "../dist/task-readiness.js";
+import { taskReadinessExtension, updateTaskReadiness } from "../dist/task-readiness.js";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
@@ -195,7 +195,10 @@ await test("game contract projects require a real fresh game:final gate, not she
   const root = mkdtempSync(join(tmpdir(), "pigui-game-final-gate-"));
   mkdirSync(join(root, "GameDesign"), { recursive: true });
   mkdirSync(join(root, "Tools/GamePipeline"), { recursive: true });
-  writeFileSync(join(root, "GameDesign/contracts.json"), "{}\n");
+  writeFileSync(
+    join(root, "GameDesign/contracts.json"),
+    JSON.stringify({ intake: { userConfirmed: true } }),
+  );
   writeFileSync(join(root, "Tools/GamePipeline/gameflow.mjs"), "// fixture\n");
   writeFileSync(
     join(root, "package.json"),
@@ -228,6 +231,7 @@ await test("game contract projects require a real fresh game:final gate, not she
         toolCallId: "check-1",
         isError: false,
         content: [{ type: "text", text: "ok" }],
+        details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
       },
     },
     done,
@@ -288,7 +292,10 @@ await test("game contract projects require a real fresh game:final gate, not she
       const child = join(workspace, "game");
       mkdirSync(join(child, "GameDesign"), { recursive: true });
       mkdirSync(join(child, "Tools/GamePipeline"), { recursive: true });
-      writeFileSync(join(child, "GameDesign/contracts.json"), "{}\n");
+      writeFileSync(
+        join(child, "GameDesign/contracts.json"),
+        JSON.stringify({ intake: { userConfirmed: true } }),
+      );
       writeFileSync(join(child, "Tools/GamePipeline/gameflow.mjs"), "// fixture\n");
       writeFileSync(
         join(child, "package.json"),
@@ -324,6 +331,79 @@ await test("game contract projects require a real fresh game:final gate, not she
       ctx(undefined, makeBranch("npm run game:final"), root),
     ) as { continue?: boolean } | undefined;
     assert.equal(fakeScript?.continue, true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test("game:final changing generated evidence still satisfies task evidence and completion gate", async () => {
+  const checkCall = {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "final-1",
+          name: "bash",
+          arguments: { command: "npm run game:final" },
+        },
+      ],
+    },
+  };
+  const checkResult = {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "final-1",
+      isError: false,
+      content: [{ type: "text", text: "OK game:final" }],
+      details: { piGuiWorkspace: { changed: true, changeState: "changed" } },
+    },
+  };
+  const saved = {
+    customType: "pi-gui.readiness.v1",
+    data: {
+      taskId: "user-1",
+      requestId: "user-1",
+      criteria: [{ id: "final", check: "Final gate passes", status: "pending" }],
+    },
+  };
+  const state = updateTaskReadiness([user, write, checkCall, checkResult, saved], {
+    criteria: [{ id: "final", status: "verified", evidence: "latest" }],
+  });
+  assert.equal(state.criteria[0]?.evidence, "final-1");
+});
+
+await test("unconfirmed bootstrap game skeletons do not demand game:final before intake", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-game-bootstrap-skeleton-"));
+  try {
+    mkdirSync(join(root, "GameDesign"), { recursive: true });
+    mkdirSync(join(root, "Tools/GamePipeline"), { recursive: true });
+    writeFileSync(join(root, "GameDesign/contracts.json"), "{}\n");
+    writeFileSync(join(root, "Tools/GamePipeline/gameflow.mjs"), "// fixture\n");
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        scripts: { "game:final": "node Tools/GamePipeline/gameflow.mjs final" },
+      }),
+    );
+    const branch = [
+      user,
+      write,
+      {
+        type: "message",
+        message: { role: "assistant", content: [{ type: "text", text: "Bootstrap done." }] },
+      },
+    ];
+    const result = (await hooksFor()).hooks.get("agent_before_settle")!(
+      { outcome: "completed", context: { canContinue: false } },
+      ctx(undefined, branch, root),
+    ) as { continue?: boolean; entries?: { content?: string }[] } | undefined;
+    assert.equal(result?.continue, true);
+    assert.doesNotMatch(result?.entries?.[0]?.content ?? "", /npm run game:final/);
+    assert.match(result?.entries?.[0]?.content ?? "", /successful check after the last edit/i);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
