@@ -91,13 +91,15 @@ await test("only old successful write/edit/shell strings shrink; pending, failed
   assert.match(JSON.stringify(projected[5]), /old-shell.*\/command/);
   for (const index of [7, 9, 11, 13, 15]) assert.deepEqual(projected[index], messages[index]);
   assert.deepEqual(messages, original);
-  // A small cloud window now gets the same bounded projection; a large one keeps the history.
+  // Both small and large cloud windows get the same bounded projection as local windows.
   assert.ok(
     JSON.stringify(await project(messages, false)).length < JSON.stringify(messages).length,
   );
-  assert.deepEqual(await project(messages, false, 200_000), messages);
-  assert.deepEqual(await project(messages.slice(1)), messages.slice(1));
-  assert.deepEqual(await project(projected), projected);
+  assert.ok(
+    JSON.stringify(await project(messages, false, 200_000)).length <
+      JSON.stringify(messages).length,
+  );
+  assert.deepEqual(await project(projected, false, 1_000_000), projected);
 });
 
 await test("temporary verification helper writes keep their arguments so rewrites do not copy an omission notice", async () => {

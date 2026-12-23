@@ -1006,8 +1006,8 @@ await test("addressed transcript search keeps explicit limits and searches for o
   assert.equal(prioritizeTranscriptOutputSearch(explicit, ["transcript_output", "grep"]), explicit);
   assert.equal(prioritizeTranscriptOutputSearch(query, ["grep"]), query);
 });
-await test("Bonsai projection keeps current reasoning and structured signatures without mutating history", async () => {
-  const { compactBonsaiReasoningHistory } = await import("../dist/local-context-budget.js");
+await test("reasoning projection keeps current reasoning and structured signatures without mutating history", async () => {
+  const { compactReasoningHistory } = await import("../dist/local-context-budget.js");
   const thought = {
     type: "thinking",
     thinking: "previous thought",
@@ -1021,13 +1021,13 @@ await test("Bonsai projection keeps current reasoning and structured signatures 
     { role: "assistant", content: [thought, reply] },
     { role: "assistant", content: [thought, reply] },
   ];
-  const projected = projectMessages(compactBonsaiReasoningHistory, input);
+  const projected = projectMessages(compactReasoningHistory, input);
   assert.deepEqual(projected[0]?.content, [structured, reply]);
   assert.deepEqual(projected[2]?.content, [reply]);
   assert.equal(projected[3], input[3]);
   assert.deepEqual(input[0]?.content, [thought, structured, reply]);
   assert.deepEqual(
-    projectMessages(compactBonsaiReasoningHistory, [...input, { role: "user", content: "new" }])[3]
+    projectMessages(compactReasoningHistory, [...input, { role: "user", content: "new" }])[3]
       ?.content,
     [reply],
   );
@@ -1064,9 +1064,79 @@ await test("local write description is compact and preserves its schema", async 
   assert.equal(write.function.parameters, parameters);
 });
 
-await test("transcript budget follows the model window, not its hostname", async () => {
+await test("transcript budget follows the API shape, not host or window", async () => {
   const { usesTranscriptBudget } = await import("../dist/local-context-budget.js");
   assert.equal(usesTranscriptBudget({ api: "openai-completions", contextWindow: 32_768 }), true);
-  assert.equal(usesTranscriptBudget({ api: "openai-completions", contextWindow: 200_000 }), false);
+  assert.equal(usesTranscriptBudget({ api: "openai-completions", contextWindow: 200_000 }), true);
+  assert.equal(usesTranscriptBudget({ api: "openai-completions", contextWindow: 1_000_000 }), true);
   assert.equal(usesTranscriptBudget({ api: "anthropic-messages", contextWindow: 32_768 }), false);
+});
+
+await test("large loopback and cloud windows use the bounded projection and drop old plain reasoning history", async () => {
+  const { withLocalContextBudget } = await import("../dist/local-context-budget.js");
+  const baseModel = {
+    api: "openai-completions",
+    contextWindow: 1_000_000,
+    maxTokens: 4096,
+  };
+  const thought = {
+    type: "thinking",
+    thinking: "older private thought",
+    thinkingSignature: "reasoning_content",
+  };
+  const structured = {
+    type: "thinking",
+    thinking: "structured thought",
+    thinkingSignature: "structured-details",
+  };
+  const newestThought = {
+    type: "thinking",
+    thinking: "newest thought",
+    thinkingSignature: "reasoning_content",
+  };
+  const messages = [
+    {
+      role: "system",
+      content: "",
+      toolsAdded: [{ name: "tool_search", description: "Load tools", parameters: {} }],
+    },
+    { role: "user", content: [{ type: "text", text: "first task" }] },
+    {
+      role: "assistant",
+      content: [thought, structured, { type: "text", text: "older answer" }],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "old",
+      toolName: "bash",
+      isError: false,
+      content: [{ type: "text", text: "X".repeat(20_000) }],
+    },
+    { role: "user", content: [{ type: "text", text: "second task" }] },
+    { role: "assistant", content: [newestThought, { type: "text", text: "newest answer" }] },
+  ];
+  const original = structuredClone(messages);
+  for (const baseUrl of ["http://127.0.0.1:1235/v1", "https://api.cloud-fixture.invalid/v1"]) {
+    let received: unknown[] = [];
+    const stream = ((_model: unknown, context: { messages: unknown[] }) => {
+      received = context.messages;
+      return {};
+    }) as never;
+    await withLocalContextBudget(stream)(
+      { ...baseModel, baseUrl } as never,
+      { messages } as never,
+      {},
+    );
+    const assistant = (
+      received as { role: string; content: { type: string; thinking?: string }[] }[]
+    ).filter((message) => message.role === "assistant");
+    assert.deepEqual(assistant[0]?.content, [structured, { type: "text", text: "older answer" }]);
+    assert.ok(assistant[1]?.content.some((part) => part.thinking === "newest thought"));
+    const tool = (received as { role: string; content: { type: string; text?: string }[] }[]).find(
+      (message) => message.role === "toolResult",
+    );
+    assert.ok(tool);
+    assert.ok((tool.content[0]?.text?.length ?? 0) < 4_000);
+    assert.deepEqual(messages, original);
+  }
 });

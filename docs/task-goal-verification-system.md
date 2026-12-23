@@ -113,18 +113,26 @@
 
 ### 1.4. Контекст, компакция и восстановление
 
-- `usesTranscriptBudget`: OpenAI-compatible loopback всегда получает bounded-projection;
-  cloud — только при окне ≤ 65 536 или неизвестном окне. Большие cloud-окна используют
-  нативную компакцию Pi.
-- Локальная проекция (`local-context-budget.ts`): свежие tool-результаты ~3600,
-  старые ~1200, последние 2 результата; сворачивание повторных чтений, старых
-  Cargo-ошибок, Pi docs, tool prompts, схем; при суммаризации отключается reasoning и
-  ограничивается `maxTokens`; `guardLocalOutputBudget` не даёт отправить запрос без
-  места под ответ. Пороги компакции зависят от окна (30/18% или 40/10% для маленьких
-  окон), пользовательские настройки приоритетнее.
+- `usesTranscriptBudget`: bounded-projection получают все OpenAI-compatible модели —
+  loopback и cloud, включая большие окна; другие API-формы пока используют нативную
+  компакцию Pi.
+- Проекция (`local-context-budget.ts`): свежие tool-результаты ~3600, старые ~900,
+  последние 2 результата; сворачивание повторных чтений, старых Cargo-ошибок, Pi docs,
+  tool prompts, схем; при суммаризации отключается reasoning и ограничивается `maxTokens`;
+  `guardLocalOutputBudget` не даёт отправить запрос без места под ответ. Старые plain
+  `reasoning_content`-блоки не пересылаются, если compat не требует replay; структурированные
+  подписи и reasoning последнего хода сохраняются. `shellOutputCapExtension` ограничивает
+  `bash`/`powershell` 12 000 символов для loopback и cloud с полным файлом для восстановления.
+  Пороги компакции зависят от окна (30/18% или 40/10% для маленьких окон), пользовательские
+  настройки приоритетнее.
+- Для больших окон (`≥65 536`) без `.pi/tool-search.json` отложенные встроенные/PIGUI-инструменты
+  предзагружаются в пределах 5% окна (не более 8 000 токенов), чтобы loadout и system prompt не
+  менялись посреди сессии; MCP и skills с deferred-экспозицией остаются на `tool_search`.
 - `localOverflowCompactionExtension` делает детерминированную сводку при overflow/
-  неудачной threshold-компакции/маленьком окне: исходный запрос, blocked actions,
-  dead ends, файлы, highlights, previous summary (до 1500/5800 символов).
+  неудачной threshold-компакции/маленьком окне только для loopback или окна ≤65 536:
+  исходный запрос, blocked actions, dead ends, файлы, highlights, previous summary
+  (до 1500/5800 символов). Большие cloud-окна используют нативную компакцию Pi, но их
+  запросы проходят bounded projection.
 - `protectCompactionSummary` добавляет к сводке transcript facts (scope, последние
   инструкции, файлы, чек-лист, последние проверки). Точные tool-call ID доказательств в
   сводку не попадают — только статус/команда/фрагмент.
@@ -230,9 +238,9 @@
    прогоны защищены слабее.
 3. Стоимость повторов: кэш экономит исполнение shell, но модель всё равно отправляет
    контекст; 900 повторов были бы платными запросами.
-4. Для больших cloud-окон локальная проекция и `protectCompactionSummary` отключены —
-   работает нативная компакция Pi; при многих компакциях точные ID/детали тоже могут
-   теряться.
+4. Для больших cloud-окон bounded projection запросов теперь работает, но локальная
+   overflow-компакция и `protectCompactionSummary` по-прежнему отключены — действует
+   нативная компакция Pi; при многих компакциях точные ID/детали всё ещё могут теряться.
 5. API-специфика: rate-limit/overload/stream interruption требуют reconnect/retry и
    корректного `paused` с resume; `PI_GUI_NO_EGRESS=1` отключает project notes/lessons/
    task-recovery для non-loopback.

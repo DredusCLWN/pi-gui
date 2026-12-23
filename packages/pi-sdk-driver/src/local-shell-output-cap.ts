@@ -4,19 +4,16 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { shellOutputReference } from "./saved-shell-output.js";
-import { isLoopbackModel } from "./local-only.js";
 
-// The runtime keeps the last 50KB of shell output, which is far above what a local
-// session needs and floods the transcript when a listing outruns its filters. Cap
-// shell results here and keep the full text in a temp file, mirroring the runtime's
-// own truncation behavior.
+// The runtime keeps the last 50KB of shell output, which floods the transcript when a listing
+// outruns its filters. Cap shell results for every supported model and keep the full text in a
+// temp file, mirroring the runtime's own truncation behavior.
 const SHELL_OUTPUT_CAP_CHARS = 12_000;
 const SHELL_TOOLS = new Set(["bash", "powershell"]);
 
 export const shellOutputCapExtension: ExtensionFactory = (pi) => {
-  pi.on("tool_result", async (event, ctx) => {
+  pi.on("tool_result", async (event) => {
     if (!SHELL_TOOLS.has(event.toolName) || event.isError) return;
-    if (!ctx.model || !isLoopbackModel(ctx.model)) return;
     const text = event.content
       .filter((part) => part.type === "text")
       .map((part) => part.text)

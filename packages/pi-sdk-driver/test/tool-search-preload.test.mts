@@ -155,7 +155,11 @@ await test("preloads deferred tools partially up to the configured context budge
   assert.deepEqual(selectDeferredToolPreload([grep], [], 8192, 0), []);
 });
 
-async function runPreloadConfig(config: string | undefined): Promise<{
+async function runPreloadConfig(
+  config: string | undefined,
+  contextWindow = 32_768,
+  baseUrl = "http://127.0.0.1:1234/v1",
+): Promise<{
   activated: string[][];
   notices: string[];
 }> {
@@ -186,8 +190,8 @@ async function runPreloadConfig(config: string | undefined): Promise<{
       cwd,
       model: {
         api: "openai-completions",
-        baseUrl: "http://127.0.0.1:1234/v1",
-        contextWindow: 32_768,
+        baseUrl,
+        contextWindow,
       },
       ui: { notify: (message: string) => notices.push(message) },
     },
@@ -224,6 +228,25 @@ await test("preloadPercent 0 stays a silent opt-out and a valid percent preloads
   const enabled = await runPreloadConfig(JSON.stringify({ preloadPercent: 2 }));
   assert.deepEqual(enabled.activated, [["tool_search", "grep"]]);
   assert.deepEqual(enabled.notices, []);
+});
+
+await test("large loopback and cloud windows preload deferred tools by default while small windows stay deferred", async () => {
+  const { defaultDeferredToolPreloadPercent } = await import("../dist/tool-search-preload.js");
+  assert.equal(defaultDeferredToolPreloadPercent(32_768), 0);
+  assert.ok(defaultDeferredToolPreloadPercent(131_072) > 0);
+  assert.ok(defaultDeferredToolPreloadPercent(1_000_000) > 0);
+
+  const local = await runPreloadConfig(undefined, 131_072);
+  assert.deepEqual(local.activated, [["tool_search", "grep"]]);
+  assert.deepEqual(local.notices, []);
+  const cloud = await runPreloadConfig(undefined, 1_000_000, "https://api.example.invalid/v1");
+  assert.deepEqual(cloud.activated, [["tool_search", "grep"]]);
+  assert.deepEqual(cloud.notices, []);
+  const small = await runPreloadConfig(undefined, 32_768);
+  assert.deepEqual(small.activated, []);
+  const optedOut = await runPreloadConfig(JSON.stringify({ preloadPercent: 0 }), 1_000_000);
+  assert.deepEqual(optedOut.activated, []);
+  assert.deepEqual(optedOut.notices, []);
 });
 
 await test("an exact deferred tool name is activated even with an explicit result limit", async () => {

@@ -5,8 +5,8 @@
  * per-model overrides still win. Keeping the window boundary and ratios in one place stops the
  * projection, summary and tool-guidance paths from drifting apart as they are edited.
  *
- * Only local OpenAI-compatible endpoints use this projection; cloud providers keep Pi's own
- * compaction so upstream behavior and prompt caching are not rewritten here.
+ * Every OpenAI-compatible endpoint uses this projection, local or cloud; other API shapes keep
+ * Pi's own compaction so upstream behavior is not rewritten without a matching projection.
  */
 export const SMALL_CONTEXT_WINDOW_TOKENS = 12_288;
 export const SMALL_RESERVE_RATIO = 0.4;
@@ -38,15 +38,4 @@ export function summaryExcerptChars(contextWindow: number): number {
   return isSmallContextWindow(contextWindow)
     ? SMALL_SUMMARY_EXCERPT_CHARS
     : LARGE_SUMMARY_EXCERPT_CHARS;
-}
-
-/**
- * Measured exception: this model slowed down and repeated itself when assistant
- * `reasoning_content` history was resent. Other models keep their reasoning history; widen this
- * set only after re-measuring, and keep the provider/id pair exact.
- */
-const REASONING_HISTORY_STRIP_MODELS = new Set(["lmstudio/ternary-bonsai-2.5-27b"]);
-
-export function stripsReasoningHistory(provider: string, modelId: string): boolean {
-  return REASONING_HISTORY_STRIP_MODELS.has(`${provider}/${modelId}`);
 }

@@ -64,24 +64,29 @@ await test("full shell output remains recoverable by ID and searchable after the
 const longText = (lines: number) =>
   Array.from({ length: lines }, (_, i) => `D:\\proj\\entry-${i}.txt`).join("\r\n");
 
-await test("caps a large shell result and keeps the full output in a temp file", async () => {
+await test("caps a large shell result for loopback and cloud models and keeps the full output recoverable", async () => {
   const full = longText(1500);
-  const result = await runToolResult({
-    toolName: "bash",
-    isError: false,
-    content: [{ type: "text", text: full }],
-  });
-  assert.ok(result);
-  const text = result.content.map((part) => part.text).join("\n");
-  assert.ok(text.length <= 12_100, `capped length ${text.length}`);
-  assert.match(text, /Shell output capped at 12000 chars: middle \d+ chars omitted/);
-  const match = /Full output saved to (.+)\.\]/.exec(text);
-  assert.ok(match, "marker names the temp file");
-  const saved = await readFile(match![1], "utf8");
-  assert.equal(saved, full);
-  assert.ok(text.includes("entry-0.txt"), "head keeps the first entries");
-  assert.ok(text.includes("entry-1499.txt"), "tail keeps the last entries");
-  await rm(match![1], { force: true });
+  for (const baseUrl of ["http://127.0.0.1:1234/v1", "https://provider.example/v1"]) {
+    const result = await runToolResult(
+      {
+        toolName: "bash",
+        isError: false,
+        content: [{ type: "text", text: full }],
+      },
+      { baseUrl },
+    );
+    assert.ok(result);
+    const text = result.content.map((part) => part.text).join("\n");
+    assert.ok(text.length <= 12_100, `${baseUrl} capped length ${text.length}`);
+    assert.match(text, /Shell output capped at 12000 chars: middle \d+ chars omitted/);
+    const match = /Full output saved to (.+)\.\]/.exec(text);
+    assert.ok(match, "marker names the temp file");
+    const saved = await readFile(match![1], "utf8");
+    assert.equal(saved, full);
+    assert.ok(text.includes("entry-0.txt"), "head keeps the first entries");
+    assert.ok(text.includes("entry-1499.txt"), "tail keeps the last entries");
+    await rm(match![1], { force: true });
+  }
 });
 
 await test("keeps short, error and non-shell results untouched", async () => {
@@ -103,13 +108,4 @@ await test("keeps short, error and non-shell results untouched", async () => {
     content: [{ type: "text", text: "y".repeat(20_000) }],
   });
   assert.equal(foreign, undefined);
-  const remote = await runToolResult(
-    {
-      toolName: "bash",
-      isError: false,
-      content: [{ type: "text", text: "z".repeat(20_000) }],
-    },
-    { baseUrl: "https://provider.example/v1" },
-  );
-  assert.equal(remote, undefined);
 });

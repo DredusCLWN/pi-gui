@@ -14,6 +14,20 @@ type SearchTool = Pick<
  * over-counts short identifiers, so a preload never exceeds the requested window share.
  */
 const JSON_BYTES_PER_TOKEN = 4;
+const DEFAULT_PRELOAD_MIN_WINDOW_TOKENS = 65_536;
+const DEFAULT_PRELOAD_MAX_TOKENS = 8_000;
+const DEFAULT_PRELOAD_WINDOW_SHARE = 0.05;
+
+/** Default upfront budget for large-window models; explicit .pi/tool-search.json overrides it. */
+export function defaultDeferredToolPreloadPercent(contextWindow: number): number {
+  if (!Number.isFinite(contextWindow) || contextWindow < DEFAULT_PRELOAD_MIN_WINDOW_TOKENS)
+    return 0;
+  const budgetTokens = Math.min(
+    DEFAULT_PRELOAD_MAX_TOKENS,
+    Math.floor(contextWindow * DEFAULT_PRELOAD_WINDOW_SHARE),
+  );
+  return Math.min(100, (budgetTokens / contextWindow) * 100);
+}
 
 export function selectDeferredToolPreload(
   tools: readonly SearchTool[],
@@ -157,41 +171,52 @@ export function installToolSearchPreload(pi: ExtensionAPI): void {
     const active = pi.getActiveTools();
     if (!active.includes("tool_search")) return;
     checked = true;
-    let raw: string;
+    let preloadPercent: number;
+    let automaticPreload = false;
     try {
-      raw = await readFile(join(ctx.cwd, ".pi", "tool-search.json"), "utf8");
+      const raw = await readFile(join(ctx.cwd, ".pi", "tool-search.json"), "utf8");
+      let settings: unknown;
+      try {
+        settings = JSON.parse(raw);
+      } catch {
+        notifyConfigProblem(ctx, "Ignoring .pi/tool-search.json: the file is not valid JSON.");
+        return;
+      }
+      if (!settings || typeof settings !== "object" || !("preloadPercent" in settings)) return;
+      const configured = (settings as { preloadPercent?: unknown }).preloadPercent;
+      if (typeof configured !== "number" || !Number.isFinite(configured)) {
+        notifyConfigProblem(
+          ctx,
+          "Ignoring .pi/tool-search.json: preloadPercent must be a number from 0 to 100.",
+        );
+        return;
+      }
+      if (configured < 0 || configured > 100) {
+        notifyConfigProblem(
+          ctx,
+          `Ignoring .pi/tool-search.json: preloadPercent ${configured} is outside 0-100.`,
+        );
+        return;
+      }
+      preloadPercent = configured;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         const detail = error instanceof Error ? error.message : String(error);
         notifyConfigProblem(ctx, `Ignoring .pi/tool-search.json: ${detail}.`);
+        return;
       }
-      return;
+      preloadPercent = defaultDeferredToolPreloadPercent(ctx.model.contextWindow);
+      automaticPreload = true;
     }
-    let settings: unknown;
-    try {
-      settings = JSON.parse(raw);
-    } catch {
-      notifyConfigProblem(ctx, "Ignoring .pi/tool-search.json: the file is not valid JSON.");
-      return;
-    }
-    if (!settings || typeof settings !== "object" || !("preloadPercent" in settings)) return;
-    const preloadPercent = (settings as { preloadPercent?: unknown }).preloadPercent;
-    if (typeof preloadPercent !== "number" || !Number.isFinite(preloadPercent)) {
-      notifyConfigProblem(
-        ctx,
-        "Ignoring .pi/tool-search.json: preloadPercent must be a number from 0 to 100.",
-      );
-      return;
-    }
-    if (preloadPercent < 0 || preloadPercent > 100) {
-      notifyConfigProblem(
-        ctx,
-        `Ignoring .pi/tool-search.json: preloadPercent ${preloadPercent} is outside 0-100.`,
-      );
-      return;
-    }
+    if (preloadPercent <= 0) return;
+    const allTools = pi.getAllTools();
+    // Automatic preload covers built-in/PIGUI tools only. MCP tools keep their configured
+    // deferred exposure and are loaded explicitly through tool_search.
+    const candidates = automaticPreload
+      ? allTools.filter((tool) => !tool.name.startsWith("mcp__"))
+      : allTools;
     const names = selectDeferredToolPreload(
-      pi.getAllTools(),
+      candidates,
       active,
       ctx.model.contextWindow,
       preloadPercent,

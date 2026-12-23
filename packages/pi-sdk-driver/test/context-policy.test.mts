@@ -4,7 +4,6 @@ import {
   SMALL_CONTEXT_WINDOW_TOKENS,
   compactionDefaults,
   isSmallContextWindow,
-  stripsReasoningHistory,
   summaryExcerptChars,
 } from "../dist/context-policy.js";
 
@@ -37,10 +36,4 @@ await test("summary excerpts stay short for small windows and larger otherwise",
   assert.equal(summaryExcerptChars(12_288), 180);
   assert.equal(summaryExcerptChars(12_289), 440);
   assert.equal(summaryExcerptChars(0), 440);
-});
-
-await test("reasoning-history stripping stays an exact measured exception", () => {
-  assert.equal(stripsReasoningHistory("lmstudio", "ternary-bonsai-2.5-27b"), true);
-  assert.equal(stripsReasoningHistory("lmstudio", "another-model"), false);
-  assert.equal(stripsReasoningHistory("ollama", "ternary-bonsai-2.5-27b"), false);
 });

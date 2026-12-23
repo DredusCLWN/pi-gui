@@ -10,14 +10,19 @@ import {
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
-test("tool-search preload activates deferred tools before the first request", async () => {
-  test.setTimeout(120_000);
+async function runPreloadWindow(options: {
+  readonly workspaceName: string;
+  readonly contextWindow: number;
+  readonly config?: string;
+}): Promise<void> {
   const server = await startScriptedOpenAiServer(() => ({ text: "Preloaded OK" }));
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
-  const workspacePath = await makeWorkspace("tool-preload-window");
-  await mkdir(join(workspacePath, ".pi"), { recursive: true });
-  await writeFile(join(workspacePath, ".pi", "tool-search.json"), '{"preloadPercent": 5}');
+  const workspacePath = await makeWorkspace(options.workspaceName);
+  if (options.config !== undefined) {
+    await mkdir(join(workspacePath, ".pi"), { recursive: true });
+    await writeFile(join(workspacePath, ".pi", "tool-search.json"), options.config);
+  }
   await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
   await writeFile(
     join(agentDir, "settings.json"),
@@ -36,7 +41,13 @@ test("tool-search preload activates deferred tools before the first request", as
           baseUrl: server.baseUrl,
           api: "openai-completions",
           apiKey: "unused",
-          models: [{ id: "scripted", contextWindow: 32768, maxTokens: 4096 }],
+          models: [
+            {
+              id: "scripted",
+              contextWindow: options.contextWindow,
+              maxTokens: 4096,
+            },
+          ],
         },
       },
     }),
@@ -60,4 +71,21 @@ test("tool-search preload activates deferred tools before the first request", as
   } finally {
     await harness.close();
   }
+}
+
+test("tool-search preload activates deferred tools before the first request", async () => {
+  test.setTimeout(120_000);
+  await runPreloadWindow({
+    workspaceName: "tool-preload-window",
+    contextWindow: 32768,
+    config: '{"preloadPercent": 5}',
+  });
+});
+
+test("large windows preload deferred built-in tools without project config", async () => {
+  test.setTimeout(120_000);
+  await runPreloadWindow({
+    workspaceName: "tool-preload-large-window",
+    contextWindow: 131072,
+  });
 });

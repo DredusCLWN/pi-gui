@@ -1,9 +1,5 @@
 import { messageText } from "./session-supervisor-utils.js";
-import {
-  compactionDefaults,
-  isSmallContextWindow,
-  stripsReasoningHistory,
-} from "./context-policy.js";
+import { compactionDefaults, isSmallContextWindow } from "./context-policy.js";
 import { protectCompactionSummary } from "./local-compaction-state.js";
 import { redactGitHubTokens } from "./credential-context.js";
 import { DeadEndTracker, searchIntents, searchLiterals } from "./local-dead-end.js";
@@ -823,25 +819,19 @@ export function isLocalCompletions(model: { api: unknown; baseUrl: string }): bo
   }
 }
 
-/** Transcript/tool-schema projection is a capability decision, not a host decision. */
-const TRANSCRIPT_BUDGET_MAX_WINDOW = 65_536;
-
-export function usesTranscriptBudget(model: {
-  api: unknown;
-  baseUrl?: string;
-  contextWindow?: number;
-}): boolean {
-  if (model.api !== "openai-completions") return false;
-  // Local models keep their measured projection at every window; cloud models get it only when
-  // their window is small enough that the bounded projection is still a net win.
-  if (model.baseUrl && isLoopbackModel({ baseUrl: model.baseUrl })) return true;
-  const window = typeof model.contextWindow === "number" ? model.contextWindow : 0;
-  return window <= 0 || window <= TRANSCRIPT_BUDGET_MAX_WINDOW;
+/**
+ * Transcript/tool-schema projection is an OpenAI-compatible capability, not a host or window
+ * decision: cloud and loopback endpoints get the same bounded projection. Other API shapes keep
+ * Pi's own transcript handling until their payload-specific projection is implemented.
+ */
+export function usesTranscriptBudget(model: { api: unknown }): boolean {
+  return model.api === "openai-completions";
 }
 
 /**
- * Local mini models lose speed and quality well before the server's maximum window: measured
- * turns take ~7 s below 20k tokens and 2-3 min past 110k. The threshold stays pi's own
+ * OpenAI-compatible models lose speed and quality well before the server's maximum window:
+ * measured local turns take ~7 s below 20k tokens and 2-3 min past 110k, and large cloud chats
+ * accumulate hundreds of thousands of cached prompt tokens. The threshold stays pi's own
  * window-based default; the user controls it with the auto-compaction percent in Settings and
  * with the model's context window, so no hidden budget rewrites either of them.
  */
@@ -874,7 +864,7 @@ export function configureLocalCompaction(
   }
 }
 
-export function compactBonsaiReasoningHistory(messages: Messages): Messages {
+export function compactReasoningHistory(messages: Messages): Messages {
   let newestAssistant = -1;
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
@@ -911,10 +901,11 @@ export function withLocalContextBudget(
         compat.requiresReasoningContentOnAssistantMessages) ||
         ("requiresThinkingAsText" in compat && compat.requiresThinkingAsText) ||
         ("thinkingFormat" in compat && compat.thinkingFormat === "qwen-chat-template"));
-    const messages =
-      stripsReasoningHistory(model.provider, model.id) && !preservesReasoning
-        ? compactBonsaiReasoningHistory(context.messages)
-        : context.messages;
+    // Plain reasoning_content history is optional replay for the next request; structured
+    // signatures and the newest assistant reasoning are preserved by the projection below.
+    const messages = preservesReasoning
+      ? context.messages
+      : compactReasoningHistory(context.messages);
     const effectiveOptions = { ...options };
     if (summary) {
       delete effectiveOptions.reasoning;
@@ -1006,12 +997,23 @@ export function withLocalContextBudget(
   };
 }
 
+function usesLocalOverflowCompaction(model: {
+  api: unknown;
+  baseUrl?: string;
+  contextWindow?: number;
+}): boolean {
+  if (model.api !== "openai-completions") return false;
+  if (model.baseUrl && isLoopbackModel({ baseUrl: model.baseUrl })) return true;
+  const window = typeof model.contextWindow === "number" ? model.contextWindow : 0;
+  return window <= 0 || window <= 65_536;
+}
+
 export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
   let failedThresholdModel: string | undefined;
   let checkpointId: string | undefined;
   let protectedSummary: string | undefined;
   pi.on("context", (event, ctx) => {
-    if (!ctx.model || !usesTranscriptBudget(ctx.model)) return;
+    if (!ctx.model || !usesLocalOverflowCompaction(ctx.model)) return;
     const summary = event.messages.find((message) => message.role === "compactionSummary");
     if (!summary || summary.role !== "compactionSummary") return;
     const branch = ctx.sessionManager.getBranch();
@@ -1031,7 +1033,7 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
     };
   });
   pi.on("session_compact_failed", (event, ctx) => {
-    if (!ctx.model || !usesTranscriptBudget(ctx.model)) return;
+    if (!ctx.model || !usesLocalOverflowCompaction(ctx.model)) return;
     if (
       event.reason === "threshold" &&
       !event.aborted &&
@@ -1042,7 +1044,7 @@ export const localOverflowCompactionExtension: ExtensionFactory = (pi) => {
     }
   });
   pi.on("session_before_compact", (event, ctx) => {
-    if (!ctx.model || !usesTranscriptBudget(ctx.model)) return;
+    if (!ctx.model || !usesLocalOverflowCompaction(ctx.model)) return;
     const modelKey = `${ctx.model.provider}/${ctx.model.id}`;
     const retryThreshold = event.reason === "threshold" && failedThresholdModel === modelKey;
     const smallThreshold =
