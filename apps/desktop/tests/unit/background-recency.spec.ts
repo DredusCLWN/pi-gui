@@ -16,11 +16,16 @@ function deliveryHost(status: "idle" | "running") {
       sessionErrorsBySession: new Map<string, string>(),
     },
     driver: {
-      sendUserMessage: async (_ref: SessionRef, message: { text: string }) => {
+      sendUserMessage: async (
+        _ref: SessionRef,
+        message: { text: string; deliverAs?: "steer" | "followUp" },
+      ) => {
+        if (status === "running" && message.deliverAs === "followUp") {
+          queued.push(message.text);
+          return true;
+        }
         sent.push(message.text);
-      },
-      replaceQueuedMessages: async (_ref: SessionRef, messages: readonly { text: string }[]) => {
-        queued.push(...messages.map((message) => message.text));
+        return false;
       },
     },
     ensureSessionReady: async () => undefined,

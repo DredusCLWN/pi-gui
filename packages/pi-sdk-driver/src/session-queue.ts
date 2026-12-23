@@ -1,7 +1,7 @@
 import type { SessionMessageInput, SessionQueuedMessage } from "@pi-gui/session-driver/types";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { messageText } from "./session-supervisor-utils.js";
+import { injectFileAttachmentPreamble, messageText } from "./session-supervisor-utils.js";
 
 /** The queue fields a managed session record must expose to these helpers. */
 export interface QueuedMessageOwner {
@@ -31,7 +31,7 @@ export function queuedMessageFromInput(
   timestamp: string,
 ): SessionQueuedMessage {
   return {
-    id: randomUUID(),
+    id: input.messageId?.trim() ? input.messageId : randomUUID(),
     mode: input.deliverAs!,
     text: input.text,
     ...(input.attachments
@@ -93,23 +93,35 @@ export function reconcileQueuedMessagesForStartedUserMessage(
     return undefined;
   }
 
-  const steeringIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "steer" && item.text === text,
-  );
-  if (steeringIndex !== -1) {
-    const [started] = record.queuedMessages.splice(steeringIndex, 1);
+  const takeAt = (index: number): SessionQueuedMessage | undefined => {
+    if (index === -1) return undefined;
+    const [started] = record.queuedMessages.splice(index, 1);
     record.updatedAt = timestamp;
     return started;
+  };
+
+  for (const mode of ["steer", "followUp"] as const) {
+    const exact = record.queuedMessages.findIndex(
+      (item) => item.mode === mode && item.text === text,
+    );
+    const started = takeAt(exact);
+    if (started) return started;
   }
 
-  const followUpIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "followUp" && item.text === text,
+  // A file attachment adds a serialized preamble before the user's text, so pi's
+  // started message no longer equals the queued text even though it is the same input.
+  const attached = record.queuedMessages.findIndex(
+    (item) =>
+      item.attachments?.some((attachment) => attachment.kind === "file") &&
+      text === injectFileAttachmentPreamble(item.text, item.attachments),
   );
-  if (followUpIndex !== -1) {
-    const [started] = record.queuedMessages.splice(followUpIndex, 1);
-    record.updatedAt = timestamp;
-    return started;
-  }
+  const attachedStarted = takeAt(attached);
+  if (attachedStarted) return attachedStarted;
 
-  return undefined;
+  // Skill and prompt-template commands are expanded by pi before delivery; match only
+  // command-like steering entries so an unrelated transformed message stays queued.
+  const expandedCommand = record.queuedMessages.findIndex(
+    (item) => item.mode === "steer" && item.text.startsWith("/"),
+  );
+  return takeAt(expandedCommand);
 }

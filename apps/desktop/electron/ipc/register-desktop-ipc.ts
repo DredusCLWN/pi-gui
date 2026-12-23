@@ -148,10 +148,6 @@ type ConversationOwner = Pick<
   | "cancelCurrentRun"
   | "addComposerAttachments"
   | "removeComposerAttachment"
-  | "editQueuedComposerMessage"
-  | "cancelQueuedComposerEdit"
-  | "removeQueuedComposerMessage"
-  | "steerQueuedComposerMessage"
   | "updateComposerDraft"
   | "submitComposer"
   | "composerSubmitNeedsSenderView"
@@ -1188,41 +1184,6 @@ export function registerDesktopIpc({
       owners.conversation.removeComposerAttachment(
         target,
         expectNonEmptyString(rawAttachmentId, "attachmentId"),
-      ),
-    );
-  });
-  ipcMain.handle(
-    desktopIpc.editQueuedComposerMessage,
-    (event, rawMessageId: unknown, rawCurrentDraft: unknown) => {
-      const target = windows.targetForSender(event.sender);
-      return run(event, () =>
-        owners.conversation.editQueuedComposerMessage(
-          target,
-          expectNonEmptyString(rawMessageId, "messageId"),
-          expectOptionalString(rawCurrentDraft, "currentDraft"),
-        ),
-      );
-    },
-  );
-  ipcMain.handle(desktopIpc.cancelQueuedComposerEdit, (event) => {
-    const target = windows.targetForSender(event.sender);
-    return run(event, () => owners.conversation.cancelQueuedComposerEdit(target));
-  });
-  ipcMain.handle(desktopIpc.removeQueuedComposerMessage, (event, rawMessageId: unknown) => {
-    const target = windows.targetForSender(event.sender);
-    return run(event, () =>
-      owners.conversation.removeQueuedComposerMessage(
-        target,
-        expectNonEmptyString(rawMessageId, "messageId"),
-      ),
-    );
-  });
-  ipcMain.handle(desktopIpc.steerQueuedComposerMessage, (event, rawMessageId: unknown) => {
-    const target = windows.targetForSender(event.sender);
-    return run(event, () =>
-      owners.conversation.steerQueuedComposerMessage(
-        target,
-        expectNonEmptyString(rawMessageId, "messageId"),
       ),
     );
   });

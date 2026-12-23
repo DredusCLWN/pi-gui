@@ -38,12 +38,6 @@ export interface PendingComposerSuggestion {
   readonly cancel: () => void;
 }
 
-export interface QueuedComposerEditState {
-  readonly messageId: string;
-  readonly restoreDraft: string;
-  readonly restoreAttachments: readonly ComposerAttachment[];
-}
-
 /**
  * Consolidates all per-session Maps (and one Set) that DesktopAppStore
  * maintains for runtime session state.  Having them in a single class
@@ -56,7 +50,8 @@ export class SessionStateMap {
   readonly composerDraftsBySession = new Map<string, string>();
   readonly composerAttachmentsBySession = new Map<string, ComposerAttachment[]>();
   readonly queuedComposerMessagesBySession = new Map<string, QueuedComposerMessage[]>();
-  readonly queuedComposerEditsBySession = new Map<string, QueuedComposerEditState>();
+  /** Steer messages shown optimistically before pi confirms their start (or Stop drops them). */
+  readonly optimisticQueuedComposerMessagesBySession = new Map<string, QueuedComposerMessage[]>();
   readonly sessionConfigBySession = new Map<string, SessionConfig>();
   readonly lastViewedAtBySession = new Map<string, string>();
   readonly lastInteractedAtBySession = new Map<string, string>();
@@ -113,7 +108,7 @@ export class SessionStateMap {
       this.composerDraftsBySession,
       this.composerAttachmentsBySession,
       this.queuedComposerMessagesBySession,
-      this.queuedComposerEditsBySession,
+      this.optimisticQueuedComposerMessagesBySession,
       this.sessionConfigBySession,
       this.lastViewedAtBySession,
       this.lastInteractedAtBySession,
@@ -185,7 +180,7 @@ export class SessionStateMap {
     this.composerDraftsBySession.delete(key);
     this.composerAttachmentsBySession.delete(key);
     this.queuedComposerMessagesBySession.delete(key);
-    this.queuedComposerEditsBySession.delete(key);
+    this.optimisticQueuedComposerMessagesBySession.delete(key);
     this.sessionConfigBySession.delete(key);
     this.lastViewedAtBySession.delete(key);
     this.lastInteractedAtBySession.delete(key);

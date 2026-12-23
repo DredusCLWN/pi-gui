@@ -256,10 +256,6 @@ export const desktopIpc = {
   copyImageToClipboard: "pi-gui:copy-image-to-clipboard",
   addComposerAttachments: "pi-gui:add-composer-attachments",
   removeComposerAttachment: "pi-gui:remove-composer-attachment",
-  editQueuedComposerMessage: "pi-gui:edit-queued-composer-message",
-  cancelQueuedComposerEdit: "pi-gui:cancel-queued-composer-edit",
-  removeQueuedComposerMessage: "pi-gui:remove-queued-composer-message",
-  steerQueuedComposerMessage: "pi-gui:steer-queued-composer-message",
   persistComposerDraft: "pi-gui:persist-composer-draft",
   updateComposerDraft: "pi-gui:update-composer-draft",
   flushPendingComposerDraft: "pi-gui:flush-pending-composer-draft",
@@ -1086,10 +1082,6 @@ export interface PiDesktopApi {
   copyImageToClipboard(src: string): Promise<CopyImageResult>;
   addComposerAttachments(attachments: readonly ComposerAttachment[]): Promise<DesktopAppState>;
   removeComposerAttachment(attachmentId: string): Promise<DesktopAppState>;
-  editQueuedComposerMessage(messageId: string, currentDraft?: string): Promise<DesktopAppState>;
-  cancelQueuedComposerEdit(): Promise<DesktopAppState>;
-  removeQueuedComposerMessage(messageId: string): Promise<DesktopAppState>;
-  steerQueuedComposerMessage(messageId: string): Promise<DesktopAppState>;
   persistComposerDraft(input: {
     readonly target: SessionRef;
     readonly draft: string;

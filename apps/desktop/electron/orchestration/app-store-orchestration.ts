@@ -132,7 +132,11 @@ interface OrchestrationOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly import("../../contracts/desktop-state").ComposerAttachment[],
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly allowCommands?: boolean },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly allowCommands?: boolean;
+      readonly preserveComposer?: boolean;
+    },
   ): Promise<DesktopAppState>;
   /** Sends or queues text without touching the receiving thread's draft or queue edit. */
   deliverBackgroundInstruction(
@@ -494,6 +498,7 @@ async function sendChildThreadFollowUp(
   await store.submitComposerToSession(childRef, text, [], {
     deliverAs: "followUp",
     allowCommands: false,
+    preserveComposer: true,
   });
   updateChildSupervisionLoop(
     store,
@@ -904,6 +909,7 @@ async function sendMessageToThreadToolResult(
       await store.submitComposerToSession(target.sessionRef, input.message, [], {
         deliverAs: "followUp",
         allowCommands: false,
+        preserveComposer: true,
       });
     }
   } catch (error) {
@@ -1176,6 +1182,7 @@ async function launchInitialChildPrompt(
     const submission = store.submitComposerToSession(childRef, prompt, [], {
       deliverAs: "followUp",
       allowCommands: false,
+      preserveComposer: true,
     });
     void submission.then(
       () => {

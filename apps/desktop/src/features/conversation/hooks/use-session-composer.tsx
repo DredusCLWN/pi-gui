@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type MutableRefObject,
   type SetStateAction,
+  useRef,
   useState,
 } from "react";
 import {
@@ -74,6 +75,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   // whole agent turn finishes; a blanket flag hid every attachment added mid-run.
   const [submittedAttachmentIds, setSubmittedAttachmentIds] =
     useState<ReadonlySet<string>>(EMPTY_ID_SET);
+  const lastSubmitAtRef = useRef(0);
   const snapshotAttachments = snapshot?.composerAttachments ?? [];
   const composerAttachments =
     submittedAttachmentIds.size === 0
@@ -102,6 +104,9 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       composerAttachments.length > 0 ||
       annotations.list.length > 0;
     if (selectedSession.status === "running" && !hasComposerInput) {
+      // The send button turns into Stop after the draft clears; ignore its second click
+      // (or an Enter repeat that raced the submit) so sending does not cancel the run.
+      if (Date.now() - lastSubmitAtRef.current < 500) return;
       stopCurrentRun();
       return;
     }
@@ -137,6 +142,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       ? formatAnnotatedPrompt(sentAnnotations.taken, previousDraft)
       : previousDraft;
     setComposerDraft("");
+    lastSubmitAtRef.current = Date.now();
     const submittedIds = new Set(composerAttachments.map((attachment) => attachment.id));
     if (submittedIds.size > 0) {
       setSubmittedAttachmentIds(submittedIds);
@@ -362,18 +368,21 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
-    if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing &&
-      selectedSession?.status === "running"
-    ) {
-      event.preventDefault();
-      submitComposerDraft();
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
       return;
     }
-
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
+    if (event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    if (selectedSession?.status === "running") {
+      event.preventDefault();
+      const hasInput =
+        composerDraft.trim().length > 0 ||
+        composerAttachments.length > 0 ||
+        annotations.list.length > 0;
+      // Empty Enter during a run must not become Stop; Stop stays on the button.
+      if (hasInput) submitComposerDraft();
       return;
     }
 

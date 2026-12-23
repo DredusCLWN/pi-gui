@@ -209,6 +209,11 @@ export interface SessionMessageInput {
   readonly attachments?: readonly SessionAttachment[];
   readonly deliverAs?: SessionMessageDeliveryMode;
   /**
+   * Optional client-chosen id, reused for the queued entry so an optimistic transcript row can
+   * match the later `queuedMessageStarted` event. Ignored when the message starts a turn itself.
+   */
+  readonly messageId?: string;
+  /**
    * Refuse the message unless it runs a command an extension registered. Set for commands
    * that come from an extension's button, so a button can never start a model turn.
    */
@@ -309,6 +314,12 @@ export interface TranscriptItemAppendedEvent extends SessionEventBase {
 export interface QueuedMessageStartedEvent extends SessionEventBase {
   readonly type: "queuedMessageStarted";
   readonly message: SessionQueuedMessage;
+}
+
+export interface QueuedMessageFailedEvent extends SessionEventBase {
+  readonly type: "queuedMessageFailed";
+  readonly message: SessionQueuedMessage;
+  readonly error: SessionErrorInfo;
 }
 
 export interface ToolStartedEvent extends SessionEventBase {
@@ -464,6 +475,7 @@ export type SessionDriverEvent =
   | AssistantMessagePersistedEvent
   | TranscriptItemAppendedEvent
   | QueuedMessageStartedEvent
+  | QueuedMessageFailedEvent
   | ToolStartedEvent
   | ToolUpdatedEvent
   | ToolFinishedEvent
@@ -483,7 +495,8 @@ export interface SessionDriver {
   openSession(sessionRef: SessionRef): Promise<SessionSnapshot>;
   archiveSession(sessionRef: SessionRef): Promise<void>;
   unarchiveSession(sessionRef: SessionRef): Promise<void>;
-  sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void>;
+  /** Resolves true when the message was queued onto a running turn, false when it started one. */
+  sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<boolean>;
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],

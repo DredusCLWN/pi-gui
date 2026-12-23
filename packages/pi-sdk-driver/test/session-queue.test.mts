@@ -8,6 +8,7 @@ import {
   takeStartingQueuedMessage,
   type QueuedMessageOwner,
 } from "../dist/session-queue.js";
+import { injectFileAttachmentPreamble } from "../dist/session-supervisor-utils.js";
 
 function owner(messages: QueuedMessageOwner["queuedMessages"]): QueuedMessageOwner {
   return {
@@ -39,6 +40,14 @@ await test("a queued message input copies its attachments and gets its own id", 
   assert.notEqual(first.id, second.id);
   assert.deepEqual(first.attachments, input.attachments);
   assert.notEqual(first.attachments?.[0], input.attachments[0]);
+});
+
+await test("a queued message input keeps a client message id", () => {
+  const message = queuedMessageFromInput(
+    { text: "steer", deliverAs: "steer", messageId: "optimistic-1" } as never,
+    "now",
+  );
+  assert.equal(message.id, "optimistic-1");
 });
 
 await test("cloning a queued message copies attachments instead of sharing them", () => {
@@ -77,6 +86,43 @@ await test("starting a queued message takes it off the pending marker", () => {
   assert.equal(record.startingQueuedMessage, undefined);
   assert.equal(record.updatedAt, "later");
   assert.equal(takeStartingQueuedMessage(record, "again"), undefined);
+});
+
+await test("a started user turn matches a file-attachment preamble without dropping the queue", () => {
+  const attachments = [
+    { kind: "file" as const, name: "notes.txt", mimeType: "text/plain", fsPath: "notes.txt" },
+  ];
+  const record = owner([
+    { ...message("file-steer", "steer", "read this"), attachments },
+    message("next", "steer", "next"),
+  ]);
+  const started = reconcileQueuedMessagesForStartedUserMessage(
+    record,
+    { content: [{ type: "text", text: injectFileAttachmentPreamble("read this", attachments) }] },
+    "t1",
+  );
+  assert.equal(started?.id, "file-steer");
+  assert.deepEqual(
+    record.queuedMessages.map((entry) => entry.id),
+    ["next"],
+  );
+});
+
+await test("a started user turn matches an expanded slash command steer", () => {
+  const record = owner([
+    message("skill", "steer", "/skill:demo fix"),
+    message("plain", "steer", "plain"),
+  ]);
+  const started = reconcileQueuedMessagesForStartedUserMessage(
+    record,
+    { content: '<skill name="demo">expanded body</skill>' },
+    "t1",
+  );
+  assert.equal(started?.id, "skill");
+  assert.deepEqual(
+    record.queuedMessages.map((entry) => entry.id),
+    ["plain"],
+  );
 });
 
 await test("a started user turn reconciles the matching queued message by mode and text", () => {

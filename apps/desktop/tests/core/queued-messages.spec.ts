@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type {
@@ -135,6 +135,11 @@ test("composer steers immediately while running and never shows a queued panel",
     }),
   );
   await writeProjectExtension(workspacePath, "open-reply.ts", openReplyProvider(called));
+  await mkdir(join(agentDir, "prompts"), { recursive: true });
+  await writeFile(
+    join(agentDir, "prompts", "review.md"),
+    "---\ndescription: Review prompt\n---\nReview this change: $ARGUMENTS\n",
+  );
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [workspacePath],
@@ -180,9 +185,57 @@ test("composer steers immediately while running and never shows a queued panel",
     await expect(window.getByTestId("queued-composer-messages")).toHaveCount(0);
     await expect(window.getByTestId("queued-composer-message")).toHaveCount(0);
 
+    // A prompt-template command during a run is queued as a steer, not rejected as streaming.
+    await composer.fill("/review check");
+    await composer.press("Escape");
+    await composer.press("Enter");
+    await expect(transcript).toContainText("/review check");
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.queuedComposerMessages.some((message) => message.text === "/review check");
+      })
+      .toBe(true);
+    expect((await getDesktopState(window)).lastError).toBeUndefined();
+
+    // A repeated Enter on the now-empty composer must not turn the send into Stop.
+    await composer.press("Enter");
+    await window.waitForTimeout(100);
+    await expect(transcript).toContainText("Steer the current run now");
+    await expect(transcript).toContainText("Steer through the send button");
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
+        return workspace?.sessions.find((entry) => entry.id === state.selectedSessionId)?.status;
+      })
+      .toBe("running");
+
+    // A failed queued start hands the steer back to the composer and removes its bubble.
+    const pendingSecond = (await getDesktopState(window)).queuedComposerMessages.find(
+      (message) => message.text === "Steer through the send button",
+    );
+    expect(pendingSecond).toBeTruthy();
+    const context = await selectedSessionContext(window);
+    await emitTestSessionEvent(harness, {
+      type: "queuedMessageFailed",
+      sessionRef: context.sessionRef,
+      timestamp: new Date().toISOString(),
+      message: pendingSecond as unknown as SessionQueuedMessage,
+      error: { message: "No API key", code: "SEND_FAILED" },
+    });
+    await expect(transcript).not.toContainText("Steer through the send button");
+    await expect(composer).toHaveValue("Steer through the send button");
+
     await emitQueuedMessageStarted(harness, window, queuedFollowUp, []);
     await expect(transcript).toContainText(queuedFollowUp.text);
     await expect(window.getByTestId("queued-composer-messages")).toHaveCount(0);
+
+    // Stop drops the still-unstarted optimistic steer, but keeps a started message.
+    await composer.fill("");
+    await window.getByTestId("send").click();
+    await expect(transcript).not.toContainText("Steer the current run now");
+    await expect(transcript).toContainText(queuedFollowUp.text);
   } finally {
     await harness.close();
   }

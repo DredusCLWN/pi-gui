@@ -763,24 +763,6 @@ contextBridge.exposeInMainWorld("piApp", {
       desktopIpc.removeComposerAttachment,
       attachmentId,
     ) as Promise<DesktopAppState>,
-  editQueuedComposerMessage: (messageId: string, currentDraft?: string) =>
-    ipcRenderer.invoke(
-      desktopIpc.editQueuedComposerMessage,
-      messageId,
-      currentDraft,
-    ) as Promise<DesktopAppState>,
-  cancelQueuedComposerEdit: () =>
-    ipcRenderer.invoke(desktopIpc.cancelQueuedComposerEdit) as Promise<DesktopAppState>,
-  removeQueuedComposerMessage: (messageId: string) =>
-    ipcRenderer.invoke(
-      desktopIpc.removeQueuedComposerMessage,
-      messageId,
-    ) as Promise<DesktopAppState>,
-  steerQueuedComposerMessage: (messageId: string) =>
-    ipcRenderer.invoke(
-      desktopIpc.steerQueuedComposerMessage,
-      messageId,
-    ) as Promise<DesktopAppState>,
   persistComposerDraft: (input: { readonly target: SessionRef; readonly draft: string }) =>
     ipcRenderer.invoke(desktopIpc.persistComposerDraft, input) as Promise<void>,
   updateComposerDraft: (composerDraft: string, target: SessionRef) =>

@@ -155,11 +155,7 @@ import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../c
 import { composerImageSavedSkipMessage } from "../../contracts/composer-attachments";
 import { extensionToolLabels } from "../../contracts/tool-labels";
 import { quarantinePersistedComposerAttachments } from "../ipc/composer-attachment-pixels";
-import {
-  SessionStateMap,
-  type PendingComposerSuggestion,
-  type QueuedComposerEditState,
-} from "../conversation/session-state-map";
+import { SessionStateMap, type PendingComposerSuggestion } from "../conversation/session-state-map";
 import { buildComposerSuggestionContext } from "../conversation/composer-suggestion-context";
 import {
   createEmptyExtensionUiState,
@@ -389,6 +385,8 @@ export class DesktopAppStore {
         composerAttachmentsBySession: this.sessionState.composerAttachmentsBySession,
         composerDraftsBySession: this.sessionState.composerDraftsBySession,
         loadedTranscriptKeys: this.sessionState.loadedTranscriptKeys,
+        optimisticQueuedComposerMessagesBySession:
+          this.sessionState.optimisticQueuedComposerMessagesBySession,
         sessionCommandsBySession: this.sessionState.sessionCommandsBySession,
         sessionConfigBySession: this.sessionState.sessionConfigBySession,
         sessionErrorsBySession: this.sessionState.sessionErrorsBySession,
@@ -472,9 +470,10 @@ export class DesktopAppStore {
       schedulePersistUiState: () => this.schedulePersistUiState(),
       recordUserMessageRecency: (sessionRef) => this.recordUserMessageRecency(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
-      setQueuedComposerEditState: (sessionRef, editState) =>
-        this.setQueuedComposerEditState(sessionRef, editState),
-      getQueuedComposerEditState: (sessionRef) => this.getQueuedComposerEditState(sessionRef),
+      rememberQueuedComposerMessage: (sessionRef, message) =>
+        this.rememberQueuedComposerMessage(sessionRef, message),
+      forgetQueuedComposerMessage: (sessionRef, messageId) =>
+        this.forgetQueuedComposerMessage(sessionRef, messageId),
       reloadTranscriptFromDriver: (sessionRef) => this.reloadTranscriptFromDriver(sessionRef),
       publishSelectedTranscriptFor: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
@@ -773,8 +772,7 @@ export class DesktopAppStore {
     const syncTargetsProjectedSession =
       (state.composerDraftSyncSource === "extension-editor-text" ||
         state.composerDraftSyncSource === "persist" ||
-        state.composerDraftSyncSource === "command" ||
-        state.composerDraftSyncSource === "queued-message-edit") &&
+        state.composerDraftSyncSource === "command") &&
       this.composerDraftSyncTarget?.workspaceId === selectedWorkspaceId &&
       this.composerDraftSyncTarget?.sessionId === selectedSessionId;
     const activeView = view.activeView ?? state.activeView;
@@ -798,8 +796,7 @@ export class DesktopAppStore {
             (matchesStateSelection &&
               state.composerDraftSyncSource !== "extension-editor-text" &&
               state.composerDraftSyncSource !== "persist" &&
-              state.composerDraftSyncSource !== "command" &&
-              state.composerDraftSyncSource !== "queued-message-edit")
+              state.composerDraftSyncSource !== "command")
           ? state.composerDraftSyncSource
           : "state",
       // A switch already carries its own selection sync. Reuse its nonce so the
@@ -813,10 +810,6 @@ export class DesktopAppStore {
           : state.composerDraftSyncNonce,
       composerAttachments: this.resolveComposerAttachments(selectedWorkspaceId, selectedSessionId),
       queuedComposerMessages: this.resolveQueuedComposerMessages(
-        selectedWorkspaceId,
-        selectedSessionId,
-      ),
-      editingQueuedMessageId: this.resolveEditingQueuedMessageId(
         selectedWorkspaceId,
         selectedSessionId,
       ),
@@ -1211,32 +1204,6 @@ export class DesktopAppStore {
       sessionRef,
     );
     return this.emit();
-  }
-
-  async editQueuedComposerMessage(
-    sessionRef: SessionRef | undefined,
-    messageId: string,
-    currentDraft?: string,
-  ): Promise<DesktopAppState> {
-    return this.conversationOwner.editQueuedComposerMessage(sessionRef, messageId, currentDraft);
-  }
-
-  async cancelQueuedComposerEdit(sessionRef: SessionRef | undefined): Promise<DesktopAppState> {
-    return this.conversationOwner.cancelQueuedComposerEdit(sessionRef);
-  }
-
-  async removeQueuedComposerMessage(
-    sessionRef: SessionRef | undefined,
-    messageId: string,
-  ): Promise<DesktopAppState> {
-    return this.conversationOwner.removeQueuedComposerMessage(sessionRef, messageId);
-  }
-
-  async steerQueuedComposerMessage(
-    sessionRef: SessionRef | undefined,
-    messageId: string,
-  ): Promise<DesktopAppState> {
-    return this.conversationOwner.steerQueuedComposerMessage(sessionRef, messageId);
   }
 
   async cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState> {
@@ -2957,10 +2924,6 @@ export class DesktopAppStore {
           selection.workspaceId,
           selection.sessionId,
         ),
-        editingQueuedMessageId: this.resolveEditingQueuedMessageId(
-          selection.workspaceId,
-          selection.sessionId,
-        ),
         lastError: this.resolveSelectedSessionError(
           selection.workspaceId,
           selection.sessionId,
@@ -4060,6 +4023,13 @@ export class DesktopAppStore {
         case "extensionCompatibilityIssue":
           this.reportExtensionCompatibilityIssue(event.sessionRef, event.issue, event.timestamp);
           break;
+        case "queuedMessageStarted":
+          this.forgetQueuedComposerMessage(event.sessionRef, event.message.id);
+          this.clearOptimisticQueuedMessageTracking(event.sessionRef, event.message.id);
+          break;
+        case "queuedMessageFailed":
+          await this.cleanupFailedQueuedMessage(event.sessionRef, event.message.id);
+          break;
         case "sessionClosed":
           this.sessionState.activityPhaseBySession.delete(key);
           this.sessionState.retryBySession.delete(key);
@@ -4069,7 +4039,7 @@ export class DesktopAppStore {
           this.sessionState.sessionUsageBySession.delete(key);
           this.clearComposerSuggestion(event.sessionRef);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
-          this.sessionState.queuedComposerEditsBySession.delete(key);
+          this.sessionState.optimisticQueuedComposerMessagesBySession.delete(key);
           this.clearPendingAutoTitle(event.sessionRef);
           this.pendingRuntimeCommandsBySession.delete(key);
           this.reportedCompatibilityIssuesBySession.delete(key);
@@ -4543,10 +4513,6 @@ export class DesktopAppStore {
         this.sessionState.lastInteractedAtBySession.get(key),
       ),
       queuedComposerMessages: this.resolveQueuedComposerMessages(
-        state.selectedWorkspaceId,
-        state.selectedSessionId,
-      ),
-      editingQueuedMessageId: this.resolveEditingQueuedMessageId(
         state.selectedWorkspaceId,
         state.selectedSessionId,
       ),
@@ -5291,7 +5257,7 @@ export class DesktopAppStore {
   setComposerDraftForSession(
     sessionRef: SessionRef,
     draft: string,
-    source: "persist" | "command" | "extension-editor-text" | "queued-message-edit",
+    source: "persist" | "command" | "extension-editor-text",
   ): void {
     const key = sessionKey(sessionRef);
     if (draft) {
@@ -5339,25 +5305,11 @@ export class DesktopAppStore {
     return (
       this.sessionState.queuedComposerMessagesBySession
         .get(sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }))
-        ?.filter((message) => message.mode === "followUp")
-        .map((message) => ({
+        ?.map((message) => ({
           ...message,
           attachments: cloneComposerAttachments(message.attachments),
         })) ?? []
     );
-  }
-
-  private resolveEditingQueuedMessageId(
-    selectedWorkspaceId: string,
-    selectedSessionId: string,
-  ): string | undefined {
-    if (!selectedWorkspaceId || !selectedSessionId) {
-      return undefined;
-    }
-
-    return this.sessionState.queuedComposerEditsBySession.get(
-      sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
-    )?.messageId;
   }
 
   private resolveSelectedSessionError(
@@ -5423,6 +5375,64 @@ export class DesktopAppStore {
     }
   }
 
+  private clearOptimisticQueuedMessageTracking(sessionRef: SessionRef, messageId: string): void {
+    const key = sessionKey(sessionRef);
+    const pending = this.sessionState.optimisticQueuedComposerMessagesBySession.get(key);
+    if (!pending) return;
+    const next = pending.filter((message) => message.id !== messageId);
+    if (next.length > 0) {
+      this.sessionState.optimisticQueuedComposerMessagesBySession.set(key, next);
+    } else {
+      this.sessionState.optimisticQueuedComposerMessagesBySession.delete(key);
+    }
+  }
+
+  private async cleanupFailedQueuedMessage(
+    sessionRef: SessionRef,
+    messageId: string,
+  ): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const pending = this.sessionState.optimisticQueuedComposerMessagesBySession
+      .get(key)
+      ?.find((message) => message.id === messageId);
+    this.clearOptimisticQueuedMessageTracking(sessionRef, messageId);
+    this.forgetQueuedComposerMessage(sessionRef, messageId);
+
+    const transcript = this.sessionState.transcriptCache.get(key);
+    if (transcript?.some((message) => message.id === messageId)) {
+      this.sessionState.transcriptCache.set(
+        key,
+        transcript.filter((message) => message.id !== messageId),
+      );
+      this.publishSelectedTranscriptFor(sessionRef);
+    }
+    if (!pending) return;
+
+    const currentDraft = this.sessionState.composerDraftsBySession.get(key);
+    if (!currentDraft?.trim()) {
+      this.setComposerDraftForSession(sessionRef, pending.text, "persist");
+    }
+    if (pending.attachments.length === 0) return;
+    const currentAttachments = this.sessionState.composerAttachmentsBySession.get(key) ?? [];
+    const currentIds = new Set(currentAttachments.map((attachment) => attachment.id));
+    const missing = pending.attachments.filter((attachment) => !currentIds.has(attachment.id));
+    if (missing.length === 0) return;
+    const nextAttachments = [...currentAttachments, ...cloneComposerAttachments(missing)];
+    this.sessionState.composerAttachmentsBySession.set(key, nextAttachments);
+    if (this.isSelectedSession(sessionRef)) {
+      this.state = {
+        ...this.state,
+        composerAttachments: cloneComposerAttachments(nextAttachments),
+        revision: this.state.revision + 1,
+      };
+    }
+    try {
+      await this.persistComposerAttachments(key, nextAttachments);
+    } catch (error) {
+      console.warn("[app-store] could not persist restored composer attachments:", error);
+    }
+  }
+
   updateQueuedComposerMessages(
     sessionRef: SessionRef,
     queuedMessages: readonly SessionQueuedMessage[] | undefined,
@@ -5437,31 +5447,31 @@ export class DesktopAppStore {
     } else {
       this.sessionState.queuedComposerMessagesBySession.delete(key);
     }
+  }
 
-    const editState = this.sessionState.queuedComposerEditsBySession.get(key);
-    if (editState && !next.some((message) => message.id === editState.messageId)) {
-      this.sessionState.queuedComposerEditsBySession.delete(key);
+  rememberQueuedComposerMessage(sessionRef: SessionRef, message: QueuedComposerMessage): void {
+    const key = sessionKey(sessionRef);
+    const current = this.sessionState.queuedComposerMessagesBySession.get(key) ?? [];
+    const next = current.some((entry) => entry.id === message.id)
+      ? current.map((entry) => (entry.id === message.id ? message : entry))
+      : [...current, message];
+    this.sessionState.queuedComposerMessagesBySession.set(key, next);
+  }
+
+  forgetQueuedComposerMessage(sessionRef: SessionRef, messageId: string): void {
+    const key = sessionKey(sessionRef);
+    const current = this.sessionState.queuedComposerMessagesBySession.get(key);
+    if (!current) return;
+    const next = current.filter((message) => message.id !== messageId);
+    if (next.length > 0) {
+      this.sessionState.queuedComposerMessagesBySession.set(key, next);
+    } else {
+      this.sessionState.queuedComposerMessagesBySession.delete(key);
     }
   }
 
   getQueuedComposerMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[] {
     return this.sessionState.queuedComposerMessagesBySession.get(sessionKey(sessionRef)) ?? [];
-  }
-
-  setQueuedComposerEditState(
-    sessionRef: SessionRef,
-    editState: QueuedComposerEditState | undefined,
-  ): void {
-    const key = sessionKey(sessionRef);
-    if (editState) {
-      this.sessionState.queuedComposerEditsBySession.set(key, editState);
-    } else {
-      this.sessionState.queuedComposerEditsBySession.delete(key);
-    }
-  }
-
-  getQueuedComposerEditState(sessionRef: SessionRef): QueuedComposerEditState | undefined {
-    return this.sessionState.queuedComposerEditsBySession.get(sessionKey(sessionRef));
   }
 
   private syncSelectedSessionHydrationState(

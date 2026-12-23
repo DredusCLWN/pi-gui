@@ -1518,12 +1518,12 @@ export class SessionSupervisor {
     await this.updateArchivedState(sessionRef, undefined);
   }
 
-  async sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void> {
+  async sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<boolean> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
     // slip in while it waits for reloads to settle.
     record.sendsSettling += 1;
-    let sending: Promise<void>;
+    let sending: Promise<boolean>;
     try {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
@@ -1535,7 +1535,7 @@ export class SessionSupervisor {
   }
 
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
-  private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
+  private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<boolean> {
     const session = this.requireSession(record);
     assertLocalModel(session.model);
     const isExtensionCommand = this.isExtensionCommand(session, input.text);
@@ -1552,7 +1552,7 @@ export class SessionSupervisor {
     // from here so a pending reload cannot start during the awaits before pi runs it.
     if (isExtensionCommand) record.extensionCommandsRunning += 1;
     try {
-      await this.sendCheckedMessage(record, session, input, isExtensionCommand);
+      return await this.sendCheckedMessage(record, session, input, isExtensionCommand);
     } finally {
       if (isExtensionCommand) {
         record.extensionCommandsRunning -= 1;
@@ -1566,7 +1566,7 @@ export class SessionSupervisor {
     session: AgentSession,
     input: SendInput,
     isExtensionCommand: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const isQueuedMessage = session.isStreaming && !isExtensionCommand && Boolean(input.deliverAs);
     const runId = isQueuedMessage || isExtensionCommand ? undefined : crypto.randomUUID();
     if (!isQueuedMessage && !isExtensionCommand) {
@@ -1690,6 +1690,7 @@ export class SessionSupervisor {
       if (isExtensionCommand) {
         await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
       }
+      return isQueuedMessage;
     } catch (error) {
       // A card button's command failing says nothing about the thread, which may be mid-run:
       // leave its state alone and let the app report the failure.
@@ -1882,7 +1883,7 @@ export class SessionSupervisor {
       .then(async () => {
         await this.settleReloadsBeforeSend(record);
         let first: SessionQueuedMessage | undefined;
-        let sent: Promise<void> | undefined;
+        let sent: Promise<boolean> | undefined;
         await this.changeQueue(record, (session) => {
           if (record.queuedStartFailed || isRecordBusy(record)) return false;
           if (record.reloadPending || record.reloadInFlight) {
@@ -1910,19 +1911,34 @@ export class SessionSupervisor {
         });
         if (!first || !sent) return;
         const starting = first;
+        const sentMessage = sent;
         try {
-          await sent;
+          await sentMessage;
         } catch (error) {
           const neverStarted = record.startingQueuedMessage === starting;
           if (neverStarted && !record.closed) {
-            // pi never took it: back to the front, and no more starts until the person acts.
+            // A steer is an immediate user message, so hand it back to the composer instead
+            // of leaving it invisibly stuck in a queue the app no longer edits. Background
+            // follow-ups keep their retry-on-next-change behavior.
+            const dropSteer = starting.mode === "steer";
             await this.changeQueue(record, () => {
               record.startedQueuedMessageIds.delete(starting.id);
               record.queuedStartFailed = true;
-              record.queuedMessages = [starting, ...record.queuedMessages];
+              record.queuedMessages = dropSteer
+                ? record.queuedMessages.filter((message) => message.id !== starting.id)
+                : [starting, ...record.queuedMessages];
             });
             record.updatedAt = nowIso();
             await this.persistSnapshot(record);
+            if (dropSteer) {
+              await this.emit(record, {
+                type: "queuedMessageFailed" as const,
+                sessionRef: record.ref,
+                timestamp: record.updatedAt,
+                message: cloneQueuedMessage(starting),
+                error: toSessionErrorInfo(error, "SEND_FAILED"),
+              });
+            }
             await this.emit(record, sessionUpdatedEvent(record));
           }
           throw error;

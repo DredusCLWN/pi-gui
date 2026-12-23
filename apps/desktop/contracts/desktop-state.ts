@@ -76,13 +76,7 @@ export function clampAutoCompactThresholdPercent(value: number): number {
   return Math.min(AUTO_COMPACT_MAX_PERCENT, Math.max(AUTO_COMPACT_MIN_PERCENT, Math.round(value)));
 }
 export type ComposerDraftSyncSource =
-  | "state"
-  | "selection"
-  | "persist"
-  | "remote-persist"
-  | "command"
-  | "extension-editor-text"
-  | "queued-message-edit";
+  "state" | "selection" | "persist" | "remote-persist" | "command" | "extension-editor-text";
 
 export interface NotificationPreferences {
   readonly backgroundCompletion: boolean;
@@ -506,7 +500,6 @@ export interface DesktopAppState {
   readonly composerDraftSyncNonce: number;
   readonly composerAttachments: readonly ComposerAttachment[];
   readonly queuedComposerMessages: readonly QueuedComposerMessage[];
-  readonly editingQueuedMessageId?: string;
   readonly runtimeByWorkspace: Readonly<Record<string, RuntimeSnapshot>>;
   readonly sessionCommandsBySession: Readonly<Record<string, readonly RuntimeCommandRecord[]>>;
   /** Context, cache and usage for open sessions; absent until pi reports it. */
