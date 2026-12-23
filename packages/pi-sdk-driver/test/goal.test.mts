@@ -248,11 +248,68 @@ await test("goal timer removes the continuation limit but sends one final time-u
     const read = { toolName: "read", isError: false, input: { path: "src/app.ts" } };
     for (let i = 0; i < 3; i += 1) {
       await h2.hooks.get("tool_result")!(read, h2.ctx);
-      await settle(h2);
+      assert.equal((await settle(h2))?.continue, true);
     }
-    assert.equal(h2.state()?.status, "blocked");
-    assert.match(h2.state()?.reason ?? "", /No change or check/);
+    // A timed goal keeps working for its full active time; the no-progress guard is for
+    // untimed goals, not an early stop for a user-requested polishing window.
+    assert.equal(h2.state()?.status, "active");
   });
+});
+
+await test("a timed goal rejects early completion and keeps continuing until the timer expires on loopback and cloud models", async () => {
+  for (const model of [localModel, { baseUrl: "https://api.example.com/v1" }]) {
+    await withClock(40_000_000, async (advance) => {
+      const h = await setup([], model);
+      await h.commands.get("goal")!.handler("0.05 Polish the project", h.ctx);
+      h.branch.push(
+        { id: "goal-request", type: "message", message: { role: "user", content: "Polish" } },
+        {
+          type: "custom",
+          customType: "pi-gui.readiness.v1",
+          data: {
+            taskId: "goal-request",
+            requestId: "goal-request",
+            criteria: [
+              {
+                id: "polish",
+                check: "Project is polished through the timer window",
+                status: "not_applicable",
+                reason: "Review-only polish task without an executable check.",
+              },
+            ],
+          },
+        },
+      );
+      const status = h.tools.get("goal_status")!;
+      const early = await status.execute(
+        "early-complete",
+        { action: "complete" },
+        undefined,
+        undefined,
+        h.ctx,
+      );
+      assert.equal(early.isError, true);
+      assert.match(JSON.stringify(early), /timer.*still running/i);
+      assert.equal(h.state()?.status, "active");
+      const idle = { toolName: "read", isError: false, input: { path: "src/app.ts" } };
+      for (let i = 0; i < 5; i += 1) {
+        await h.hooks.get("tool_result")!(idle, h.ctx);
+        const continued = await settle(h);
+        assert.equal(continued?.continue, true, `continues on turn ${i + 1}`);
+        assert.equal(continued?.entries?.[0]?.customType, "pi-gui.goal-continuation");
+        assert.match(continued?.entries?.[0]?.content ?? "", /do not call goal_status complete/i);
+      }
+      assert.equal(h.state()?.status, "active");
+      advance(300_001);
+      const timeUp = await settle(h);
+      assert.equal(timeUp?.continue, true);
+      assert.equal(timeUp?.entries?.[0]?.customType, "pi-gui.goal-time-up");
+      assert.equal(h.state()?.timerFinalTurn, true);
+      assert.equal(await settle(h), undefined);
+      assert.equal(h.state()?.status, "paused");
+      assert.equal(h.state()?.pauseKind, "timeout");
+    });
+  }
 });
 
 await test("exhausted goal timer blocks tool calls during time-up", async () => {

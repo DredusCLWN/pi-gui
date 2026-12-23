@@ -282,7 +282,11 @@ export const goalExtension: ExtensionFactory = (pi) => {
         ...(timer ? timer : {}),
       });
       pi.sendUserMessage(
-        `Goal: ${objective}\nContinue until the requested result is verified. Record all acceptance criteria with task_checklist; use goal_status to complete or report a concrete external blocker. Preserve the user's restrictions.`,
+        `Goal: ${objective}\nContinue until the requested result is verified. Record all acceptance criteria with task_checklist; use goal_status to complete or report a concrete external blocker. Preserve the user's restrictions.${
+          timer
+            ? " A timer is active: keep working and making concrete improvements until it reaches 00:00; do not call goal_status complete while time remains."
+            : ""
+        }`,
         { deliverAs: "followUp" },
       );
     },
@@ -291,7 +295,7 @@ export const goalExtension: ExtensionFactory = (pi) => {
     name: "goal_status",
     label: "Goal status",
     description:
-      "Update an explicitly started /goal. Complete only after task_checklist covers the whole goal with fresh evidence; blocked requires a concrete external dependency or decision. Progress does not itself prove completion.",
+      "Update an explicitly started /goal. Complete only after task_checklist covers the whole goal with fresh evidence; a timed goal stays active until its timer reaches 00:00. blocked requires a concrete external dependency or decision. Progress does not itself prove completion.",
     parameters: {
       type: "object",
       properties: {
@@ -320,6 +324,10 @@ export const goalExtension: ExtensionFactory = (pi) => {
       if (!goal || goal.status !== "active")
         return failure("No active goal. Only the user can start or resume it with /goal.");
       if (action === "complete") {
+        if (goal.timeLimitMs !== undefined && (timerRemaining(goal) ?? 0) > 0)
+          return failure(
+            "The goal timer is still running. Keep working on concrete improvements until it reaches 00:00; do not call goal_status complete while time remains.",
+          );
         try {
           const branch = ctx.sessionManager.getBranch();
           const start = branch.findIndex(
@@ -449,7 +457,11 @@ export const goalExtension: ExtensionFactory = (pi) => {
     }
     configureTools(goal?.status === "active");
     if (goal?.status === "active")
-      event.systemPromptOptions.appendSystemPrompt += `\nActive user goal: ${goal.objective}\nContinue the authorized work until verified. Keep task_checklist aligned with all user requirements. Use goal_status complete only with evidence, or blocked for a concrete user decision. Never bypass Stop, approvals, or denied tools.`;
+      event.systemPromptOptions.appendSystemPrompt += `\nActive user goal: ${goal.objective}\nContinue the authorized work until verified.${
+        goal.timeLimitMs !== undefined
+          ? " A timer is active: keep polishing and making concrete improvements until it reaches 00:00; do not call goal_status complete while time remains."
+          : ""
+      } Keep task_checklist aligned with all user requirements. Use goal_status complete only with evidence${goal.timeLimitMs !== undefined ? " and an expired timer" : ""}, or blocked for a concrete user decision. Never bypass Stop, approvals, or denied tools.`;
   });
   pi.on("tool_call", (_event, ctx) => {
     const goal = currentGoal(ctx);
@@ -518,22 +530,26 @@ export const goalExtension: ExtensionFactory = (pi) => {
       };
     }
     if (!ctx.model) return;
-    noProgress++;
-    if (noProgress >= NO_PROGRESS_LIMIT) {
-      save({
-        ...goal,
-        status: "blocked",
-        reason: "No change or check after three continuations. Review the blocker before resuming.",
-      });
-      return;
-    }
-    if (goal.timeLimitMs === undefined && continuations >= MAX_CONTINUATIONS) {
-      save({
-        ...goal,
-        status: "blocked",
-        reason: `Continuation limit (${MAX_CONTINUATIONS}) reached with the goal unfinished. Review the result; /goal resume continues with a fresh limit.`,
-      });
-      return;
+    const timed = goal.timeLimitMs !== undefined;
+    if (!timed) {
+      noProgress++;
+      if (noProgress >= NO_PROGRESS_LIMIT) {
+        save({
+          ...goal,
+          status: "blocked",
+          reason:
+            "No change or check after three continuations. Review the blocker before resuming.",
+        });
+        return;
+      }
+      if (continuations >= MAX_CONTINUATIONS) {
+        save({
+          ...goal,
+          status: "blocked",
+          reason: `Continuation limit (${MAX_CONTINUATIONS}) reached with the goal unfinished. Review the result; /goal resume continues with a fresh limit.`,
+        });
+        return;
+      }
     }
     continuations++;
     return {
@@ -543,7 +559,11 @@ export const goalExtension: ExtensionFactory = (pi) => {
           type: "custom_message" as const,
           customType: "pi-gui.goal-continuation",
           display: true,
-          content: `Goal remains active: ${goal.objective}. Continue the next unfinished requirement, verify the result, mark task_checklist criteria verified with evidence "latest" or the check call ID, then call goal_status complete. If an external dependency prevents progress, call goal_status blocked with the specific decision needed. Do not merely repeat a completion claim or redo successful work.`,
+          content: `Goal remains active: ${goal.objective}. ${
+            timed
+              ? "A timer is still running. Continue polishing and completing the next unfinished requirement with concrete improvements; verify each result and do not call goal_status complete while time remains."
+              : 'Continue the next unfinished requirement, verify the result, mark task_checklist criteria verified with evidence "latest" or the check call ID, then call goal_status complete.'
+          } If an external dependency prevents progress, call goal_status blocked with the specific decision needed. Do not merely repeat a completion claim or redo successful work.`,
         },
       ],
     };

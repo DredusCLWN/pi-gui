@@ -242,6 +242,23 @@ test("running steer uses one atomic driver send and keeps draft/attachments adde
   expect(h.events).not.toContain("error");
 });
 
+test("running steer clears a stale saved draft instead of leaving it for the composer to restore", async () => {
+  const h = makeHarness({ status: "running", draft: "fresh steer" });
+  await h.owner.submitComposerToSession(ref, "fresh steer text", [], { deliverAs: "steer" });
+  expect(h.composerDraftsBySession.get(key)).toBeUndefined();
+});
+
+test("annotated steer clears the saved plain body", async () => {
+  const h = makeHarness({ status: "running", draft: "Thanks, one more thing." });
+  await h.owner.submitComposerToSession(
+    ref,
+    "<annotation>\n<quote>see above</quote>\n</annotation>\n\nThanks, one more thing.",
+    [],
+    { deliverAs: "steer" },
+  );
+  expect(h.composerDraftsBySession.get(key)).toBeUndefined();
+});
+
 test("failed running steer restores only submitted items and preserves a newer pasted image", async () => {
   const h = makeHarness({ draft: "hello", attachments: [image("sent")] });
   let rejectSend!: (error: Error) => void;

@@ -157,13 +157,18 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         ),
       );
       // A failed send hands the text back as the draft; give back the annotations and the
-      // typed text rather than their formatted blocks.
-      const returnedToComposer = sentAnnotations?.taken.length && nextState.composerDraft === text;
-      if (returnedToComposer) sentAnnotations.undo();
+      // typed text rather than their formatted blocks. A successful send must leave the
+      // composer empty even if a stale persisted draft is returned with the snapshot.
+      const sendFailed = Boolean(nextState.lastError);
+      const hasAnnotations = Boolean(sentAnnotations && sentAnnotations.taken.length > 0);
+      const returnedToComposer = sendFailed && hasAnnotations && nextState.composerDraft === text;
+      if (returnedToComposer) sentAnnotations?.undo();
       // Only apply the resolved draft if the user hasn't typed into the composer during the
       // in-flight submit; otherwise their new input would be clobbered.
       if (composerDraftRef.current === "") {
-        setComposerDraft(returnedToComposer ? previousDraft : nextState.composerDraft);
+        if (sendFailed) {
+          setComposerDraft(returnedToComposer ? previousDraft : nextState.composerDraft);
+        }
       }
       clearSubmittedAttachmentIds(submittedIds);
     })().catch(() => {

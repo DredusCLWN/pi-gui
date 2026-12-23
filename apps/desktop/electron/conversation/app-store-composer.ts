@@ -753,10 +753,17 @@ function clearSubmittedDraft(
 ): void {
   const key = sessionKey(sessionRef);
   const current = store.conversationState.composerDraftsBySession.get(key);
+  const currentTrim = current?.trim() ?? "";
+  const submittedTrim = submittedDraft.trim();
+  // The persisted draft can lag the input that was sent: a stale saved prefix, or the raw
+  // body of an annotated prompt (the submitted text has annotation blocks before it), or a
+  // value from before the latest debounce. Clear those rather than restoring sent text.
   if (
     current === undefined ||
-    current === submittedDraft ||
-    current.trim() === submittedDraft.trim()
+    currentTrim === "" ||
+    currentTrim === submittedTrim ||
+    (currentTrim !== "" && submittedTrim.startsWith(currentTrim)) ||
+    (currentTrim !== "" && submittedTrim.endsWith(`\n\n${currentTrim}`))
   ) {
     store.setComposerDraftForSession(sessionRef, "", "persist");
   }

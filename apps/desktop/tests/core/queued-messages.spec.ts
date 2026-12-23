@@ -172,11 +172,21 @@ test("composer steers immediately while running and never shows a queued panel",
 
     const composer = window.getByTestId("composer");
     const transcript = window.getByTestId("transcript");
+    // Let the debounce persist only a prefix, then finish the message and steer at once. The
+    // sent text must not come back from the stale saved draft after submission.
+    await composer.fill("Steer the current run");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("Steer the current run");
     await composer.fill("Steer the current run now");
     await composer.press("Enter");
     await expect(transcript).toContainText("Steer the current run now");
     await expect(window.getByTestId("queued-composer-messages")).toHaveCount(0);
     await expect(window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+    await expect.poll(async () => (await getDesktopState(window)).composerDraft).toBe("");
+    await window.waitForTimeout(500);
+    await expect(composer).toHaveValue("");
 
     await composer.fill("Steer through the send button");
     await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message");
