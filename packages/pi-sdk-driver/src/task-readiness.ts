@@ -1,6 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { existsSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { repairJsonStringFields } from "./argument-repair.js";
 import { installTurnReference } from "./turn-reference.js";
 import { toolConfirmedSourceChange, toolMayChangeSource } from "./tool-result-freshness.js";
@@ -38,6 +38,147 @@ interface Readiness {
 }
 
 const LATEST_EVIDENCE = /^(?:latest|last|last[-_ ]?(?:check|success|verification))$/i;
+
+function gameProjectRoots(cwd: unknown): string[] {
+  if (typeof cwd !== "string" || !cwd) return [];
+  const start = resolve(cwd);
+  const roots = new Set<string>();
+  let current = start;
+  for (;;) {
+    if (existsSync(join(current, "GameDesign/contracts.json"))) {
+      roots.add(current);
+      break;
+    }
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  if (roots.size > 0) return [...roots];
+  try {
+    for (const entry of readdirSync(start, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) {
+        continue;
+      }
+      const child = resolve(start, entry.name);
+      if (existsSync(join(child, "GameDesign/contracts.json"))) roots.add(child);
+    }
+  } catch {
+    return [];
+  }
+  return [...roots];
+}
+
+function splitShellTokens(source: string): string[] | null {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: string | null = null;
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i] ?? "";
+    if (quote) {
+      if (char === quote) quote = null;
+      else current += char;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (/\s/.test(char)) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += char;
+  }
+  if (quote) return null;
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function scriptRunsGameflowFinal(projectRoot: string, script: unknown): boolean {
+  if (typeof script !== "string") return false;
+  if (/[;&|<>`]|\$\(/.test(script)) return false;
+  const tokens = splitShellTokens(script.trim());
+  if (!tokens || tokens.length !== 3) return false;
+  const scriptToken = tokens[1] ?? "";
+  if (!/^node(?:\.exe)?$/i.test(tokens[0] ?? "") || tokens[2] !== "final") return false;
+  if (basename(scriptToken).toLowerCase() !== "gameflow.mjs") return false;
+  return existsSync(resolve(projectRoot, scriptToken));
+}
+
+/**
+ * Resolve an exact, un-chained final-gate command to the project it really checks.
+ * Returns null for echo tricks, shell chaining, extra flags and fake npm scripts.
+ */
+function resolveGameFinalTarget(cwd: unknown, command: string): string | null {
+  if (typeof cwd !== "string" || !cwd) return null;
+  const start = resolve(cwd);
+  const trimmed = command.trim();
+  if (!trimmed || /`|\$\(|\r|\n|\|/.test(trimmed)) return null;
+  let effectiveCwd = start;
+  let remainder = trimmed;
+  const cdMatch = /^cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*(?:&&|;)\s*(.+)$/i.exec(trimmed);
+  if (cdMatch) {
+    const cdTarget = cdMatch[1] ?? cdMatch[2] ?? cdMatch[3];
+    const rest = cdMatch[4] ?? "";
+    if (!cdTarget || !rest || /[;&|<>]/.test(rest)) return null;
+    effectiveCwd = resolve(start, cdTarget);
+    remainder = rest.trim();
+  } else if (/[;&|<>]/.test(remainder)) {
+    return null;
+  }
+  const tokens = splitShellTokens(remainder);
+  if (!tokens || tokens.length === 0) return null;
+  const firstToken = tokens[0] ?? "";
+  if (firstToken.toLowerCase() === "npm" || firstToken.toLowerCase() === "npm.cmd") {
+    if (tokens.length !== 3 || tokens[1] !== "run") return null;
+    const scriptName = tokens[2] ?? "";
+    if (scriptName !== "game:final" && scriptName !== "check:final") return null;
+    const packagePath = join(effectiveCwd, "package.json");
+    if (!existsSync(packagePath)) return null;
+    try {
+      const pkg = JSON.parse(readFileSync(packagePath, "utf8")) as {
+        scripts?: Record<string, unknown>;
+      };
+      if (!scriptRunsGameflowFinal(effectiveCwd, pkg.scripts?.[scriptName])) return null;
+    } catch {
+      return null;
+    }
+    return existsSync(join(effectiveCwd, "GameDesign/contracts.json")) ? effectiveCwd : null;
+  }
+  if (!/^node(?:\.exe)?$/i.test(firstToken)) return null;
+  if (tokens.length < 3) return null;
+  const scriptToken = tokens[1] ?? "";
+  const args = tokens.slice(2);
+  let projectArg: string | undefined;
+  const positionals: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    if (arg === "--project") {
+      if (projectArg !== undefined || i + 1 >= args.length) return null;
+      projectArg = args[i + 1] ?? "";
+      if (!projectArg) return null;
+      i += 1;
+    } else if (arg.startsWith("--project=")) {
+      if (projectArg !== undefined) return null;
+      projectArg = arg.slice("--project=".length);
+    } else if (arg.startsWith("-")) {
+      return null;
+    } else {
+      positionals.push(arg);
+    }
+  }
+  if (positionals.length !== 1 || positionals[0] !== "final") return null;
+  const projectRoot = projectArg ? resolve(effectiveCwd, projectArg) : effectiveCwd;
+  if (!existsSync(join(projectRoot, "GameDesign/contracts.json"))) return null;
+  const expectedScript = resolve(projectRoot, "Tools/GamePipeline/gameflow.mjs");
+  const candidateScript = resolve(effectiveCwd, scriptToken);
+  if (candidateScript.toLowerCase() !== expectedScript.toLowerCase()) return null;
+  if (!existsSync(candidateScript)) return null;
+  return projectRoot;
+}
 
 const CHECK_KIND_PATTERNS: Readonly<Record<string, RegExp>> = {
   build: /\b(?:build|builds|compile|tsc\b|cargo\s+(?:build|check)|go\s+build|dotnet\s+build)\b/i,
@@ -1733,15 +1874,15 @@ function installTaskReadinessExtension(
     message: Record<string, unknown>,
     call: { name: string; arguments?: Record<string, unknown> } | undefined,
     requiresFinalGate: boolean,
+    cwd: unknown,
   ): boolean => {
     if (requiresFinalGate) {
       if (!["bash", "powershell"].includes(toolName)) return false;
       const command = typeof call?.arguments?.command === "string" ? call.arguments.command : "";
       if (!command || shellChangesOnlyTemporaryArtifacts(command)) return false;
       if (toolConfirmedSourceChange(message.details)) return false;
-      return /(?:^|[\s;&|])(?:npm\s+run\s+(?:game:final|check:final)|node\s+[^\s]*gameflow\.mjs\s+final)\b/.test(
-        command,
-      );
+      const target = resolveGameFinalTarget(cwd, command);
+      return Boolean(target && gameProjectRoots(cwd).includes(target));
     }
     if (toolName === "project_verify") return true;
     if (toolName === "computer_use") {
@@ -1759,25 +1900,11 @@ function installTaskReadinessExtension(
       isBuildOrVerificationScript(command)
     );
   };
-  const hasGameContracts = (cwd: unknown): boolean => {
-    if (typeof cwd !== "string" || !cwd) return false;
-    const root = resolve(cwd);
-    if (existsSync(join(root, "GameDesign/contracts.json"))) return true;
-    try {
-      for (const entry of readdirSync(root, { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) {
-          continue;
-        }
-        if (existsSync(join(root, entry.name, "GameDesign/contracts.json"))) return true;
-      }
-    } catch {
-      return false;
-    }
-    return false;
-  };
   pi.on("agent_before_settle", (event, ctx) => {
     if (awaitingUser) return;
-    const requiresFinalGate = hasGameContracts((ctx as { cwd?: unknown }).cwd);
+    const cwd = (ctx as { cwd?: unknown }).cwd;
+    const gameRoots = gameProjectRoots(cwd);
+    const requiresFinalGate = gameRoots.length > 0;
     const branch = ctx.sessionManager.getBranch();
     const fresh = seenEntries <= branch.length ? branch.slice(seenEntries) : branch;
     seenEntries = branch.length;
@@ -1828,7 +1955,7 @@ function installTaskReadinessExtension(
           if (sourceTool && !(resultPath && isTemporaryVerificationPath(resultPath))) {
             sourcesChangedForLastUser = true;
             checkSatisfiedForLastUser = false;
-          } else if (isFreshCheckResult(toolName, message, call, requiresFinalGate)) {
+          } else if (isFreshCheckResult(toolName, message, call, requiresFinalGate, cwd)) {
             checkSatisfiedForLastUser = true;
           } else if (!sourceTool && toolConfirmedSourceChange(entry.message.details)) {
             sourcesChangedForLastUser = true;
@@ -1954,7 +2081,7 @@ function installTaskReadinessExtension(
             customType: "pi-gui.completion-gate",
             display: true,
             content: requiresFinalGate
-              ? "You changed source files in a PIGUI game project (GameDesign/contracts.json). Run `npm run game:final` (or `node Tools/GamePipeline/gameflow.mjs final`) after the last edit and report its command and result. A partial `npm run check`, typecheck, or unit test is NOT final evidence; do not finish until the final gate is green."
+              ? `You changed source files in a PIGUI game project (GameDesign/contracts.json). Run a real fresh final gate after the last edit and report its command and result: from the project root run \`npm run game:final\` (or \`node Tools/GamePipeline/gameflow.mjs final\`), or from a parent folder use \`cd <project>; npm run game:final\` (or \`node <project>/Tools/GamePipeline/gameflow.mjs --project <project> final\`). Shell chaining that hides failure (\`|| true\`) and partial checks are NOT final evidence; do not finish until the final gate is green.`
               : "You changed source files without a successful check after the last edit. Run one targeted standalone test, build, typecheck, or executable probe now and report its command and result. Do not finish on an unchecked change or merely restate it.",
           },
         ],

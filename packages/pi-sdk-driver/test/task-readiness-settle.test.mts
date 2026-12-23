@@ -191,10 +191,21 @@ await test("a fresh successful check satisfies the light gate and a later edit r
   assert.equal(settle(completed, ctx(undefined, branch)), undefined);
 });
 
-await test("game contract projects require a fresh game:final gate, not a partial check", async () => {
+await test("game contract projects require a real fresh game:final gate, not shell tricks or partial checks", async () => {
   const root = mkdtempSync(join(tmpdir(), "pigui-game-final-gate-"));
   mkdirSync(join(root, "GameDesign"), { recursive: true });
+  mkdirSync(join(root, "Tools/GamePipeline"), { recursive: true });
   writeFileSync(join(root, "GameDesign/contracts.json"), "{}\n");
+  writeFileSync(join(root, "Tools/GamePipeline/gameflow.mjs"), "// fixture\n");
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      scripts: {
+        "game:final": "node Tools/GamePipeline/gameflow.mjs final",
+        "check:final": "node Tools/GamePipeline/gameflow.mjs final",
+      },
+    }),
+  );
   const done = {
     type: "message",
     message: { role: "assistant", content: [{ type: "text", text: "Готово." }] },
@@ -223,18 +234,30 @@ await test("game contract projects require a fresh game:final gate, not a partia
   ];
   try {
     const completed = { outcome: "completed", context: { canContinue: false } };
-    for (const partial of ["npm run check", "npm run typecheck", "npx vitest run"]) {
+    for (const rejected of [
+      "npm run check",
+      "npm run typecheck",
+      "npx vitest run",
+      'echo "npm run game:final"',
+      'echo "node Tools/GamePipeline/gameflow.mjs final"',
+      "npm run game:final || true",
+      "npm run game:final -- --help",
+      "git status; npm run game:final",
+      "npm run game:final | tee log.txt",
+    ]) {
       const { hooks } = await hooksFor();
       const result = hooks.get("agent_before_settle")!(
         completed,
-        ctx(undefined, makeBranch(partial), root),
+        ctx(undefined, makeBranch(rejected), root),
       ) as { continue?: boolean; entries?: { content?: string }[] } | undefined;
-      assert.equal(result?.continue, true, `${partial} must not satisfy game final gate`);
+      assert.equal(result?.continue, true, `${rejected} must not satisfy game final gate`);
       assert.match(result?.entries?.[0]?.content ?? "", /game:final/);
     }
     for (const finalCommand of [
       "npm run game:final",
+      "npm run check:final",
       "node Tools/GamePipeline/gameflow.mjs final",
+      "node Tools/GamePipeline/gameflow.mjs --project . final",
     ]) {
       const { hooks } = await hooksFor();
       assert.equal(
@@ -246,6 +269,61 @@ await test("game contract projects require a fresh game:final gate, not a partia
         `${finalCommand} should satisfy the game final gate`,
       );
     }
+
+    // Ancestor cwd: a project subfolder still requires the final gate, and needs cd ..
+    const subdirRejected = (await hooksFor()).hooks.get("agent_before_settle")!(
+      completed,
+      ctx(undefined, makeBranch("npm run game:final"), join(root, "GameDesign")),
+    ) as { continue?: boolean } | undefined;
+    assert.equal(subdirRejected?.continue, true);
+    const subdirAccepted = (await hooksFor()).hooks.get("agent_before_settle")!(
+      completed,
+      ctx(undefined, makeBranch("cd ..; npm run game:final"), join(root, "GameDesign")),
+    );
+    assert.equal(subdirAccepted, undefined);
+
+    // Parent workspace with one child project: require final and resolve cd/--project.
+    const workspace = mkdtempSync(join(tmpdir(), "pigui-game-workspace-"));
+    try {
+      const child = join(workspace, "game");
+      mkdirSync(join(child, "GameDesign"), { recursive: true });
+      mkdirSync(join(child, "Tools/GamePipeline"), { recursive: true });
+      writeFileSync(join(child, "GameDesign/contracts.json"), "{}\n");
+      writeFileSync(join(child, "Tools/GamePipeline/gameflow.mjs"), "// fixture\n");
+      writeFileSync(
+        join(child, "package.json"),
+        JSON.stringify({ scripts: { "game:final": "node Tools/GamePipeline/gameflow.mjs final" } }),
+      );
+      const parentRejected = (await hooksFor()).hooks.get("agent_before_settle")!(
+        completed,
+        ctx(undefined, makeBranch("npm run game:final"), workspace),
+      ) as { continue?: boolean } | undefined;
+      assert.equal(parentRejected?.continue, true);
+      for (const command of [
+        "cd game; npm run game:final",
+        "cd game && npm run game:final",
+        "node game/Tools/GamePipeline/gameflow.mjs --project game final",
+      ]) {
+        const accepted = (await hooksFor()).hooks.get("agent_before_settle")!(
+          completed,
+          ctx(undefined, makeBranch(command), workspace),
+        );
+        assert.equal(accepted, undefined, `${command} should resolve the child project`);
+      }
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+
+    // A package script that does not call gameflow final is rejected.
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ scripts: { "game:final": "echo ok" } }),
+    );
+    const fakeScript = (await hooksFor()).hooks.get("agent_before_settle")!(
+      completed,
+      ctx(undefined, makeBranch("npm run game:final"), root),
+    ) as { continue?: boolean } | undefined;
+    assert.equal(fakeScript?.continue, true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
