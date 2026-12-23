@@ -27,7 +27,7 @@ pi-gui brings conversations, code, tests, diffs, files and terminals into one de
 
 Use a local OpenAI-compatible backend or connect a supported cloud provider. Choose the model and thinking level per thread, work in your checkout or an optional Git worktree, and inspect what the agent actually did.
 
-> **Release 1.4.0:** write to the agent while it is still working, get useful next-step hints, ask about images even with a text-only model, and see clearer answers with diagrams, diffs, media and tables. Errors and answered questions are quieter in the chat, and helpers, skills and tools are easier to control. See the [1.4.0 release notes](./docs/release-notes-1.4.0.md).
+> **Release 1.4.1:** steadier steering during a run, next-step hints that stay visible while typing and in background chats, tidier code blocks, and a clearer game-creation workflow with real checks. Scheduled tasks were removed. See the [1.4.1 release notes](./docs/release-notes-1.4.1.md).
 
 <a id="features"></a>
 
@@ -194,7 +194,7 @@ In this particular run, pi-gui recorded **55.9% fewer tokens** and **73.3% less 
 
 ### Windows x64
 
-Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). See the [1.4.0 release notes](./docs/release-notes-1.4.0.md) for the features included in this build; this README also describes development-tree changes.
+Download the **installer** or **portable executable** from [this fork's Releases](https://github.com/DredusCLWN/pi-gui/releases). See the [1.4.1 release notes](./docs/release-notes-1.4.1.md) for what changed in this build; this README also describes development-tree changes.
 
 1. Start your chosen local model server, or prepare a supported provider connection.
 2. Open **Settings → Providers** and configure the endpoint or provider. For a local OpenAI-compatible server, use its actual base URL, such as `http://127.0.0.1:<port>/v1`.
