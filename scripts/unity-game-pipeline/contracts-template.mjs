@@ -1,3 +1,24 @@
+export function createIntakeAnswersTemplate() {
+  return {
+    title: "",
+    genre: "",
+    theme: "",
+    mood: "",
+    gameplay: "",
+    screenFlow: "",
+    ui: "",
+    audio: "",
+    scope: "",
+    summary: "",
+    motifs: { allowed: [], forbidden: [] },
+  };
+}
+
+export const REFERENCES_README = `# References (reference-only)
+
+Store local reference screenshots/thumbnails here with their source, title and concrete takeaway in \`style-bible.json -> uiContract.references\`. Do not put reference-only images into \`GameDesign/previews/style-anchors/\` and do not ship large videos in the repo.
+`;
+
 export function createContractsTemplate() {
   return {
     version: 1,
@@ -73,7 +94,7 @@ export function createContractsTemplate() {
 
 export const INTAKE_TEMPLATE = `# Intake Questions — ask the user BEFORE TZ/code
 
-Do not write TZ, contracts, or gameplay/UI/audio code until the user answers these questions and confirms the summary. Record confirmed answers in \`GameDesign/contracts.json -> intake\` (\`askedTopics\` must include \`genre\`, \`theme\`, \`mood\`, \`gameplay\`, \`screen-flow\`, \`ui\`, \`audio\`, \`scope\`; \`userConfirmed: true\`; \`summary\`) and in \`GameDesign/decisions.md\`.
+Do not write TZ, contracts, or gameplay/UI/audio code until the user answers these questions and confirms the summary. Fill \`GameDesign/intake-answers.json\` and run \`npm run game:apply-intake\` (or \`node Tools/GamePipeline/gameflow.mjs apply-intake\`); it records confirmed answers in \`GameDesign/contracts.json -> intake\` (\`askedTopics\` must include \`genre\`, \`theme\`, \`mood\`, \`gameplay\`, \`screen-flow\`, \`ui\`, \`audio\`, \`scope\`; \`userConfirmed: true\`; \`summary\`), updates style theme/genre/mood and writes approval to \`GameDesign/decisions.md\`.
 
 1. **Genre / theme / mood**: what genre, setting/theme, mood, target audience and visual tone? What is out of bounds (motifs, gore, humor, modern/sci-fi elements)?
 2. **Gameplay / screen-flow**: what are the core player verbs, win/lose conditions, restart behavior, target session length, required states/screens (menu, playing, pause, gameover, victory, settings, etc.) and how do they transition?
@@ -81,7 +102,7 @@ Do not write TZ, contracts, or gameplay/UI/audio code until the user answers the
 4. **Audio**: what sound style/timbre, required cues (music/ambient/footsteps/actions/hurt/win/lose/UI), mute/volume expectations and licensing constraints?
 5. **Scope / platforms**: target devices/viewports, must-have features, stretch vs out-of-scope, and any explicit exceptions.
 
-After answers are confirmed, fill every section of \`GameDesign/contracts.json\` (gameplay, audio cues, copy, feel, save, controls/accessibility, perfQa evidence, attribution), record the user's intake approval and any deviation approval in \`GameDesign/decisions.md\`, ship the measured build output (\`dist/\` or \`Builds/WebGL/\`), and run \`check-game-contracts.mjs --project .\`. The gate checks that every declared state is reachable from \`menu\`, that the actual startup bundle fits \`perfQa.metrics.initialBundleBytes\`, that previews are real PNG renders, and that font/icon references are in rendered source rather than comments.
+After answers are confirmed, fill every section of \`GameDesign/contracts.json\` (gameplay, audio cues, copy, feel, save, controls/accessibility, perfQa evidence, attribution), put reference-only files in \`GameDesign/references/\` (never style-anchors), and run \`npm run game:next\` / \`npm run game:final\` (or \`node Tools/GamePipeline/gameflow.mjs final\`). The final gate runs real Playwright capture/verify (\`captures.json\` sidecar + \`perf-report.json\`), all contract/asset/UI gates and git state; partial \`npm run check\` is not completion evidence.
 `;
 
 export const ATTRIBUTION_TEMPLATE = `# Attribution

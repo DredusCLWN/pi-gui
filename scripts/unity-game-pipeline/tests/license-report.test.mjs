@@ -3,7 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { renderLicenseReport, runLicenseReport } from "../license-report.mjs";
+import {
+  renderAttributionReport,
+  renderLicenseReport,
+  runLicenseReport,
+} from "../license-report.mjs";
 
 const manifest = {
   version: 1,
@@ -34,6 +38,31 @@ test("license report lists downloaded obligations and generated sources", () => 
   assert.match(report, /Attribution: Photo by Alice\./);
   assert.match(report, /sculta-3d 0\.4\.7/);
   assert.match(report, /script: Tools\/GamePipeline\/core\.sculta/);
+});
+
+test("attribution report lists non-CC0 obligations and CLI writes it", () => {
+  const report = renderAttributionReport(manifest);
+  assert.match(report, /Photo by Alice/);
+  assert.match(report, /Alice/);
+  assert.doesNotMatch(report, /sculta-3d/);
+  const root = mkdtempSync(join(tmpdir(), "pigui-attribution-"));
+  try {
+    const manifestPath = join(root, "asset-manifest.json");
+    const attributionPath = join(root, "ATTRIBUTION.md");
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const result = runLicenseReport([
+      "--manifest",
+      manifestPath,
+      "--out",
+      join(root, "license.md"),
+      "--attribution",
+      attributionPath,
+    ]);
+    assert.equal(result.ok, true);
+    assert.match(readFileSync(attributionPath, "utf8"), /Photo by Alice/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("license report CLI writes output file", () => {

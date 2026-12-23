@@ -21,8 +21,16 @@ const styleBase = {
   licenseAllowlist: ["CC0-1.0", "CC-BY-4.0", "OFL-1.1", "ISC", "MIT", "Apache-2.0"],
   uiContract: {
     references: [
-      "Game UI Database — Resident Evil HUD — corner health + minimal inventory",
-      "Interface In Game — Darkest Dungeon menu — framed panels and bold display type",
+      {
+        source: "Game UI Database",
+        title: "Resident Evil HUD",
+        takeaway: "corner health + minimal inventory",
+      },
+      {
+        source: "Interface In Game",
+        title: "Darkest Dungeon menu",
+        takeaway: "framed panels and bold display type",
+      },
     ],
     fontAsset: "font/test-display",
     iconPack: "Kenney UI Pack",
@@ -380,6 +388,19 @@ test("production gate rejects missing or legacy style anchors", () => {
     const legacy = checkProductionAssets({ projectRoot: f.root });
     assert.equal(legacy.ok, false);
     assert.match(legacy.errors.join("\n"), /legacy|placeholder anchor/i);
+
+    mkdirSync(join(f.root, "GameDesign/references"), { recursive: true });
+    writeFileSync(join(f.root, "GameDesign/references/no-mans-sky.png"), f.spritePng);
+    style.anchors = [
+      "GameDesign/references/no-mans-sky.png",
+      "GameDesign/previews/style-anchors/02-combat.png",
+      "GameDesign/previews/style-anchors/03-levelup.png",
+      "GameDesign/previews/style-anchors/04-horde.png",
+    ];
+    writeFileSync(join(f.root, "GameDesign/style-bible.json"), JSON.stringify(style));
+    const reference = checkProductionAssets({ projectRoot: f.root });
+    assert.equal(reference.ok, false);
+    assert.match(reference.errors.join("\n"), /reference-only/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

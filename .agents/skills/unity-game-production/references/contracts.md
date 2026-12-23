@@ -37,15 +37,19 @@ Also log the questions/answers in `GameDesign/intake.md` and `GameDesign/decisio
 
 Existing contracts also remain required: `style-bible.json` style/theme/genre/mood/motifs, `uiContract`, `assetPolicy`, `anchors`, production asset/search evidence and UI contract (`check-production-assets.mjs`, `check-ui-contract.mjs`).
 
-## 3. Gates and evidence
+## 3. Local-model workflow and gates
 
-Run before claiming readiness:
+For local models do not read every reference at once. Run:
 
 ```powershell
-node Tools/GamePipeline/check-game-contracts.mjs --project .
-# web projects:
-npm run check:contracts
-npm run check:final   # check + check:assets + check:production-assets + check:ui + check:contracts
+node Tools/GamePipeline/gameflow.mjs status
+node Tools/GamePipeline/gameflow.mjs next
+node Tools/GamePipeline/gameflow.mjs apply-intake
+node Tools/GamePipeline/gameflow.mjs gate <intake|style|assets|gameplay|ui|evidence|final>
+node Tools/GamePipeline/gameflow.mjs checkpoint --message "phase: message"
+node Tools/GamePipeline/gameflow.mjs final
 ```
+
+Web projects additionally have npm wrappers (`game:status`, `game:next`, `game:apply-intake`, `game:gate`, `game:capture`, `game:verify`, `game:checkpoint`, `game:final` / `check:final`). `game:final` runs dev check, license/ATTRIBUTION generation, Playwright capture/verify, asset/UI/contract gates and git state. Completion for a project with `GameDesign/contracts.json` requires a fresh successful final gate; a partial `npm run check`/unit test is not enough. Reference-only files live in `GameDesign/references/` and can never be anchors. UI previews are accepted only with a matching `GameDesign/captures.json` sidecar from `game:capture`; fake Pillow previews must not be used.
 
 The gate fails unconfirmed intake, invalid/empty sections, unknown states/transitions, placeholder/unknown audio cues, missing copy strings or banned placeholders, unmapped feel events, unused save keys, touch targets below 44px, missing screenshots/perf report/evidence, over-budget metrics without a documented deviation, and missing non-CC0 attribution. Gates are a minimum bar — screenshots, audio and gameplay still need human review for taste and fun.

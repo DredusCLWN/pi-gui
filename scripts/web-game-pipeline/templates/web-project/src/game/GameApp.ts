@@ -129,6 +129,7 @@ export class GameApp {
     this.#resize();
     this.#syncHud();
     document.body.dataset.ready = "false";
+    this.#syncDiagnostics();
   }
 
   start(): void {
@@ -209,6 +210,7 @@ export class GameApp {
   }
 
   #syncHud(): void {
+    document.body.dataset.phase = this.#state.outcome === "won" ? "victory" : "playing";
     const score = this.#state.score;
     this.#scoreLabel.textContent = `${score} / ${this.#state.target}`;
     this.#scoreLabel.dataset.score = String(score);
@@ -218,5 +220,23 @@ export class GameApp {
       this.#statusLabel.textContent = status;
       this.#lastStatus = status;
     }
+  }
+
+  #syncDiagnostics(): void {
+    const target = window as unknown as {
+      __gameDiagnostics?: { snapshot: () => Record<string, number | string> };
+    };
+    target.__gameDiagnostics = {
+      snapshot: () => {
+        const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } })
+          .memory;
+        return {
+          phase: document.body.dataset.phase ?? "playing",
+          drawCalls: Math.max(1, this.#renderer.info.render.calls),
+          triangles: Math.max(1, this.#renderer.info.render.triangles),
+          heapMB: memory ? Math.max(0.01, memory.usedJSHeapSize / (1024 * 1024)) : 0.01,
+        };
+      },
+    };
   }
 }

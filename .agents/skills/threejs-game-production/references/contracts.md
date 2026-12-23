@@ -37,15 +37,23 @@ Also log the questions/answers in `GameDesign/intake.md` and `GameDesign/decisio
 
 Existing contracts also remain required: `style-bible.json` style/theme/genre/mood/motifs, `uiContract`, `assetPolicy`, `anchors`, production asset/search evidence and UI contract (`check-production-assets.mjs`, `check-ui-contract.mjs`).
 
-## 3. Gates and evidence
+## 3. Local-model workflow and gates
 
-Run before claiming readiness:
+For local models do not read every reference at once. Run:
 
 ```powershell
-node Tools/GamePipeline/check-game-contracts.mjs --project .
-# web projects:
-npm run check:contracts
-npm run check:final   # check + check:assets + check:production-assets + check:ui + check:contracts
+npm run game:status        # current phase and missing items
+npm run game:next          # ONE next phase/action
+npm run game:apply-intake  # after filling GameDesign/intake-answers.json
+npm run game:gate <phase>  # intake | style | assets | gameplay | ui | evidence | final
+npm run game:capture       # real Playwright previews + captures.json + perf-report.json
+npm run game:verify        # contract runner: states/copy/font/audio/focus/viewports
+npm run game:checkpoint -- "phase: message"
+npm run game:final         # ONLY completion proof (also check:final)
 ```
+
+`game:final` runs dev check, license/ATTRIBUTION generation, Playwright capture/verify, asset/UI/contract gates and the git final state. Completion for a project with `GameDesign/contracts.json` requires a fresh successful `game:final`; `npm run check`, `typecheck`, or `test:e2e` alone are not final evidence. Reference-only files live in `GameDesign/references/` and can never be style anchors. UI previews are accepted only with a matching `GameDesign/captures.json` sidecar from `game:capture`.
+
+Unity projects use the same `node Tools/GamePipeline/gameflow.mjs status|next|gate|apply-intake|checkpoint|final` commands; gameplay/PlayMode proof still runs through live `unity-mcp`.
 
 The gate fails unconfirmed intake, invalid/empty sections, unknown states/transitions, placeholder/unknown audio cues, missing copy strings or banned placeholders, unmapped feel events, unused save keys, touch targets below 44px, missing screenshots/perf report/evidence, over-budget metrics without a documented deviation, and missing non-CC0 attribution. Gates are a minimum bar — screenshots, audio and gameplay still need human review for taste and fun.

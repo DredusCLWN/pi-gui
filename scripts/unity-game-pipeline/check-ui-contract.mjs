@@ -4,6 +4,7 @@ import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadManifest, validateManifest } from "./asset-manifest.mjs";
 import { decodePng } from "./check-visuals.mjs";
+import { validateCapturesSidecar } from "./game-browser-common.mjs";
 
 export const PALETTE_ROLES = ["background", "surface", "text", "primary", "accent", "danger"];
 export const UI_LAYOUT_KEYS = ["menu", "hud", "cards"];
@@ -27,7 +28,6 @@ function parseArgs(argv) {
 }
 
 function validReference(reference) {
-  if (typeof reference === "string") return reference.trim().length > 0;
   return (
     reference &&
     typeof reference === "object" &&
@@ -280,9 +280,24 @@ export function checkUiContract(options = {}) {
       );
     }
   }
+  for (const role of PALETTE_ROLES) {
+    const color = contract.paletteRoles?.[role];
+    if (
+      typeof color === "string" &&
+      color.length > 0 &&
+      !sourceText.toLowerCase().includes(color.toLowerCase())
+    ) {
+      errors.push(
+        `style.uiContract.paletteRoles.${role} ${color} is not used in src/ or index.html; apply the declared palette roles in UI CSS/DOM`,
+      );
+    }
+  }
   if (style.assetPolicy?.requireUiPreviews !== false) {
     for (const preview of UI_PREVIEW_FILES) {
       validateRenderedPng(join(projectRoot, preview), `${preview} UI preview screenshot`, errors);
+    }
+    if (existsSync(join(projectRoot, "package.json"))) {
+      errors.push(...validateCapturesSidecar(projectRoot, UI_PREVIEW_FILES));
     }
   }
   return {

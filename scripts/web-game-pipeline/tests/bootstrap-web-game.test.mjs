@@ -40,9 +40,15 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(pkg.scripts["check:production-assets"], /check-production-assets\.mjs/);
     assert.match(pkg.scripts["check:ui"], /check-ui-contract\.mjs/);
     assert.match(pkg.scripts["check:contracts"], /check-game-contracts\.mjs/);
-    assert.match(pkg.scripts["check:final"], /check:production-assets/);
-    assert.match(pkg.scripts["check:final"], /check:ui/);
-    assert.match(pkg.scripts["check:final"], /check:contracts/);
+    assert.match(pkg.scripts["game:final"], /gameflow\.mjs final/);
+    assert.match(pkg.scripts["check:final"], /gameflow\.mjs final/);
+    assert.match(pkg.scripts["game:status"], /gameflow\.mjs status/);
+    assert.match(pkg.scripts["game:next"], /gameflow\.mjs next/);
+    assert.match(pkg.scripts["game:capture"], /game-capture\.mjs/);
+    assert.match(pkg.scripts["game:verify"], /game-verify\.mjs/);
+    assert.match(pkg.scripts["game:checkpoint"], /gameflow\.mjs checkpoint/);
+    assert.match(pkg.scripts["asset:fetch"], /--dest-root public\/assets/);
+    assert.match(pkg.scripts["asset:register"], /register-asset\.mjs/);
     const tsconfig = JSON.parse(readFileSync(join(target, "tsconfig.json"), "utf8"));
     assert.equal(tsconfig.compilerOptions.strict, true);
     assert.equal(tsconfig.compilerOptions.noUncheckedIndexedAccess, true);
@@ -97,9 +103,13 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.match(agents, /GameDesign\/contracts\.json/);
     assert.match(agents, /GameDesign\/intake\.md/);
     assert.match(agents, /ask the user/i);
-    assert.match(agents, /check:contracts/);
     assert.match(agents, /screen-flow/);
     assert.match(agents, /userConfirmed/);
+    assert.match(agents, /game:status/);
+    assert.match(agents, /game:next/);
+    assert.match(agents, /game:final/);
+    assert.match(agents, /game:capture/);
+    assert.match(agents, /GameDesign\/references/);
     assert.match(agents, /read \.agents\/skills\/<name>\/SKILL\.md/);
     assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /universal web/);
     const gaps = readFileSync(join(target, "GameDesign/asset-gaps.md"), "utf8");
@@ -117,9 +127,15 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
       "check-ui-contract.mjs",
       "check-visuals.mjs",
       "contact-sheet.mjs",
+      "convert-audio.py",
+      "game-browser-common.mjs",
+      "game-capture.mjs",
+      "game-verify.mjs",
+      "gameflow.mjs",
       "generate-sfx.mjs",
       "generate-sprites.mjs",
       "license-report.mjs",
+      "register-asset.mjs",
       "check-web-build.mjs",
     ]) {
       assert.ok(existsSync(join(target, "Tools/GamePipeline", tool)), `${tool} copied`);
@@ -145,7 +161,9 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     assert.deepEqual(style.anchors, []);
     assert.ok(existsSync(join(target, "GameDesign/contracts.json")));
     assert.ok(existsSync(join(target, "GameDesign/intake.md")));
+    assert.ok(existsSync(join(target, "GameDesign/intake-answers.json")));
     assert.ok(existsSync(join(target, "GameDesign/qa-evidence.md")));
+    assert.ok(existsSync(join(target, "GameDesign/references/README.md")));
     assert.ok(existsSync(join(target, "ATTRIBUTION.md")));
     const contracts = JSON.parse(readFileSync(join(target, "GameDesign/contracts.json"), "utf8"));
     assert.equal(contracts.version, 1);
@@ -294,6 +312,51 @@ test("web bootstrap creates a self-contained TS + Vite + Three.js project", () =
     );
     assert.equal(manifest.assets.length, 14);
     assert.ok(manifest.assets.every((asset) => asset.path.startsWith("public/assets/")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("web bootstrap preserves planning files with allowPlanning and rejects unsafe non-empty targets", () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-web-planning-"));
+  const target = join(root, "Planned Game");
+  try {
+    mkdirSync(join(target, "GameDesign/references"), { recursive: true });
+    writeFileSync(join(target, "GameDesign/TZ.md"), "# Saved TZ\n");
+    writeFileSync(join(target, "GameDesign/references/ref.png"), "ref");
+    const answers = {
+      genre: "horror",
+      theme: "lighthouse",
+      mood: "tense",
+      gameplay: "escape",
+      screenFlow: "menu -> playing -> gameover",
+      ui: "ref",
+      audio: "ambient",
+      scope: "web",
+      summary: "saved answers",
+    };
+    writeFileSync(join(target, "GameDesign/intake-answers.json"), JSON.stringify(answers));
+    assert.throws(
+      () => bootstrapWebProject({ target, title: "Planned Game", allowPlanning: false }),
+      /allow-planning/,
+    );
+    bootstrapWebProject({ target, title: "Planned Game", allowPlanning: true });
+    assert.equal(readFileSync(join(target, "GameDesign/TZ.md"), "utf8"), "# Saved TZ\n");
+    assert.equal(readFileSync(join(target, "GameDesign/references/ref.png"), "utf8"), "ref");
+    assert.equal(
+      JSON.parse(readFileSync(join(target, "GameDesign/intake-answers.json"), "utf8")).summary,
+      "saved answers",
+    );
+    assert.ok(existsSync(join(target, "GameDesign/contracts.json")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/gameflow.mjs")));
+
+    const unsafe = join(root, "Unsafe");
+    mkdirSync(join(unsafe, "GameDesign"), { recursive: true });
+    writeFileSync(join(unsafe, "GameDesign/style-bible.json"), "{}");
+    assert.throws(
+      () => bootstrapWebProject({ target: unsafe, title: "Unsafe", allowPlanning: true }),
+      /not empty/,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

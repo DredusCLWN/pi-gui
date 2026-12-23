@@ -61,15 +61,48 @@ function parseArgs(argv) {
   return args;
 }
 
+export function renderAttributionReport(manifest) {
+  const assets = [...manifest.assets]
+    .filter(
+      (asset) => asset.license?.spdx !== "CC0-1.0" && asset.license?.spdx !== "Project-Internal",
+    )
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const lines = [
+    "# Attribution",
+    "",
+    "Generated from `GameDesign/asset-manifest.json` by `license-report.mjs`.",
+    "",
+  ];
+  if (assets.length === 0) {
+    lines.push(
+      "- No third-party attribution required (all assets are CC0-1.0 or Project-Internal).",
+      "",
+    );
+  } else {
+    for (const asset of assets) {
+      lines.push(
+        `- **${cell(asset.id)}** — ${cell(asset.license?.spdx)}; author: ${cell(asset.license?.author)}; attribution: ${cell(asset.license?.attribution || "(missing)")}; source: ${cell(asset.source?.url || "n/a")}`,
+      );
+    }
+    lines.push("");
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 export function runLicenseReport(argv) {
   const args = parseArgs(argv);
   if (!args.manifest) throw new Error("--manifest is required");
-  const report = renderLicenseReport(loadManifest(resolve(args.manifest)));
+  const manifest = loadManifest(resolve(args.manifest));
+  const report = renderLicenseReport(manifest);
   if (args.out) {
     writeFileSync(resolve(args.out), report, "utf8");
     console.log(`OK: wrote ${args.out}`);
   } else {
     process.stdout.write(report);
+  }
+  if (args.attribution) {
+    writeFileSync(resolve(args.attribution), renderAttributionReport(manifest), "utf8");
+    console.log(`OK: wrote ${args.attribution}`);
   }
   return { ok: true, report };
 }

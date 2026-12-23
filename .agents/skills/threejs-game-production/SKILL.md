@@ -31,7 +31,7 @@ node scripts/web-game-pipeline/bootstrap-web-game.mjs `
   --git-init
 ```
 
-It creates a self-contained universal web project: TypeScript strict + Vite + Three.js (`WebGLRenderer` / WebGL2 baseline), Vitest unit tests, Playwright smoke test, `AGENTS.md`, `.agents/skills/threejs-game-production/`, `Tool`/`GameDesign` docs, shared `Tools/GamePipeline/` asset tools, and a small playable Three.js starter. It does not bind to Yandex Games/GamePush or any other platform SDK.
+It creates a self-contained universal web project: TypeScript strict + Vite + Three.js (`WebGLRenderer` / WebGL2 baseline), Vitest unit tests, Playwright smoke test, `AGENTS.md` (local-model operating card), `.agents/skills/threejs-game-production/`, `GameDesign/{contracts.json,intake.md,intake-answers.json,references/,previews/}`, shared `Tools/GamePipeline/` tools (`gameflow`, `game-capture`, `game-verify`, asset wrappers), and a small playable Three.js starter. It does not bind to Yandex Games/GamePush or any other platform SDK. If planning files (`GameDesign/TZ.md`, `references/`, `intake-answers.json`) already exist, pass `--allow-planning` to preserve them instead of moving/deleting.
 
 Then run `npm install` in the project (not during PIGUI self-tests), then:
 
@@ -48,6 +48,7 @@ npm run test:e2e     # Playwright smoke + screenshots into GameDesign/previews/
 
 ## Order
 
+- **Local-model operating card:** run `npm run game:status` / `npm run game:next` and execute only the next phase; fill `intake-answers.json` and run `npm run game:apply-intake`; use `game:capture`/`game:verify` for real screenshots and `captures.json` sidecar (never Pillow/manual previews); commit with `game:checkpoint`; finish ONLY with fresh green `npm run game:final`. Reference-only files stay in `GameDesign/references/`, never anchors.
 - **Intake first (mandatory):** before writing TZ/contracts/code, read `references/contracts.md`, ask the user the mandatory intake questions (genre/theme/mood, gameplay/screen-flow, UI references/tone, audio style/cues, scope) and WAIT for answers. Record them in `GameDesign/contracts.json -> intake` (`askedTopics` covers genre/theme/mood/gameplay/screen-flow/ui/audio/scope, `userConfirmed: true`, `summary`), `GameDesign/intake.md` and `decisions.md`. Never invent answers; then fill all contract sections and run `check-game-contracts.mjs` / `npm run check:contracts`.
 
 0. Run from the project root so project `AGENTS.md` and `.agents/skills/` are discovered. Read `AGENTS.md`, `references/agent-stack.md`, `references/asset-policy.md`, `references/sources-catalog.md`; write/approve `GameDesign/style-bible.json` (palette, camera, budgets, licenses, `anchors`, `uiContract`, `assetPolicy`, `styleId`/`traits`/`gapPolicy`, and mandatory `theme`/`genre`/`mood`/`motifs.allowed`/`motifs.forbidden` per `style-continuity.md`). Fill `uiContract.references` with 2+ real Game UI Database/Interface In Game takeaways and use downloaded OFL font + icons instead of system fonts/emoji/generic dark panels.

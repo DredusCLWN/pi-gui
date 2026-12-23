@@ -553,7 +553,7 @@ export async function runCli(argv) {
       source: args.source,
       kind: args.kind,
       query: args.query ?? "",
-      limit: args.limit ? Number(args.limit) : 10,
+      limit: args.limit ? Number(args.limit) : args.count ? Number(args.count) : 10,
     });
     for (const result of results) console.log(JSON.stringify(result));
     return results.length > 0 ? 0 : 2;

@@ -60,8 +60,16 @@ function makeUiFixture() {
     licenseAllowlist: ["CC0-1.0", "OFL-1.1"],
     uiContract: {
       references: [
-        "Game UI Database — horror HUD — corner vitals and minimal inventory",
-        "Interface In Game — framed menu — bold display type and restrained borders",
+        {
+          source: "Game UI Database",
+          title: "horror HUD",
+          takeaway: "corner vitals and minimal inventory",
+        },
+        {
+          source: "Interface In Game",
+          title: "framed menu",
+          takeaway: "bold display type and restrained borders",
+        },
       ],
       fontAsset: "font/lighthouse-display",
       iconPack: "Kenney UI Pack",
@@ -82,6 +90,10 @@ function makeUiFixture() {
     },
   };
   mkdirSync(join(root, "GameDesign"), { recursive: true });
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ scripts: { "game:capture": "node Tools/GamePipeline/game-capture.mjs" } }),
+  );
   writeFileSync(join(root, "GameDesign/style-bible.json"), JSON.stringify(style, null, 2));
   const fontFile = writeAsset(
     root,
@@ -135,12 +147,50 @@ function makeUiFixture() {
     JSON.stringify({ version: 1, assets: [fontEntry, iconEntry] }, null, 2),
   );
   mkdirSync(join(root, "GameDesign/previews"), { recursive: true });
-  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), previewPng(0));
-  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), previewPng(1));
+  const menuPng = previewPng(0);
+  const hudPng = previewPng(1);
+  writeFileSync(join(root, "GameDesign/previews/ui-menu.png"), menuPng);
+  writeFileSync(join(root, "GameDesign/previews/ui-hud.png"), hudPng);
+  writeFileSync(
+    join(root, "GameDesign/captures.json"),
+    JSON.stringify(
+      {
+        version: 1,
+        generatedBy: "game-capture",
+        capturedAt: new Date().toISOString(),
+        browser: "Chromium",
+        viewport: { width: 1280, height: 720 },
+        fontLoaded: true,
+        iconLoaded: true,
+        consoleErrors: [],
+        requestFailures: [],
+        captures: [
+          {
+            file: "GameDesign/previews/ui-menu.png",
+            phase: "menu",
+            sha256: sha256(menuPng),
+            bytes: menuPng.length,
+            width: 160,
+            height: 120,
+          },
+          {
+            file: "GameDesign/previews/ui-hud.png",
+            phase: "playing",
+            sha256: sha256(hudPng),
+            bytes: hudPng.length,
+            width: 160,
+            height: 120,
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  );
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(
     join(root, "src/style.css"),
-    `@font-face {\n  font-family: "Lighthouse Display";\n  src: url("/assets/fonts/lighthouse-display.woff2") format("woff2");\n}\n.hud { font-family: "Lighthouse Display", serif; }\n`,
+    `@font-face {\n  font-family: "Lighthouse Display";\n  src: url("/assets/fonts/lighthouse-display.woff2") format("woff2");\n}\n:root {\n  --bg: #0E161B;\n  --surface: #243642;\n  --text: #F2EAD9;\n  --primary: #2A9D8F;\n  --accent: #E9C46A;\n  --danger: #E76F51;\n}\n.hud { font-family: "Lighthouse Display", serif; color: var(--text); background: var(--bg); }\n`,
   );
   writeFileSync(
     join(root, "src/ui.ts"),
@@ -173,6 +223,18 @@ test("UI contract gate rejects unused font, emoji fallback and missing UI previe
     assert.match(errors, /downloaded font.*not referenced|font.*not referenced/i);
     assert.match(errors, /downloaded icon.*not referenced/i);
     assert.match(errors, /ui-hud\.png/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("UI contract gate rejects previews without a real capture sidecar", () => {
+  const f = makeUiFixture();
+  try {
+    rmSync(join(f.root, "GameDesign/captures.json"));
+    const result = checkUiContract({ projectRoot: f.root });
+    assert.equal(result.ok, false);
+    assert.match(result.errors.join("\n"), /captures\.json is missing/);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -75,12 +75,19 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.match(agents, /check-game-contracts/);
     assert.match(agents, /screen-flow/);
     assert.match(agents, /userConfirmed/);
+    assert.match(agents, /gameflow\.mjs/);
+    assert.match(agents, /GameDesign\/references/);
     assert.ok(existsSync(join(target, "GameDesign/asset-gaps.md")));
     assert.ok(existsSync(join(target, ".agents/skills/unity-mcp-skill/SKILL.md")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/asset-broker.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-production-assets.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-ui-contract.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-game-contracts.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/gameflow.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/game-capture.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/game-verify.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/register-asset.mjs")));
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/convert-audio.py")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-visuals.mjs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameProgress.cs")));
@@ -105,7 +112,9 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.deepEqual(style.anchors, []);
     assert.ok(existsSync(join(target, "GameDesign/contracts.json")));
     assert.ok(existsSync(join(target, "GameDesign/intake.md")));
+    assert.ok(existsSync(join(target, "GameDesign/intake-answers.json")));
     assert.ok(existsSync(join(target, "GameDesign/qa-evidence.md")));
+    assert.ok(existsSync(join(target, "GameDesign/references/README.md")));
     assert.ok(existsSync(join(target, "ATTRIBUTION.md")));
     const contracts = JSON.parse(readFileSync(join(target, "GameDesign/contracts.json"), "utf8"));
     assert.equal(contracts.version, 1);
@@ -126,6 +135,25 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
         assets: [],
       },
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("unity bootstrap preserves planning files with allowPlanning", () => {
+  const root = mkdtempSync(join(tmpdir(), "pigui-unity-planning-"));
+  const target = join(root, "Planned Unity");
+  try {
+    mkdirSync(join(target, "GameDesign/references"), { recursive: true });
+    writeFileSync(join(target, "GameDesign/TZ.md"), "# Unity TZ\n");
+    assert.throws(
+      () => bootstrapProject({ target, title: "Planned Unity", allowPlanning: false }),
+      /allow-planning/,
+    );
+    bootstrapProject({ target, title: "Planned Unity", allowPlanning: true });
+    assert.equal(readFileSync(join(target, "GameDesign/TZ.md"), "utf8"), "# Unity TZ\n");
+    assert.ok(existsSync(join(target, "Tools/GamePipeline/gameflow.mjs")));
+    assert.ok(existsSync(join(target, "GameDesign/intake-answers.json")));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

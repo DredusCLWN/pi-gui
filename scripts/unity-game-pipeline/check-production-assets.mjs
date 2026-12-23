@@ -1,8 +1,13 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadManifest, resolveInsideProject, validateManifest } from "./asset-manifest.mjs";
+import {
+  loadManifest,
+  resolveInsideProject,
+  sha256File,
+  validateManifest,
+} from "./asset-manifest.mjs";
 import { validateUiContract } from "./check-ui-contract.mjs";
 
 export const DEFAULT_ASSET_POLICY = {
@@ -322,13 +327,42 @@ export function checkProductionAssets(options = {}) {
     if (style.anchors !== undefined && !Array.isArray(style.anchors)) {
       errors.push("style.anchors must be an array of project-relative image paths");
     }
+    const referenceHashes = new Map();
+    const referencesRoot = join(projectRoot, "GameDesign/references");
+    const collectReferences = (dir) => {
+      if (!existsSync(dir)) return;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) collectReferences(full);
+        else if (entry.isFile()) {
+          try {
+            referenceHashes.set(sha256File(full), full);
+          } catch {
+            // unreadable reference is ignored here
+          }
+        }
+      }
+    };
+    collectReferences(referencesRoot);
     for (const anchor of Array.isArray(style.anchors) ? style.anchors : []) {
-      if (typeof anchor !== "string" || anchor.includes("legacy-template-anchors")) {
-        errors.push(`${String(anchor)}: legacy/placeholder anchor cannot be used`);
+      if (
+        typeof anchor !== "string" ||
+        anchor.includes("legacy-template-anchors") ||
+        anchor.replaceAll("\\", "/").includes("GameDesign/references/")
+      ) {
+        errors.push(
+          `${String(anchor)}: legacy/placeholder/reference-only anchor cannot be used; anchors must be approved game-style captures/assets`,
+        );
         continue;
       }
       try {
-        resolveInsideProject(projectRoot, anchor);
+        const absolute = resolveInsideProject(projectRoot, anchor);
+        const hash = sha256File(absolute);
+        if (referenceHashes.has(hash)) {
+          errors.push(
+            `${anchor}: reference-only file (matched in GameDesign/references/) cannot be used as a style anchor`,
+          );
+        }
       } catch (error) {
         errors.push(`anchor ${anchor}: ${error.message}`);
       }

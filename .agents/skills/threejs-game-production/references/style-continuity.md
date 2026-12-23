@@ -53,10 +53,10 @@
 
 Интерфейс — такая же часть стиля, как модели и звук. Не писать UI «по памяти» из системного шрифта, эмодзи-иконок и типовых тёмных панелей.
 
-- До кода UI загрузить `game-ui-ux`, `create-game-assets`, `game-visuals`; собрать 2–3 референса из **Game UI Database** / **Interface In Game** / Dribbble (только reference, не шиппить) и записать в `style-bible.json -> uiContract.references` минимум 2 референса с конкретным выводом (типографика, сетка, панели, иерархия).
+- До кода UI загрузить `game-ui-ux`, `create-game-assets`, `game-visuals`; собрать 2–3 референса из **Game UI Database** / **Interface In Game** / Dribbble (только reference, не шиппить) в `GameDesign/references/` и записать в `style-bible.json -> uiContract.references` минимум 2 объекта `{ source, title, takeaway }`. Референсы никогда не кладутся в `style-anchors/`.
 - Заполнить `uiContract`: `fontAsset` (id скачанного OFL-шрифта в манифесте), `iconPack`, `paletteRoles` (background/surface/text/primary/accent/danger — цвета только из `style.palette`), `layout.menu/hud/cards` (конкретная композиция), `forbidden` (например `system-font`, `emoji-icons`, `generic-dark-panels`).
 - В манифест добавить скачанные `font`, `icon`/`ui` ассеты с `fit`; подключить шрифт через `@font-face`/`font-family` и использовать реальные файлы иконок в `src/`/`index.html`.
-- Снять `GameDesign/previews/ui-menu.png` и `ui-hud.png` в реальном разрешении и сравнить с референсами/anchors.
+- Снять `GameDesign/previews/ui-menu.png` и `ui-hud.png` только через `game-capture.mjs`/`npm run game:capture`: он пишет `GameDesign/captures.json` (sha256 скриншотов, buildHash, fontLoaded/iconLoaded, console/network). Ручные/Pillow-PNG без валидного sidecar отклоняются.
 - `check-ui-contract.mjs` (в web: `npm run check:ui`, входит в `check:final`) падает на пустом/слабом `uiContract`, неиспользуемом шрифте/иконках, неверных ролях палитры или отсутствии UI-скриншотов.
 
 ## 2. Asset gap register (`GameDesign/asset-gaps.md`)

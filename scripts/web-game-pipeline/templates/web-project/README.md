@@ -10,9 +10,21 @@ npx playwright install chromium
 npm run dev
 ```
 
+## Local-model operating card
+
+Run `npm run game:status` / `npm run game:next` and do only the next phase. The only completion proof is a fresh green `npm run game:final` (capture + verify + all gates + git state); `npm run check` and `test:e2e` are partial checks, not final evidence. Commit each green phase with `npm run game:checkpoint -- "phase: ..."`.
+
 ## Commands
 
-- `npm run check` — typecheck + Vitest unit tests (`tests/unit`) + production build + `dist` bundle budget.
+- `npm run game:status` / `npm run game:next` — phase status and one next action (no need to re-read all docs).
+- `npm run game:apply-intake` — validates `GameDesign/intake-answers.json`, writes `contracts.json -> intake`, `style-bible.json` theme/genre/mood, `intake.md`, `decisions.md` approval.
+- `npm run game:gate <intake|style|assets|gameplay|ui|evidence|final>` — phase gate.
+- `npm run game:capture` — Playwright production-preview capture: real `ui-menu.png` / `ui-hud.png` + contract screenshots, `GameDesign/captures.json` sidecar, `GameDesign/perf-report.json`.
+- `npm run game:verify` — Playwright contract runner: states, copy, font/icon network load, AudioContext gesture unlock, keyboard focus, viewports, overflow/touch targets; writes `GameDesign/verify-report.json`.
+- `npm run game:checkpoint -- "message"` — git commit checkpoint.
+- `npm run game:final` / `npm run check:final` — canonical final gate (runs check, attribution, capture/verify, assets/ui/contract gates, git state).
+- `npm run asset:search` / `npm run asset:fetch` / `npm run asset:register` / `npm run asset:convert-audio` — wrappers with web `--dest-root public/assets` defaults.
+- `npm run check` — typecheck + Vitest unit tests (`tests/unit`) + production build + `dist` bundle budget (partial dev check).
 - `npm run test:e2e` — Playwright browser smoke that builds and serves `dist` via `vite preview`; writes `GameDesign/previews/web-start.png` and `web-collected.png`.
 - `npm run format:check` / `npm run format` — Prettier.
 - `npm run check:assets` — asset manifest hashes, licenses, dimensions, WAV budgets.
@@ -23,13 +35,13 @@ npm run dev
 
 ## Game contracts and intake
 
-Before TZ or code, ask the user the mandatory intake questions in `GameDesign/intake.md` (genre/theme/mood, gameplay/screen-flow, UI references/tone, audio style/cues, scope), record confirmed answers in `GameDesign/contracts.json -> intake` (`userConfirmed: true`), then fill gameplay, audio, copy, feel, save, controls, perfQa and attribution contracts. `npm run check:contracts` fails unconfirmed intake, placeholder/unknown audio cues, missing copy strings, missing feel mappings, unused save keys, touch targets <44px, missing perf/QA/screenshot evidence, or missing non-CC0 attribution.
+Before TZ or code, ask the user the mandatory intake questions in `GameDesign/intake.md` (genre/theme/mood, gameplay/screen-flow, UI references/tone, audio style/cues, scope), fill `GameDesign/intake-answers.json` and run `npm run game:apply-intake`. Then fill gameplay, audio, copy, feel, save, controls, perfQa and attribution contracts in `GameDesign/contracts.json`. UI references are structured `{source,title,takeaway}` objects and reference files live in `GameDesign/references/` (never in style anchors). `npm run check:contracts` fails unconfirmed intake, placeholder/unknown audio cues, missing copy strings, missing feel mappings, unused save keys, touch targets <44px, missing real captures/perf/QA evidence, or missing non-CC0 attribution.
 
 ## Asset pipeline
 
 **Search free resources before generating.** Fill `style-bible.json` `theme`, `genre`, `mood` and `motifs.allowed/forbidden` first; select every asset by style AND theme AND genre (reject free assets from another theme/genre/style). Log at least 2 real sources and at least 3 candidates/rejections per gap in `GameDesign/asset-gaps.md` with concrete style/theme/genre constraints and mismatch reasons (semicolon-separated). Every final asset in `asset-manifest.json` needs `fit: { style, theme, genre }` explaining why it matches. `generate-sprites.mjs` and `generate-sfx.mjs` are placeholder-only and marked `source.placeholder=true`; replace them with real CC0/OFL/MIT/CC-BY assets or restyled derivatives before release. Accepted licenses: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `OFL-1.1`, `MIT`, `ISC`, `Apache-2.0`; non-CC0 assets need `license.attribution`.
 
-**UI art direction:** do not ship system-font/emoji-icon/generic-dark-panel UI. Fill `style-bible.json -> uiContract` from at least 2 real reference screens (Game UI Database / Interface In Game takeaways), register a downloaded OFL font and real icon/UI assets in the manifest, reference them via `@font-face` and asset paths in `src/`, and keep `GameDesign/previews/ui-menu.png` and `ui-hud.png` fresh.
+**UI art direction:** do not ship system-font/emoji-icon/generic-dark-panel UI. Fill `style-bible.json -> uiContract` from at least 2 structured references (Game UI Database / Interface In Game `{source,title,takeaway}`), register a downloaded OFL font and real icon/UI assets in the manifest, reference them via `@font-face` and asset paths in `src/`, apply palette role hex colors, and capture real `GameDesign/previews/ui-menu.png` / `ui-hud.png` ONLY via `npm run game:capture` (Pillow/manual previews are rejected by `check:ui` via `captures.json` sidecar hashes).
 
 Shared free-only tools are in `Tools/GamePipeline/`:
 

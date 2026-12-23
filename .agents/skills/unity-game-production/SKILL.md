@@ -37,7 +37,7 @@ node scripts/unity-game-pipeline/bootstrap-unity-project.mjs `
   --git-init
 ```
 
-It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, storage-agnostic `GameSettings`, `SceneQuality`, `GameBuild`, and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
+It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. If planning files (`GameDesign/TZ.md`, `references/`, `intake-answers.json`) already exist, pass `--allow-planning` to preserve them. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, storage-agnostic `GameSettings`, `SceneQuality`, `GameBuild`, and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
 
 ## Sources and style continuity
 
@@ -47,6 +47,7 @@ It resolves packages once in batchmode during creation (so the project opens cle
 
 ## Order
 
+- **Local-model operating card:** run `node Tools/GamePipeline/gameflow.mjs status` / `next` and execute only the next phase; fill `intake-answers.json` and run `apply-intake`; keep reference-only files in `GameDesign/references/` (never anchors); commit with `checkpoint`; finish ONLY with fresh green `gameflow.mjs final` (not partial checks).
 - **Intake first (mandatory):** before writing TZ/contracts/code, read `references/contracts.md`, ask the user the mandatory intake questions (genre/theme/mood, gameplay/screen-flow, UI references/tone, audio style/cues, scope) and WAIT for answers. Record them in `GameDesign/contracts.json -> intake` (`askedTopics` covers genre/theme/mood/gameplay/screen-flow/ui/audio/scope, `userConfirmed: true`, `summary`), `GameDesign/intake.md` and `decisions.md`. Never invent answers; do not implement until the user confirms. Then fill all contract sections and run `check-game-contracts.mjs --project .`.
 
 1. Read the game brief and write/approve `GameDesign/style-bible.json` (palette, camera, budgets, license allowlist; mandatory `styleId`/`traits`/`gapPolicy`, `theme`, `genre`, `mood`, `motifs.allowed`/`forbidden`, and `uiContract` per `references/style-continuity.md`). Every asset must match style + theme + genre simultaneously; free outliers from another theme/genre/style are rejected. `uiContract` requires 2+ real UI references with takeaways, downloaded OFL `fontAsset`, `iconPack`, palette roles from `style.palette`, concrete `layout`, and anti-slop `forbidden` rules.
