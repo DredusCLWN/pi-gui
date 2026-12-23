@@ -12,7 +12,6 @@ import type {
   DisplayTimelineItem,
   TimelineTranscriptItem,
 } from "../../../contracts/timeline-types";
-import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import type { ExtensionToolLabels } from "../../../contracts/tool-labels";
 import { ExtensionToolLabelsContext } from "../extensions/extension-tool-labels";
 import type { TimelineViewport } from "./hooks/use-timeline-viewport";
@@ -62,7 +61,6 @@ interface ConversationTimelineProps {
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
   readonly extensionToolLabels: ExtensionToolLabels;
-  readonly scheduledOrigins?: ReadonlyMap<string, ScheduledTaskOrigin>;
   readonly workspace?: { readonly id: string; readonly path: string };
   readonly annotations?: TranscriptAnnotations;
   readonly platform: NodeJS.Platform;
@@ -86,7 +84,6 @@ export function ConversationTimeline({
   onOpenWorkspaceFileLine,
   onExtensionAction,
   extensionToolLabels,
-  scheduledOrigins,
   workspace,
   annotations,
   platform,
@@ -262,9 +259,6 @@ export function ConversationTimeline({
                       NO_MARKERS
                     }
                     onOpenAnnotation={annotationSelection.openAnnotation}
-                    scheduledOrigin={
-                      item.kind === "message" ? scheduledOrigins?.get(item.id) : undefined
-                    }
                   />
                 ))}
               </div>
@@ -375,7 +369,6 @@ interface MeasuredTimelineItemProps {
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
   readonly onExtensionAction?: RunExtensionAction;
-  readonly scheduledOrigin?: ScheduledTaskOrigin;
   readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly annotationMarkers: readonly AnnotationMarker[];
@@ -403,7 +396,6 @@ function MeasuredTimelineItemBase({
   onForkFromMessage,
   onOpenWorkspaceFileLine,
   onExtensionAction,
-  scheduledOrigin,
   workspaceId,
   workspacePath,
   annotationMarkers,
@@ -458,7 +450,6 @@ function MeasuredTimelineItemBase({
           replayUser={replayUser}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
           onExtensionAction={onExtensionAction}
-          scheduledOrigin={scheduledOrigin}
           workspaceId={workspaceId}
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
@@ -565,8 +556,7 @@ function areMeasuredTimelineItemPropsEqual(
     prev.workspaceId === next.workspaceId &&
     prev.workspacePath === next.workspacePath &&
     prev.annotationMarkers === next.annotationMarkers &&
-    prev.onOpenAnnotation === next.onOpenAnnotation &&
-    prev.scheduledOrigin?.taskId === next.scheduledOrigin?.taskId
+    prev.onOpenAnnotation === next.onOpenAnnotation
   );
 }
 

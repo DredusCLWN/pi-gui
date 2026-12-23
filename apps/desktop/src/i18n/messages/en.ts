@@ -144,7 +144,6 @@ export const en = {
   "shell.pinned.project": "Pinned project",
   "shell.new.chat": "New chat",
   "shell.no.chats.yet": "No chats yet",
-  "shell.scheduled": "Scheduled",
   "shell.new.project": "New project",
   "shell.no.folders.yet": "No folders yet",
   "shell.open.a.project.folder.to.start.building.a.workspace.and.session.list":
@@ -199,7 +198,6 @@ export const en = {
     "The selected conversation couldn't be restored. Retry to try again.",
   "shell.start.the.conversation": "Start the conversation",
   "shell.send.a.prompt.below.to.begin.this.session": "Send a prompt below to begin this session.",
-  "shell.sent.by.scheduled.task": "Sent by scheduled task",
   "shell.from.project": "From project",
   "shell.tokens.before": "tokens before",
   "shell.in.summary": "in summary",

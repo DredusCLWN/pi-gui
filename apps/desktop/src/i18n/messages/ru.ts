@@ -141,7 +141,6 @@ export const ru = {
   "shell.pinned.project": "Закреплённый проект",
   "shell.new.chat": "Новый чат",
   "shell.no.chats.yet": "Чатов пока нет",
-  "shell.scheduled": "По расписанию",
   "shell.new.project": "Новый проект",
   "shell.no.folders.yet": "Папок пока нет",
   "shell.open.a.project.folder.to.start.building.a.workspace.and.session.list":
@@ -197,7 +196,6 @@ export const ru = {
   "shell.start.the.conversation": "Начните разговор",
   "shell.send.a.prompt.below.to.begin.this.session":
     "Отправьте сообщение ниже, чтобы начать сессию.",
-  "shell.sent.by.scheduled.task": "Отправлено задачей по расписанию",
   "shell.from.project": "Из проекта",
   "shell.tokens.before": "токенов до сжатия",
   "shell.in.summary": "в сводке",

@@ -151,7 +151,6 @@ test("an agent messages a thread in another project, which shows where it came f
       );
       expect(senderRequests[0]?.toolNames).toContain("tool_search");
       expect(senderRequests[0]?.toolNames).not.toContain("send_message_to_thread");
-      expect(senderRequests[0]?.toolNames).not.toContain("create_scheduled_task");
       expect(
         senderRequests.some((request) => request.toolNames.includes("send_message_to_thread")),
       ).toBe(true);

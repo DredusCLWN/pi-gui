@@ -40,7 +40,7 @@ function deliveryHost(status: "idle" | "running") {
   return { host, stamps, sent, queued, transcriptCache };
 }
 
-test("a scheduled-task user message stamps recency", async () => {
+test("a background user message stamps recency", async () => {
   const { host, stamps, sent, transcriptCache } = deliveryHost("idle");
   const owner = createConversationOwner(host as never);
   const messageId = await owner.deliverBackgroundInstruction(sessionRef, "Run the task");
@@ -51,7 +51,7 @@ test("a scheduled-task user message stamps recency", async () => {
   expect(transcriptCache.size).toBe(1);
 });
 
-test("a scheduled-task follow-up queued onto a running thread stamps recency", async () => {
+test("a background follow-up queued onto a running thread stamps recency", async () => {
   const { host, stamps, sent, queued } = deliveryHost("running");
   const owner = createConversationOwner(host as never);
   const messageId = await owner.deliverBackgroundInstruction(sessionRef, "Run the task");
@@ -62,7 +62,7 @@ test("a scheduled-task follow-up queued onto a running thread stamps recency", a
   expect(sent).toEqual([]);
 });
 
-test("an empty scheduled-task instruction does not stamp recency", async () => {
+test("an empty background instruction does not stamp recency", async () => {
   const { host, stamps, sent } = deliveryHost("idle");
   const owner = createConversationOwner(host as never);
 

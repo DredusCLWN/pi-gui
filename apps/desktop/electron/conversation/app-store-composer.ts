@@ -794,7 +794,7 @@ async function deliverBackgroundInstruction(
     });
   } catch (error) {
     // A caller that reports the failure and may retry must not leave an undelivered row.
-    // A scheduled run keeps it, labelled with the run's error.
+    // A background run keeps it, labelled with the run's error.
     if (!options.rollbackOnError) throw error;
     const transcript = store.conversationState.transcriptCache.get(key) ?? [];
     store.conversationState.transcriptCache.set(

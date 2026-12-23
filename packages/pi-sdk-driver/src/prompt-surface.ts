@@ -25,7 +25,7 @@ import { taskReadinessExtension } from "./task-readiness.js";
  *
  * Deliberately excluded: tools added by the SDK or addon packages (mcp, codemode,
  * tool_search, transcript output), and host tools that need a live Electron runtime
- * (computer_use, thread orchestration, scheduled tasks). Their declarations are not ours.
+ * (computer_use, thread orchestration). Their declarations are not ours.
  */
 export const PROMPT_SURFACE_CWD = "C:/pigui/prompt-surface";
 

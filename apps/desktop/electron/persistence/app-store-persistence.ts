@@ -640,9 +640,12 @@ function toThemePresetId(value: unknown): ThemePresetId | undefined {
 }
 
 function toAppView(value: unknown): AppView | undefined {
+  // The scheduled-tasks view was removed; reopen legacy profiles on the thread view.
+  if (value === "scheduled") {
+    return "threads";
+  }
   return value === "threads" ||
     value === "new-thread" ||
-    value === "scheduled" ||
     value === "skills" ||
     value === "extensions" ||
     value === "settings"

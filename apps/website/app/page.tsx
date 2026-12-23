@@ -74,10 +74,6 @@ const features = [
     body: "Line up follow-ups while a run is going, or steer the current run without stopping it.",
   },
   {
-    title: "Scheduled tasks",
-    body: "Have pi rerun a prompt on a schedule, such as a weekly dependency check, while the app is open.",
-  },
-  {
     title: "Skills and extensions",
     body: "Turn pi skills and extensions on and off, try them from the composer, and give extensions their own tabs.",
   },

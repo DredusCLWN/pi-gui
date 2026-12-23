@@ -697,8 +697,11 @@ test("switches pi-gui tools off app-wide and keeps them off after a restart", as
     const toggle = await openPiGuiTools(window);
     await expect(toggle).not.toBeChecked();
     await expect(
-      window.getByTestId("extensions-list").getByRole("switch", { name: "Enable Scheduled tasks" }),
+      window.getByTestId("extensions-list").getByRole("switch", { name: "Enable Browser" }),
     ).toBeChecked();
+    await expect(
+      window.getByTestId("extensions-list").getByRole("switch", { name: "Enable Scheduled tasks" }),
+    ).toHaveCount(0);
     await toggle.click();
     await expect.poll(() => orchestrationEnabled(window)).toBe(true);
   } finally {

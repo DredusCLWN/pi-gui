@@ -1,4 +1,3 @@
-import { nonCompletedBindingForSession } from "../../contracts/scheduled-tasks";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import {
   sessionKey,
@@ -86,9 +85,6 @@ import {
   clampAutoCompactThresholdPercent,
   isThemeMode,
   isThemePresetId,
-  type CreateScheduledTaskInput,
-  type ScheduledTaskRecord,
-  type UpdateScheduledTaskInput,
 } from "../../contracts/desktop-state";
 import { isTextColor } from "../../contracts/theme";
 import {
@@ -189,16 +185,6 @@ import {
   createOrchestrationOwner,
   type OrchestrationOwner,
 } from "../orchestration/app-store-orchestration";
-import {
-  createScheduledTaskOwner,
-  isScheduledTaskInFlight,
-  type ScheduledTaskOwner,
-} from "../scheduled-tasks/app-store-scheduled-tasks";
-import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
-import {
-  readScheduledTasksFile,
-  writeScheduledTasksFile,
-} from "../scheduled-tasks/scheduled-task-store";
 import {
   isSessionActivelyViewed,
   isSessionVisibleInWindow,
@@ -316,8 +302,6 @@ export class DesktopAppStore {
   private readonly worktreeRoot: string;
   private readonly isAppWorktreePath: (path: string) => Promise<boolean>;
   private readonly uiStateFilePath: string;
-  private readonly scheduledTasksFilePath: string;
-  private scheduledTasksWritable = false;
   private readonly attachmentStore: AttachmentStore;
   private readonly projectStore: ProjectStore;
   private readonly usageStore: UsageStatsStore;
@@ -342,8 +326,6 @@ export class DesktopAppStore {
   private persistenceReadiness: "pending" | "ready" | "blocked" = "pending";
   private orchestrationSupervisionTimer: NodeJS.Timeout | undefined;
   private scheduledOrchestrationSupervisionRunAt: string | undefined;
-  private scheduledTaskTimer: NodeJS.Timeout | undefined;
-  private scheduledTaskWakeAt: string | undefined;
   private readonly extensionDialogTimeoutTimers = new Map<string, NodeJS.Timeout>();
   private readonly restoredSelectedSessionKeysAwaitingSelection = new Set<string>();
   private initPromise: Promise<void> | undefined;
@@ -352,7 +334,6 @@ export class DesktopAppStore {
   private readonly conversationOwner: ConversationOwner;
   private readonly workspaceOwner: WorkspaceOwner;
   private readonly orchestrationOwner: OrchestrationOwner;
-  private readonly scheduledTaskOwner: ScheduledTaskOwner;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
@@ -391,7 +372,6 @@ export class DesktopAppStore {
       isAppWorktreePath: this.isAppWorktreePath,
     });
     this.uiStateFilePath = join(options.userDataDir, "ui-state.json");
-    this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.attachmentStore = new AttachmentStore(options.userDataDir);
     this.projectStore = new ProjectStore(options.userDataDir);
     this.usageStore = new UsageStatsStore(
@@ -638,42 +618,6 @@ export class DesktopAppStore {
       deliverBackgroundInstruction: (sessionRef, text, options) =>
         this.conversationOwner.deliverBackgroundInstruction(sessionRef, text, options),
     });
-
-    this.scheduledTaskOwner = createScheduledTaskOwner({
-      driver: this.driver,
-      initialize: () => this.initialize(),
-      scheduledTasks: () => this.state.scheduledTasks,
-      replaceScheduledTasks: (tasks) => {
-        this.state = { ...this.state, scheduledTasks: [...tasks] };
-      },
-      persistScheduledTasks: (tasks) => this.persistScheduledTasks(tasks),
-      rescheduleScheduledTasks: () => this.scheduleScheduledTasks(),
-      canWriteScheduledTasks: () => this.scheduledTasksWritable,
-      emit: () => this.emit(),
-      refreshState: (refreshOptions) => this.refreshState(refreshOptions),
-      withError: (error) => this.withError(error),
-      selectedWorkspaceId: () => this.state.selectedWorkspaceId,
-      selectedSessionId: () => this.state.selectedSessionId,
-      workspaces: () => this.state.workspaces,
-      workspaceRefFromState: (workspaceId) => this.workspaceRefFromState(workspaceId),
-      sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
-      createForegroundSession: (input) => this.workspaceOwner.createSession(input),
-      seedSession: (snapshot) => {
-        const key = sessionKey(snapshot.ref);
-        this.sessionState.transcriptCache.set(key, []);
-        this.sessionState.loadedTranscriptKeys.add(key);
-        this.updateSessionConfig(snapshot.ref, snapshot.config);
-      },
-      ensureSessionSubscription: (sessionRef) => this.ensureSessionSubscription(sessionRef),
-      ensureSessionReady: (sessionRef) => this.ensureSessionReady(sessionRef),
-      buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
-      updateComposerDraft: (sessionRef, draft) =>
-        this.conversationOwner.updateComposerDraft(sessionRef, draft),
-      deliverBackgroundInstruction: (sessionRef, text) =>
-        this.conversationOwner.deliverBackgroundInstruction(sessionRef, text),
-      transcriptFor: (sessionRef) =>
-        this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
-    });
   }
 
   /* ── Lifecycle ──────────────────────────────────────────── */
@@ -891,7 +835,6 @@ export class DesktopAppStore {
     }
 
     await this.persistUiState();
-    await this.persistScheduledTasks();
   }
 
   private scheduleOrchestrationSupervision(): void {
@@ -920,51 +863,6 @@ export class DesktopAppStore {
       });
     }, delayMs);
     this.orchestrationSupervisionTimer.unref?.();
-  }
-
-  private scheduleScheduledTasks(): void {
-    if (process.env.PI_GUI_LOCAL_ONLY === "1" || !this.scheduledTasksWritable) {
-      if (this.scheduledTaskTimer) {
-        clearTimeout(this.scheduledTaskTimer);
-        this.scheduledTaskTimer = undefined;
-      }
-      this.scheduledTaskWakeAt = undefined;
-      return;
-    }
-    // A task whose run is still in flight re-arms the timer when that run settles.
-    const nextRunAt = earliestScheduledWakeAt(
-      this.state.scheduledTasks.filter((task) => !isScheduledTaskInFlight(task.id)),
-    );
-    if (nextRunAt && nextRunAt === this.scheduledTaskWakeAt && this.scheduledTaskTimer) {
-      return;
-    }
-    if (this.scheduledTaskTimer) {
-      clearTimeout(this.scheduledTaskTimer);
-      this.scheduledTaskTimer = undefined;
-    }
-    this.scheduledTaskWakeAt = nextRunAt;
-    if (!nextRunAt) {
-      return;
-    }
-    const delayMs = Math.min(Math.max(0, Date.parse(nextRunAt) - Date.now()), 2_147_483_647);
-    this.scheduledTaskTimer = setTimeout(() => {
-      this.scheduledTaskTimer = undefined;
-      this.scheduledTaskWakeAt = undefined;
-      void this.fireDueScheduledTasks().catch((error: unknown) => {
-        console.error("[app-store] fireDueScheduledTasks failed", error);
-        this.scheduleScheduledTasks();
-      });
-    }, delayMs);
-    this.scheduledTaskTimer.unref?.();
-  }
-
-  private async persistScheduledTasks(
-    tasks: readonly ScheduledTaskRecord[] = this.state.scheduledTasks,
-  ): Promise<void> {
-    if (!this.scheduledTasksWritable) {
-      return;
-    }
-    await writeScheduledTasksFile(this.scheduledTasksFilePath, tasks);
   }
 
   private async runOrchestrationSupervisionTick(): Promise<void> {
@@ -1146,9 +1044,6 @@ export class DesktopAppStore {
     trash: (path: string) => Promise<void>,
   ): Promise<DesktopAppState> {
     await this.initialize();
-    if (nonCompletedBindingForSession(this.state.scheduledTasks, target.sessionId)) {
-      return this.withError("Remove the scheduled task attached to this chat before deleting it.");
-    }
     return this.workspaceOwner.trashSession(target, trash);
   }
 
@@ -1447,54 +1342,6 @@ export class DesktopAppStore {
     const state = await this.orchestrationOwner.setChildSupervisionLoopGate(input);
     this.scheduleOrchestrationSupervision();
     return state;
-  }
-
-  async createScheduledTask(input: CreateScheduledTaskInput): Promise<DesktopAppState> {
-    const state = await this.scheduledTaskOwner.createScheduledTask(input);
-    this.scheduleScheduledTasks();
-    return state;
-  }
-
-  async updateScheduledTask(id: string, patch: UpdateScheduledTaskInput): Promise<DesktopAppState> {
-    const state = await this.scheduledTaskOwner.updateScheduledTask(id, patch);
-    this.scheduleScheduledTasks();
-    return state;
-  }
-
-  async deleteScheduledTask(id: string): Promise<DesktopAppState> {
-    const state = await this.scheduledTaskOwner.deleteScheduledTask(id);
-    this.scheduleScheduledTasks();
-    return state;
-  }
-
-  async beginScheduledTaskInterview(): Promise<DesktopAppState> {
-    return this.scheduledTaskOwner.beginScheduledTaskInterview();
-  }
-
-  async fireDueScheduledTasks(now?: Date): Promise<DesktopAppState> {
-    const state = await this.scheduledTaskOwner.fireDueScheduledTasks(now);
-    this.scheduleScheduledTasks();
-    return state;
-  }
-
-  async createScheduledTaskToolResult(parentRef: SessionRef, input: CreateScheduledTaskInput) {
-    const result = await this.scheduledTaskOwner.createScheduledTaskToolResult(parentRef, input);
-    this.scheduleScheduledTasks();
-    return result;
-  }
-
-  async listScheduledTasksToolResult() {
-    await this.initialize();
-    return this.scheduledTaskOwner.listScheduledTasksToolResult();
-  }
-
-  async updateScheduledTaskToolResult(input: {
-    readonly taskId: string;
-    readonly patch: UpdateScheduledTaskInput;
-  }) {
-    const result = await this.scheduledTaskOwner.updateScheduledTaskToolResult(input);
-    this.scheduleScheduledTasks();
-    return result;
   }
 
   /* ── View / UI state ───────────────────────────────────── */
@@ -2666,24 +2513,6 @@ export class DesktopAppStore {
     this.persistenceReadiness = "ready";
 
     try {
-      const loadedTasks = await readScheduledTasksFile(this.scheduledTasksFilePath);
-      this.state = {
-        ...this.state,
-        scheduledTasks: [...loadedTasks.tasks],
-      };
-      this.scheduledTasksWritable = true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error("[app-store] scheduled-tasks.json is invalid; runner disabled", error);
-      this.scheduledTasksWritable = false;
-      this.state = { ...this.state, scheduledTasks: [] };
-      startupDiagnostics.push({
-        scope: "application",
-        message: `Scheduled tasks could not be loaded: ${message}`,
-      });
-    }
-
-    try {
       const initialWorkspacePaths = this.initialWorkspacePaths
         .map((path) => path.trim())
         .filter(Boolean);
@@ -2729,7 +2558,6 @@ export class DesktopAppStore {
       }
       this.startSelectedSessionHydration(restoredSessionRef, { markViewed: false });
       this.scheduleOrchestrationSupervision();
-      this.scheduleScheduledTasks();
       this.publishStartupDiagnostics(startupDiagnostics);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -3232,15 +3060,6 @@ export class DesktopAppStore {
           this.sessionState.queuedComposerMessagesBySession.get(sessionKey(ref))?.length
         )
           throw new Error("Stop the project's chats and clear queued messages before deleting it.");
-        // In local-only mode tasks never run, so a non-completed binding could never
-        // resolve; keeping the guard there would make the project undeletable.
-        if (
-          this.scheduledTasksWritable &&
-          nonCompletedBindingForSession(this.state.scheduledTasks, session.id)
-        )
-          throw new Error(
-            "Remove scheduled tasks attached to this project's chats before deleting it.",
-          );
       }
       try {
         for (const { workspaceId, session } of sessions) {

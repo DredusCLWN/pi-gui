@@ -53,7 +53,6 @@ import {
   RestoreIcon,
   SearchIcon,
   SettingsIcon,
-  ClockIcon,
   WorktreeIcon,
 } from "../../ui/icons";
 import {
@@ -562,20 +561,6 @@ export function Sidebar(props: SidebarProps) {
           <PlusIcon />
           <span>{t("settings.shortcuts.newThread")}</span>
         </button>
-
-        {!api.localOnly ? (
-          <div className="sidebar__nav">
-            <button
-              className={`sidebar__nav-item ${activeView === "scheduled" ? "sidebar__nav-item--active" : ""}`}
-              type="button"
-              data-testid="sidebar-scheduled"
-              onClick={() => onSetActiveView("scheduled")}
-            >
-              <ClockIcon />
-              <span>{t("shell.scheduled")}</span>
-            </button>
-          </div>
-        ) : null}
       </div>
 
       <div className="sidebar__section" ref={listMotionRef}>

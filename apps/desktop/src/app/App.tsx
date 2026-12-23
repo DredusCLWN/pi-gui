@@ -4,12 +4,7 @@ import {
   getSelectedSession,
   getSelectedWorkspace,
   type AppView,
-  type CreateScheduledTaskInput,
 } from "../../contracts/desktop-state";
-import {
-  nonCompletedBindingForSession,
-  scheduledOriginsByMessageId,
-} from "../../contracts/scheduled-tasks";
 import { updateSnapshot, useDesktopAppState } from "./desktop-app-state";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
 import { AgentTestView } from "../features/agent-test/agent-test-view";
@@ -70,12 +65,6 @@ import { useAppUpdate } from "../features/update/use-app-update";
 import { Topbar } from "./topbar";
 import { usePanePresence } from "../ui/use-pane-presence";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
-import { ScheduledTasksView } from "../features/scheduled-tasks/scheduled-tasks-view";
-import {
-  ScheduledTaskEditor,
-  type ScheduledEditorState,
-} from "../features/scheduled-tasks/scheduled-task-editor";
-import { ScheduledTaskChip } from "../features/scheduled-tasks/scheduled-task-chip";
 import { useSlashMenu } from "../features/conversation/hooks/use-slash-menu";
 import { useMentionMenu } from "../features/conversation/hooks/use-mention-menu";
 import { useThreadSearch } from "../features/conversation/hooks/use-thread-search";
@@ -123,7 +112,6 @@ export default function App() {
     readonly sessionKey: string;
     readonly request: DiffPanelFileRequest;
   } | null>(null);
-  const [scheduledEditor, setScheduledEditor] = useState<ScheduledEditorState | null>(null);
   const api = window.piApp;
   const appUpdate = useAppUpdate(api);
   const { t } = useTranslation();
@@ -250,20 +238,6 @@ export default function App() {
       : null;
   const activeTranscript = selectedTranscriptForSession?.transcript ?? [];
   const pins = usePinnedCards(selectedSessionKey, activeTranscript);
-  const scheduledOrigins = useMemo(() => {
-    if (!snapshot || !selectedWorkspace || !selectedSession) {
-      return new Map();
-    }
-    return scheduledOriginsByMessageId(
-      snapshot.scheduledTasks,
-      selectedWorkspace.id,
-      selectedSession.id,
-      pins.timeline,
-    );
-  }, [pins.timeline, selectedSession, selectedWorkspace, snapshot]);
-  const scheduledBinding = selectedSession
-    ? nonCompletedBindingForSession(snapshot?.scheduledTasks ?? [], selectedSession.id)
-    : undefined;
   const transcriptHydration = desktop.view.kind === "ready" ? desktop.view.transcript : undefined;
   const transcriptFailed = transcriptHydration?.kind === "failed" ? transcriptHydration : null;
   const isTranscriptLoading =
@@ -560,9 +534,7 @@ export default function App() {
     api,
     setSnapshot,
     updateSnapshot,
-    scheduledTasks: snapshot?.scheduledTasks ?? [],
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
-    openScheduledEditor: setScheduledEditor,
     flushComposerDraft,
   });
 
@@ -855,35 +827,6 @@ export default function App() {
     });
   };
 
-  const handleCreateScheduledTaskWithPi = () => {
-    void updateSnapshot(setSnapshot, () => api.beginScheduledTaskInterview()).catch(
-      (error: unknown) => {
-        console.error("[renderer] beginScheduledTaskInterview failed", error);
-      },
-    );
-  };
-
-  const handleSubmitScheduledTask = (input: CreateScheduledTaskInput) => {
-    const action =
-      scheduledEditor?.mode === "edit"
-        ? () => api.updateScheduledTask(scheduledEditor.taskId, input)
-        : () => api.createScheduledTask(input);
-    void updateSnapshot(setSnapshot, action)
-      .then((state) => {
-        if (!state.lastError) {
-          setScheduledEditor(null);
-        }
-      })
-      .catch((error: unknown) => {
-        console.error("[renderer] save scheduled task failed", error);
-      });
-  };
-
-  const handleOpenScheduledChat = (target: { workspaceId: string; sessionId: string }) => {
-    setScheduledEditor(null);
-    handleSelectSession(target);
-  };
-
   const commandPalette =
     commands.paletteMode && threadSidebarModel ? (
       <CommandPaletteSurface
@@ -1067,17 +1010,7 @@ export default function App() {
         ) : null}
 
         <>
-          {snapshot.activeView === "scheduled" ? (
-            <ScheduledTasksView
-              tasks={snapshot.scheduledTasks}
-              lastError={snapshot.lastError}
-              api={api}
-              setSnapshot={setSnapshot}
-              updateSnapshot={updateSnapshot}
-              onCreateWithPi={handleCreateScheduledTaskWithPi}
-              onOpenEditor={setScheduledEditor}
-            />
-          ) : snapshot.activeView === "new-thread" ? (
+          {snapshot.activeView === "new-thread" ? (
             rootWorkspaceOptions.length > 0 ? (
               <NewThreadView
                 permissionControl={permissionControl(newThread.workspace?.path ?? "", true)}
@@ -1202,18 +1135,11 @@ export default function App() {
                     }
                     onReplayMessage={replayMessage}
                     onDeleteMessage={deleteMessage}
-                    scheduledOrigins={scheduledOrigins}
                     annotations={transcriptAnnotations}
                     platform={api?.platform ?? "linux"}
                   />
                 </div>
               </section>
-              {scheduledBinding ? (
-                <ScheduledTaskChip
-                  task={scheduledBinding}
-                  onOpen={() => setScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })}
-                />
-              ) : null}
               <ComposerPanel
                 permissionControl={permissionControl(selectedWorkspace.path)}
                 permissionMode={snapshot.agentPermissionMode}
@@ -1405,23 +1331,6 @@ export default function App() {
             setProjectModalOpen(false);
             openCreatedProject(project.folderPaths[0] ?? "").catch(reportProjectNavigationError);
           }}
-        />
-      ) : null}
-      {scheduledEditor ? (
-        <ScheduledTaskEditor
-          editor={scheduledEditor}
-          task={
-            scheduledEditor.mode === "edit"
-              ? snapshot.scheduledTasks.find((task) => task.id === scheduledEditor.taskId)
-              : undefined
-          }
-          workspaces={snapshot.workspaces}
-          selectedWorkspaceId={snapshot.selectedWorkspaceId}
-          busy={false}
-          error={snapshot.lastError}
-          onClose={() => setScheduledEditor(null)}
-          onSubmit={handleSubmitScheduledTask}
-          onOpenChat={handleOpenScheduledChat}
         />
       ) : null}
       {threadSwitcher.state?.overlayVisible ? (

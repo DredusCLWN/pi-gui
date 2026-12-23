@@ -238,7 +238,7 @@ export function ProjectActions({
                   <p className="project-actions-description">
                     The project and its chats, including archived chats, will be removed from Pi.
                     Chat history will be moved to the Recycle Bin. Files in the project folder stay
-                    on disk. Stop running chats and remove attached scheduled tasks first.
+                    on disk. Stop running chats first.
                   </p>
                 )}
                 {error ? (

@@ -16,7 +16,6 @@ import type {
 } from "../../../contracts/timeline-types";
 import { StatusPill, StatusText } from "../../ui/status-pill";
 import { microSkillLabelKey } from "./micro-skill-status";
-import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { parseCrossProjectMessage } from "../../../contracts/thread-message";
 import { extensionToolRowLabel, toolUsageLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
@@ -83,7 +82,6 @@ export function TimelineItem({
   replayUser,
   onOpenTurnChange,
   onLoadTurnFileDiff,
-  scheduledOrigin,
   workspaceId,
   workspacePath,
   onOpenWorkspaceFileLine,
@@ -104,7 +102,6 @@ export function TimelineItem({
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
   readonly onOpenTurnChange?: OpenTurnChange;
   readonly onLoadTurnFileDiff?: LoadTurnFileDiff;
-  readonly scheduledOrigin?: ScheduledTaskOrigin;
   readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
@@ -139,7 +136,6 @@ export function TimelineItem({
           onDeleteMessage={onDeleteMessage}
           replayUser={replayUser}
           onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
-          scheduledOrigin={scheduledOrigin}
           workspaceId={workspaceId}
           workspacePath={workspacePath}
           annotationMarkers={annotationMarkers}
@@ -258,7 +254,6 @@ function TimelineMessage({
   onReplayMessage,
   onDeleteMessage,
   replayUser,
-  scheduledOrigin,
   workspaceId,
   workspacePath,
   onOpenWorkspaceFileLine,
@@ -273,7 +268,6 @@ function TimelineMessage({
   readonly onDeleteMessage?: (messageId: string) => Promise<void>;
   readonly replayUser?: ReplayMessage;
   readonly onForkFromMessage?: (messageIndex: number, preview?: string) => void;
-  readonly scheduledOrigin?: ScheduledTaskOrigin;
   readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
@@ -310,11 +304,6 @@ function TimelineMessage({
     return (
       <article className="timeline-item timeline-item--user" ref={articleRef}>
         <div className="timeline-item__user-stack">
-          {scheduledOrigin ? (
-            <div className="timeline-item__scheduled-origin" data-testid="sent-by-scheduled-task">
-              {t("shell.sent.by.scheduled.task")}
-            </div>
-          ) : null}
           {crossProject ? (
             <div className="timeline-item__project-origin" data-testid="message-project-origin">
               {t("shell.from.project")} {crossProject.project}

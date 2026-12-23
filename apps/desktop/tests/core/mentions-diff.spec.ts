@@ -46,7 +46,7 @@ test("shows workspace file mentions from the composer and inserts the selected f
     ).toHaveCount(2);
     await expect(mentionMenu).toContainText("MCP servers");
     await expect(mentionMenu).toContainText("Thread orchestration");
-    await expect(mentionMenu).toContainText("Scheduled tasks");
+    await expect(mentionMenu).not.toContainText("Scheduled tasks");
 
     await composer.pressSequentially("README");
     await expect(mentionMenu.locator(".mention-menu__item")).toHaveCount(1);

@@ -89,7 +89,6 @@ test("right-click thread menu supports rename, archive/restore, mark read, and c
       "Pin thread",
       "Archive thread",
       "Mark as read",
-      "Add scheduled task…",
       "Copy session ID",
       "Delete chat…",
     ]);

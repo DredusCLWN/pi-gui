@@ -17,10 +17,7 @@ function session(overrides: Partial<SessionRecord> = {}): SessionRecord {
   };
 }
 
-function handlers(
-  platform: NodeJS.Platform,
-  scheduled = false,
-): ThreadActionHandlers & { readonly calls: string[] } {
+function handlers(platform: NodeJS.Platform): ThreadActionHandlers & { readonly calls: string[] } {
   const calls: string[] = [];
   const record = (name: string) => () => {
     calls.push(name);
@@ -28,14 +25,12 @@ function handlers(
   return {
     calls,
     platform,
-    hasScheduledTask: () => scheduled,
     startRename: record("rename"),
     setPinned: (_subject, pinned) => calls.push(`pin:${pinned}`),
     archive: record("archive"),
     trash: record("trash"),
     restore: record("restore"),
     markRead: record("mark-read"),
-    openScheduledTask: record("scheduled"),
     copySessionId: record("copy"),
   };
 }
@@ -44,13 +39,12 @@ function titles(actions: readonly { readonly title: string }[]): string[] {
   return actions.map((action) => action.title);
 }
 
-test("an open thread lists rename, pin, archive, scheduled task and copy with shortcut hints", () => {
+test("an open thread lists rename, pin, archive and copy with shortcut hints", () => {
   const actions = buildThreadActions({ workspaceId: "ws", session: session() }, handlers("darwin"));
   expect(titles(actions)).toEqual([
     "Rename thread",
     "Pin thread",
     "Archive thread",
-    "Add scheduled task…",
     "Copy session ID",
     "Delete chat…",
   ]);
@@ -60,8 +54,8 @@ test("an open thread lists rename, pin, archive, scheduled task and copy with sh
   expect(linux.find((action) => action.id === "archive-thread")?.hint).toBe("Ctrl+Shift+A");
 });
 
-test("state changes the list: pinned, unseen, scheduled and archived threads", () => {
-  const recorder = handlers("linux", true);
+test("state changes the list: pinned, unseen and archived threads", () => {
+  const recorder = handlers("linux");
   const actions = buildThreadActions(
     { workspaceId: "ws", session: session({ pinnedAt: "x", hasUnseenUpdate: true }) },
     recorder,
@@ -71,7 +65,6 @@ test("state changes the list: pinned, unseen, scheduled and archived threads", (
     "Unpin thread",
     "Archive thread",
     "Mark as read",
-    "Edit scheduled task…",
     "Copy session ID",
     "Delete chat…",
   ]);
@@ -85,7 +78,6 @@ test("state changes the list: pinned, unseen, scheduled and archived threads", (
   expect(titles(archived)).toEqual([
     "Rename thread",
     "Restore thread",
-    "Add scheduled task…",
     "Copy session ID",
     "Delete chat…",
   ]);

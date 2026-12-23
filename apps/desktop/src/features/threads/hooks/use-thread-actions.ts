@@ -10,11 +10,6 @@ import { dismissMenu } from "../../../ui/overlay-motion";
 import type { DesktopAppState, WorkspaceSessionTarget } from "../../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import {
-  nonCompletedBindingForSession,
-  type ScheduledTaskRecord,
-} from "../../../../contracts/scheduled-tasks";
-import type { ScheduledEditorState } from "../../scheduled-tasks/scheduled-task-editor";
-import {
   buildThreadActions,
   type ThreadAction,
   type ThreadActionHandlers,
@@ -28,9 +23,7 @@ interface UseThreadActionsParams {
     setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
     action: () => Promise<DesktopAppState>,
   ) => Promise<DesktopAppState>;
-  readonly scheduledTasks: readonly ScheduledTaskRecord[];
   readonly sidebarCollapsed: boolean;
-  readonly openScheduledEditor: (editor: ScheduledEditorState) => void;
   /** Sends the open thread's debounced draft now, before an action can deselect that thread. */
   readonly flushComposerDraft: () => void;
 }
@@ -74,9 +67,7 @@ export function useThreadActions({
   api,
   setSnapshot,
   updateSnapshot,
-  scheduledTasks,
   sidebarCollapsed,
-  openScheduledEditor,
   flushComposerDraft,
 }: UseThreadActionsParams): ThreadMenuState {
   const [openMenu, setOpenMenu] = useState<OpenThreadMenu | null>(null);
@@ -173,8 +164,6 @@ export function useThreadActions({
   const platform = api?.platform ?? "linux";
   const handlers: ThreadActionHandlers = {
     platform,
-    hasScheduledTask: (subject) =>
-      Boolean(nonCompletedBindingForSession(scheduledTasks, subject.session.id)),
     startRename: (subject) => {
       // The rename field lives in the sidebar row, so show the sidebar first.
       if (sidebarCollapsed) mutate((desktopApi) => desktopApi.setSidebarCollapsed(false));
@@ -195,23 +184,6 @@ export function useThreadActions({
     },
     restore: (subject) => restore(targetFor(subject)),
     markRead: (subject) => mutate((desktopApi) => desktopApi.markSessionRead(targetFor(subject))),
-    openScheduledTask: (subject) => {
-      const binding = nonCompletedBindingForSession(scheduledTasks, subject.session.id);
-      openScheduledEditor(
-        binding
-          ? { mode: "edit", taskId: binding.id }
-          : {
-              mode: "create",
-              prefill: {
-                target: {
-                  kind: "existing-thread",
-                  workspaceId: subject.workspaceId,
-                  sessionId: subject.session.id,
-                },
-              },
-            },
-      );
-    },
     copySessionId: (subject) => {
       navigator.clipboard.writeText(subject.session.id).then(
         () => setCopyNotice({ sessionId: subject.session.id, text: "Copied" }),

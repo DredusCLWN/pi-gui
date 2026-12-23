@@ -6,7 +6,6 @@ import { formatShortcut } from "../../../contracts/ipc";
 import {
   ArchiveIcon,
   CheckIcon,
-  ClockIcon,
   TrashIcon,
   CopyIcon,
   PencilIcon,
@@ -26,7 +25,6 @@ export type ThreadActionId =
   | "archive-thread"
   | "restore-thread"
   | "mark-read"
-  | "scheduled-task"
   | "copy-session-id";
 
 export interface ThreadAction {
@@ -45,14 +43,12 @@ export interface ThreadActionSubject {
 
 export interface ThreadActionHandlers {
   readonly platform: NodeJS.Platform;
-  readonly hasScheduledTask: (subject: ThreadActionSubject) => boolean;
   readonly startRename: (subject: ThreadActionSubject) => void;
   readonly setPinned: (subject: ThreadActionSubject, pinned: boolean) => void;
   readonly trash: (subject: ThreadActionSubject) => void;
   readonly archive: (subject: ThreadActionSubject) => void;
   readonly restore: (subject: ThreadActionSubject) => void;
   readonly markRead: (subject: ThreadActionSubject) => void;
-  readonly openScheduledTask: (subject: ThreadActionSubject) => void;
   readonly copySessionId: (subject: ThreadActionSubject) => void;
 }
 
@@ -112,20 +108,12 @@ export function buildThreadActions(
       run: () => handlers.markRead(subject),
     });
   }
-  actions.push(
-    {
-      id: "scheduled-task",
-      title: handlers.hasScheduledTask(subject) ? "Edit scheduled task…" : "Add scheduled task…",
-      icon: <ClockIcon />,
-      run: () => handlers.openScheduledTask(subject),
-    },
-    {
-      id: "copy-session-id",
-      title: "Copy session ID",
-      icon: <CopyIcon />,
-      run: () => handlers.copySessionId(subject),
-    },
-  );
+  actions.push({
+    id: "copy-session-id",
+    title: "Copy session ID",
+    icon: <CopyIcon />,
+    run: () => handlers.copySessionId(subject),
+  });
   if (session.status !== "running") {
     actions.push({
       id: "delete-chat",
