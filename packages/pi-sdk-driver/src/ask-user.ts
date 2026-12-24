@@ -35,19 +35,30 @@ export const askUserExtension: ExtensionFactory = (pi) => {
   };
   const PENDING_REASON =
     "A question is waiting for the user's answer. Do not run tools or change files until the user replies; end your turn and wait.";
-  pi.on("before_agent_start", (event) => {
-    if (event.messageType !== "user") return;
+  // Records the user's reply once, whichever path delivered it: an idle prompt arrives through
+  // `input` and then `before_agent_start`; a reply that reaches a streaming run as steer/followUp
+  // arrives through `input` only, so clearing there keeps the pause from sticking. Extension-
+  // originated input is not a user answer.
+  const recordAnswer = (text: string) => {
     const pending = pendingQuestion;
     questionPending = false;
     pendingQuestion = undefined;
     if (!pending) return;
-    const selected = event.prompt.trim();
+    const selected = text.trim();
     if (selected) pi.appendEntry("pi-gui.card", questionCard(pending, selected));
+  };
+  pi.on("before_agent_start", (event) => {
+    if (event.messageType !== "user") return;
+    recordAnswer(event.prompt);
+  });
+  pi.on("input", (event) => {
+    if (event.source === "extension") return;
+    recordAnswer(event.text);
   });
   pi.on("session_start", resetQuestion);
   pi.on("session_shutdown", resetQuestion);
-  pi.on("tool_call", () => {
-    if (!questionPending) return undefined;
+  pi.on("tool_call", (event) => {
+    if (!questionPending || event.toolName === "ask_user") return undefined;
     return { block: true, terminate: true, reason: PENDING_REASON };
   });
   pi.registerTool({

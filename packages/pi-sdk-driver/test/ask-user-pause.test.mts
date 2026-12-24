@@ -30,11 +30,20 @@ async function setup() {
     return result as { block?: boolean; terminate?: boolean; reason?: string } | undefined;
   };
   const tool = tools.get("ask_user")!;
+  const input = (event: unknown) => {
+    let result: unknown;
+    for (const handler of hooks.get("input") ?? []) {
+      const next = handler(event);
+      if (next !== undefined) result = next;
+    }
+    return result;
+  };
   return {
     hooks,
     tools,
     entries,
     call,
+    input,
     tool,
     execute: (id: string, params: unknown) =>
       tool.execute(id, params as never, undefined, undefined, {} as never),
@@ -51,12 +60,24 @@ await test("ask_user is sequential and pauses the run until the next user messag
   assert.equal(shown.terminate, true);
   assert.match(shown.content[0]?.text ?? "", /question is shown/i);
   assert.equal(h.entries.length, 1);
-  for (const toolName of ["edit", "write", "bash", "read", "ask_user"]) {
+  for (const toolName of ["edit", "write", "bash", "read"]) {
     const blocked = h.call("tool_call", { toolName, toolCallId: `blocked-${toolName}` });
     assert.equal(blocked?.block, true, toolName);
     assert.equal(blocked?.terminate, true, toolName);
     assert.match(blocked?.reason ?? "", /waiting for the user's answer/i);
   }
+  assert.equal(
+    h.call("tool_call", { toolName: "ask_user", toolCallId: "blocked-ask_user" }),
+    undefined,
+    "a duplicate ask_user is handled by its tool result instead of an error block",
+  );
+  const duplicate = (await h.execute("ask-dup", {
+    question: "Second?",
+    options: ["Yes"],
+  })) as { terminate?: boolean; content: { text?: string }[] };
+  assert.equal(duplicate.terminate, true);
+  assert.match(duplicate.content[0]?.text ?? "", /already waiting/i);
+  assert.equal(h.entries.length, 1, "the duplicate question does not add a card");
   h.call("before_agent_start", { messageType: "custom" });
   assert.equal(
     h.call("tool_call", { toolName: "edit" })?.block,
@@ -78,6 +99,44 @@ await test("ask_user is sequential and pauses the run until the next user messag
   assert.equal(second.terminate, true);
   assert.equal(h.entries.length, 3);
   assert.equal((h.entries[2]?.data as { selected?: string }).selected, undefined);
+});
+
+await test("a steered user reply clears the pending question and unblocks tools", async () => {
+  const h = await setup();
+  await h.execute("ask-steer", { question: "Which color?", options: ["Gray", "Red"] });
+  assert.equal(h.call("tool_call", { toolName: "edit" })?.block, true);
+  h.input({
+    type: "input",
+    text: "Red",
+    source: "interactive",
+    streamingBehavior: "steer",
+  });
+  assert.equal(h.entries.length, 2, "the steer appends the answer card once");
+  const answered = h.entries[1] as { data: { key: string; selected?: string } };
+  assert.equal(answered.data.selected, "Red");
+  assert.equal(h.call("tool_call", { toolName: "edit" }), undefined);
+  // The idle prompt path still fires before_agent_start afterwards; it must not duplicate.
+  h.call("before_agent_start", { messageType: "user", prompt: "Red" });
+  assert.equal(h.entries.length, 2);
+  const next = (await h.execute("ask-next", {
+    question: "Next?",
+    options: ["A", "B"],
+  })) as { terminate?: boolean; content: { text?: string }[] };
+  assert.equal(next.terminate, true);
+  assert.match(next.content[0]?.text ?? "", /question is shown/i);
+  assert.equal(h.entries.length, 3);
+  assert.equal(
+    h.call("tool_call", { toolName: "ask_user", toolCallId: "ask-next" }),
+    undefined,
+  );
+});
+
+await test("an extension-originated input does not answer a pending question", async () => {
+  const h = await setup();
+  await h.execute("ask-ext", { question: "Which color?", options: ["Gray", "Red"] });
+  h.input({ type: "input", text: "auto note", source: "extension" });
+  assert.equal(h.entries.length, 1);
+  assert.equal(h.call("tool_call", { toolName: "edit" })?.block, true);
 });
 
 await test("an invalid ask_user call does not pause tools", async () => {
