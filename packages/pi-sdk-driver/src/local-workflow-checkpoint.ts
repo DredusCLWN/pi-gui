@@ -1,4 +1,5 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isOmissionNotice } from "./context-assets.js";
@@ -227,6 +228,15 @@ const VERIFICATION_NO_PROGRESS_LIMIT = 24;
 /** Consecutive failed task_checklist calls are capped even when guessed evidence IDs change. */
 const CHECKLIST_FAILURE_LIMIT = 3;
 
+/**
+ * Digest of the whole successful result text, not just a prefix: two outputs that differ only
+ * by an inserted omission/essence marker in the middle are different results, and comparing
+ * a fixed 200-char prefix made them look identical.
+ */
+export function resultContentDigest(text: string): string {
+  return createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex");
+}
+
 /** Canonical call signature so reordered keys still count as the same call. */
 function callSignature(toolName: string, input: Record<string, unknown>): string {
   const stable = (value: unknown): unknown => {
@@ -353,7 +363,7 @@ export function createLocalWorkflowCheckpointExtension(
     let verificationEditSeq = 0;
     const deadEnds = new DeadEndTracker();
     const failures = new Map<string, { message: string; count: number; toolName?: string }>();
-    const repeatedResults = new Map<string, { text: string; count: number }>();
+    const repeatedResults = new Map<string, { text: string; digest: string; count: number }>();
     const pending = new Set<string>();
     const signatures = new Map<string, string>();
     const verificationCalls = new Set<string>();
@@ -985,10 +995,12 @@ export function createLocalWorkflowCheckpointExtension(
           !sourceChanged
         ) {
           const text = rawResultText.replace(/\s+/g, " ").trim().slice(0, 200);
+          const digest = resultContentDigest(rawResultText);
           const previous = repeatedResults.get(signature);
           repeatedResults.set(signature, {
             text,
-            count: previous?.text === text ? previous.count + 1 : 1,
+            digest,
+            count: previous?.digest === digest ? previous.count + 1 : 1,
           });
           if (repeatedResults.size > 64)
             repeatedResults.delete(repeatedResults.keys().next().value!);

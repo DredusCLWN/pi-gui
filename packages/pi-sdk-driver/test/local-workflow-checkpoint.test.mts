@@ -6,6 +6,7 @@ import test, { mock } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
   localWorkflowCheckpointExtension,
+  resultContentDigest,
   toolFailureLesson,
 } from "../dist/local-workflow-checkpoint.js";
 
@@ -450,6 +451,43 @@ await test("identical successful listing calls are blocked after two repeats and
     content: [{ type: "text", text: "Successfully replaced 1 block(s)" }],
   });
   assert.equal(h.call({ toolCallId: "list-4", toolName: "bash", input }), undefined);
+});
+
+await test("bash results that differ only by an inserted essence marker hash differently", async () => {
+  const prefix = "x".repeat(300);
+  const base = `${prefix}\nCOMMON TAIL`;
+  const marked = `${prefix}\n[Middle omitted. Essence of omitted region: summary: 3 checks failed. Use transcript_output.]\nCOMMON TAIL`;
+  const other = `${prefix}\n[Middle omitted. Essence of omitted region: summary: 1 check failed. Use transcript_output.]\nCOMMON TAIL`;
+  assert.equal(resultContentDigest(base), resultContentDigest(base));
+  assert.notEqual(resultContentDigest(base), resultContentDigest(marked));
+  assert.notEqual(resultContentDigest(marked), resultContentDigest(other));
+
+  const h = await setup();
+  const input = { command: 'Set-Location "D:\\Games"; Get-ChildItem .\\art' };
+  const result = (text: string) => ({
+    toolName: "bash",
+    isError: false,
+    input,
+    content: [{ type: "text" as const, text }],
+  });
+  // Alternating unmarked/marked outputs share the first 200 characters but are different results.
+  for (const [id, text] of [
+    ["m1", base],
+    ["m2", marked],
+  ] as const) {
+    assert.equal(h.call({ toolCallId: id, toolName: "bash", input }), undefined);
+    h.result({ ...result(text), toolCallId: id });
+  }
+  assert.equal(
+    h.call({ toolCallId: "m3", toolName: "bash", input }),
+    undefined,
+    "a different essence marker is not the same result",
+  );
+  h.result({ ...result(base), toolCallId: "m3" });
+  h.result({ ...result(base), toolCallId: "m3" });
+  const blocked = h.call({ toolCallId: "m4", toolName: "bash", input });
+  assert.equal(blocked?.block, true);
+  assert.match(blocked.reason, /same result 2 times/i);
 });
 
 await test("a changed call or a successful edit clears the repeated-failure guard", async () => {
