@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -110,6 +110,96 @@ await test("Strata discovery preserves an explicit off omission override", async
     { reasoning: true, thinkingLevelMap: { off: null } },
   );
   assert.equal(model.thinkingLevelMap?.off, null);
+});
+
+await test("Strata NemoChonk and Glimmer get family fallback levels and off maps to none on the wire", async (t) => {
+  const nemo = await fixture(t, { id: "nemochonk-compact", owned_by: "strata" });
+  assert.equal(nemo.model.reasoning, true);
+  assert.deepEqual(nemo.model.thinkingLevelMap, {
+    off: "none",
+    low: "low",
+    high: "high",
+    max: "max",
+    minimal: null,
+    medium: null,
+    xhigh: null,
+  });
+  await nemo.runtime.completeSimple(
+    nemo.model,
+    { messages: [{ role: "user", content: "Reply OK.", timestamp: 1 }] },
+    { reasoning: "off", maxTokens: 16 },
+  );
+  assert.equal(nemo.requests.at(-1)?.reasoning_effort, "none");
+  await nemo.runtime.completeSimple(
+    nemo.model,
+    { messages: [{ role: "user", content: "Reply OK.", timestamp: 1 }] },
+    { reasoning: "max", maxTokens: 16 },
+  );
+  assert.equal(nemo.requests.at(-1)?.reasoning_effort, "max");
+
+  const glimmer = await fixture(t, { id: "glimmer-gsq-rco-iq3_xxs", owned_by: "strata" });
+  assert.equal(glimmer.model.reasoning, true);
+  assert.deepEqual(glimmer.model.thinkingLevelMap, {
+    off: null,
+    low: "low",
+    medium: "medium",
+    high: "high",
+    xhigh: "xhigh",
+    minimal: null,
+  });
+});
+
+await test("Strata /api/native fills installed capabilities before a model is loaded", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-strata-native-"));
+  const path = join(dir, "models.json");
+  await writeFile(
+    path,
+    JSON.stringify({
+      providers: {
+        strata: {
+          api: "openai-completions",
+          baseUrl: "http://127.0.0.1:47831/v1",
+          apiKey: "LOCAL_TEST_CANARY",
+          models: [{ id: "nemochonk-compact" }, { id: "glimmer-heretic-iq3_m" }],
+        },
+      },
+    }),
+  );
+  await new CustomProviderStore(path).refreshStrataCapabilities(async (url) => {
+    if (String(url).endsWith("/api/native")) {
+      return Response.json({
+        installed: {
+          models: [
+            {
+              model: "nemochonk-compact",
+              context: 262144,
+              images: "yes",
+              visionEnabled: true,
+            },
+            {
+              model: "glimmer-heretic-iq3_m",
+              context: 262144,
+              images: "off",
+              visionEnabled: false,
+            },
+          ],
+        },
+      });
+    }
+    return Response.json({ data: [] });
+  });
+  const saved = JSON.parse(await readFile(path, "utf8")) as {
+    providers: { strata: { models: Record<string, unknown>[] } };
+  };
+  const [nemo, glimmer] = saved.providers.strata.models;
+  assert.equal(nemo?.contextWindow, 262144);
+  assert.deepEqual(nemo?.input, ["text", "image"]);
+  assert.equal(nemo?.reasoning, true);
+  assert.equal((nemo?.thinkingLevelMap as Record<string, string | null>).off, "none");
+  assert.equal(nemo?.maxTokens, 32768);
+  assert.deepEqual(glimmer?.input, ["text"]);
+  assert.equal(glimmer?.reasoning, true);
+  assert.equal((glimmer?.thinkingLevelMap as Record<string, string | null>).off, null);
 });
 
 await test("Qwen4 fallback requires Strata ownership and no authoritative efforts list", async (t) => {

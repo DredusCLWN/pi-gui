@@ -278,6 +278,21 @@ await test("a confirmed shell source change allows more exploration", async () =
   assert.equal(h.call({ toolName: "read", input: {} }), undefined);
 });
 
+await test("a confirmed source change buys a half-fresh exploration budget, not a full reset", async () => {
+  const h = await setup();
+  await explore(h);
+  h.result({
+    toolName: "bash",
+    isError: false,
+    details: { piGuiWorkspace: { changed: true, changeState: "changed", fingerprint: "after" } },
+    content: [],
+  });
+  for (let i = 0; i < 24; i++) h.result(readResult(100 + i));
+  const blocked = h.call({ toolName: "read", input: { path: "another.ts" } });
+  assert.equal(blocked?.block, true);
+  assert.match(blocked.reason, /INTERMEDIATE checkpoint/);
+});
+
 await test("observed PowerShell failures get specific lessons without inventing success", () => {
   assert.match(
     toolFailureLesson("Select-Object: Missing argument for parameter First")!,

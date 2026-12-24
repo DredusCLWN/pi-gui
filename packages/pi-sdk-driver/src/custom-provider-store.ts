@@ -136,10 +136,12 @@ export class CustomProviderStore {
           .filter(isRecord)
           .map((entry) => [entry.id, positiveContextLength(entry.context_length)]),
       );
+      const nativeModels = await this.nativeInstalledModels(request, endpoint);
       let changed = false;
       for (const model of provider.models) {
         if (!isRecord(model) || typeof model.id !== "string") continue;
-        const loadedWindow = windows.get(model.id);
+        const native = nativeModels.get(model.id);
+        const loadedWindow = windows.get(model.id) ?? native?.contextWindow;
         if (
           loadedWindow !== undefined &&
           loadedWindow >= 2 &&
@@ -149,15 +151,17 @@ export class CustomProviderStore {
           changed = true;
         }
         if (model.input === undefined) {
-          if (vision.has(model.id)) {
+          if (vision.has(model.id) || native?.vision === true) {
             model.input = ["text", "image"];
+            changed = true;
+          } else if (native?.vision === false) {
+            model.input = ["text"];
             changed = true;
           }
         } else if (
           Array.isArray(model.input) &&
           model.input.includes("image") &&
-          textOnly.has(model.id) &&
-          !vision.has(model.id)
+          ((textOnly.has(model.id) && !vision.has(model.id)) || native?.vision === false)
         ) {
           // A local server restarted without its projector must not leave a stale
           // image capability that bypasses the local text-only vision helper.
@@ -165,10 +169,70 @@ export class CustomProviderStore {
           changed = true;
         }
         const reported = typeof model.id === "string" ? (efforts.get(model.id) ?? []) : [];
-        if (applyServerEfforts(model, reported)) changed = true;
+        const fallback =
+          reported.length === 0 && native !== undefined ? strataFamilyEfforts(model.id) : [];
+        if (applyServerEfforts(model, reported.length ? reported : fallback)) changed = true;
+        if (
+          model.maxTokens === undefined &&
+          positiveContextLength(model.contextWindow) !== undefined &&
+          (native !== undefined || reported.length > 0)
+        ) {
+          model.maxTokens = localStrataOutputBudget(model.contextWindow as number);
+          changed = true;
+        }
       }
       if (changed) await atomicWriteJson(this.modelsJsonPath, data);
     });
+  }
+
+  /** Optional Strata host enrichment: installed models keep capabilities before a model is loaded. */
+  private async nativeInstalledModels(
+    request: typeof fetch,
+    vaultEndpoint: URL,
+  ): Promise<
+    Map<string, { contextWindow?: number; vision?: boolean }>
+  > {
+    const result = new Map<string, { contextWindow?: number; vision?: boolean }>();
+    let endpoint: URL;
+    try {
+      endpoint = new URL("/api/native", vaultEndpoint.origin);
+    } catch {
+      return result;
+    }
+    if (
+      !["http:", "https:"].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)
+    )
+      return result;
+    try {
+      const response = await request(endpoint, {
+        signal: AbortSignal.timeout(5000),
+        redirect: "error",
+      });
+      if (!response.ok) return result;
+      const payload: unknown = await response.json();
+      if (!isRecord(payload) || !isRecord(payload.installed) || !Array.isArray(payload.installed.models))
+        return result;
+      for (const entry of payload.installed.models) {
+        if (!isRecord(entry) || typeof entry.model !== "string") continue;
+        const contextWindow = positiveContextLength(entry.context);
+        const vision =
+          entry.visionEnabled === true || entry.images === "yes"
+            ? true
+            : entry.images === "off" || entry.visionEnabled === false
+              ? false
+              : undefined;
+        result.set(entry.model, {
+          ...(contextWindow !== undefined ? { contextWindow } : {}),
+          ...(vision !== undefined ? { vision } : {}),
+        });
+      }
+    } catch {
+      /* Older Strata hosts have no /api/native; /v1/models still works. */
+    }
+    return result;
   }
 
   async list(): Promise<readonly CustomProviderEntry[]> {
@@ -420,6 +484,17 @@ const PI_EFFORTS: ReadonlySet<string> = new Set([
   "max",
 ]);
 
+function localStrataOutputBudget(contextWindow: number): number {
+  return Math.max(4096, Math.min(32768, Math.floor(contextWindow * 0.3)));
+}
+
+function strataFamilyEfforts(id: string): string[] {
+  if (/^nemochonk(?:[-_]|$)/i.test(id)) return ["off", "low", "high", "max"];
+  if (/^(?:muse-glimmer|glimmer)(?:[-_]|$)/i.test(id)) return ["low", "medium", "high", "xhigh"];
+  if (/^qwen4(?:[-_]|$)/i.test(id)) return ["off", "low", "high", "xhigh"];
+  return [];
+}
+
 /** Effort names a local server reports that pi knows how to send. */
 function reasoningEffortsOf(entry: Record<string, unknown>, strata = false): string[] {
   const reported = entry.supported_reasoning_efforts;
@@ -427,15 +502,44 @@ function reasoningEffortsOf(entry: Record<string, unknown>, strata = false): str
     return reported.filter(
       (effort): effort is string => typeof effort === "string" && PI_EFFORTS.has(effort),
     );
-  // Older Strata catalogs omit efforts. Its Qwen4 API accepts these exact words;
+  // Older Strata catalogs omit efforts. Its API accepts these exact family words;
   // omission means the server default, not off. Do not infer this for other hosts/models.
-  return strata &&
+  if (
+    strata &&
     reported === undefined &&
     entry.owned_by === "strata" &&
-    typeof entry.id === "string" &&
-    /^qwen4(?:[-_]|$)/i.test(entry.id)
-    ? ["off", "low", "high", "xhigh"]
-    : [];
+    typeof entry.id === "string"
+  )
+    return strataFamilyEfforts(entry.id);
+  return [];
+}
+
+function strataFamilyLevelMap(
+  modelId: string,
+  efforts: readonly string[],
+): Record<string, string | null> {
+  const base = Object.fromEntries(efforts.map((effort) => [effort, effort])) as Record<
+    string,
+    string | null
+  >;
+  if (/^nemochonk(?:[-_]|$)/i.test(modelId)) {
+    if (base.off !== undefined) base.off = "none";
+    base.minimal = null;
+    base.medium = null;
+    if (base.max !== undefined) base.xhigh = null;
+    return base;
+  }
+  if (/^(?:muse-glimmer|glimmer)(?:[-_]|$)/i.test(modelId)) {
+    base.off = null;
+    base.minimal = null;
+    return base;
+  }
+  if (/^qwen4(?:[-_]|$)/i.test(modelId)) {
+    base.minimal = null;
+    base.medium = null;
+    return base;
+  }
+  return base;
 }
 
 /** Gives a server-synced model the effort levels its server reports. */
@@ -443,9 +547,10 @@ function applyServerEfforts(model: Record<string, unknown>, efforts: readonly st
   if (efforts.length === 0) return false;
   const before = JSON.stringify(model);
   const off = isRecord(model.thinkingLevelMap) ? model.thinkingLevelMap.off : undefined;
+  const modelId = typeof model.id === "string" ? model.id : "";
   model.reasoning = true;
   model.thinkingLevelMap = {
-    ...Object.fromEntries(efforts.map((effort) => [effort, effort])),
+    ...strataFamilyLevelMap(modelId, efforts),
     ...(typeof off === "string" || off === null ? { off } : {}),
   };
   enableReasoningEffort(model);

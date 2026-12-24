@@ -242,6 +242,9 @@ export function createLocalToolGuards(recovery: RecoveryTracker): ExtensionFacto
     const calls = new Map<string, number>();
     const intents = new Map<string, number>();
     let stalledResults = 0;
+    // Successful identical results repeat for a long time without any failure (session 01a2a792:
+    // the empty `art/` listing). Count them separately from errors, which have their own budget.
+    let sameSuccessResults = 0;
     const seenResults = new Set<string>();
     const failures = new Map<string, { count: number; infrastructure: boolean; tool: string }>();
     // R10 live finding: 160 successful read-only calls in one turn (unique
@@ -260,15 +263,67 @@ export function createLocalToolGuards(recovery: RecoveryTracker): ExtensionFacto
     ]);
     let repeatedReads = 0;
     let readHistory = "";
+    // Session 01a2a792: the same assistant sentence and tool call repeated 19 turns in a row
+    // while every individual call looked new to result-based guards.
+    let lastTurnSignature = "";
+    let repeatedTurns = 0;
+    let loopBlocked: { toolName: string; args: string } | undefined;
+    const turnSignature = (message: unknown): { signature: string; call?: { toolName: string; args: string } } => {
+      if (!message || typeof message !== "object") return { signature: "" };
+      const record = message as { role?: unknown; content?: unknown };
+      if (record.role !== "assistant" || !Array.isArray(record.content)) return { signature: "" };
+      const texts: string[] = [];
+      const calls: string[] = [];
+      let first: { toolName: string; args: string } | undefined;
+      for (const part of record.content) {
+        if (!part || typeof part !== "object") continue;
+        const item = part as { type?: unknown; text?: unknown; name?: unknown; arguments?: unknown };
+        if (item.type === "text" && typeof item.text === "string")
+          texts.push(item.text.replace(/\s+/g, " ").trim());
+        if (item.type === "toolCall" && typeof item.name === "string") {
+          const args = JSON.stringify(item.arguments ?? {});
+          calls.push(`${item.name}:${args}`);
+          first ??= { toolName: item.name, args };
+        }
+      }
+      if (calls.length) return { signature: calls.join("|"), ...(first ? { call: first } : {}) };
+      const text = texts.join(" ").slice(0, 240);
+      return { signature: text ? `text:${text}` : "" };
+    };
     pi.on("before_agent_start", () => {
       calls.clear();
       intents.clear();
       stalledResults = 0;
+      sameSuccessResults = 0;
       repeatedReads = 0;
       readHistory = "";
       seenResults.clear();
       failures.clear();
+      lastTurnSignature = "";
+      repeatedTurns = 0;
+      loopBlocked = undefined;
     });
+    pi.on("turn_end", ((event: unknown) => {
+      const { signature, call } = turnSignature((event as { message?: unknown })?.message);
+      if (!signature) return;
+      if (signature === lastTurnSignature) repeatedTurns += 1;
+      else {
+        lastTurnSignature = signature;
+        repeatedTurns = 1;
+        loopBlocked = undefined;
+      }
+      if (repeatedTurns < 3) return;
+      if (call) loopBlocked = call;
+      (pi as { sendMessage?: (message: unknown, options?: unknown) => unknown }).sendMessage?.(
+        {
+          customType: "pi-gui.loop-warning",
+          display: false,
+          content:
+            "The last three assistant turns repeated the same text or tool call without new evidence. The repeated tool is blocked for the next step: treat the result as established and either take a different action, or report what blocks progress.",
+        },
+        { deliverAs: "steer" },
+      );
+    }) as never);
     pi.on("tool_result", (event, ctx) => {
       let syntax: string | undefined;
       if (!event.isError) {
@@ -351,10 +406,14 @@ export function createLocalToolGuards(recovery: RecoveryTracker): ExtensionFacto
                 `${event.toolName}:${event.isError}:${JSON.stringify(event.content ?? []).slice(0, 4000)}`,
               )
               .digest("hex");
-      if (event.isError || seenResults.has(signature)) stalledResults++;
+      const repeated = seenResults.has(signature);
+      if (event.isError || repeated) stalledResults++;
       else {
         stalledResults = 0;
         seenResults.add(signature);
+      }
+      if (!event.isError) {
+        sameSuccessResults = repeated ? sameSuccessResults + 1 : 0;
       }
       if (seenResults.size > 128) seenResults.delete(seenResults.values().next().value!);
     });
@@ -393,9 +452,19 @@ export function createLocalToolGuards(recovery: RecoveryTracker): ExtensionFacto
         return deny(
           "The same tool failure occurred three times. This tool is blocked for this run; changing command text does not repair its backend. Use another available tool or report the blocker.",
         );
+      if (loopBlocked && event.toolName === loopBlocked.toolName) {
+        if (JSON.stringify(event.input ?? {}) === loopBlocked.args)
+          return deny(
+            `The assistant already repeated this exact ${event.toolName} call three turns in a row with the same result. This tool call is blocked: treat its result as established, take a different action, or report the blocker.`,
+          );
+      }
       if (stalledResults >= 20)
         return deny(
           "No observable progress across 20 results. Report current evidence and list the unfinished task criteria explicitly, then wait for the user to continue.",
+        );
+      if (sameSuccessResults >= 3)
+        return deny(
+          "This exact tool result has already come back 3 times without any change. Treat it as established, take the next concrete action, or report the blocker and list the unfinished task criteria.",
         );
       if (repeatedReads >= 25)
         return deny(

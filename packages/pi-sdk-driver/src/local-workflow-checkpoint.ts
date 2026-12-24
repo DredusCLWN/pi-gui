@@ -1007,7 +1007,14 @@ export function createLocalWorkflowCheckpointExtension(
         }
       }
       if (sourceChanged) {
-        reset();
+        // A source change buys a partial fresh budget, not a full reset: one edit in session
+        // 01a2a792 refilled all 48 slots and the identical listing loop continued.
+        exploration = Math.floor(exploration / 2);
+        pending.clear();
+        signatures.clear();
+        verificationCalls.clear();
+        failures.clear();
+        repeatedResults.clear();
         // A real source change is new evidence: earlier dead ends no longer bound the run.
         deadEnds.reset();
         checklistRefills = 0;

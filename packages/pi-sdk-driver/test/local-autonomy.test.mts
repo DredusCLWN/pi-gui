@@ -228,6 +228,80 @@ await test("long useful tool runs are allowed while repeated output without prog
   assert.equal(stopped, true);
 });
 
+await test("the same successful result blocks after four repetitions with a next-action hint", async () => {
+  const h = await hooks(limitRepeatedLocalTools);
+  const ctx = { ui: { notify() {} } };
+  for (let i = 0; i < 3; i++) {
+    h.get("tool_result")!(
+      { toolName: "bash", isError: false, content: [{ type: "text", text: "ART_COUNT=0 ART_EMPTY_CONFIRMED" }] },
+      ctx,
+    );
+    assert.equal(h.get("tool_call")!({ toolName: "bash", input: { command: `ls-art-${i}` } }, ctx), undefined);
+  }
+  h.get("tool_result")!(
+    { toolName: "bash", isError: false, content: [{ type: "text", text: "ART_COUNT=0 ART_EMPTY_CONFIRMED" }] },
+    ctx,
+  );
+  const blocked = h.get("tool_call")!({ toolName: "bash", input: { command: "ls-art-4" } }, ctx) as {
+    block?: boolean;
+    reason?: string;
+  };
+  assert.equal(blocked.block, true);
+  assert.match(blocked.reason, /already come back 3 times/);
+  assert.match(blocked.reason, /next concrete action/);
+});
+
+await test("three identical assistant turns warn and block the repeated tool call", async () => {
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  const sent: { message: { customType?: string; display?: boolean }; options?: unknown }[] = [];
+  await limitRepeatedLocalTools({
+    on(name: string, handler: unknown) {
+      handlers.set(name, handler as never);
+    },
+    appendEntry() {},
+    sendMessage(message: unknown, options?: unknown) {
+      sent.push({ message: message as { customType?: string; display?: boolean }, options });
+    },
+  } as never);
+  const ctx = { model: { provider: "strata", baseUrl: "http://127.0.0.1:8080/v1" }, ui: { notify() {} } };
+  const turn = {
+    message: {
+      role: "assistant",
+      content: [
+        { type: "text", text: "В `art/` нужно проверить scaffold-страницы" },
+        { type: "toolCall", name: "bash", arguments: { command: "ls art" } },
+      ],
+    },
+  };
+  handlers.get("turn_end")!(turn, ctx);
+  handlers.get("turn_end")!(turn, ctx);
+  assert.equal(sent.length, 0);
+  handlers.get("turn_end")!(turn, ctx);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.message.customType, "pi-gui.loop-warning");
+  assert.equal(sent[0]?.message.display, false);
+  assert.deepEqual(sent[0]?.options, { deliverAs: "steer" });
+  const blocked = handlers.get("tool_call")!(
+    { toolName: "bash", input: { command: "ls art" } },
+    ctx,
+  ) as { block?: boolean; terminate?: boolean; reason?: string };
+  assert.equal(blocked.block, true);
+  assert.match(blocked.reason, /exact bash call three turns in a row/i);
+  // A different call to the same tool is still allowed, and a changed turn clears the sticky block.
+  assert.equal(
+    handlers.get("tool_call")!({ toolName: "bash", input: { command: "git status" } }, ctx),
+    undefined,
+  );
+  handlers.get("turn_end")!(
+    { message: { role: "assistant", content: [{ type: "text", text: "Now creating the art" }] } },
+    ctx,
+  );
+  assert.equal(
+    handlers.get("tool_call")!({ toolName: "bash", input: { command: "ls art" } }, ctx),
+    undefined,
+  );
+});
+
 await test("re-reading already seen content is bounded while new reads run long (R10 dither)", async () => {
   const h = await hooks(limitRepeatedLocalTools);
   const context = { ui: { notify() {} } };
