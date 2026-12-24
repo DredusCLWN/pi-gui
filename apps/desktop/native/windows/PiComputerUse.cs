@@ -117,16 +117,23 @@ class PiComputerUse {
         try {
             var walker=TreeWalker.ControlViewWalker;
             var queue=new Queue<AutomationElement>();queue.Enqueue(AutomationElement.FromHandle(window));
-            double sx=Num(info,"width")/Num(info,"nativeWidth"),sy=Num(info,"height")/Num(info,"nativeHeight");
+            double fullW=info.ContainsKey("fullWidth")?Num(info,"fullWidth"):Num(info,"width"),fullH=info.ContainsKey("fullHeight")?Num(info,"fullHeight"):Num(info,"height");
+            double cropX0=0,cropY0=0,cropW=fullW,cropH=fullH;
+            if(info.ContainsKey("crop")) { var crop=info["crop"] as Dictionary<string,object>; if(crop!=null) { cropX0=Num(crop,"x");cropY0=Num(crop,"y");cropW=Num(crop,"width");cropH=Num(crop,"height"); } }
+            double sx=Num(info,"width")/cropW,sy=Num(info,"height")/cropH;
+            double nativeScaleX=Num(info,"nativeWidth")/fullW,nativeScaleY=Num(info,"nativeHeight")/fullH;
+            if(nativeScaleX<=0) nativeScaleX=1; if(nativeScaleY<=0) nativeScaleY=1;
+            double originX=Num(info,"x")+cropX0*nativeScaleX,originY=Num(info,"y")+cropY0*nativeScaleY;
+            double regionNativeW=cropW*nativeScaleX,regionNativeH=cropH*nativeScaleY;
             while(queue.Count>0 && visited++<220 && result.Count<80 && timer.ElapsedMilliseconds<650) {
                 var element=queue.Dequeue();var current=element.Current;
                 if(!current.IsOffscreen && !current.IsPassword) {
                     var rect=current.BoundingRectangle;var type=current.ControlType;
-                    double x=rect.X+rect.Width/2-Num(info,"x"),y=rect.Y+rect.Height/2-Num(info,"y");
+                    double x=rect.X+rect.Width/2-originX,y=rect.Y+rect.Height/2-originY;
                     string name=current.Name??"";
-                    if(name.Length>0 && rect.Width>0 && rect.Height>0 && x>=0 && y>=0 && x<Num(info,"nativeWidth") && y<Num(info,"nativeHeight") &&
+                    if(name.Length>0 && rect.Width>0 && rect.Height>0 && x>=0 && y>=0 && x<regionNativeW && y<regionNativeH &&
                         (type==ControlType.Button||type==ControlType.Edit||type==ControlType.Hyperlink||type==ControlType.TabItem||type==ControlType.ListItem||type==ControlType.Document||type==ControlType.Slider||(type==ControlType.Text&&System.Text.RegularExpressions.Regex.IsMatch(name,@"^\d{1,2}:\d{2}$")))) {
-                        var item=new Dictionary<string,object>{{"role",type.ProgrammaticName.Replace("ControlType.","").ToLowerInvariant()},{"label",name.Substring(0,Math.Min(120,name.Length))},{"x",(int)Math.Round(x*sx)},{"y",(int)Math.Round(y*sy)}};
+                        var item=new Dictionary<string,object>{{"role",type.ProgrammaticName.Replace("ControlType.","").ToLowerInvariant()},{"label",name.Substring(0,Math.Min(120,name.Length))},{"x",(int)Math.Round(x*sx/nativeScaleX)},{"y",(int)Math.Round(y*sy/nativeScaleY)}};
                         item["focused"]=current.HasKeyboardFocus;item["enabled"]=current.IsEnabled;
                         object valuePattern;
                         if((type==ControlType.Edit||type==ControlType.Document)&&element.TryGetCurrentPattern(ValuePattern.Pattern,out valuePattern)) {
@@ -322,17 +329,34 @@ class PiComputerUse {
             RECT outer; if(!GetWindowRect(window,out outer)) throw new Exception("Paint bounds unavailable.");
             int ow=outer.Right-outer.Left,oh=outer.Bottom-outer.Top;
             if(ow<1||oh<1||ow>8192||oh>8192||(long)ow*oh>24000000) throw new Exception("Paint capture exceeds bounds.");
+            double frameScale=Math.Min(1,768.0/Math.Max(w,height));
+            int fullW=Math.Max(1,(int)Math.Round(w*frameScale)),fullH=Math.Max(1,(int)Math.Round(height*frameScale));
+            int maxEdge=768;
+            if(req.ContainsKey("maxEdge")) { double m=Num(req,"maxEdge"); if(Double.IsNaN(m)||Double.IsInfinity(m)||m<64||m>2048||m!=Math.Floor(m)) throw new Exception("Invalid max_edge."); maxEdge=(int)m; }
+            double cropX0=0,cropY0=0,cropW=fullW,cropH=fullH;
+            if(req.ContainsKey("crop")&&req["crop"]!=null) {
+                var crop=req["crop"] as Dictionary<string,object>; if(crop==null) throw new Exception("Invalid crop region.");
+                cropX0=Num(crop,"x");cropY0=Num(crop,"y");cropW=Num(crop,"width");cropH=Num(crop,"height");
+                if(Double.IsNaN(cropX0)||Double.IsNaN(cropY0)||Double.IsNaN(cropW)||Double.IsNaN(cropH)||cropX0<0||cropY0<0||cropW<1||cropH<1||cropX0+cropW>fullW+0.001||cropY0+cropH>fullH+0.001) throw new Exception("Crop region is outside the current frame.");
+            }
+            bool cropped=cropX0>0||cropY0>0||cropW<fullW-0.001||cropH<fullH-0.001;
             using(var bitmap=new Bitmap(ow,oh)) {
                 using(var graphics=Graphics.FromImage(bitmap)) { var dc=graphics.GetHdc(); try { if(!PrintWindow(window,dc,2)) throw new Exception("Paint capture failed."); } finally { graphics.ReleaseHdc(dc); } }
                 int cropX=(int)Num(info,"x")-outer.Left,cropY=(int)Num(info,"y")-outer.Top;
                 if(cropX<0||cropY<0||cropX+w>ow||cropY+height>oh) throw new Exception("Paint client bounds changed.");
-                double scale=Math.Min(1,768.0/Math.Max(w,height)); int iw=Math.Max(1,(int)Math.Round(w*scale)),ih=Math.Max(1,(int)Math.Round(height*scale));
-                using(var client=bitmap.Clone(new Rectangle(cropX,cropY,w,height),PixelFormat.Format32bppArgb))
+                double kx=(double)w/fullW,ky=(double)height/fullH;
+                int rx=(int)Math.Round(cropX0*kx),ry=(int)Math.Round(cropY0*ky);
+                int rw=Math.Max(1,(int)Math.Round(cropW*kx)),rh=Math.Max(1,(int)Math.Round(cropH*ky));
+                if(rx<0||ry<0||rx+rw>w||ry+rh>height) throw new Exception("Crop region is outside the window client area.");
+                double outScale=Math.Min(1.0,maxEdge/Math.Max(cropW,cropH));
+                int iw=Math.Max(1,(int)Math.Round(cropW*outScale)),ih=Math.Max(1,(int)Math.Round(cropH*outScale));
+                using(var region=bitmap.Clone(new Rectangle(cropX+rx,cropY+ry,rw,rh),PixelFormat.Format32bppArgb))
                 {
-                    using(var grid=new Bitmap(client,32,24)) {var visual=new StringBuilder(768);for(int y=0;y<24;y++)for(int x=0;x<32;x++){var c=grid.GetPixel(x,y);visual.Append(((c.R+c.G+c.B)/48).ToString("x"));}info["visual"]=visual.ToString();}
-                    info["width"]=iw;info["height"]=ih;
+                    using(var grid=new Bitmap(region,32,24)) {var visual=new StringBuilder(768);for(int y=0;y<24;y++)for(int x=0;x<32;x++){var c=grid.GetPixel(x,y);visual.Append(((c.R+c.G+c.B)/48).ToString("x"));}info["visual"]=visual.ToString();}
+                    info["width"]=iw;info["height"]=ih;info["fullWidth"]=fullW;info["fullHeight"]=fullH;
+                    if(cropped) info["crop"]=new Dictionary<string,object>{{"x",cropX0},{"y",cropY0},{"width",cropW},{"height",cropH}};
                     if(action!="sample"&&(!req.ContainsKey("includeImage")||Convert.ToBoolean(req["includeImage"])))
-                    using(var resized=new Bitmap(client,iw,ih)) using(var stream=new MemoryStream()) {
+                    using(var resized=new Bitmap(region,iw,ih)) using(var stream=new MemoryStream()) {
                         resized.Save(stream,ImageFormat.Png); info["image"]=Convert.ToBase64String(stream.ToArray());
                     }
                 }

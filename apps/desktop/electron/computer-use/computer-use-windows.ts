@@ -9,6 +9,9 @@ export interface NativeComputerWindow extends ComputerTarget {
   y: number;
   nativeWidth: number;
   nativeHeight: number;
+  fullWidth?: number;
+  fullHeight?: number;
+  crop?: { x: number; y: number; width: number; height: number };
   geometry: string;
   width?: number;
   height?: number;

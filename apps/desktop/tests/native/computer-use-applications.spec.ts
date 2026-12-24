@@ -154,7 +154,7 @@ test("discovers any app, restores minimized windows and rejects desktop/shell ha
           verification = (JSON.parse(last) as { verification?: unknown }).verification;
           if (!(verification as { success?: boolean })?.success)
             console.log("Verification observation", last.slice(0, 2500));
-          return { tool: "computer_use", args: { action: "finish" } };
+          return { tool: "computer_use", args: { action: "finish", include_image: true } };
         }
         return { text: "Application window verified." };
       } catch {

@@ -9,6 +9,7 @@ import {
   ComputerUsePausedError,
   type ComputerAction,
   type ComputerFrame,
+  type ComputerInspectOptions,
   type ComputerObservation,
   type ComputerTarget,
 } from "./computer-use-controller";
@@ -61,8 +62,9 @@ export class ComputerUseDesktop {
           });
         }
       },
-      inspect: (target, signal, includeImage) => this.inspect(target, signal, includeImage),
-      sample: (target, signal) => this.inspect(target, signal, false, true),
+      inspect: (target, signal, includeImage, options) =>
+        this.inspect(target, signal, includeImage, options),
+      sample: (target, signal) => this.inspect(target, signal, false, undefined, true),
       elements: (target, signal) => this.elements(target, signal),
       invoke: (target, request, signal) => this.invoke(target, request, signal),
       waitFor: (target, condition, signal) => this.waitFor(target, condition, signal),
@@ -244,7 +246,8 @@ export class ComputerUseDesktop {
   private async inspect(
     target: ComputerTarget,
     signal?: AbortSignal,
-    includeImage = true,
+    includeImage = false,
+    options?: ComputerInspectOptions,
     sampleOnly = false,
   ): Promise<ComputerObservation> {
     signal?.throwIfAborted();
@@ -265,11 +268,27 @@ export class ComputerUseDesktop {
       const image = await window.webContents.capturePage();
       this.entry(target);
       const size = image.getSize();
-      const scale = Math.min(1, 768 / Math.max(size.width, size.height));
-      const resized = image.resize({
-        width: Math.max(1, Math.round(size.width * scale)),
-        height: Math.max(1, Math.round(size.height * scale)),
-      });
+      const fullScale = Math.min(1, 768 / Math.max(size.width, size.height));
+      const fullWidth = Math.max(1, Math.round(size.width * fullScale));
+      const fullHeight = Math.max(1, Math.round(size.height * fullScale));
+      const crop = options?.crop;
+      const maxEdge = options?.maxEdge ?? 768;
+      const cropScale = Math.min(1, maxEdge / Math.max(crop?.width ?? fullWidth, crop?.height ?? fullHeight));
+      const outputWidth = Math.max(1, Math.round((crop?.width ?? fullWidth) * cropScale));
+      const outputHeight = Math.max(1, Math.round((crop?.height ?? fullHeight) * cropScale));
+      // Crop in the native image pixel space before resizing, so the image and
+      // coordinates match the visible region the model asked for.
+      const kx = size.width / fullWidth;
+      const ky = size.height / fullHeight;
+      const cropped = crop
+        ? image.crop({
+            x: Math.round(crop.x * kx),
+            y: Math.round(crop.y * ky),
+            width: Math.max(1, Math.round(crop.width * kx)),
+            height: Math.max(1, Math.round(crop.height * ky)),
+          })
+        : image;
+      const resized = cropped.resize({ width: outputWidth, height: outputHeight });
       const pixels = resized.resize({ width: 32, height: 24 }).toBitmap();
       let visual = "";
       for (let i = 0; i < pixels.length; i += 4)
@@ -280,19 +299,25 @@ export class ComputerUseDesktop {
       const elements: unknown = sampleOnly
         ? []
         : JSON.parse((await window.webContents.executeJavaScript(DOM_OBSERVATION)) as string);
-      const output = resized.getSize();
       const zoom = window.webContents.getZoomFactor();
+      const originX = crop?.x ?? 0;
+      const originY = crop?.y ?? 0;
       const mapped = Array.isArray(elements)
         ? elements.map((raw: Record<string, unknown>) => ({
             ...raw,
-            x: Math.round((Number(raw.x) * zoom * output.width) / bounds.width),
-            y: Math.round((Number(raw.y) * zoom * output.height) / bounds.height),
+            x: Math.round(((Number(raw.x) * zoom) / bounds.width - originX / fullWidth) * fullWidth * (outputWidth / (crop?.width ?? fullWidth))),
+            y: Math.round(((Number(raw.y) * zoom) / bounds.height - originY / fullHeight) * fullHeight * (outputHeight / (crop?.height ?? fullHeight))),
           }))
         : [];
       return {
         target,
         geometry: JSON.stringify({ ...bounds, zoom }),
-        ...output,
+        width: outputWidth,
+        height: outputHeight,
+        fullWidth,
+        fullHeight,
+        ...(crop ? { crop } : {}),
+        maxEdge,
         image: includeImage ? resized.toPNG().toString("base64") : "",
         visual,
         elements: mapped,
@@ -304,6 +329,8 @@ export class ComputerUseDesktop {
         {
           action: sampleOnly ? "sample" : "inspect",
           includeImage,
+          ...(options?.crop ? { crop: options.crop } : {}),
+          ...(options?.maxEdge !== undefined ? { maxEdge: options.maxEdge } : {}),
           handle: nativeComputerHandle(target),
           identity: target.identity,
         },
@@ -318,6 +345,10 @@ export class ComputerUseDesktop {
       geometry: native.geometry,
       width: native.width,
       height: native.height,
+      ...(native.fullWidth !== undefined ? { fullWidth: native.fullWidth } : {}),
+      ...(native.fullHeight !== undefined ? { fullHeight: native.fullHeight } : {}),
+      ...(native.crop ? { crop: native.crop } : {}),
+      maxEdge: options?.maxEdge,
       image: native.image ?? "",
       visual: native.visual,
       elements: native.elements ?? [],

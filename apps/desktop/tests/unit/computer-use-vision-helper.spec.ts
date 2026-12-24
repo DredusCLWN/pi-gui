@@ -53,7 +53,7 @@ function fixture(vision = false, approve = true) {
     },
   };
 }
-test("text-only Computer Use starts with a frame-bound helper description; stale inputs remain blocked", async () => {
+test("text-only Computer Use starts without vision; an image request uses the frame-bound helper", async () => {
   const f = fixture();
   let calls = 0;
   const tool = createComputerUseTool(f.desktop, async () => {
@@ -68,12 +68,25 @@ test("text-only Computer Use starts with a frame-bound helper description; stale
     f.ctx,
   );
   expect(result.isError).not.toBe(true);
-  expect(calls).toBe(1);
-  expect(JSON.stringify(result.content)).toContain("Play button in the browser");
-  expect(result.content.some((p) => p.type === "image" && p.data === "original-image")).toBe(true);
+  expect(calls).toBe(0);
+  expect(JSON.stringify(result.content)).not.toContain("Play button in the browser");
+  expect(result.content.some((p) => p.type === "image")).toBe(false);
   const frame = JSON.parse(result.content.filter((p) => p.type === "text")[0].text) as {
     frame: string;
   };
+  const described = await tool.execute(
+    "observe",
+    { action: "observe", include_image: true },
+    undefined,
+    undefined,
+    f.ctx,
+  );
+  expect(described.isError).not.toBe(true);
+  expect(calls).toBe(1);
+  expect(JSON.stringify(described.content)).toContain("Play button in the browser");
+  expect(described.content.some((p) => p.type === "image" && p.data === "original-image")).toBe(
+    true,
+  );
   f.change();
   const stale = await tool.execute(
     "click",
@@ -84,7 +97,13 @@ test("text-only Computer Use starts with a frame-bound helper description; stale
   );
   expect(stale.isError).toBe(true);
   expect(f.performed).toEqual([]);
-  const fresh = await tool.execute("observe", { action: "observe" }, undefined, undefined, f.ctx);
+  const fresh = await tool.execute(
+    "observe",
+    { action: "observe", include_image: true },
+    undefined,
+    undefined,
+    f.ctx,
+  );
   expect(fresh.isError).not.toBe(true);
   expect(calls).toBe(2);
   f.controller.endRun(computerUseOwner(f.ctx));
@@ -96,7 +115,7 @@ test("helper failure revokes access and cannot enable blind input", async () => 
   });
   const result = await tool.execute(
     "start",
-    { action: "start", window_id: "browser:1" },
+    { action: "start", window_id: "browser:1", include_image: true },
     undefined,
     undefined,
     f.ctx,
@@ -147,7 +166,7 @@ test("revoking access during helper inference never returns an actionable succes
   );
   const pending = tool.execute(
     "start",
-    { action: "start", window_id: "browser:1" },
+    { action: "start", window_id: "browser:1", include_image: true },
     undefined,
     undefined,
     f.ctx,

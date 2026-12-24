@@ -68,8 +68,13 @@ another window pauses input while retaining the session. Closing/replacing the
 target or leaving its originating chat revokes access. PiGUI input always leaves
 the system pointer free. This is window-scoped host access, not the command sandbox.
 
-Screenshots are limited to 768 pixels on the longest edge. Start, explicit Observe
-and Finish send an image; intermediate actions return frame IDs and DOM/accessibility elements.
+Observations are text-first: start, observe, verify and finish return compact bounded
+accessibility elements and metadata without a screenshot (at most 30 elements, labels up
+to 80 characters, values up to 800 focused / 80 otherwise). Pass `include_image: true`
+to attach a screenshot; optional `crop` captures one visible region and `max_edge` (default
+768, range 64..2048) bounds the longest edge. Input results carry only changed/removed
+elements relative to the frame the action was based on. Text-only models can work with the
+compact elements and request the local vision helper only when an image is needed.
 Only the current observation image reaches the model; saved transcripts retain
 the original results. This reduces repeated local vision work but does not impose
 a CPU limit on the model backend.

@@ -52,7 +52,7 @@ test("Pi draws a complete smile in Paint with explicit system input and pauses w
       return { tool: "computer_use", args: { action: "start", window_id: target.id } };
     if (step === 4) {
       await gate;
-      return { tool: "computer_use", args: { action: "observe" } };
+      return { tool: "computer_use", args: { action: "observe", include_image: true } };
     }
     if (step >= 5 && step <= 8) {
       const last =
@@ -81,7 +81,7 @@ test("Pi draws a complete smile in Paint with explicit system input and pauses w
         failures.push(last);
         return { text: `CU_FAILURE: ${last}` };
       }
-      return { tool: "computer_use", args: { action: "finish" } };
+      return { tool: "computer_use", args: { action: "finish", include_image: true } };
     }
     return { text: "Smile drawing completed." };
   });

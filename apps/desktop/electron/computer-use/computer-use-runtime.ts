@@ -42,7 +42,7 @@ export function createComputerUseTool(
     name: "computer_use",
     label: "Computer Use",
     description:
-      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and operates the selected window in the background by default (window messages and UI Automation, without focusing it or moving the system pointer); it does not require the window to be foreground or uncovered. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return a screenshot; input returns fresh frame IDs and accessibility elements without images. In Full access start opens the selected window without asking; in Ask and Auto it asks once. Prefer element coordinates. elements lists accessibility elements without an image (works without vision); invoke activates an element by label through its UI Automation pattern; waitFor waits until a labelled element appears or disappears. watch samples the frame grid for canvas targets: mode change waits until the play field differs, mode liveness reports whether the window still draws; both return numbers, never images. verify(expected:{label,role?,value?,op?,count?}) checks an observable condition (equals default, contains, absent, count); use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. Input supports input_mode background (default) or system (real pointer/keyboard input, focuses the window first); an application that ignores background input may need input_mode system. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
+      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and operates the selected window in the background by default (window messages and UI Automation, without focusing it or moving the system pointer); it does not require the window to be foreground or uncovered. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return compact text with bounded accessibility elements by default and no screenshot; pass include_image=true to attach a screenshot (optional crop {x,y,width,height} and max_edge 64..2048 bound it), which requires a vision-capable model or the local vision helper. Input returns fresh frame IDs and a compact element delta without images. In Full access start opens the selected window without asking; in Ask and Auto it asks once. Prefer element coordinates. elements lists accessibility elements without an image (works without vision); invoke activates an element by label through its UI Automation pattern; waitFor waits until a labelled element appears or disappears. watch samples the frame grid for canvas targets: mode change waits until the play field differs, mode liveness reports whether the window still draws; both return numbers, never images. verify(expected:{label,role?,value?,op?,count?}) checks an observable condition (equals default, contains, absent, count); use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. Input supports input_mode background (default) or system (real pointer/keyboard input, focuses the window first); an application that ignores background input may need input_mode system. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
     promptSnippet:
       "computer_use: find and operate a selected application window when useful for the task; no desktop/monitor targets.",
     promptGuidelines: [
@@ -76,6 +76,29 @@ export function createComputerUseTool(
           ],
         },
         window_id: { type: "string", description: "Exact id from list; required for start." },
+        include_image: {
+          type: "boolean",
+          description:
+            "Attach a screenshot to start/observe/verify/finish. Default false: text-only observations send compact elements to save tokens.",
+        },
+        crop: {
+          type: "object",
+          additionalProperties: false,
+          required: ["x", "y", "width", "height"],
+          properties: {
+            x: { type: "number" },
+            y: { type: "number" },
+            width: { type: "number" },
+            height: { type: "number" },
+          },
+          description: "Visible region of the current frame to capture and inspect (frame pixels).",
+        },
+        max_edge: {
+          type: "number",
+          minimum: 64,
+          maximum: 2048,
+          description: "Longest edge of the returned image in pixels; default 768.",
+        },
         input_mode: {
           type: "string",
           enum: ["background", "system"],
@@ -160,12 +183,27 @@ export function createComputerUseTool(
       const owner = computerUseOwner(ctx);
       const abort = () => desktop.controller.stop("abort", owner);
       signal?.addEventListener("abort", abort, { once: true });
+      const captureOptions = (raw: Record<string, unknown>) => ({
+        includeImage: raw.include_image === true,
+        ...(raw.crop && typeof raw.crop === "object"
+          ? { crop: raw.crop as { x: number; y: number; width: number; height: number } }
+          : {}),
+        ...(typeof raw.max_edge === "number" ? { maxEdge: raw.max_edge } : {}),
+      });
       const captureResult = async (
         frame: ComputerFrame,
         verification?: { success: boolean; check: string },
         released = false,
       ) => {
-        const result = computerUseResult(frame, true, verification);
+        const includeImage = frame.imageIncluded === true;
+        const result = computerUseResult(
+          frame,
+          includeImage,
+          verification,
+          false,
+          frame.previous,
+        );
+        if (!includeImage) return result;
         if (ctx.model?.input.includes("image")) return result;
         if (!analyzeImage) {
           desktop.controller.stop("vision-unavailable", owner);
@@ -247,8 +285,6 @@ export function createComputerUseTool(
           }
           case "start": {
             if (!ctx.hasUI) throw new Error("Window access requires a visible user confirmation.");
-            if (!ctx.model?.input.includes("image") && !analyzeImage)
-              throw new Error("The selected model must support images.");
             if (typeof input.window_id !== "string")
               throw new Error("window_id from list is required.");
             const fullAccess = runtime?.getPermissionMode?.() === "full";
@@ -263,11 +299,14 @@ export function createComputerUseTool(
                       `Разрешить агенту управлять только окном «${target.title}» (${target.kind}: ${target.id})?\n\n${target.kind !== "pigui" ? "Приложение управляется с вашими правами вне командной песочницы. По умолчанию ввод фоновый: окно не активируется и системная мышь не двигается; input_mode=system включает реальный ввод с фокусом. " : "Системная мышь остаётся свободной. "}Esc — немедленно выйти. Доступ действует до завершения текущего запуска.`,
                     ),
               signal,
+              captureOptions(input),
             );
             return await captureResult(frame);
           }
           case "observe":
-            return await captureResult(await desktop.controller.observe(owner));
+            return await captureResult(
+              await desktop.controller.observe(owner, captureOptions(input)),
+            );
           case "elements": {
             // Text-only listing: no capture, no image, works for models without vision.
             const elements = await desktop.controller.elements(owner);
@@ -338,6 +377,7 @@ export function createComputerUseTool(
             const result = await desktop.controller.verify(
               owner,
               input.expected as ComputerExpectation,
+              captureOptions(input),
             );
             return {
               ...(await captureResult(result.frame, result.verification)),
@@ -356,7 +396,7 @@ export function createComputerUseTool(
               details: { action: "pi_gui_computer_use", computerUse: { mutated: false } },
             };
           case "finish": {
-            const result = await desktop.controller.finish(owner);
+            const result = await desktop.controller.finish(owner, captureOptions(input));
             if (!result.verification.success)
               ctx.ui.notify(
                 "Computer Use завершён: результат задачи программно не подтверждён.",
@@ -374,9 +414,8 @@ export function createComputerUseTool(
               ],
             };
           }
-          default:
-            return computerUseResult(
-              await desktop.controller.act(
+          default: {
+            const acted = await desktop.controller.act(
                 owner,
                 input as unknown as ComputerAction,
                 (description, leaseSignal) => {
@@ -390,11 +429,9 @@ export function createComputerUseTool(
                     { signal: signal ? AbortSignal.any([signal, leaseSignal]) : leaseSignal },
                   );
                 },
-              ),
-              false,
-              undefined,
-              true,
-            );
+              );
+            return computerUseResult(acted, false, undefined, true, acted.previous);
+          }
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

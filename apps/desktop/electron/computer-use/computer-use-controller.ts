@@ -35,18 +35,62 @@ export interface ComputerWatchResult {
   readonly geometryStable: boolean;
   readonly waitedMs: number;
 }
+export interface ComputerCrop {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 export interface ComputerObservation {
   readonly target: ComputerTarget;
   readonly geometry: string;
+  /** Coordinate space of the current image/frame (cropped and scaled when requested). */
   readonly width: number;
   readonly height: number;
+  /** Full-window frame dimensions that crop coordinates refer to (defaults to width/height). */
+  readonly fullWidth?: number;
+  readonly fullHeight?: number;
+  /** Visible region in full-window frame coordinates; omitted for an uncropped frame. */
+  readonly crop?: ComputerCrop;
+  readonly maxEdge?: number;
   readonly image: string;
   readonly elements: readonly unknown[];
   readonly visual?: string;
   readonly settled?: boolean;
+  readonly imageIncluded?: boolean;
+  /** Observation before the last action; lets the tool result carry a compact element delta. */
+  readonly previous?: ComputerObservation;
 }
 export interface ComputerFrame extends ComputerObservation {
   readonly id: string;
+}
+export interface ComputerCaptureOptions {
+  /** Attach a screenshot. Default false: text-only observations use compact elements. */
+  readonly includeImage?: boolean;
+  /** Visible region in the current frame coordinates. */
+  readonly crop?: ComputerCrop;
+  /** Longest edge of the returned image, 64..2048 (default 768). */
+  readonly maxEdge?: number;
+}
+export interface ComputerInspectOptions {
+  readonly crop?: ComputerCrop;
+  readonly maxEdge?: number;
+}
+const CROP_MIN = 1;
+const MAX_EDGE_MIN = 64;
+const MAX_EDGE_MAX = 2048;
+function validateCrop(crop: ComputerCrop, width: number, height: number): void {
+  if (
+    !crop ||
+    ![crop.x, crop.y, crop.width, crop.height].every((n) => typeof n === "number" && Number.isFinite(n)) ||
+    crop.x < 0 ||
+    crop.y < 0 ||
+    crop.width < CROP_MIN ||
+    crop.height < CROP_MIN ||
+    crop.x + crop.width > width + 0.001 ||
+    crop.y + crop.height > height + 0.001
+  )
+    throw new Error("Crop must be a positive rectangle inside the current frame.");
 }
 export interface ComputerAction {
   readonly action: "click" | "drag" | "type" | "key" | "scroll";
@@ -73,6 +117,7 @@ export interface ComputerUseBackend {
     target: ComputerTarget,
     signal?: AbortSignal,
     includeImage?: boolean,
+    options?: ComputerInspectOptions,
   ): Promise<ComputerObservation>;
   sample?(target: ComputerTarget, signal: AbortSignal): Promise<ComputerObservation>;
   /** Accessibility elements only, no capture and no image. */
@@ -221,6 +266,7 @@ export class ComputerUseController {
     targetId: string,
     approve: (target: ComputerTarget) => Promise<boolean>,
     signal?: AbortSignal,
+    capture?: ComputerCaptureOptions,
   ): Promise<ComputerFrame> {
     if (this.stopped.has(owner) || signal?.aborted)
       throw new Error("Computer Use was stopped. Wait for a new user turn.");
@@ -248,7 +294,7 @@ export class ComputerUseController {
       this.current(owner);
       // Background input operates the window directly; no focus/restore until explicit system mode.
       this.setPaused(owner, false);
-      const frame = await this.capture(lease);
+      const frame = await this.capture(lease, capture);
       await this.backend.show(target, frame);
       this.current(owner);
       return frame;
@@ -261,7 +307,11 @@ export class ComputerUseController {
     }
   }
 
-  private async capture(lease: Lease): Promise<ComputerFrame> {
+  private async capture(
+    lease: Lease,
+    capture?: ComputerCaptureOptions,
+    rawCrop = false,
+  ): Promise<ComputerFrame> {
     let settled = true;
     if (this.backend.sample) {
       let before = await this.backend.sample(lease.target, lease.abort.signal);
@@ -284,7 +334,46 @@ export class ComputerUseController {
         before = next;
       }
     }
-    const observation = await this.backend.inspect(lease.target, lease.abort.signal);
+    const includeImage = capture?.includeImage === true;
+    if (capture?.maxEdge !== undefined) {
+      if (
+        !Number.isInteger(capture.maxEdge) ||
+        capture.maxEdge < MAX_EDGE_MIN ||
+        capture.maxEdge > MAX_EDGE_MAX
+      )
+        throw new Error(`max_edge must be an integer from ${MAX_EDGE_MIN} to ${MAX_EDGE_MAX}.`);
+    }
+    let crop = capture?.crop;
+    if (crop) {
+      const previous = lease.frame;
+      if (previous && !rawCrop) {
+        // Tool crop coordinates are relative to the frame the model currently sees.
+        const fullW = previous.fullWidth ?? previous.width;
+        const fullH = previous.fullHeight ?? previous.height;
+        validateCrop(crop, previous.width, previous.height);
+        const region = previous.crop ?? { x: 0, y: 0, width: fullW, height: fullH };
+        const sx = region.width / previous.width;
+        const sy = region.height / previous.height;
+        crop = {
+          x: region.x + crop.x * sx,
+          y: region.y + crop.y * sy,
+          width: crop.width * sx,
+          height: crop.height * sy,
+        };
+      } else if (!previous) {
+        validateCrop(crop, 4096, 4096);
+      }
+      validateCrop(crop, 4096, 4096);
+    }
+    const observation = await this.backend.inspect(
+      lease.target,
+      lease.abort.signal,
+      includeImage,
+      {
+        ...(crop ? { crop } : {}),
+        ...(capture?.maxEdge !== undefined ? { maxEdge: capture.maxEdge } : {}),
+      },
+    );
     this.current(lease.owner);
     if (observation.target.identity !== lease.target.identity)
       throw new Error("Window identity changed; Computer Use must stop.");
@@ -297,19 +386,39 @@ export class ComputerUseController {
       observation.height > 4096
     )
       throw new Error("Invalid window image dimensions.");
-    const frame = { ...observation, settled, id: String(++this.sequence) };
+    const fullWidth = observation.fullWidth ?? observation.width;
+    const fullHeight = observation.fullHeight ?? observation.height;
+    if (
+      !Number.isFinite(fullWidth) ||
+      fullWidth < 1 ||
+      fullWidth > 4096 ||
+      !Number.isFinite(fullHeight) ||
+      fullHeight < 1 ||
+      fullHeight > 4096
+    )
+      throw new Error("Invalid full window frame dimensions.");
+    if (observation.crop) validateCrop(observation.crop, fullWidth, fullHeight);
+    const frame = {
+      ...observation,
+      fullWidth,
+      fullHeight,
+      maxEdge: capture?.maxEdge ?? observation.maxEdge ?? 768,
+      imageIncluded: includeImage,
+      settled,
+      id: String(++this.sequence),
+    };
     lease.frame = frame;
     return frame;
   }
 
-  async observe(owner: string): Promise<ComputerFrame> {
+  async observe(owner: string, capture?: ComputerCaptureOptions): Promise<ComputerFrame> {
     if (this.busy) throw new Error("Computer Use operation is still pending.");
     const lease = this.current(owner);
     this.busy = true;
     try {
       await this.backend.waitUntilReady?.(lease.target, lease.abort.signal);
       this.current(owner);
-      return await this.capture(lease);
+      return await this.capture(lease, capture);
     } catch (error) {
       if (!(error instanceof ComputerUsePausedError)) this.stop("observation-failed", owner);
       throw error;
@@ -431,13 +540,14 @@ export class ComputerUseController {
   async verify(
     owner: string,
     expected: ComputerExpectation,
+    capture?: ComputerCaptureOptions,
   ): Promise<{ frame: ComputerFrame; verification: { success: boolean; check: string } }> {
-    let frame = await this.observe(owner);
+    let frame = await this.observe(owner, capture);
     let verification = verifyComputerExpectation(frame, expected);
     const deadline = performance.now() + 2000;
     for (let i = 0; !verification.success && i < 4 && performance.now() < deadline; i++) {
       await delay(120, undefined, { signal: this.current(owner).abort.signal });
-      frame = await this.observe(owner);
+      frame = await this.observe(owner, capture);
       verification = verifyComputerExpectation(frame, expected);
     }
     this.budget(owner).verification = verification;
@@ -446,8 +556,9 @@ export class ComputerUseController {
   }
   async finish(
     owner: string,
+    capture?: ComputerCaptureOptions,
   ): Promise<{ frame: ComputerFrame; verification: { success: boolean; check: string } }> {
-    const frame = await this.observe(owner);
+    const frame = await this.observe(owner, capture);
     const expected = this.budget(owner).expected;
     const verification = expected
       ? verifyComputerExpectation(frame, expected)
@@ -480,7 +591,11 @@ export class ComputerUseController {
         await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
       }
       this.current(owner);
-      let now = await this.backend.inspect(lease.target, lease.abort.signal, false);
+      const inspectOptions = {
+        ...(frame.crop ? { crop: frame.crop } : {}),
+        maxEdge: frame.maxEdge ?? 768,
+      };
+      let now = await this.backend.inspect(lease.target, lease.abort.signal, false, inspectOptions);
       this.current(owner);
       if (now.target.identity !== lease.target.identity)
         throw new Error("Window identity changed.");
@@ -523,7 +638,7 @@ export class ComputerUseController {
           );
         if (action.input_mode === "system")
           await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
-        now = await this.backend.inspect(lease.target, lease.abort.signal, false);
+        now = await this.backend.inspect(lease.target, lease.abort.signal, false, inspectOptions);
         this.current(owner);
         if (now.geometry !== frame.geometry || !targetIsCurrent(frame, now, action)) {
           lease.frame = undefined;
@@ -540,7 +655,16 @@ export class ComputerUseController {
       lease.frame = undefined;
       await this.backend.perform(lease.target, action, frame, lease.abort.signal);
       this.current(owner);
-      return await this.capture(lease);
+      const next = await this.capture(
+        lease,
+        {
+          includeImage: false,
+          ...(frame.crop ? { crop: frame.crop } : {}),
+          maxEdge: frame.maxEdge ?? 768,
+        },
+        true,
+      );
+      return { ...next, previous: frame };
     } catch (error) {
       // Geometry changes are recoverable by observing; failures during input are not replayed.
       if (

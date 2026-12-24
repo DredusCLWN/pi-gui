@@ -110,12 +110,16 @@ export function targetIsCurrent(
     );
     return Boolean(
       current &&
-      current.value === element.value &&
-      current.enabled !== false &&
-      (!(action.action === "key" || action.action === "type") || current.focused),
+        current.value === element.value &&
+        current.enabled !== false &&
+        (!(action.action === "key" || action.action === "type") || current.focused),
     );
   }
   if (!before.visual || !now.visual) return before.image === now.image;
+  // Keyboard actions without an identified focused element are validated by visual state;
+  // otherwise a key inside a non-accessible canvas or document would never be accepted.
+  if (action.action === "key" || action.action === "type")
+    return visualChange(before.visual, now.visual) < 0.08;
   const p = action.action === "drag" ? action.points?.[0] : action;
   if (p?.x !== undefined && p.y !== undefined) {
     const col = Math.floor((p.x / before.width) * 32),
