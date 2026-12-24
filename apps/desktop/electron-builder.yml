@@ -10,6 +10,9 @@ directories:
 files:
   - out/**/*
   - package.json
+  # Local perf/benchmark artifacts live under the workspace package but must never
+  # be copied into the packaged app (they are gitignored and can reach gigabytes).
+  - "!**/.artifacts/**"
   # The pnpm collector drops this nested version in the hoisted layout.
   # Keep retry 0.12 for Pi's lockfile code; other consumers require root 0.13.
   - from: ../../node_modules/proper-lockfile/node_modules/retry
