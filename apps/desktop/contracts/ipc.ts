@@ -854,8 +854,8 @@ export interface PiDesktopApi {
   browserPick(): Promise<BrowserPickedElement | null>;
   browserGetState(): Promise<BrowserState>;
   onBrowserState(listener: (state: BrowserState) => void): () => void;
-  /** The agent executed the browser tool; the workbench opens its Browser tab. */
-  onBrowserToolUsed(listener: () => void): () => void;
+  /** The agent executed the browser tool in one session; only that session's Browser tab opens. */
+  onBrowserToolUsed(listener: (sessionRef?: SessionRef) => void): () => void;
   readSystemTemperature(): Promise<SystemTemperatureSample>;
   readUsageStats(): Promise<UsageStatsSnapshot>;
   saveDiagnosticReport(json: string): Promise<boolean>;

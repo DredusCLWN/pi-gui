@@ -1072,10 +1072,15 @@ app
             "Drive the workbench Browser page: DOM checks, navigation and console/network facts",
           factory: createBrowserToolExtension(
             () => browserView,
-            () => {
-              if (browserWindow && !browserWindow.isDestroyed()) {
-                browserWindow.webContents.send(desktopIpc.browserToolUsed);
+            (ctx) => {
+              if (!browserWindow || browserWindow.isDestroyed()) return;
+              let target: SessionRef | undefined;
+              try {
+                target = sessionRefFromExtensionContext(ctx);
+              } catch {
+                target = undefined;
               }
+              browserWindow.webContents.send(desktopIpc.browserToolUsed, target);
             },
           ),
         },

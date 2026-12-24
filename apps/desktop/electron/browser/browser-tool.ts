@@ -1,4 +1,4 @@
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { ExtensionFactory, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { BrowserViewManager } from "./browser-view";
 
 const SELECTOR_HELPER = String.raw`
@@ -283,7 +283,7 @@ async function runAction(
  */
 export function createBrowserToolExtension(
   getBrowser: () => BrowserViewManager | undefined,
-  onUse?: () => void,
+  onUse?: (ctx: ExtensionToolContext) => void,
 ): ExtensionFactory {
   return (pi) => {
     const outlineStates: OutlineStates = new WeakMap();
@@ -315,10 +315,10 @@ export function createBrowserToolExtension(
           },
         },
       },
-      async execute(_id, input: Record<string, unknown>) {
+      async execute(_id, input: Record<string, unknown>, _signal, _update, ctx) {
         const browser = getBrowser();
         if (!browser) throw new Error("The Browser panel is unavailable in this session.");
-        onUse?.();
+        onUse?.(ctx);
         const reply = (payload: unknown) => ({
           content: [{ type: "text" as const, text: JSON.stringify(payload) }],
           details: { action: "pi_gui_browser" as const },

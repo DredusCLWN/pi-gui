@@ -105,6 +105,7 @@ export function renderSessionWorkbenchTools({
     ),
     browser: () => (
       <BrowserPanel
+        key={selectedSessionKey}
         api={api}
         onPickElement={(element) => {
           const context = `Browser element: ${element.selector} (${element.tag})${

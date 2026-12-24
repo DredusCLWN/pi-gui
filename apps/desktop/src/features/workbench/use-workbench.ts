@@ -172,11 +172,22 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
   );
 
   useEffect(() => {
-    const unsubscribe = api?.onBrowserToolUsed?.(() => {
-      dispatch({ type: "open-tool", tool: { kind: "browser" } });
+    const unsubscribe = api?.onBrowserToolUsed?.((sessionRef) => {
+      const active = current.current.target;
+      // The tool call belongs to one session: switch only that session's workbench,
+      // never the chat the user happened to move to while the agent was working.
+      if (sessionRef) {
+        if (active && active.workspaceId === sessionRef.workspaceId && active.sessionId === sessionRef.sessionId) {
+          apply(active, [{ type: "open-tool", tool: { kind: "browser" } }]);
+        } else {
+          apply(sessionRef, [{ type: "open-tool", tool: { kind: "browser" } }]);
+        }
+        return;
+      }
+      if (active) apply(active, [{ type: "open-tool", tool: { kind: "browser" } }]);
     });
     return unsubscribe;
-  }, [api, dispatch]);
+  }, [api, apply]);
   const openTool = useCallback(
     (tool: ToolRef) => dispatch({ type: "open-tool", tool }),
     [dispatch],

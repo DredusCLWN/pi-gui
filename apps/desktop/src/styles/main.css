@@ -1146,6 +1146,8 @@
   grid-area: 1 / 1;
   z-index: 0;
   align-self: start;
+  max-height: 220px;
+  overflow: hidden;
   pointer-events: none;
   user-select: none;
   white-space: pre-wrap;

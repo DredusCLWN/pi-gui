@@ -11,6 +11,8 @@
   gap: 20px;
   position: relative;
   isolation: isolate;
+  /* The aurora wash scales past the box; clip it so no scrollbar appears on the home screen. */
+  overflow: hidden;
 }
 
 /* A slow, very low-contrast accent wash: depth without competing with the composer. */
