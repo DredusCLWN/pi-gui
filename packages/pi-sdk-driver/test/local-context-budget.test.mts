@@ -905,6 +905,64 @@ await test("clipped file reads locate omitted lines relative to the requested of
   assert.ok(projected.length <= 3600);
   assert.equal(fixtureText(input[1]), text);
 });
+await test("clipped file reads keep an essence of headings and signatures from the omitted region", () => {
+  const filler = (label: string) =>
+    Array.from({ length: 12 }, (_, index) => `${label} paragraph ${index} ${"prose ".repeat(22)}`);
+  const text = [
+    "# Susuki API",
+    ...filler("intro"),
+    "## Game loop",
+    "export interface GameState { score: number }",
+    ...filler("loop"),
+    "### Search",
+    ...filler("search"),
+    "## Examples",
+    ...filler("examples"),
+  ].join("\n");
+  assert.ok(text.length > 6000);
+  const input = [
+    {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "ess", name: "read", arguments: { path: "docs/API.md" } },
+      ],
+    },
+    { role: "toolResult", toolCallId: "ess", toolName: "read", content: [{ type: "text", text }] },
+  ];
+  const projected = fixtureText(compactToolResults(input)[1]);
+  const notice = projected.split("\n").find((line) => line.includes("File lines"));
+  assert.ok(notice);
+  assert.match(notice, /## Game loop/);
+  assert.match(notice, /### Search/);
+  assert.match(notice, /export interface GameState/);
+  assert.match(notice, /Essence of omitted region/);
+  assert.ok(projected.length <= 3600);
+  assert.equal(fixtureText(input[1]), text);
+});
+await test("clipped shell output keeps key lines from the omitted middle instead of only a marker", () => {
+  const lines = [
+    "build started",
+    ...Array.from({ length: 120 }, (_, index) => `progress step ${index} ${"noise ".repeat(18)}`),
+    "summary: 3 checks failed",
+    ...Array.from({ length: 120 }, (_, index) => `more noise ${index} ${"pad ".repeat(18)}`),
+    "done in 41s",
+  ];
+  const text = lines.join("\n");
+  assert.ok(text.length > 8000);
+  const input = [
+    {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "sh", name: "bash", arguments: { command: "npm test" } }],
+    },
+    { role: "toolResult", toolCallId: "sh", toolName: "bash", content: [{ type: "text", text }] },
+  ];
+  const projected = fixtureText(compactToolResults(input)[1]);
+  const marker = projected.split("\n").find((line) => line.includes("Middle omitted"));
+  assert.ok(marker);
+  assert.match(marker, /Essence of omitted region/);
+  assert.match(marker, /summary: 3 checks failed/);
+  assert.ok(projected.length <= 3600);
+});
 await test("local read schema recommends direct ranges when line numbers are known", async () => {
   const { compactLocalToolSchemas } = await import("../dist/local-context-budget.js");
   const { createReadToolDefinition } = await import("@earendil-works/pi-coding-agent");

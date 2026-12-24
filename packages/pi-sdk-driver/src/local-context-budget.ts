@@ -20,6 +20,62 @@ const CURRENT_RESULT_CHARS = 3600;
 const OLD_RESULT_CHARS = 900;
 const LOAD_TRANSCRIPT_OUTPUT = 'tool_search({"query":"transcript_output","limit":1})';
 
+/**
+ * Compressed gist of the omitted region, so the model does not re-read the same document
+ * after projection (session 01a2a792 repeated "full docs omitted due context" 30 times).
+ * Headings and code signatures for documents, informative lines for shell output.
+ */
+function clipLine(text: string, maxChars: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= maxChars ? clean : `${clean.slice(0, Math.max(1, maxChars - 1))}…`;
+}
+
+function readOmittedEssence(omitted: string, budget: number): string {
+  if (budget < 24) return "";
+  const picked: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of omitted.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const isHeading = /^#{1,6}\s+\S/.test(line);
+    const isSignature =
+      /^(?:export\s+|import\s+|class\s+|interface\s+|type\s+|struct\s+|enum\s+|trait\s+|impl\s+|fn\s+|pub\s+|def\s+|async\s+def\s+|function\s+|const\s+|let\s+|var\s+|func\s+|package\s+|namespace\s+|module\s+|declare\s+|@|#\s*define\b)/.test(
+        line,
+      ) || (/[{(]\s*$/.test(line) && line.length <= 90 && /\w/.test(line));
+    if (!isHeading && !isSignature) continue;
+    const clipped = clipLine(line, 80);
+    if (seen.has(clipped)) continue;
+    seen.add(clipped);
+    if (picked.join(" | ").length + clipped.length + 3 > budget) break;
+    picked.push(clipped);
+    if (picked.length >= 12) break;
+  }
+  return picked.join(" | ");
+}
+
+function shellOmittedEssence(omitted: string, budget: number): string {
+  if (budget < 24) return "";
+  const informative =
+    /\b(?:summary|result|total|passed|failed|failure|error|warning|found|count|done|exit|status|ok|skipped|mismatch|missing|present)\b/i;
+  const lines = omitted
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length >= 2);
+  const key = lines.filter((line) => informative.test(line));
+  const fallback = lines.filter((line) => !informative.test(line));
+  const picked: string[] = [];
+  const seen = new Set<string>();
+  for (const line of [...key, ...fallback]) {
+    const clipped = clipLine(line, 90);
+    if (seen.has(clipped)) continue;
+    seen.add(clipped);
+    if (picked.join(" | ").length + clipped.length + 3 > budget) break;
+    picked.push(clipped);
+    if (picked.length >= 6) break;
+  }
+  return picked.join(" | ");
+}
+
 function summarizeCargoOutput(raw: string, limit: number): string | undefined {
   const lines = raw.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/);
   if (
@@ -191,25 +247,29 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
       changed = true;
       const offset = readOffsets.get(message.toolCallId);
       if (message.toolName === "read" && !message.isError && offset !== undefined) {
-        const side = Math.floor((blockLimit - 160) / 2);
+        // Keep room inside the fixed block budget for the notice plus the omitted-region gist.
+        const MAX_ESSENCE_CHARS = 360;
+        const NOTICE_RESERVE_CHARS = 460;
+        const essenceBudget = Math.max(0, Math.min(MAX_ESSENCE_CHARS, blockLimit - NOTICE_RESERVE_CHARS));
+        const side = Math.max(0, Math.floor((blockLimit - NOTICE_RESERVE_CHARS - essenceBudget) / 2));
         const headEnd = part.text.lastIndexOf("\n", side);
         const tailStart = part.text.indexOf("\n", part.text.length - side);
         if (headEnd > 0 && tailStart > headEnd && tailStart < part.text.length - 1) {
           const firstOmitted = offset + part.text.slice(0, headEnd + 1).split("\n").length - 1;
           const lastOmitted =
             firstOmitted + part.text.slice(headEnd + 1, tailStart + 1).split("\n").length - 2;
+          const omittedText = part.text.slice(headEnd + 1, tailStart + 1);
+          const essence = readOmittedEssence(omittedText, essenceBudget);
+          const essenceText = essence ? ` Essence of omitted region: ${essence}.` : "";
           return {
             ...part,
             text:
               part.text.slice(0, headEnd + 1) +
-              `[File lines ${firstOmitted}–${lastOmitted} omitted from context. To recover, use read with offset and limit. Full tool output is in the transcript.]\n` +
+              `[File lines ${firstOmitted}–${lastOmitted} omitted from context.${essenceText} To recover, use read with offset and limit. Full tool output is in the transcript.]\n` +
               part.text.slice(tailStart + 1),
           };
         }
       }
-      const marker = recoverable
-        ? `[Middle omitted. ${LOAD_TRANSCRIPT_OUTPUT}, then read saved call ${message.toolCallId} without rerunning.]`
-        : "[Middle omitted from model context. Full tool output is in the transcript.]";
       const excerptLimit = smallWindow && recoverable ? Math.min(blockLimit, 1800) : blockLimit;
       const evidence = ["bash", "powershell", "project_verify"].includes(message.toolName)
         ? [
@@ -231,6 +291,22 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
       const evidenceBlock = evidence
         ? `\nDiagnostic excerpts (from full output):\n${evidence}\n`
         : "";
+      const probeHalf = Math.max(
+        0,
+        Math.floor((excerptLimit - 120 - evidenceBlock.length - 26) / 2),
+      );
+      const omittedMiddle = probeHalf > 0 ? part.text.slice(probeHalf, part.text.length - probeHalf) : "";
+      const essenceBudget = Math.max(0, Math.min(260, Math.floor(excerptLimit / 3)));
+      const essence =
+        omittedMiddle.length > 0
+          ? ["bash", "powershell", "project_verify"].includes(message.toolName)
+            ? shellOmittedEssence(omittedMiddle, essenceBudget)
+            : readOmittedEssence(omittedMiddle, essenceBudget)
+          : "";
+      const essenceText = essence ? ` Essence of omitted region: ${essence}.` : "";
+      const marker = recoverable
+        ? `[Middle omitted.${essenceText} ${LOAD_TRANSCRIPT_OUTPUT}, then read saved call ${message.toolCallId} without rerunning.]`
+        : `[Middle omitted from model context.${essenceText} Full tool output is in the transcript.]`;
       const half = Math.max(
         0,
         Math.floor((excerptLimit - marker.length - evidenceBlock.length - 26) / 2),
