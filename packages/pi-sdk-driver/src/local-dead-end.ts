@@ -90,7 +90,37 @@ export function searchIntents(
     /-(?:Method|ToolName)\s+["']?initialize/i.test(command)
   )
     intents.add("bridge:initialize");
+  const probe = listingProbeTarget(command);
+  if (probe) intents.add(`probe:${probe}`);
   return [...intents].slice(0, 4);
+}
+
+/**
+ * A directory listing under many flag/path spellings returns the same empty or small tree;
+ * every variant "succeeds", so result-based guards never see a loop. Session 01a2a792 listed
+ * an empty `art` directory ten times in fifteen minutes before the user aborted it.
+ */
+function listingProbeTarget(command: string): string | undefined {
+  if (/\b(?:Select-String|findstr)\b/i.test(command)) return undefined;
+  const listing = /\b(?:Get-ChildItem|gci)\b([^;|\r\n]*)/i.exec(command);
+  if (!listing) return undefined;
+  const args = listing[1] ?? "";
+  if (/\s-(?:Recurse|Filter|Include)\b/i.test(args)) return undefined;
+  const quoted = /["']([^"']+)["']/.exec(args);
+  let target = quoted?.[1] ?? undefined;
+  if (!target) {
+    target = args
+      .split(/\s+/)
+      .map((token) => token.replace(/^["']|["']$/g, ""))
+      .find((token) => /^(?:[A-Za-z]:)?[.\\/]/.test(token) && !token.startsWith("-"));
+  }
+  if (!target) return undefined;
+  const segments = target
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter((segment) => segment && segment !== "." && segment !== ".." && !/[*?]/.test(segment));
+  const last = segments.at(-1)?.toLowerCase();
+  return last ? last.slice(0, 60) : undefined;
 }
 
 export class DeadEndTracker {
@@ -156,6 +186,10 @@ export class DeadEndTracker {
 
 /** One short instruction: a negative result is a conclusion, not a reason to rephrase. */
 export function deadEndReason(hit: DeadEndHit): string {
+  if (hit.kind === "intent" && hit.literal.startsWith("probe:")) {
+    const target = hit.literal.slice("probe:".length);
+    return `The directory ${target} has been listed ${hit.attempts} different ways with the same tree; another listing is blocked. State what the listing already establishes (for example that it is empty), then act on that conclusion or ask_user. Do not relist it under another spelling.`;
+  }
   if (hit.kind === "intent")
     return hit.literal === "bridge:initialize"
       ? `The MCP bridge was re-initialized ${hit.attempts} times in this run; another initialization is blocked. Use the configured MCP tools (mcp__<server>__<tool>) or ask_user to enable the server in Settings; do not keep rebuilding an HTTP/JSON-RPC bridge.`

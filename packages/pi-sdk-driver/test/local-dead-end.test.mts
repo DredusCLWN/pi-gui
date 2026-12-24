@@ -67,6 +67,39 @@ await test("an unrelated literal still runs, and progress resets the dead end", 
   assert.equal(tracker.observe("after-reset", [GUID]), undefined);
 });
 
+await test("directory listing probes of one target block after distinct variants", () => {
+  const tracker = new DeadEndTracker();
+  const dir = String.raw`D:\Projects\Games\Clicker`;
+  const variants = [
+    `Set-Location "${dir}"; $items = Get-ChildItem -Force .\\art; $items.Count; Write-Output "ART_COUNT=$($items.Count)"`,
+    `Set-Location "${dir}"; $art = Get-ChildItem -Force .\\art; $art.Count; $art | Select-Object Name,Length; Write-Output "ART_ENUM_DONE"`,
+    `Set-Location "${dir}"; $items = @(Get-ChildItem -Force .\\art -ErrorAction SilentlyContinue); Write-Output "ART_COUNT=$($items.Count)"`,
+    `Set-Location "${dir}"; $items = Get-ChildItem -Force .\\art; "count=$($items.Count)"; Write-Output "ART_INSPECTION_DONE"`,
+  ];
+  for (let index = 0; index < variants.length; index += 1) {
+    const intents = searchIntents("bash", { command: variants[index] });
+    assert.ok(intents.includes("probe:art"), `variant ${index}: ${intents.join(", ")}`);
+    assert.equal(
+      tracker.observe(
+        `probe-${index}`,
+        searchLiterals("bash", { command: variants[index] }),
+        intents,
+      ),
+      undefined,
+    );
+  }
+  const wildcard = `Get-ChildItem -Force .\\art\\*.html -ErrorAction SilentlyContinue`;
+  const hit = tracker.observe("probe-wildcard", [], searchIntents("bash", { command: wildcard }));
+  assert.equal(hit?.kind, "intent");
+  assert.equal(hit?.literal, "probe:art");
+  assert.match(deadEndReason(hit!), /listed|directory/i);
+  // A different directory is a different target.
+  assert.equal(
+    tracker.observe("probe-docs", [], searchIntents("bash", { command: "Get-ChildItem -Force .\\docs" })),
+    undefined,
+  );
+});
+
 await test("url probing and bridge re-initialization are loops without a repeated literal", () => {
   const tracker = new DeadEndTracker();
   const probe = (version: number) => {

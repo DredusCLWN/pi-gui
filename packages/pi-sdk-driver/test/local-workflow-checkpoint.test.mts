@@ -417,6 +417,41 @@ await test("an identical failing call is blocked after two failures and ends the
   assert.match(message.content, /This exact call already failed/);
 });
 
+await test("identical successful listing calls are blocked after two repeats and reset after a source edit", async () => {
+  const h = await setup();
+  const input = {
+    command:
+      'Set-Location "D:\\Projects\\Games\\Clicker"; $items = @(Get-ChildItem -Force .\\art -ErrorAction SilentlyContinue); Write-Output "ART_COUNT=$($items.Count)"',
+  };
+  const same = { toolName: "bash", isError: false, input, content: [{ type: "text" as const, text: "0 ART_COUNT=0" }] };
+  for (const id of ["list-1", "list-2"]) {
+    assert.equal(h.call({ toolCallId: id, toolName: "bash", input }), undefined);
+    h.result({ ...same, toolCallId: id });
+  }
+  const blocked = h.call({ toolCallId: "list-3", toolName: "bash", input });
+  assert.equal(blocked?.block, true);
+  assert.match(blocked.reason, /same result 2 times/i);
+  assert.match(blocked.reason, /ART_COUNT=0/);
+  assert.match(blocked.reason, /do not resend/i);
+  // A different command with the same empty result keeps its own counter (family guard handles variants).
+  assert.equal(
+    h.call({
+      toolCallId: "other-cmd",
+      toolName: "bash",
+      input: { command: 'Write-Output "ART_COUNT=0"' },
+    }),
+    undefined,
+  );
+  // A confirmed source change clears the identical-result history.
+  h.result({
+    toolName: "edit",
+    isError: false,
+    input: { path: "src/main.rs" },
+    content: [{ type: "text", text: "Successfully replaced 1 block(s)" }],
+  });
+  assert.equal(h.call({ toolCallId: "list-4", toolName: "bash", input }), undefined);
+});
+
 await test("a changed call or a successful edit clears the repeated-failure guard", async () => {
   const h = await setup();
   const input = { path: "missing.ts" };

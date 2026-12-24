@@ -214,6 +214,13 @@ const CHECKLIST_REFILL_LIMIT = 3;
 /** Same successful verification repeated this many times without a source change is blocked. */
 const VERIFICATION_REPEAT_LIMIT = 2;
 
+/**
+ * An identical read/search/shell call returning the same successful result this many times
+ * without a source change is a loop, not progress: session 01a2a792 listed an empty `art`
+ * directory six times with the exact same command and output before the user aborted.
+ */
+const SAME_RESULT_REPEAT_LIMIT = 2;
+
 /** Even changing successful checks stop being useful without a source change after this many. */
 const VERIFICATION_NO_PROGRESS_LIMIT = 24;
 
@@ -346,6 +353,7 @@ export function createLocalWorkflowCheckpointExtension(
     let verificationEditSeq = 0;
     const deadEnds = new DeadEndTracker();
     const failures = new Map<string, { message: string; count: number; toolName?: string }>();
+    const repeatedResults = new Map<string, { text: string; count: number }>();
     const pending = new Set<string>();
     const signatures = new Map<string, string>();
     const verificationCalls = new Set<string>();
@@ -375,6 +383,7 @@ export function createLocalWorkflowCheckpointExtension(
       signatures.clear();
       verificationCalls.clear();
       failures.clear();
+      repeatedResults.clear();
     };
     pi.on("before_agent_start", () => {
       reset();
@@ -601,6 +610,18 @@ export function createLocalWorkflowCheckpointExtension(
               ? "; fix the criterion or evidence named in the error, or mark an unverifiable criterion not_applicable with a reason"
               : ""
           }.`,
+        );
+      }
+      const sameResult = repeatedResults.get(signature);
+      if (
+        sameResult &&
+        sameResult.count >= SAME_RESULT_REPEAT_LIMIT &&
+        EXPLORATION.has(event.toolName) &&
+        !verification
+      ) {
+        if (typeof event.toolCallId === "string") suppressed.add(event.toolCallId);
+        return deny(
+          `This exact call already returned the same result ${sameResult.count} times without any source change: "${sameResult.text}". Do not resend it unchanged: treat that result as established, move to the next action, or change the arguments. If it shows the expected item is absent, create it or report the blocker with ask_user.`,
         );
       }
       if (typeof event.toolCallId === "string") signatures.set(event.toolCallId, signature);
@@ -958,6 +979,20 @@ export function createLocalWorkflowCheckpointExtension(
         }
       } else {
         failures.delete(signature);
+        if (
+          EXPLORATION.has(event.toolName) &&
+          !verification &&
+          !sourceChanged
+        ) {
+          const text = rawResultText.replace(/\s+/g, " ").trim().slice(0, 200);
+          const previous = repeatedResults.get(signature);
+          repeatedResults.set(signature, {
+            text,
+            count: previous?.text === text ? previous.count + 1 : 1,
+          });
+          if (repeatedResults.size > 64)
+            repeatedResults.delete(repeatedResults.keys().next().value!);
+        }
       }
       if (sourceChanged) {
         reset();
