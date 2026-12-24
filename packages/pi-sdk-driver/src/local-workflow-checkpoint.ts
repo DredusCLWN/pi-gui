@@ -395,6 +395,17 @@ export function createLocalWorkflowCheckpointExtension(
       failures.clear();
       repeatedResults.clear();
     };
+    // A source change or an accepted task checkpoint buys half the exploration budget, not a
+    // full refill: one edit in session 01a2a792 refilled all 48 slots and the identical listing
+    // loop continued, and checklist rewrites could refill it the same way.
+    const partialReset = () => {
+      exploration = Math.floor(exploration / 2);
+      pending.clear();
+      signatures.clear();
+      verificationCalls.clear();
+      failures.clear();
+      repeatedResults.clear();
+    };
     pi.on("before_agent_start", () => {
       reset();
       resetVerificationProgress();
@@ -1007,14 +1018,7 @@ export function createLocalWorkflowCheckpointExtension(
         }
       }
       if (sourceChanged) {
-        // A source change buys a partial fresh budget, not a full reset: one edit in session
-        // 01a2a792 refilled all 48 slots and the identical listing loop continued.
-        exploration = Math.floor(exploration / 2);
-        pending.clear();
-        signatures.clear();
-        verificationCalls.clear();
-        failures.clear();
-        repeatedResults.clear();
+        partialReset();
         // A real source change is new evidence: earlier dead ends no longer bound the run.
         deadEnds.reset();
         checklistRefills = 0;
@@ -1037,7 +1041,7 @@ export function createLocalWorkflowCheckpointExtension(
           checkpoint = key;
           if (checklistRefills < CHECKLIST_REFILL_LIMIT) {
             checklistRefills += 1;
-            reset();
+            partialReset();
           }
         }
       }

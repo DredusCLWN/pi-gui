@@ -86,7 +86,12 @@ await test("varied reads require a task checkpoint without forcing edits", async
     details: { stage: "Findings recorded", next: "Inspect missing IPC handler", criteria: [] },
   });
   assert.equal(h.call({ toolName: "read", input: { path: "ipc.ts" } }), undefined);
-  await explore(h);
+  // A checklist checkpoint halves the spent budget (48 → 24), so 24 more results refill it.
+  for (let i = 0; i < 24; i++) h.result(readResult(100 + i));
+  const halfBlocked = h.call({ toolName: "read", input: { path: "half.ts" } });
+  assert.equal(halfBlocked?.block, true);
+  assert.match(halfBlocked.reason, /INTERMEDIATE checkpoint/);
+  // The same checklist state is not a new checkpoint and does not refill anything.
   h.result({
     toolName: "task_checklist",
     isError: false,
@@ -289,6 +294,22 @@ await test("a confirmed source change buys a half-fresh exploration budget, not 
   });
   for (let i = 0; i < 24; i++) h.result(readResult(100 + i));
   const blocked = h.call({ toolName: "read", input: { path: "another.ts" } });
+  assert.equal(blocked?.block, true);
+  assert.match(blocked.reason, /INTERMEDIATE checkpoint/);
+});
+
+await test("a task checklist checkpoint buys half the exploration budget, not a full refill", async () => {
+  const h = await setup();
+  await explore(h);
+  assert.equal(h.call({ toolName: "read", input: { path: "blocked.ts" } }).block, true);
+  h.result({
+    toolName: "task_checklist",
+    isError: false,
+    content: [],
+    details: { stage: "Half", next: "Continue after half budget", criteria: [] },
+  });
+  for (let i = 0; i < 24; i++) h.result(readResult(200 + i));
+  const blocked = h.call({ toolName: "read", input: { path: "overflow.ts" } });
   assert.equal(blocked?.block, true);
   assert.match(blocked.reason, /INTERMEDIATE checkpoint/);
 });
@@ -750,10 +771,14 @@ await test("checklist rewrites stop refilling the exploration budget after three
   const blocked = h.call({ toolName: "read", input: { path: "y.ts" } });
   assert.equal(blocked?.block, true);
   assert.match(blocked.reason, /no longer refill/);
-  // A real source change resets the budget and the refill allowance.
+  // A real source change resets the refill allowance and halves the spent budget (48 → 24),
+  // then the next accepted rewrite halves it again (24 → 12): 36 further results fit, not 48.
   h.result({ toolName: "edit", isError: false, content: [] });
   update("next 4");
+  for (let i = 0; i < 35; i++) h.result(readResult(300 + i));
   assert.equal(h.call({ toolName: "read", input: { path: "z.ts" } }), undefined);
+  h.result(readResult(399));
+  assert.equal(h.call({ toolName: "read", input: { path: "overflow.ts" } })?.block, true);
 });
 
 await test(
