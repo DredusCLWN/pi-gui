@@ -341,9 +341,25 @@ test("verification waits a bounded time for a delayed UI value without another m
 });
 test("restores a window only after approval and never after refusal", async () => {
   const approved = fixture();
-  await approved.controller.start("one", target.id, async () => {
+  const frame = await approved.controller.start("one", target.id, async () => {
     expect(approved.prepared()).toBe(0);
     return true;
+  });
+  // Background start operates without focus; explicit system input focuses only after approval.
+  expect(approved.prepared()).toBe(0);
+  const background = await approved.controller.act("one", {
+    action: "click",
+    frame: frame.id,
+    x: 1,
+    y: 1,
+  });
+  expect(approved.prepared()).toBe(0);
+  await approved.controller.act("one", {
+    action: "click",
+    frame: background.id,
+    x: 1,
+    y: 1,
+    input_mode: "system",
   });
   expect(approved.prepared()).toBe(1);
   const declined = fixture();
@@ -394,7 +410,13 @@ test("keeps window ownership and waits without input while another window blocks
     });
   });
   const frame = await f.start();
-  const action = f.controller.act("one", { action: "click", frame: frame.id, x: 10, y: 10 });
+  const action = f.controller.act("one", {
+    action: "click",
+    frame: frame.id,
+    x: 10,
+    y: 10,
+    input_mode: "system",
+  });
   await expect.poll(() => waiting).toBe(true);
   expect(f.controller.owner).toBe("one");
   expect(f.performed).toHaveLength(0);
@@ -413,7 +435,13 @@ test("Stop cancels pending readiness without sending input", async () => {
       }),
   );
   const frame = await f.start();
-  const action = f.controller.act("one", { action: "click", frame: frame.id, x: 10, y: 10 });
+  const action = f.controller.act("one", {
+    action: "click",
+    frame: frame.id,
+    x: 10,
+    y: 10,
+    input_mode: "system",
+  });
   await expect.poll(() => waiting).toBe(true);
   f.controller.stop("escape");
   await expect(action).rejects.toThrow(/stopped/);

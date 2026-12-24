@@ -51,6 +51,8 @@ export interface ComputerFrame extends ComputerObservation {
 export interface ComputerAction {
   readonly action: "click" | "drag" | "type" | "key" | "scroll";
   readonly frame: string;
+  /** background: window messages/UIA, no focus or pointer. system: explicit real input. */
+  readonly input_mode?: "background" | "system";
   readonly x?: number;
   readonly y?: number;
   readonly points?: readonly { readonly x: number; readonly y: number }[];
@@ -66,7 +68,7 @@ export interface ComputerWaitCondition {
 }
 export interface ComputerUseBackend {
   list(owner: string, query?: string, targetId?: string): Promise<readonly ComputerTarget[]>;
-  prepare?(target: ComputerTarget): Promise<void>;
+  prepare?(target: ComputerTarget, action?: ComputerAction): Promise<void>;
   inspect(
     target: ComputerTarget,
     signal?: AbortSignal,
@@ -244,9 +246,8 @@ export class ComputerUseController {
       if (!(await approve(target)))
         throw new Error("Window access declined. Do not retry without a new user request.");
       this.current(owner);
+      // Background input operates the window directly; no focus/restore until explicit system mode.
       this.setPaused(owner, false);
-      await this.backend.prepare?.(target);
-      this.current(owner);
       const frame = await this.capture(lease);
       await this.backend.show(target, frame);
       this.current(owner);
@@ -473,7 +474,11 @@ export class ComputerUseController {
     }
     this.busy = true;
     try {
-      await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+      if (action.input_mode === "system") {
+        await this.backend.prepare?.(lease.target, action);
+        this.current(owner);
+        await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+      }
       this.current(owner);
       let now = await this.backend.inspect(lease.target, lease.abort.signal, false);
       this.current(owner);
@@ -516,8 +521,8 @@ export class ComputerUseController {
           throw new ComputerUsePermissionError(
             "Significant window action declined. Do not retry via another tool.",
           );
-        await this.backend.prepare?.(lease.target);
-        await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+        if (action.input_mode === "system")
+          await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
         now = await this.backend.inspect(lease.target, lease.abort.signal, false);
         this.current(owner);
         if (now.geometry !== frame.geometry || !targetIsCurrent(frame, now, action)) {
@@ -572,6 +577,8 @@ export const COMPUTER_KEYS = [
 ] as const;
 
 export function validateComputerAction(action: ComputerAction, frame: ComputerFrame): void {
+  if (action.input_mode !== undefined && action.input_mode !== "background" && action.input_mode !== "system")
+    throw new Error("input_mode must be background or system.");
   const point = (x: unknown, y: unknown) => {
     if (
       typeof x !== "number" ||

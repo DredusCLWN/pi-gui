@@ -8,7 +8,7 @@ import {
 
 import { preparePaintTestWindow } from "../helpers/computer-use-paint";
 
-test("Paint native driver captures a selected window and probes independent pointer input", async () => {
+test("Paint native driver keeps the pointer free in background mode and draws only with explicit system input", async () => {
   test.skip(process.platform !== "win32", "Windows Paint integration.");
   test.setTimeout(60_000);
   const helper = resolve(__dirname, "../../build/native/pi-computer-use-windows.exe");
@@ -19,11 +19,7 @@ test("Paint native driver captures a selected window and probes independent poin
   );
   expect(frame.image).toBeTruthy();
   await writeFile(join(dir, "before.png"), Buffer.from(frame.image!, "base64"));
-  // The actual Paint compatibility probe is separate from product input; no hidden fallback.
-  await nativeComputerRequest(helper, {
-    ...request,
-    action: "drag",
-    mode: "messages",
+  const stroke = {
     geometry: frame.geometry,
     width: frame.width,
     height: frame.height,
@@ -32,26 +28,36 @@ test("Paint native driver captures a selected window and probes independent poin
       { x: 330, y: 350 },
       { x: 400, y: 350 },
     ],
+  };
+  const pointer = async () => {
+    const result = await nativeComputerRequest(helper, {
+      ...request,
+      action: "status",
+      input_mode: "background",
+    });
+    expect(result).toMatchObject({ ready: true, reason: "ready" });
+    return result;
+  };
+  // Background drag is the compatibility probe: Paint may ignore posted strokes, and the
+  // probe must never touch the user's system pointer or require focus.
+  await pointer();
+  await nativeComputerRequest(helper, {
+    ...request,
+    ...stroke,
+    action: "drag",
+    input_mode: "background",
   });
+  await pointer();
   const after = parseNativeComputerWindow(
     await nativeComputerRequest(helper, { ...request, action: "inspect" }),
   );
   await writeFile(join(dir, "after-messages.png"), Buffer.from(after.image!, "base64"));
-  expect(after.image, "Paint does not render the background-message stroke on this host").toBe(
-    frame.image,
-  );
   await nativeComputerRequest(helper, { ...request, action: "focus" });
   await nativeComputerRequest(helper, {
     ...request,
+    ...stroke,
     action: "drag",
-    geometry: frame.geometry,
-    width: frame.width,
-    height: frame.height,
-    points: [
-      { x: 250, y: 350 },
-      { x: 330, y: 350 },
-      { x: 400, y: 350 },
-    ],
+    input_mode: "system",
   });
   const native = parseNativeComputerWindow(
     await nativeComputerRequest(helper, { ...request, action: "inspect" }),
@@ -62,7 +68,7 @@ test("Paint native driver captures a selected window and probes independent poin
     ...request,
     action: "key",
     key: "Ctrl+Z",
-    geometry: frame.geometry,
+    input_mode: "system",
   });
   await writeFile(
     join(dir, "target.json"),

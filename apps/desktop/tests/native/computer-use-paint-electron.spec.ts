@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
+import { execFile } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
@@ -15,7 +16,7 @@ import {
   parseNativeComputerWindow,
 } from "../../electron/computer-use/computer-use-windows";
 
-test("Pi pauses for a covered Paint window, resumes and draws a complete smile", async () => {
+test("Pi draws a complete smile in Paint with explicit system input and pauses while the user covers it", async () => {
   test.skip(process.platform !== "win32", "Windows Paint integration.");
   test.setTimeout(60_000);
   const helper = resolve(__dirname, "../../build/native/pi-computer-use-windows.exe");
@@ -49,8 +50,11 @@ test("Pi pauses for a covered Paint window, resumes and draws a complete smile",
     if (step === 2) return { tool: "computer_use", args: { action: "list" } };
     if (step === 3)
       return { tool: "computer_use", args: { action: "start", window_id: target.id } };
-    if (step >= 4 && step <= 7) {
-      if (step === 4) await gate;
+    if (step === 4) {
+      await gate;
+      return { tool: "computer_use", args: { action: "observe" } };
+    }
+    if (step >= 5 && step <= 8) {
       const last =
         [...request.messages].reverse().find((m) => m.role === "tool")?.content ?? "missing";
       let frame: string;
@@ -60,9 +64,17 @@ test("Pi pauses for a covered Paint window, resumes and draws a complete smile",
         failures.push(last);
         return { text: `CU_FAILURE: ${last}` };
       }
-      return { tool: "computer_use", args: { action: "drag", frame, points: strokes[step - 4] } };
+      return {
+        tool: "computer_use",
+        args: {
+          action: "drag",
+          frame,
+          input_mode: "system",
+          points: strokes[step - 5],
+        },
+      };
     }
-    if (step === 8) {
+    if (step === 9) {
       const last =
         [...request.messages].reverse().find((m) => m.role === "tool")?.content ?? "missing";
       if (!last.startsWith("{")) {
@@ -122,18 +134,8 @@ test("Pi pauses for a covered Paint window, resumes and draws a complete smile",
     await overlay!
       .locator("#cursor")
       .screenshot({ path: join(cursorDir, "cursor.png"), omitBackground: true });
-    await harness.electronApp.evaluate(({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().startsWith("file:"),
-      );
-      window?.setAlwaysOnTop(true);
-      window?.show();
-      window?.focus();
-    });
-    await expect(overlay!.locator("body")).toHaveAttribute("data-paused", "true");
-    release();
-    await expect(overlay!.locator("body")).toHaveAttribute("data-waiting", "true");
-    expect(step).toBe(4);
+    // Background start never pauses for the user's foreground window.
+    await expect(overlay!.locator("body")).toHaveAttribute("data-paused", "false");
     const cursor = await overlay!.locator("#cursor path").evaluate((element) => ({
       fill: getComputedStyle(element).fill,
       stroke: getComputedStyle(element).stroke,
@@ -144,19 +146,30 @@ test("Pi pauses for a covered Paint window, resumes and draws a complete smile",
       stroke: "rgb(114, 103, 238)",
       join: "round",
     });
-    await harness.electronApp.evaluate(({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().startsWith("file:"),
-      );
-      window?.setAlwaysOnTop(false);
-      window?.minimize();
-    });
-    await nativeComputerRequest(helper, {
-      action: "focus",
-      handle: target.id.slice(6),
-      identity: target.identity,
-    });
-    await expect.poll(() => step, { timeout: 30_000 }).toBe(9);
+    // Explicit system input cannot reach a minimized window: it pauses until resumed.
+    const setWindowState = async (command: number) => {
+      const code = `Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class PiCuHide{[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int c);}';[PiCuHide]::ShowWindow([IntPtr]${target.id.slice(6)},${command})`;
+      await new Promise<void>((resolve, reject) => {
+        execFile(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-EncodedCommand",
+            Buffer.from(code, "utf16le").toString("base64"),
+          ],
+          { windowsHide: true },
+          (error) => (error ? reject(error) : resolve()),
+        );
+      });
+    };
+    await setWindowState(6);
+    await expect(overlay!.locator("body")).toHaveAttribute("data-paused", "true");
+    expect(step).toBe(4);
+    // Resuming restores the target; the system strokes then draw the smile with the real pointer.
+    await setWindowState(9);
+    release();
+    await expect.poll(() => step, { timeout: 30_000 }).toBe(10);
     await harness.electronApp.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()
         .find((w) => w.webContents.getURL().startsWith("file:"))
@@ -166,7 +179,7 @@ test("Pi pauses for a covered Paint window, resumes and draws a complete smile",
       timeout: 30_000,
     });
     expect(failures).toEqual([]);
-    expect(step).toBe(9);
+    expect(step).toBe(10);
     const final = parseNativeComputerWindow(
       await nativeComputerRequest(helper, {
         action: "inspect",

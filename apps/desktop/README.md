@@ -49,15 +49,24 @@ with guidance in the composer instead of reconnecting in a loop.
 
 The current vision model can discover application windows by title or app name,
 including minimized windows, when requested or when their UI helps the task. The deferred
-`computer_use` tool requests approval for one exact window before restoring it.
+`computer_use` tool requests approval for one exact window before operating it.
 Desktop, taskbars and entire monitors are excluded. `release` frees the current
 window so another can be selected with fresh approval. While active, a side vignette, agent cursor and Escape hint identify the
-controlled window. Escape or Stop revokes access. Covering a native window, minimizing
-it or focusing another window pauses input while retaining the session; returning to
-the selected window resumes it. Closing/replacing the target or leaving its originating
-chat revokes access. PiGUI input leaves the system pointer
-free; other applications use the system pointer. This is window-scoped host access, not the
-command sandbox.
+controlled window. Escape or Stop revokes access.
+
+Native application windows use background input by default: clicks, drags, wheel,
+text and keys are posted to the selected window and its focused child, and UI
+Automation patterns activate elements, without activating the window or moving the
+system pointer. The user can keep working in another window; covering or unfocusing the selected
+window does not pause background input. A minimized window is still discoverable and
+is not paused while it remains minimized, but visual capture and coordinate input
+currently require restoring it first; explicit `input_mode: "system"` restores and
+focuses it automatically. Applications that ignore posted messages can
+opt in with `input_mode: "system"`, which focuses the selected window and uses the
+real pointer and keyboard; in that mode covering it, minimizing it or focusing
+another window pauses input while retaining the session. Closing/replacing the
+target or leaving its originating chat revokes access. PiGUI input always leaves
+the system pointer free. This is window-scoped host access, not the command sandbox.
 
 Screenshots are limited to 768 pixels on the longest edge. Start, explicit Observe
 and Finish send an image; intermediate actions return frame IDs and DOM/accessibility elements.

@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -20,6 +21,8 @@ class PiComputerUse {
     [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk,scan; public uint flags,time; public UIntPtr extra; }
     [StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mouse; [FieldOffset(0)] public KEYBDINPUT key; }
     [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION data; }
+    [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize; public uint flags; public IntPtr hwndActive,hwndFocus,hwndCapture,hwndMenuOwner,hwndMoveSize,hwndCaret; public RECT rcCaret; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint id,ref GUITHREADINFO info);
     delegate bool EnumProc(IntPtr h, IntPtr p);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc fn, IntPtr p);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -31,6 +34,8 @@ class PiComputerUse {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach,uint attachTo,bool doAttach);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
     [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
@@ -45,11 +50,14 @@ class PiComputerUse {
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint message,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr h, POINT p, uint flags);
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength=8000000 };
     static volatile bool Cancelled;
     static bool Down;
     static DateTime Deadline;
     static int ExcludedProcessId;
+    static IntPtr LastInputWindow=IntPtr.Zero;
     static string Str(Dictionary<string,object> d,string k) { return d.ContainsKey(k) ? Convert.ToString(d[k]) : ""; }
     static double Num(Dictionary<string,object> d,string k) { return Convert.ToDouble(d[k],System.Globalization.CultureInfo.InvariantCulture); }
     static string Kind(string process) {
@@ -178,6 +186,62 @@ class PiComputerUse {
         }
         return null;
     }
+    static bool IsSystemMode(Dictionary<string,object> req) {
+        string mode=Str(req,"input_mode");
+        if(mode.Length==0) mode=Str(req,"mode")=="messages" ? "background" : "system";
+        if(mode!="background" && mode!="system") throw new Exception("Unknown input mode: "+mode);
+        return mode=="system";
+    }
+    static void ForceForeground(IntPtr window) {
+        if(IsIconic(window)) { ShowWindow(window,9); Thread.Sleep(120); }
+        if(GetForegroundWindow()==window) return;
+        uint fgPid; uint fgThread=GetWindowThreadProcessId(GetForegroundWindow(),out fgPid);
+        uint targetPid; uint targetThread=GetWindowThreadProcessId(window,out targetPid);
+        bool attached=false;
+        if(fgThread!=0&&targetThread!=0&&fgThread!=targetThread) attached=AttachThreadInput(fgThread,targetThread,true);
+        try { BringWindowToTop(window); SetForegroundWindow(window); }
+        finally { if(attached) AttachThreadInput(fgThread,targetThread,false); }
+    }
+    static IntPtr DeepestChild(IntPtr root,POINT screen) {
+        IntPtr current=root;
+        for(int depth=0;depth<16;depth++) {
+            POINT local=new POINT(screen.X,screen.Y); ScreenToClient(current,ref local);
+            IntPtr child=ChildWindowFromPointEx(current,local,7);
+            if(child==IntPtr.Zero||child==current) break;
+            current=child;
+        }
+        return current;
+    }
+    static IntPtr FocusedChild(IntPtr window) {
+        uint pid; GetWindowThreadProcessId(window,out pid);
+        var info=new GUITHREADINFO {cbSize=Marshal.SizeOf(typeof(GUITHREADINFO))};
+        if(GetGUIThreadInfo(pid,ref info)) {
+            foreach(var candidate in new[]{info.hwndFocus,info.hwndCaret,info.hwndActive}) {
+                if(candidate!=IntPtr.Zero && IsWindow(candidate) && GetAncestor(candidate,2)==window) return candidate;
+            }
+        }
+        return window;
+    }
+    static IntPtr InputWindow(IntPtr window) {
+        if(LastInputWindow!=IntPtr.Zero && IsWindow(LastInputWindow) && GetAncestor(LastInputWindow,2)==window) return LastInputWindow;
+        return FocusedChild(window);
+    }
+    static void Post(IntPtr h,uint message,IntPtr w,IntPtr l) {
+        if(!PostMessage(h,message,w,l)) throw new WindowBusyException("The selected window did not accept background input.");
+    }
+    static IntPtr PointMessage(IntPtr h,POINT p) {
+        POINT local=new POINT(p.X,p.Y); ScreenToClient(h,ref local);
+        return new IntPtr(((local.Y&0xffff)<<16)|(local.X&0xffff));
+    }
+    static void PostKey(IntPtr h,ushort vk,ushort scan,uint flags) {
+        long extra=flags==2?(0xc0000001L):(flags==0?1L:(long)flags);
+        IntPtr lParam=new IntPtr(((long)scan<<16)|extra);
+        Post(h,flags==2?0x101u:0x100u,new IntPtr(vk),lParam);
+    }
+    static void PostChar(IntPtr h,char c) {
+        Post(h,0x102u,new IntPtr(c),new IntPtr(1));
+    }
+    static ushort Scan(ushort vk) { return (ushort)MapVirtualKey(vk,0); }
     static object Run(Dictionary<string,object> req) {
         string action=Str(req,"action");
         if(action=="list") {
@@ -192,13 +256,14 @@ class PiComputerUse {
         if(identity=="") throw new Exception("Window identity required.");
         if(action=="focus") {
             if(Identity(window)!=identity) throw new Exception("Selected window was closed or replaced.");
-            if(IsIconic(window)) ShowWindow(window,9);
-            SetForegroundWindow(window);return Describe(window);
+            ForceForeground(window); return Describe(window);
         }
         if(action=="status") {
+            bool requireForeground=IsSystemMode(req);
             if(!IsWindow(window)||Identity(window)!=identity) throw new Exception("Selected window was closed or replaced.");
             if(!IsWindowVisible(window)||IsIconic(window)) return new {ready=false,reason="window-hidden"};
             var status=Describe(window);
+            if(!requireForeground) return new {ready=true,reason="ready",window=status};
             if(GetForegroundWindow()!=window) return new {ready=false,reason="window-background",window=status};
             foreach(var sample in new[]{new POINT(1,1),new POINT(1,3),new POINT(2,2),new POINT(3,1),new POINT(3,3)}) {
                 var location=new POINT((int)Num(status,"x")+(int)Num(status,"nativeWidth")*sample.X/4,(int)Num(status,"y")+(int)Num(status,"nativeHeight")*sample.Y/4);
@@ -277,9 +342,8 @@ class PiComputerUse {
             info["timing"]=new {captureMs=captureMs,accessibilityMs=action=="sample"?0:captureTimer.Elapsed.TotalMilliseconds,cpuMs=Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds-cpuBefore};
             return info;
         }
-        if(action=="validate") { Check(window,identity,geometry,true,false); return info; }
-        bool messages=Str(req,"mode")=="messages"; // Used by native compatibility probe only.
-        Check(window,identity,geometry,!messages);
+        bool system=IsSystemMode(req);
+        if(action=="validate") { Check(window,identity,geometry,system,false); return info; }
         if(action=="click"||action=="drag"||action=="scroll") {
             var points=new List<Dictionary<string,object>>();
             if(action=="drag") { var raw=req["points"] as IList; if(raw==null||raw.Count<2||raw.Count>256) throw new Exception("Drag requires 2-256 points."); foreach(var p in raw) points.Add((Dictionary<string,object>)p); }
@@ -288,46 +352,95 @@ class PiComputerUse {
             var path=new List<POINT>(); foreach(var p in points) path.Add(Point(req,info,p));
             if(action=="scroll") {
                 double delta=Num(req,"delta"); if(Double.IsNaN(delta)||Double.IsInfinity(delta)||Math.Abs(delta)>1200) throw new Exception("Invalid scroll delta.");
-                Move(window,path[0]); Mouse(0x0800,0,0,unchecked((uint)(int)-delta)); return info;
+                if(system) { Check(window,identity,geometry,true); Move(window,path[0]); Mouse(0x0800,0,0,unchecked((uint)(int)-delta)); return info; }
+                IntPtr wheelTarget=DeepestChild(window,path[0]);
+                Post(wheelTarget,0x20Au,new IntPtr(unchecked((long)(short)(-delta*120))),PointMessage(wheelTarget,path[0]));
+                return info;
             }
-            IntPtr child=window;
-            if(messages) { var local=new POINT(path[0].X-(int)Num(info,"x"),path[0].Y-(int)Num(info,"y")); var found=ChildWindowFromPointEx(window,local,7); if(found!=IntPtr.Zero) child=found; }
+            IntPtr child=system?window:DeepestChild(window,path[0]);
+            if(!system) {
+                Check(window,identity,geometry,false);
+                LastInputWindow=child;
+                Post(child,0x200u,IntPtr.Zero,PointMessage(child,path[0]));
+                Post(child,0x201u,new IntPtr(1),PointMessage(child,path[0]));
+                Post(child,0x200u,new IntPtr(1),PointMessage(child,path[0]));
+                Post(child,0x202u,IntPtr.Zero,PointMessage(child,path[0]));
+                for(int k=1;k<path.Count;k++) {
+                    Check(window,identity,geometry,false);
+                    LastInputWindow=child;
+                    Post(child,0x200u,new IntPtr(1),PointMessage(child,path[k]));
+                    Thread.Sleep(8);
+                }
+                return info;
+            }
             try {
                 for(int i=0;i<path.Count;i++) {
-                    Check(window,identity,geometry,!messages); var p=path[i];
+                    Check(window,identity,geometry,true); var p=path[i];
                     Console.WriteLine(Json.Serialize(new {cursor=new {x=Num(points[i],"x"),y=Num(points[i],"y")}}));
                     Console.Out.Flush();
-                    if(messages) {
-                        POINT origin=new POINT(0,0); ClientToScreen(child,ref origin);
-                        var packed=new IntPtr(((p.Y-origin.Y)&0xffff)<<16|((p.X-origin.X)&0xffff));
-                        PostMessage(child,i==0?0x201u:0x200u,new IntPtr(1),packed);
-                        if(i==path.Count-1) PostMessage(child,0x202,IntPtr.Zero,packed);
-                    } else { Move(window,p); if(i==0) {Mouse(2,0,0,0);Down=true;} }
+                    Move(window,p); if(i==0) {Mouse(2,0,0,0);Down=true;}
                     Thread.Sleep(8);
                 }
             } finally { if(Down) { Mouse(4,0,0,0); Down=false; } }
         } else if(action=="type") {
             string text=Str(req,"text"); if(text.Length<1||text.Length>1000) throw new Exception("Text length out of range.");
-            foreach(char c in text) { Check(window,identity,geometry,true); Key(0,c,4); Key(0,c,6); }
+            if(system) { foreach(char c in text) { Check(window,identity,geometry,true); Key(0,c,4); Key(0,c,6); } }
+            else {
+                IntPtr input=InputWindow(window);
+                foreach(char c in text) {
+                    Check(window,identity,geometry,false);
+                    if(c=='\r'||c=='\n') { PostKey(input,13,Scan(13),0); PostKey(input,13,Scan(13),2); }
+                    else if(c=='\t') { PostKey(input,9,Scan(9),0); PostKey(input,9,Scan(9),2); }
+                    else PostChar(input,c);
+                }
+            }
         } else if(action=="key") {
             string name=Str(req,"key"); bool ctrl=name.StartsWith("Ctrl+"); string value=ctrl?name.Substring(5):name;
             var keys=new Dictionary<string,ushort> { {"Enter",13},{"Tab",9},{"Backspace",8},{"Delete",46},{"ArrowUp",38},{"ArrowDown",40},{"ArrowLeft",37},{"ArrowRight",39},{"Home",36},{"End",35},{"PageUp",33},{"PageDown",34},{"Space",32} };
-            ushort vk; if(ctrl) { if(value!="A"&&value!="Z"&&value!="Y"&&!(Str(info,"kind")=="browser"&&(value=="L"||value=="T"))) throw new Exception("Shortcut not allowed."); vk=value[0]; } else if(!keys.TryGetValue(value,out vk)) throw new Exception("Key not allowed.");
-            try { if(ctrl) Key(17,0,0); Key(vk,0,0); Key(vk,0,2); } finally { if(ctrl) Key(17,0,2); }
+            ushort vk; if(ctrl) { if(value!="A"&&value!="Z"&&value!="Y"&&!(Str(info,"kind")=="browser"&&(value=="L"||value=="T"))) throw new Exception("Shortcut not allowed."); vk=(ushort)value[0]; } else if(!keys.TryGetValue(value,out vk)) throw new Exception("Key not allowed.");
+            if(system) { try { if(ctrl) Key(17,0,0); Key(vk,0,0); Key(vk,0,2); } finally { if(ctrl) Key(17,0,2); } }
+            else {
+                IntPtr input=InputWindow(window);
+                Check(window,identity,geometry,false);
+                if(!ctrl&&name=="Enter") { PostChar(input,'\r'); return info; }
+                if(!ctrl&&name=="Backspace") { PostChar(input,'\b'); return info; }
+                if(ctrl) PostKey(input,17,Scan(17),0);
+                ushort scan=Scan(vk);
+                if(ctrl) Post(input,0x100u,new IntPtr(vk),new IntPtr((scan<<16)|1));
+                else PostKey(input,vk,scan,0);
+                PostKey(input,vk,scan,2);
+                if(ctrl) PostKey(input,17,Scan(17),2);
+            }
         } else throw new Exception("Unknown action.");
         return info;
     }
     static int Main() {
         Console.InputEncoding=new UTF8Encoding(false); Console.OutputEncoding=new UTF8Encoding(false);
+        SetProcessDpiAwarenessContext(new IntPtr(-4));
+        var lines=new BlockingCollection<string>();
+        var reader=new Thread(()=>{try {string line;while((line=Console.ReadLine())!=null) {if(line=="cancel") Cancelled=true; else lines.Add(line);}}catch {} lines.CompleteAdding();});
+        reader.IsBackground=true; reader.Start();
+        string next;
         try {
-            SetProcessDpiAwarenessContext(new IntPtr(-4));
-            var line=Console.ReadLine(); if(line==null||line.Length>100000) throw new Exception("Invalid request.");
-            var request=Json.Deserialize<Dictionary<string,object>>(line);
-            if(request.ContainsKey("excludedProcessId")) ExcludedProcessId=Convert.ToInt32(request["excludedProcessId"]);
-            Deadline=DateTime.UtcNow.AddSeconds(8);
-            var cancel=new Thread(()=>{try {if(Console.ReadLine()!=null) Cancelled=true;}catch {Cancelled=true;}}); cancel.IsBackground=true;cancel.Start();
-            var result=Run(request); Console.WriteLine(Json.Serialize(new {ok=true,result=result})); return 0;
-        } catch(Exception error) { Console.WriteLine(Json.Serialize(new {ok=false,error=error.Message,code=error is WindowBusyException?"WINDOW_BUSY":"FAILED"})); return 1; }
-        finally { if(Down) {try {Mouse(4,0,0,0);}catch {}} }
+            if(!lines.TryTake(out next,8000)) throw new Exception("Invalid request.");
+        } catch(Exception error) { Console.WriteLine(Json.Serialize(new {ok=false,error=error.Message,code="FAILED"})); return 1; }
+        while(true) {
+            if(next.Length>100000) { Console.WriteLine(Json.Serialize(new {ok=false,error="Invalid request.",code="FAILED"})); Console.Out.Flush(); if(!lines.TryTake(out next,30000)) return 0; continue; }
+            Dictionary<string,object> request=null; string failure=null;
+            try {
+                request=Json.Deserialize<Dictionary<string,object>>(next);
+                if(request==null) throw new Exception("Invalid request.");
+                if(request.ContainsKey("excludedProcessId")) ExcludedProcessId=Convert.ToInt32(request["excludedProcessId"]);
+                Cancelled=false; Down=false;
+                Deadline=DateTime.UtcNow.AddSeconds(8);
+                var result=Run(request);
+                Console.WriteLine(Json.Serialize(new {ok=true,result=result}));
+            } catch(Exception error) {
+                failure=error is WindowBusyException?"WINDOW_BUSY":"FAILED";
+                Console.WriteLine(Json.Serialize(new {ok=false,error=error.Message,code=failure}));
+            } finally { if(Down) {try {Mouse(4,0,0,0);}catch {}} Down=false; }
+            Console.Out.Flush();
+            if(!lines.TryTake(out next,30000)) return 0;
+        }
     }
 }

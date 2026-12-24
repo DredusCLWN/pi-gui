@@ -42,7 +42,7 @@ export function createComputerUseTool(
     name: "computer_use",
     label: "Computer Use",
     description:
-      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and restores the selected window. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return a screenshot; input returns fresh frame IDs and accessibility elements without images. In Full access start opens the selected window without asking; in Ask and Auto it asks once. Prefer element coordinates. elements lists accessibility elements without an image (works without vision); invoke activates an element by label through its UI Automation pattern; waitFor waits until a labelled element appears or disappears. watch samples the frame grid for canvas targets: mode change waits until the play field differs, mode liveness reports whether the window still draws; both return numbers, never images. verify(expected:{label,role?,value?,op?,count?}) checks an observable condition (equals default, contains, absent, count); use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
+      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and operates the selected window in the background by default (window messages and UI Automation, without focusing it or moving the system pointer); it does not require the window to be foreground or uncovered. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return a screenshot; input returns fresh frame IDs and accessibility elements without images. In Full access start opens the selected window without asking; in Ask and Auto it asks once. Prefer element coordinates. elements lists accessibility elements without an image (works without vision); invoke activates an element by label through its UI Automation pattern; waitFor waits until a labelled element appears or disappears. watch samples the frame grid for canvas targets: mode change waits until the play field differs, mode liveness reports whether the window still draws; both return numbers, never images. verify(expected:{label,role?,value?,op?,count?}) checks an observable condition (equals default, contains, absent, count); use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. Input supports input_mode background (default) or system (real pointer/keyboard input, focuses the window first); an application that ignores background input may need input_mode system. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
     promptSnippet:
       "computer_use: find and operate a selected application window when useful for the task; no desktop/monitor targets.",
     promptGuidelines: [
@@ -76,6 +76,12 @@ export function createComputerUseTool(
           ],
         },
         window_id: { type: "string", description: "Exact id from list; required for start." },
+        input_mode: {
+          type: "string",
+          enum: ["background", "system"],
+          description:
+            "Input delivery: background (default) posts window messages/UIA without focus or pointer; system uses real mouse/keyboard after focusing the window.",
+        },
         query: {
           type: "string",
           maxLength: 120,
@@ -254,7 +260,7 @@ export function createComputerUseTool(
                   ? Promise.resolve(true)
                   : ctx.ui.confirm(
                       "Computer Use",
-                      `Разрешить агенту управлять только окном «${target.title}» (${target.kind}: ${target.id})?\n\n${target.kind !== "pigui" ? "Приложение управляется с вашими правами вне командной песочницы. Используется системная мышь. " : "Системная мышь остаётся свободной. "}Esc — немедленно выйти. Доступ действует до завершения текущего запуска.`,
+                      `Разрешить агенту управлять только окном «${target.title}» (${target.kind}: ${target.id})?\n\n${target.kind !== "pigui" ? "Приложение управляется с вашими правами вне командной песочницы. По умолчанию ввод фоновый: окно не активируется и системная мышь не двигается; input_mode=system включает реальный ввод с фокусом. " : "Системная мышь остаётся свободной. "}Esc — немедленно выйти. Доступ действует до завершения текущего запуска.`,
                     ),
               signal,
             );

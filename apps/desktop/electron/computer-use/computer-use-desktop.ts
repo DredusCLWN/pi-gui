@@ -14,6 +14,7 @@ import {
 } from "./computer-use-controller";
 import { ComputerUseOverlay, physicalWindowBounds } from "./computer-use-overlay";
 import {
+  closeNativeComputerSessions,
   listNativeComputerWindows,
   nativeComputerRequest,
   parseNativeComputerWindow,
@@ -43,17 +44,22 @@ export class ComputerUseDesktop {
   private disposed = false;
   private waitingForWindow = false;
   private watchGeneration = 0;
+  /** Last input delivery mode: background never pauses, system pauses when blocked. */
+  private inputMode: "background" | "system" = "background";
 
   constructor(private readonly options: ComputerUseDesktopOptions) {
     this.controller = new ComputerUseController({
       list: (owner, query, targetId) => this.list(owner, query, targetId),
-      prepare: async (target) => {
-        if (target.kind !== "pigui")
+      prepare: async (target, action) => {
+        // Background input targets the window directly; only explicit system mode focuses it.
+        if (target.kind !== "pigui" && action?.input_mode === "system") {
+          this.inputMode = "system";
           await nativeComputerRequest(await this.nativeHelper(), {
             action: "focus",
             handle: nativeComputerHandle(target),
             identity: target.identity,
           });
+        }
       },
       inspect: (target, signal, includeImage) => this.inspect(target, signal, includeImage),
       sample: (target, signal) => this.inspect(target, signal, false, true),
@@ -381,6 +387,7 @@ export class ComputerUseDesktop {
     this.detachWindow = undefined;
     this.watchedWindow = undefined;
     this.overlay.hide();
+    this.inputMode = "background";
   }
 
   private async nativeReadiness(
@@ -390,6 +397,7 @@ export class ComputerUseDesktop {
   ): Promise<{ ready: boolean; reason: string; window?: unknown }> {
     const status = await nativeComputerRequest(await this.nativeHelper(), {
       ...action,
+      input_mode: action ? (action.input_mode ?? "background") : this.inputMode,
       action: "status",
       handle: nativeComputerHandle(target),
       identity: target.identity,
@@ -435,6 +443,8 @@ export class ComputerUseDesktop {
     frame?: ComputerFrame,
   ): Promise<void> {
     if (target.kind === "pigui") return;
+    // Background input never depends on the user's foreground window or pointer.
+    if (action?.input_mode !== "system") return;
     this.waitingForWindow = true;
     try {
       await this.overlay.setWaiting(true);
@@ -569,10 +579,12 @@ export class ComputerUseDesktop {
           (point.x * bounds.width) / frame.width,
           (point.y * bounds.height) / frame.height,
         );
+      this.inputMode = action.input_mode ?? "background";
       await nativeComputerRequest(
         await this.nativeHelper(),
         {
           ...action,
+          input_mode: action.input_mode ?? "background",
           handle: nativeComputerHandle(target),
           identity: target.identity,
           geometry: frame.geometry,
@@ -600,5 +612,6 @@ export class ComputerUseDesktop {
     this.disposed = true;
     this.controller.stop("shutdown");
     this.hide();
+    closeNativeComputerSessions();
   }
 }
