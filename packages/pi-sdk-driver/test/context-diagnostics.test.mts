@@ -145,7 +145,10 @@ await test("projection event reports saved bytes as the positive difference", as
     },
   ];
   const fakeStream = ((_model, _context, options) =>
-    options.onPayload({ messages: _context.messages, tools: [], max_tokens: 512 }, _model)) as typeof streamSimple;
+    options.onPayload(
+      { messages: _context.messages, tools: [], max_tokens: 512 },
+      _model,
+    )) as typeof streamSimple;
   await withLocalContextBudget(
     fakeStream,
     undefined,
@@ -154,8 +157,7 @@ await test("projection event reports saved bytes as the positive difference", as
   )(model, { messages } as never, {});
   const projection = events.find((event) => event.event === "context_projection")!;
   assert.ok(projection);
-  const expected =
-    Number(projection.messagesBeforeBytes) - Number(projection.messagesAfterBytes);
+  const expected = Number(projection.messagesBeforeBytes) - Number(projection.messagesAfterBytes);
   assert.ok(expected > 0);
   assert.equal(projection.savedBytes, expected);
 });

@@ -268,7 +268,9 @@ export function createLocalToolGuards(recovery: RecoveryTracker): ExtensionFacto
     let lastTurnSignature = "";
     let repeatedTurns = 0;
     let loopBlocked: { toolName: string; args: string } | undefined;
-    const turnSignature = (message: unknown): { signature: string; call?: { toolName: string; args: string } } => {
+    const turnSignature = (
+      message: unknown,
+    ): { signature: string; call?: { toolName: string; args: string } } => {
       if (!message || typeof message !== "object") return { signature: "" };
       const record = message as { role?: unknown; content?: unknown };
       if (record.role !== "assistant" || !Array.isArray(record.content)) return { signature: "" };
@@ -277,7 +279,12 @@ export function createLocalToolGuards(recovery: RecoveryTracker): ExtensionFacto
       let first: { toolName: string; args: string } | undefined;
       for (const part of record.content) {
         if (!part || typeof part !== "object") continue;
-        const item = part as { type?: unknown; text?: unknown; name?: unknown; arguments?: unknown };
+        const item = part as {
+          type?: unknown;
+          text?: unknown;
+          name?: unknown;
+          arguments?: unknown;
+        };
         if (item.type === "text" && typeof item.text === "string")
           texts.push(item.text.replace(/\s+/g, " ").trim());
         if (item.type === "toolCall" && typeof item.name === "string") {

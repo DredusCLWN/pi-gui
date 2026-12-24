@@ -233,16 +233,30 @@ await test("the same successful result blocks after four repetitions with a next
   const ctx = { ui: { notify() {} } };
   for (let i = 0; i < 3; i++) {
     h.get("tool_result")!(
-      { toolName: "bash", isError: false, content: [{ type: "text", text: "ART_COUNT=0 ART_EMPTY_CONFIRMED" }] },
+      {
+        toolName: "bash",
+        isError: false,
+        content: [{ type: "text", text: "ART_COUNT=0 ART_EMPTY_CONFIRMED" }],
+      },
       ctx,
     );
-    assert.equal(h.get("tool_call")!({ toolName: "bash", input: { command: `ls-art-${i}` } }, ctx), undefined);
+    assert.equal(
+      h.get("tool_call")!({ toolName: "bash", input: { command: `ls-art-${i}` } }, ctx),
+      undefined,
+    );
   }
   h.get("tool_result")!(
-    { toolName: "bash", isError: false, content: [{ type: "text", text: "ART_COUNT=0 ART_EMPTY_CONFIRMED" }] },
+    {
+      toolName: "bash",
+      isError: false,
+      content: [{ type: "text", text: "ART_COUNT=0 ART_EMPTY_CONFIRMED" }],
+    },
     ctx,
   );
-  const blocked = h.get("tool_call")!({ toolName: "bash", input: { command: "ls-art-4" } }, ctx) as {
+  const blocked = h.get("tool_call")!(
+    { toolName: "bash", input: { command: "ls-art-4" } },
+    ctx,
+  ) as {
     block?: boolean;
     reason?: string;
   };
@@ -263,7 +277,10 @@ await test("three identical assistant turns warn and block the repeated tool cal
       sent.push({ message: message as { customType?: string; display?: boolean }, options });
     },
   } as never);
-  const ctx = { model: { provider: "strata", baseUrl: "http://127.0.0.1:8080/v1" }, ui: { notify() {} } };
+  const ctx = {
+    model: { provider: "strata", baseUrl: "http://127.0.0.1:8080/v1" },
+    ui: { notify() {} },
+  };
   const turn = {
     message: {
       role: "assistant",

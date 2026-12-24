@@ -189,9 +189,7 @@ export class CustomProviderStore {
   private async nativeInstalledModels(
     request: typeof fetch,
     vaultEndpoint: URL,
-  ): Promise<
-    Map<string, { contextWindow?: number; vision?: boolean }>
-  > {
+  ): Promise<Map<string, { contextWindow?: number; vision?: boolean }>> {
     const result = new Map<string, { contextWindow?: number; vision?: boolean }>();
     let endpoint: URL;
     try {
@@ -213,7 +211,11 @@ export class CustomProviderStore {
       });
       if (!response.ok) return result;
       const payload: unknown = await response.json();
-      if (!isRecord(payload) || !isRecord(payload.installed) || !Array.isArray(payload.installed.models))
+      if (
+        !isRecord(payload) ||
+        !isRecord(payload.installed) ||
+        !Array.isArray(payload.installed.models)
+      )
         return result;
       for (const entry of payload.installed.models) {
         if (!isRecord(entry) || typeof entry.model !== "string") continue;

@@ -41,7 +41,8 @@ function readOmittedEssence(omitted: string, budget: number): string {
     const isSignature =
       /^(?:export\s+|import\s+|class\s+|interface\s+|type\s+|struct\s+|enum\s+|trait\s+|impl\s+|fn\s+|pub\s+|def\s+|async\s+def\s+|function\s+|const\s+|let\s+|var\s+|func\s+|package\s+|namespace\s+|module\s+|declare\s+|@|#\s*define\b)/.test(
         line,
-      ) || (/[{(]\s*$/.test(line) && line.length <= 90 && /\w/.test(line));
+      ) ||
+      (/[{(]\s*$/.test(line) && line.length <= 90 && /\w/.test(line));
     if (!isHeading && !isSignature) continue;
     const clipped = clipLine(line, 80);
     if (seen.has(clipped)) continue;
@@ -250,8 +251,14 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
         // Keep room inside the fixed block budget for the notice plus the omitted-region gist.
         const MAX_ESSENCE_CHARS = 360;
         const NOTICE_RESERVE_CHARS = 460;
-        const essenceBudget = Math.max(0, Math.min(MAX_ESSENCE_CHARS, blockLimit - NOTICE_RESERVE_CHARS));
-        const side = Math.max(0, Math.floor((blockLimit - NOTICE_RESERVE_CHARS - essenceBudget) / 2));
+        const essenceBudget = Math.max(
+          0,
+          Math.min(MAX_ESSENCE_CHARS, blockLimit - NOTICE_RESERVE_CHARS),
+        );
+        const side = Math.max(
+          0,
+          Math.floor((blockLimit - NOTICE_RESERVE_CHARS - essenceBudget) / 2),
+        );
         const headEnd = part.text.lastIndexOf("\n", side);
         const tailStart = part.text.indexOf("\n", part.text.length - side);
         if (headEnd > 0 && tailStart > headEnd && tailStart < part.text.length - 1) {
@@ -295,7 +302,8 @@ export function compactToolResults(messages: Messages, contextWindow = 0): Messa
         0,
         Math.floor((excerptLimit - 120 - evidenceBlock.length - 26) / 2),
       );
-      const omittedMiddle = probeHalf > 0 ? part.text.slice(probeHalf, part.text.length - probeHalf) : "";
+      const omittedMiddle =
+        probeHalf > 0 ? part.text.slice(probeHalf, part.text.length - probeHalf) : "";
       const essenceBudget = Math.max(0, Math.min(260, Math.floor(excerptLimit / 3)));
       const essence =
         omittedMiddle.length > 0

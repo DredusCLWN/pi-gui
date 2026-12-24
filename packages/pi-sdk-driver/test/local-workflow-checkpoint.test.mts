@@ -460,7 +460,12 @@ await test("identical successful listing calls are blocked after two repeats and
     command:
       'Set-Location "D:\\Projects\\Games\\Clicker"; $items = @(Get-ChildItem -Force .\\art -ErrorAction SilentlyContinue); Write-Output "ART_COUNT=$($items.Count)"',
   };
-  const same = { toolName: "bash", isError: false, input, content: [{ type: "text" as const, text: "0 ART_COUNT=0" }] };
+  const same = {
+    toolName: "bash",
+    isError: false,
+    input,
+    content: [{ type: "text" as const, text: "0 ART_COUNT=0" }],
+  };
   for (const id of ["list-1", "list-2"]) {
     assert.equal(h.call({ toolCallId: id, toolName: "bash", input }), undefined);
     h.result({ ...same, toolCallId: id });

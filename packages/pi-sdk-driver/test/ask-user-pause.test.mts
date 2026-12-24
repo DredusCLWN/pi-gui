@@ -125,10 +125,7 @@ await test("a steered user reply clears the pending question and unblocks tools"
   assert.equal(next.terminate, true);
   assert.match(next.content[0]?.text ?? "", /question is shown/i);
   assert.equal(h.entries.length, 3);
-  assert.equal(
-    h.call("tool_call", { toolName: "ask_user", toolCallId: "ask-next" }),
-    undefined,
-  );
+  assert.equal(h.call("tool_call", { toolName: "ask_user", toolCallId: "ask-next" }), undefined);
 });
 
 await test("an extension-originated input does not answer a pending question", async () => {

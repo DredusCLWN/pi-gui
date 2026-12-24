@@ -26,7 +26,10 @@ await test("large whole-file read calls get a bounded line limit before executio
   const cwd = await mkdtemp(join(tmpdir(), "pi-gui-read-guard-"));
   try {
     const path = join(cwd, "large.txt");
-    await writeFile(path, Array.from({ length: 400 }, (_, i) => `line ${i + 1} ${"x".repeat(40)}`).join("\n"));
+    await writeFile(
+      path,
+      Array.from({ length: 400 }, (_, i) => `line ${i + 1} ${"x".repeat(40)}`).join("\n"),
+    );
     const handler = await installGuard();
     const event: ToolCallEvent = { toolName: "read", input: { path } };
     await handler(event);

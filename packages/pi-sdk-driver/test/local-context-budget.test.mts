@@ -923,9 +923,7 @@ await test("clipped file reads keep an essence of headings and signatures from t
   const input = [
     {
       role: "assistant",
-      content: [
-        { type: "toolCall", id: "ess", name: "read", arguments: { path: "docs/API.md" } },
-      ],
+      content: [{ type: "toolCall", id: "ess", name: "read", arguments: { path: "docs/API.md" } }],
     },
     { role: "toolResult", toolCallId: "ess", toolName: "read", content: [{ type: "text", text }] },
   ];

@@ -95,7 +95,11 @@ await test("directory listing probes of one target block after distinct variants
   assert.match(deadEndReason(hit!), /listed|directory/i);
   // A different directory is a different target.
   assert.equal(
-    tracker.observe("probe-docs", [], searchIntents("bash", { command: "Get-ChildItem -Force .\\docs" })),
+    tracker.observe(
+      "probe-docs",
+      [],
+      searchIntents("bash", { command: "Get-ChildItem -Force .\\docs" }),
+    ),
     undefined,
   );
 });

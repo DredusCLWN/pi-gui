@@ -1000,11 +1000,7 @@ export function createLocalWorkflowCheckpointExtension(
         }
       } else {
         failures.delete(signature);
-        if (
-          EXPLORATION.has(event.toolName) &&
-          !verification &&
-          !sourceChanged
-        ) {
+        if (EXPLORATION.has(event.toolName) && !verification && !sourceChanged) {
           const text = rawResultText.replace(/\s+/g, " ").trim().slice(0, 200);
           const digest = resultContentDigest(rawResultText);
           const previous = repeatedResults.get(signature);
