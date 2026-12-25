@@ -167,10 +167,25 @@ interface RunBudget {
   verification?: { success: boolean; check: string };
   expected?: ComputerExpectation;
 }
+export interface ComputerUsePhaseTrace {
+  /** Epoch ms when the trace completed. */
+  at: number;
+  action: string;
+  totalMs: number;
+  inspectMs: number;
+  inputMs: number;
+  stabilizeMs: number;
+  captureMs: number;
+  settleSamples?: number;
+  settled?: boolean;
+  error?: string;
+}
 export interface ComputerUseLimits {
   maxActions?: number;
   activeMs?: number;
   now?: () => number;
+  /** Optional phase-timing sink (used by latency investigations and tests). */
+  onPhase?: (trace: ComputerUsePhaseTrace) => void;
 }
 class StaleComputerTargetError extends Error {}
 export class ComputerUsePermissionError extends Error {}
@@ -186,6 +201,20 @@ export class ComputerUseController {
     private readonly backend: ComputerUseBackend,
     private readonly limits: ComputerUseLimits = {},
   ) {}
+  private emitTrace(trace: ComputerUsePhaseTrace): void {
+    if (this.limits.onPhase) {
+      this.limits.onPhase(trace);
+      return;
+    }
+    if (process.env.PI_GUI_COMPUTER_USE_TIMING === "1")
+      console.info(`[computer-use timing] ${JSON.stringify({ kind: "phases", ...trace })}`);
+  }
+  private traceStart(): number {
+    return performance.now();
+  }
+  private traceTotal(started: number): number {
+    return Math.round((performance.now() - started) * 10) / 10;
+  }
   get owner(): string | undefined {
     return this.lease?.owner;
   }
@@ -311,17 +340,21 @@ export class ComputerUseController {
     lease: Lease,
     capture?: ComputerCaptureOptions,
     rawCrop = false,
+    timings?: { inspectMs: number; stabilizeMs: number; samples: number; settled: boolean },
   ): Promise<ComputerFrame> {
     let settled = true;
     if (this.backend.sample) {
+      const settleStarted = performance.now();
       let before = await this.backend.sample(lease.target, lease.abort.signal);
       const deadline = performance.now() + 2000;
       let stable = 0;
       settled = false;
+      let samples = 0;
       for (let i = 0; i < 12 && performance.now() < deadline; i++) {
         await delay(80, undefined, { signal: lease.abort.signal });
         this.current(lease.owner);
         const next = await this.backend.sample(lease.target, lease.abort.signal);
+        samples++;
         stable =
           next.geometry === before.geometry &&
           visualChange(next.visual ?? next.image, before.visual ?? before.image) <= 0.08
@@ -332,6 +365,11 @@ export class ComputerUseController {
           break;
         }
         before = next;
+      }
+      if (timings) {
+        timings.stabilizeMs = Math.round((performance.now() - settleStarted) * 10) / 10;
+        timings.samples = samples;
+        timings.settled = settled;
       }
     }
     const includeImage = capture?.includeImage === true;
@@ -365,6 +403,7 @@ export class ComputerUseController {
       }
       validateCrop(crop, 4096, 4096);
     }
+    const inspectStarted = performance.now();
     const observation = await this.backend.inspect(
       lease.target,
       lease.abort.signal,
@@ -374,6 +413,8 @@ export class ComputerUseController {
         ...(capture?.maxEdge !== undefined ? { maxEdge: capture.maxEdge } : {}),
       },
     );
+    if (timings)
+      timings.inspectMs = Math.round((performance.now() - inspectStarted) * 10) / 10;
     this.current(lease.owner);
     if (observation.target.identity !== lease.target.identity)
       throw new Error("Window identity changed; Computer Use must stop.");
@@ -414,13 +455,39 @@ export class ComputerUseController {
   async observe(owner: string, capture?: ComputerCaptureOptions): Promise<ComputerFrame> {
     if (this.busy) throw new Error("Computer Use operation is still pending.");
     const lease = this.current(owner);
+    const started = this.traceStart();
+    const timings = { inspectMs: 0, stabilizeMs: 0, samples: 0, settled: true };
     this.busy = true;
     try {
       await this.backend.waitUntilReady?.(lease.target, lease.abort.signal);
       this.current(owner);
-      return await this.capture(lease, capture);
+      const frame = await this.capture(lease, capture, false, timings);
+      this.emitTrace({
+        at: Date.now(),
+        action: "observe",
+        totalMs: this.traceTotal(started),
+        inspectMs: 0,
+        inputMs: 0,
+        stabilizeMs: timings.stabilizeMs,
+        captureMs: timings.inspectMs,
+        settleSamples: timings.samples,
+        settled: timings.settled,
+      });
+      return frame;
     } catch (error) {
       if (!(error instanceof ComputerUsePausedError)) this.stop("observation-failed", owner);
+      this.emitTrace({
+        at: Date.now(),
+        action: "observe",
+        totalMs: this.traceTotal(started),
+        inspectMs: 0,
+        inputMs: 0,
+        stabilizeMs: timings.stabilizeMs,
+        captureMs: timings.inspectMs,
+        settleSamples: timings.samples,
+        settled: timings.settled,
+        error: error instanceof Error ? error.message : String(error),
+      });
       throw error;
     } finally {
       this.busy = false;
@@ -572,6 +639,15 @@ export class ComputerUseController {
     approve?: (description: string, signal: AbortSignal) => Promise<boolean>,
   ): Promise<ComputerFrame> {
     if (this.busy) throw new Error("Computer Use operation is still pending.");
+    const started = this.traceStart();
+    const actTimings = {
+      inspectMs: 0,
+      inputMs: 0,
+      stabilizeMs: 0,
+      captureMs: 0,
+      samples: 0,
+      settled: true,
+    };
     const lease = this.current(owner);
     const frame = lease.frame;
     if (!frame || action.frame !== frame.id)
@@ -595,7 +671,9 @@ export class ComputerUseController {
         ...(frame.crop ? { crop: frame.crop } : {}),
         maxEdge: frame.maxEdge ?? 768,
       };
+      const validateStarted = performance.now();
       let now = await this.backend.inspect(lease.target, lease.abort.signal, false, inspectOptions);
+      actTimings.inspectMs += Math.round((performance.now() - validateStarted) * 10) / 10;
       this.current(owner);
       if (now.target.identity !== lease.target.identity)
         throw new Error("Window identity changed.");
@@ -638,7 +716,9 @@ export class ComputerUseController {
           );
         if (action.input_mode === "system")
           await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+        const recheckStarted = performance.now();
         now = await this.backend.inspect(lease.target, lease.abort.signal, false, inspectOptions);
+        actTimings.inspectMs += Math.round((performance.now() - recheckStarted) * 10) / 10;
         this.current(owner);
         if (now.geometry !== frame.geometry || !targetIsCurrent(frame, now, action)) {
           lease.frame = undefined;
@@ -653,8 +733,11 @@ export class ComputerUseController {
       budget.history.push(signature);
       if (budget.history.length > 32) budget.history.shift();
       lease.frame = undefined;
+      const inputStarted = performance.now();
       await this.backend.perform(lease.target, action, frame, lease.abort.signal);
+      actTimings.inputMs = Math.round((performance.now() - inputStarted) * 10) / 10;
       this.current(owner);
+      const captureTimings = { inspectMs: 0, stabilizeMs: 0, samples: 0, settled: true };
       const next = await this.capture(
         lease,
         {
@@ -663,7 +746,23 @@ export class ComputerUseController {
           maxEdge: frame.maxEdge ?? 768,
         },
         true,
+        captureTimings,
       );
+      actTimings.captureMs = captureTimings.inspectMs;
+      actTimings.stabilizeMs = captureTimings.stabilizeMs;
+      actTimings.samples = captureTimings.samples;
+      actTimings.settled = captureTimings.settled;
+      this.emitTrace({
+        at: Date.now(),
+        action: action.action,
+        totalMs: this.traceTotal(started),
+        inspectMs: actTimings.inspectMs,
+        inputMs: actTimings.inputMs,
+        stabilizeMs: actTimings.stabilizeMs,
+        captureMs: actTimings.captureMs,
+        settleSamples: actTimings.samples,
+        settled: actTimings.settled,
+      });
       return { ...next, previous: frame };
     } catch (error) {
       // Geometry changes are recoverable by observing; failures during input are not replayed.
@@ -672,6 +771,18 @@ export class ComputerUseController {
         !(error instanceof StaleComputerTargetError)
       )
         this.stop("input-failed", owner);
+      this.emitTrace({
+        at: Date.now(),
+        action: action.action,
+        totalMs: this.traceTotal(started),
+        inspectMs: actTimings.inspectMs,
+        inputMs: actTimings.inputMs,
+        stabilizeMs: actTimings.stabilizeMs,
+        captureMs: actTimings.captureMs,
+        settleSamples: actTimings.samples,
+        settled: actTimings.settled,
+        error: error instanceof Error ? error.message : String(error),
+      });
       throw error;
     } finally {
       this.busy = false;

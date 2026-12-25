@@ -213,10 +213,16 @@ export function createComputerUseTool(
         }
         try {
           const image = { type: "image" as const, data: frame.image, mimeType: "image/png" };
+          const visionStarted = performance.now();
           const description = (await analyzeImage(image, VISION_DESCRIPTION_PROMPT, signal)).slice(
             0,
             4000,
           );
+          const visionMs = Math.round((performance.now() - visionStarted) * 10) / 10;
+          if (process.env.PI_GUI_COMPUTER_USE_TIMING === "1")
+            console.info(
+              `[computer-use timing] ${JSON.stringify({ kind: "vision-helper", action: "analyze", visionMs, frame: frame.id, bytes: frame.image.length })}`,
+            );
           signal?.throwIfAborted();
           if (!description.trim()) throw new Error("The vision helper returned no description.");
           if (!released && desktop.controller.owner !== owner)
@@ -464,8 +470,77 @@ export function createComputerUseExtension(
   return (pi) => {
     const helper =
       process.platform === "win32" && process.arch === "x64" ? defaultVisionAnalyzer() : undefined;
+    const timingEnabled = process.env.PI_GUI_COMPUTER_USE_TIMING === "1";
+    const logTiming = (entry: Record<string, unknown>) => {
+      if (timingEnabled) console.info(`[computer-use timing] ${JSON.stringify(entry)}`);
+    };
+    let requestSentAt: number | undefined;
+    let lastToolEndAt: number | undefined;
     pi.registerTool({ ...createComputerUseTool(desktop, helper, runtime), exposure: "deferred" });
     pi.on("context", (event) => ({ messages: limitComputerUseImages(event.messages) }));
+    pi.on("before_provider_request", () => {
+      requestSentAt = performance.now();
+      logTiming({
+        kind: "provider",
+        phase: "request_sent",
+        at: Date.now(),
+        sinceLastToolEndMs:
+          lastToolEndAt === undefined
+            ? undefined
+            : Math.round((performance.now() - lastToolEndAt) * 10) / 10,
+      });
+    });
+    pi.on("after_provider_response", (event) => {
+      const now = performance.now();
+      logTiming({
+        kind: "provider",
+        phase: "response_headers",
+        at: Date.now(),
+        status: event.status,
+        requestToHeadersMs:
+          requestSentAt === undefined ? undefined : Math.round((now - requestSentAt) * 10) / 10,
+      });
+    });
+    pi.on("message_end", (event) => {
+      const message = event.message as { role?: string; timestamp?: number };
+      if (message?.role !== "assistant" || message.timestamp === undefined) return;
+      const now = performance.now();
+      logTiming({
+        kind: "provider",
+        phase: "assistant_message_end",
+        at: Date.now(),
+        requestToMessageMs:
+          requestSentAt === undefined ? undefined : Math.round((now - requestSentAt) * 10) / 10,
+        messageTimestamp: message.timestamp,
+      });
+      requestSentAt = undefined;
+    });
+    pi.on("tool_execution_start", (event) => {
+      if (event.toolName !== "computer_use") return;
+      logTiming({
+        kind: "tool",
+        phase: "start",
+        at: Date.now(),
+        toolCallId: event.toolCallId,
+        action: (event.args as { action?: string } | undefined)?.action,
+        sinceLastToolEndMs:
+          lastToolEndAt === undefined
+            ? undefined
+            : Math.round((performance.now() - lastToolEndAt) * 10) / 10,
+      });
+    });
+    pi.on("tool_execution_end", (event) => {
+      if (event.toolName !== "computer_use") return;
+      lastToolEndAt = performance.now();
+      logTiming({
+        kind: "tool",
+        phase: "end",
+        at: Date.now(),
+        toolCallId: event.toolCallId,
+        durationMs: event.durationMs,
+        isError: event.isError,
+      });
+    });
     pi.on("agent_start", (_event, ctx) => {
       desktop.controller.beginRun(computerUseOwner(ctx), () => ctx.abort());
     });
