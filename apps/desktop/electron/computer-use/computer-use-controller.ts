@@ -1,4 +1,4 @@
-import {
+﻿import {
   actionSignature,
   regionChange,
   significantAction,
@@ -103,6 +103,16 @@ export interface ComputerAction {
   readonly text?: string;
   readonly key?: string;
   readonly delta?: number;
+}
+export type ComputerBatchStepAction = Omit<ComputerAction, "input_mode"> & {
+  readonly input_mode?: "background" | "system";
+};
+export interface ComputerBatchAction {
+  readonly action: "batch";
+  readonly frame: string;
+  readonly input_mode?: "background" | "system";
+  /** 1–8 sequential input steps executed in one tool call; one provider round-trip. */
+  readonly steps: readonly ComputerBatchStepAction[];
 }
 export interface ComputerWaitCondition {
   readonly label: string;
@@ -635,9 +645,12 @@ export class ComputerUseController {
   }
   async act(
     owner: string,
-    action: ComputerAction,
+    action: ComputerAction | ComputerBatchAction,
     approve?: (description: string, signal: AbortSignal) => Promise<boolean>,
   ): Promise<ComputerFrame> {
+    if ((action as { action?: string }).action === "batch")
+      return this.actBatch(owner, action as ComputerBatchAction, approve);
+    const single = action as ComputerAction;
     if (this.busy) throw new Error("Computer Use operation is still pending.");
     const started = this.traceStart();
     const actTimings = {
@@ -650,9 +663,9 @@ export class ComputerUseController {
     };
     const lease = this.current(owner);
     const frame = lease.frame;
-    if (!frame || action.frame !== frame.id)
+    if (!frame || single.frame !== frame.id)
       throw new Error("Stale frame. Observe the selected window again.");
-    validateComputerAction(action, frame);
+    validateComputerAction(single, frame);
     const budget = this.budget(owner);
     if (budget.actions >= (this.limits.maxActions ?? 120) || budget.remaining <= 0) {
       const reason = "Computer Use action/time budget exhausted.";
@@ -661,10 +674,10 @@ export class ComputerUseController {
     }
     this.busy = true;
     try {
-      if (action.input_mode === "system") {
-        await this.backend.prepare?.(lease.target, action);
+      if (single.input_mode === "system") {
+        await this.backend.prepare?.(lease.target, single);
         this.current(owner);
-        await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+        await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, single, frame);
       }
       this.current(owner);
       const inspectOptions = {
@@ -687,20 +700,20 @@ export class ComputerUseController {
           "Window geometry changed. Observe again before using coordinates.",
         );
       }
-      if (!targetIsCurrent(frame, now, action)) {
+      if (!targetIsCurrent(frame, now, single)) {
         lease.frame = undefined;
         throw new StaleComputerTargetError(
           "Window content/target changed. Observe again before input.",
         );
       }
-      const signature = actionSignature(now, action);
+      const signature = actionSignature(now, single);
       if (budget.history.filter((s) => s === signature).length >= 3) {
         this.stop("No GUI progress: repeated action or short cycle.", owner);
         throw new Error(
           "No GUI progress: repeated action or short cycle. Report the unfinished result.",
         );
       }
-      const risk = significantAction(now, action);
+      const risk = significantAction(now, single);
       if (risk) {
         this.setPaused(owner, true);
         let allowed = false;
@@ -714,13 +727,13 @@ export class ComputerUseController {
           throw new ComputerUsePermissionError(
             "Significant window action declined. Do not retry via another tool.",
           );
-        if (action.input_mode === "system")
-          await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, action, frame);
+        if (single.input_mode === "system")
+          await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, single, frame);
         const recheckStarted = performance.now();
         now = await this.backend.inspect(lease.target, lease.abort.signal, false, inspectOptions);
         actTimings.inspectMs += Math.round((performance.now() - recheckStarted) * 10) / 10;
         this.current(owner);
-        if (now.geometry !== frame.geometry || !targetIsCurrent(frame, now, action)) {
+        if (now.geometry !== frame.geometry || !targetIsCurrent(frame, now, single)) {
           lease.frame = undefined;
           throw new StaleComputerTargetError(
             "Window target changed during approval. Observe again.",
@@ -734,7 +747,7 @@ export class ComputerUseController {
       if (budget.history.length > 32) budget.history.shift();
       lease.frame = undefined;
       const inputStarted = performance.now();
-      await this.backend.perform(lease.target, action, frame, lease.abort.signal);
+      await this.backend.perform(lease.target, single, frame, lease.abort.signal);
       actTimings.inputMs = Math.round((performance.now() - inputStarted) * 10) / 10;
       this.current(owner);
       const captureTimings = { inspectMs: 0, stabilizeMs: 0, samples: 0, settled: true };
@@ -754,7 +767,7 @@ export class ComputerUseController {
       actTimings.settled = captureTimings.settled;
       this.emitTrace({
         at: Date.now(),
-        action: action.action,
+        action: single.action,
         totalMs: this.traceTotal(started),
         inspectMs: actTimings.inspectMs,
         inputMs: actTimings.inputMs,
@@ -773,7 +786,7 @@ export class ComputerUseController {
         this.stop("input-failed", owner);
       this.emitTrace({
         at: Date.now(),
-        action: action.action,
+        action: single.action,
         totalMs: this.traceTotal(started),
         inspectMs: actTimings.inspectMs,
         inputMs: actTimings.inputMs,
@@ -781,6 +794,223 @@ export class ComputerUseController {
         captureMs: actTimings.captureMs,
         settleSamples: actTimings.samples,
         settled: actTimings.settled,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Runs 1–8 sequential input steps in one tool call, with one provider round-trip. */
+  async actBatch(
+    owner: string,
+    batch: ComputerBatchAction,
+    approve?: (description: string, signal: AbortSignal) => Promise<boolean>,
+  ): Promise<ComputerFrame> {
+    if (this.busy) throw new Error("Computer Use operation is still pending.");
+    const started = this.traceStart();
+    const timings = {
+      inspectMs: 0,
+      inputMs: 0,
+      stabilizeMs: 0,
+      captureMs: 0,
+      samples: 0,
+      settled: true,
+    };
+    const lease = this.current(owner);
+    const frame = lease.frame;
+    if (!frame || batch.frame !== frame.id)
+      throw new Error("Stale frame. Observe the selected window again.");
+    const steps = batchSteps(batch);
+    const imageMode = batch.input_mode;
+    if (imageMode !== undefined && imageMode !== "background" && imageMode !== "system")
+      throw new Error("input_mode must be background or system.");
+    for (const raw of batch.steps) resolveBatchStepFrame(raw, batch);
+    for (const step of steps) validateComputerAction(step, frame);
+    const budget = this.budget(owner);
+    if (budget.actions + steps.length > (this.limits.maxActions ?? 120) || budget.remaining <= 0) {
+      const reason = "Computer Use action/time budget exhausted.";
+      this.exhaust(owner, reason);
+      throw new Error(reason);
+    }
+    this.busy = true;
+    try {
+      const usesSystem = steps.some((step) => step.input_mode === "system");
+      if (usesSystem) {
+        await this.backend.prepare?.(lease.target, batch as unknown as ComputerAction);
+        this.current(owner);
+        await this.backend.waitUntilReady?.(
+          lease.target,
+          lease.abort.signal,
+          batch as unknown as ComputerAction,
+          frame,
+        );
+      }
+      this.current(owner);
+      const inspectOptions = {
+        ...(frame.crop ? { crop: frame.crop } : {}),
+        maxEdge: frame.maxEdge ?? 768,
+      };
+      // Preflight every step before the first input so a stale/denied later step never
+      // leaves earlier inputs applied. One inspect covers the initial validation of all steps.
+      const preflightStarted = performance.now();
+      let preflight = await this.backend.inspect(
+        lease.target,
+        lease.abort.signal,
+        false,
+        inspectOptions,
+      );
+      timings.inspectMs += Math.round((performance.now() - preflightStarted) * 10) / 10;
+      this.current(owner);
+      if (preflight.target.identity !== lease.target.identity)
+        throw new Error("Window identity changed.");
+      if (
+        preflight.geometry !== frame.geometry ||
+        preflight.width !== frame.width ||
+        preflight.height !== frame.height
+      ) {
+        lease.frame = undefined;
+        throw new StaleComputerTargetError(
+          "Window geometry changed. Observe again before using coordinates.",
+        );
+      }
+      for (const step of steps) {
+        if (!targetIsCurrent(frame, preflight, step)) {
+          lease.frame = undefined;
+          throw new StaleComputerTargetError(
+            "Window content/target changed. Observe again before input.",
+          );
+        }
+        const signature = actionSignature(preflight, step);
+        if (budget.history.filter((s) => s === signature).length >= 3) {
+          this.stop("No GUI progress: repeated action or short cycle.", owner);
+          throw new Error(
+            "No GUI progress: repeated action or short cycle. Report the unfinished result.",
+          );
+        }
+        const risk = significantAction(preflight, step);
+        if (risk) {
+          this.setPaused(owner, true);
+          let allowed = false;
+          try {
+            allowed = Boolean(await approve?.(risk, lease.abort.signal));
+          } finally {
+            if (this.lease === lease) this.setPaused(owner, false);
+          }
+          this.current(owner);
+          if (!allowed)
+            throw new ComputerUsePermissionError(
+              "Significant window action declined. Do not retry via another tool.",
+            );
+          if (step.input_mode === "system")
+            await this.backend.waitUntilReady?.(
+              lease.target,
+              lease.abort.signal,
+              step,
+              frame,
+            );
+          const recheckStarted = performance.now();
+          preflight = await this.backend.inspect(
+            lease.target,
+            lease.abort.signal,
+            false,
+            inspectOptions,
+          );
+          timings.inspectMs += Math.round((performance.now() - recheckStarted) * 10) / 10;
+          this.current(owner);
+          if (
+            preflight.geometry !== frame.geometry ||
+            !targetIsCurrent(frame, preflight, step)
+          ) {
+            lease.frame = undefined;
+            throw new StaleComputerTargetError(
+              "Window target changed during approval. Observe again.",
+            );
+          }
+        }
+      }
+      for (let index = 0; index < steps.length; index++) {
+        const step = steps[index]!;
+        this.current(owner);
+        if (index > 0) {
+          const revalidateStarted = performance.now();
+          const now = await this.backend.inspect(
+            lease.target,
+            lease.abort.signal,
+            false,
+            inspectOptions,
+          );
+          timings.inspectMs += Math.round((performance.now() - revalidateStarted) * 10) / 10;
+          this.current(owner);
+          if (now.target.identity !== lease.target.identity)
+            throw new Error("Window identity changed.");
+          if (
+            now.geometry !== frame.geometry ||
+            now.width !== frame.width ||
+            now.height !== frame.height
+          ) {
+            lease.frame = undefined;
+            throw new StaleComputerTargetError(
+              "Window geometry changed. Observe again before using coordinates.",
+            );
+          }
+        }
+        budget.actions++;
+        budget.verification = undefined;
+        budget.expected = undefined;
+        const signature = actionSignature(preflight, step);
+        budget.history.push(signature);
+        if (budget.history.length > 32) budget.history.shift();
+        lease.frame = undefined;
+        const inputStarted = performance.now();
+        await this.backend.perform(lease.target, step, frame, lease.abort.signal);
+        timings.inputMs += Math.round((performance.now() - inputStarted) * 10) / 10;
+      }
+      this.current(owner);
+      const captureTimings = { inspectMs: 0, stabilizeMs: 0, samples: 0, settled: true };
+      const next = await this.capture(
+        lease,
+        {
+          includeImage: false,
+          ...(frame.crop ? { crop: frame.crop } : {}),
+          maxEdge: frame.maxEdge ?? 768,
+        },
+        true,
+        captureTimings,
+      );
+      timings.captureMs = captureTimings.inspectMs;
+      timings.stabilizeMs = captureTimings.stabilizeMs;
+      timings.samples = captureTimings.samples;
+      timings.settled = captureTimings.settled;
+      this.emitTrace({
+        at: Date.now(),
+        action: `batch:${steps.length}`,
+        totalMs: this.traceTotal(started),
+        inspectMs: timings.inspectMs,
+        inputMs: timings.inputMs,
+        stabilizeMs: timings.stabilizeMs,
+        captureMs: timings.captureMs,
+        settleSamples: timings.samples,
+        settled: timings.settled,
+      });
+      return { ...next, previous: frame };
+    } catch (error) {
+      if (
+        !(error instanceof ComputerUsePausedError) &&
+        !(error instanceof StaleComputerTargetError)
+      )
+        this.stop("input-failed", owner);
+      this.emitTrace({
+        at: Date.now(),
+        action: `batch:${steps.length}`,
+        totalMs: this.traceTotal(started),
+        inspectMs: timings.inspectMs,
+        inputMs: timings.inputMs,
+        stabilizeMs: timings.stabilizeMs,
+        captureMs: timings.captureMs,
+        settleSamples: timings.samples,
+        settled: timings.settled,
         error: error instanceof Error ? error.message : String(error),
       });
       throw error;
@@ -811,6 +1041,29 @@ export const COMPUTER_KEYS = [
   "Ctrl+T",
 ] as const;
 
+export function batchSteps(batch: ComputerBatchAction): ComputerAction[] {
+  if (!Array.isArray(batch.steps) || batch.steps.length < 1 || batch.steps.length > 8)
+    throw new Error("A batch requires 1–8 steps.");
+  return batch.steps.map((step, index) => {
+    if (
+      !step ||
+      typeof step !== "object" ||
+      (step as { action?: unknown }).action === "batch" ||
+      typeof (step as { action?: unknown }).action !== "string"
+    )
+      throw new Error(`Batch step ${index + 1} has an invalid action.`);
+    return {
+      ...step,
+      frame: batch.frame,
+      input_mode: step.input_mode ?? batch.input_mode,
+    } as ComputerAction;
+  });
+}
+
+function resolveBatchStepFrame(step: ComputerBatchStepAction, batch: ComputerBatchAction): void {
+  if (step.frame !== undefined && step.frame !== batch.frame)
+    throw new Error("Stale frame. Observe the selected window again.");
+}
 export function validateComputerAction(action: ComputerAction, frame: ComputerFrame): void {
   if (action.input_mode !== undefined && action.input_mode !== "background" && action.input_mode !== "system")
     throw new Error("input_mode must be background or system.");

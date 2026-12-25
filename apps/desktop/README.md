@@ -75,6 +75,11 @@ to attach a screenshot; optional `crop` captures one visible region and `max_edg
 768, range 64..2048) bounds the longest edge. Input results carry only changed/removed
 elements relative to the frame the action was based on. Text-only models can work with the
 compact elements and request the local vision helper only when an image is needed.
+Use `action: "batch"` with `steps` (1–8 input steps: click, drag, type, key, scroll) to
+run sequential inputs in one tool call and one provider round-trip. Every step is validated
+against the captured frame before the first input and significant steps still request
+approval; only the final frame and element delta are returned. For a batch of *different*
+actions the provider round-trips drop from one per action to one per call.
 Only the current observation image reaches the model; saved transcripts retain
 the original results. This reduces repeated local vision work but does not impose
 a CPU limit on the model backend.

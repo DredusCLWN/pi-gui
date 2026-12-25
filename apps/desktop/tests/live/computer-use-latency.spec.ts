@@ -82,8 +82,8 @@ test("real provider round-trip and Computer Use phases for one native action", a
       "Operate exactly one application window with computer_use; do not use other tools.",
       `1) Call list with query "Pi any-window fixture" and remember the application window id.`,
       "2) Call start for that window_id (approval is on-screen; the test confirms it).",
-      "3) Call click at the element labelled 'Fixture text' using the coordinates from the start result.",
-      "4) Call type text 'latency ok' into that frame, then call finish.",
+      "3) In ONE computer_use call use action=batch with steps: first click the element labelled 'Fixture text' (coordinates from the start result), then type 'latency ok'. Do not split these into separate calls.",
+      "4) Call finish in a separate call.",
       "Do not request images: text-only elements are enough. Reply DONE when finished.",
     ].join(" ");
     await page.getByTestId("composer").fill(prompt);
@@ -184,10 +184,18 @@ test("real provider round-trip and Computer Use phases for one native action", a
         (entry) => typeof entry.requestToMessageMs === "number" && entry.requestToMessageMs > 0,
       ),
     ).toBe(true);
-    const phases = timing.filter((entry) => entry.kind === "phases" && entry.action === "click");
+    const phases = timing.filter((entry) => entry.kind === "phases" && typeof entry.action === "string");
     expect(phases.length).toBeGreaterThanOrEqual(1);
-    expect(phases[0]).toMatchObject({ action: "click" });
-    expect(typeof phases[0]!.totalMs).toBe("number");
+    const batchPhase = phases.find((entry) => String(entry.action).startsWith("batch"));
+    console.log("LATENCY_SUMMARY", JSON.stringify({
+      providerRounds: providerPhase.length,
+      toolCalls: toolResults.length,
+      phases: phases.map((entry) => ({ action: entry.action, totalMs: entry.totalMs })),
+      batchPhase,
+    }));
+    expect(batchPhase, "Model must use action=batch for click+type").toBeTruthy();
+    const actionStarts = timing.filter((entry) => entry.kind === "tool" && entry.phase === "start");
+    console.log("LATENCY_ROUNDS", JSON.stringify(providerPhase.map((entry) => entry.requestToMessageMs)));
     expect(payloads.length).toBeGreaterThanOrEqual(3);
     expect(payloads.some((payload) => Array.isArray(payload.changedElements))).toBe(true);
     expect(payloads.every((payload) => !("image" in payload))).toBe(true);

@@ -14,6 +14,7 @@ import {
   COMPUTER_KEYS,
   ComputerUsePermissionError,
   type ComputerAction,
+  type ComputerBatchAction,
   type ComputerFrame,
 } from "./computer-use-controller";
 import type { ComputerExpectation } from "./computer-use-observation";
@@ -42,7 +43,7 @@ export function createComputerUseTool(
     name: "computer_use",
     label: "Computer Use",
     description:
-      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and operates the selected window in the background by default (window messages and UI Automation, without focusing it or moving the system pointer); it does not require the window to be foreground or uncovered. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return compact text with bounded accessibility elements by default and no screenshot; pass include_image=true to attach a screenshot (optional crop {x,y,width,height} and max_edge 64..2048 bound it), which requires a vision-capable model or the local vision helper. Input returns fresh frame IDs and a compact element delta without images. In Full access start opens the selected window without asking; in Ask and Auto it asks once. Prefer element coordinates. elements lists accessibility elements without an image (works without vision); invoke activates an element by label through its UI Automation pattern; waitFor waits until a labelled element appears or disappears. watch samples the frame grid for canvas targets: mode change waits until the play field differs, mode liveness reports whether the window still draws; both return numbers, never images. verify(expected:{label,role?,value?,op?,count?}) checks an observable condition (equals default, contains, absent, count); use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. Input supports input_mode background (default) or system (real pointer/keyboard input, focuses the window first); an application that ignores background input may need input_mode system. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
+      "Discover and operate one approved application window when useful for the user's task. list(query?) searches window titles and app names, including minimized windows; use query to narrow the bounded list. start(window_id) asks approval and operates the selected window in the background by default (window messages and UI Automation, without focusing it or moving the system pointer); it does not require the window to be foreground or uncovered. release relinquishes it without capture so another window can be selected. start/observe/verify/finish return compact text with bounded accessibility elements by default and no screenshot; pass include_image=true to attach a screenshot (optional crop {x,y,width,height} and max_edge 64..2048 bound it), which requires a vision-capable model or the local vision helper. Input returns fresh frame IDs and a compact element delta without images. Use action=batch with steps:[...] to run 1-8 sequential input steps (click/drag/type/key/scroll) in one call and one provider round-trip; each step is validated before input, significant steps still ask for approval, and only the final frame/delta is returned. In Full access start opens the selected window without asking; in Ask and Auto it asks once. Prefer element coordinates. elements lists accessibility elements without an image (works without vision); invoke activates an element by label through its UI Automation pattern; waitFor waits until a labelled element appears or disappears. watch samples the frame grid for canvas targets: mode change waits until the play field differs, mode liveness reports whether the window still draws; both return numbers, never images. verify(expected:{label,role?,value?,op?,count?}) checks an observable condition (equals default, contains, absent, count); use its returned verification.check for a task_checklist criterion. finish rechecks the condition; without it the result is unverified. Changed targets require observe. Input supports input_mode background (default) or system (real pointer/keyboard input, focuses the window first); an application that ignores background input may need input_mode system. A run allows 120 inputs and 10 active minutes; user pauses are excluded. Recognizable consequential actions ask for approval. Browser Ctrl+T opens a tab; Ctrl+L focuses the address bar. Native input uses the system pointer. Escape/Stop revoke access. Desktop, taskbars and full-monitor capture are unavailable; never bypass denied permissions via a GUI.",
     promptSnippet:
       "computer_use: find and operate a selected application window when useful for the task; no desktop/monitor targets.",
     promptGuidelines: [
@@ -66,6 +67,7 @@ export function createComputerUseTool(
             "type",
             "key",
             "scroll",
+            "batch",
             "finish",
             "release",
             "verify",
@@ -176,6 +178,38 @@ export function createComputerUseTool(
           minimum: -1200,
           maximum: 1200,
           description: "Vertical pixels; positive scrolls down.",
+        },
+        steps: {
+          type: "array",
+          minItems: 1,
+          maxItems: 8,
+          description:
+            "Sequential input steps for action=batch, executed in one call with one provider round-trip. Each step is an input action object (click/drag/type/key/scroll) for the current frame.",
+          items: {
+            type: "object",
+            additionalProperties: true,
+            required: ["action"],
+            properties: {
+              action: { type: "string", enum: ["click", "drag", "type", "key", "scroll"] },
+              x: { type: "number" },
+              y: { type: "number" },
+              points: {
+                type: "array",
+                minItems: 2,
+                maxItems: 256,
+                items: {
+                  type: "object",
+                  required: ["x", "y"],
+                  additionalProperties: false,
+                  properties: { x: { type: "number" }, y: { type: "number" } },
+                },
+              },
+              text: { type: "string", maxLength: 1000 },
+              key: { type: "string", enum: [...COMPUTER_KEYS] },
+              delta: { type: "number", minimum: -1200, maximum: 1200 },
+              input_mode: { type: "string", enum: ["background", "system"] },
+            },
+          },
         },
       },
     },
@@ -421,21 +455,29 @@ export function createComputerUseTool(
             };
           }
           default: {
-            const acted = await desktop.controller.act(
-                owner,
-                input as unknown as ComputerAction,
-                (description, leaseSignal) => {
-                  const target = desktop.controller.target;
-                  const context = target
-                    ? `Computer Use (${target.kind}: ${target.title}). `
-                    : "Computer Use. ";
-                  return ctx.ui.confirm(
-                    "Подтвердить действие",
-                    `${context}Агент собирается выполнить: ${description}.\n\nРазрешить это действие в выбранном окне? Esc/Stop отменяют управление.`,
-                    { signal: signal ? AbortSignal.any([signal, leaseSignal]) : leaseSignal },
-                  );
-                },
+            const confirmAction = (description: string, leaseSignal: AbortSignal) => {
+              const target = desktop.controller.target;
+              const context = target
+                ? `Computer Use (${target.kind}: ${target.title}). `
+                : "Computer Use. ";
+              return ctx.ui.confirm(
+                "Подтвердить действие",
+                `${context}Агент собирается выполнить: ${description}.\n\nРазрешить это действие в выбранном окне? Esc/Stop отменяют управление.`,
+                { signal: signal ? AbortSignal.any([signal, leaseSignal]) : leaseSignal },
               );
+            };
+            const acted =
+              input.action === "batch"
+                ? await desktop.controller.actBatch(
+                    owner,
+                    input as unknown as ComputerBatchAction,
+                    confirmAction,
+                  )
+                : await desktop.controller.act(
+                    owner,
+                    input as unknown as ComputerAction,
+                    confirmAction,
+                  );
             return computerUseResult(acted, false, undefined, true, acted.previous);
           }
         }
@@ -449,7 +491,7 @@ export function createComputerUseTool(
             permissionDenied:
               error instanceof ComputerUsePermissionError || /access declined/.test(message),
             computerUse: {
-              mutated: ["click", "drag", "type", "key", "scroll"].includes(
+              mutated: ["click", "drag", "type", "key", "scroll", "batch"].includes(
                 String((args as Record<string, unknown>)?.action),
               ),
             },
