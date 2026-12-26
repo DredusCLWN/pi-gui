@@ -230,13 +230,7 @@ export function createComputerUseTool(
         released = false,
       ) => {
         const includeImage = frame.imageIncluded === true;
-        const result = computerUseResult(
-          frame,
-          includeImage,
-          verification,
-          false,
-          frame.previous,
-        );
+        const result = computerUseResult(frame, includeImage, verification, false, frame.previous);
         if (!includeImage) return result;
         if (ctx.model?.input.includes("image")) return result;
         if (!analyzeImage) {

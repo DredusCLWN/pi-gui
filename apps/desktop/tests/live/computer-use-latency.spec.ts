@@ -11,7 +11,10 @@ import {
 } from "../helpers/electron-app";
 import { launchNativeWindowFixture } from "../helpers/native-window-fixture";
 import { chooseAgentPermissionMode } from "../helpers/host-command-approval";
-import { nativeComputerRequest, parseNativeComputerWindow } from "../../electron/computer-use/computer-use-windows";
+import {
+  nativeComputerRequest,
+  parseNativeComputerWindow,
+} from "../../electron/computer-use/computer-use-windows";
 
 interface TimingEntry {
   kind: "phases" | "provider" | "tool" | "vision-helper";
@@ -37,7 +40,9 @@ function parseTiming(stderr: string): TimingEntry[] {
     .flatMap((line) => {
       const index = line.indexOf("[computer-use timing]");
       try {
-        return [JSON.parse(line.slice(index + "[computer-use timing]".length).trim()) as TimingEntry];
+        return [
+          JSON.parse(line.slice(index + "[computer-use timing]".length).trim()) as TimingEntry,
+        ];
       } catch {
         return [];
       }
@@ -142,12 +147,14 @@ test("real provider round-trip and Computer Use phases for one native action", a
         .filter((value): value is Record<string, unknown> => Boolean(value)),
     );
     const evidence = { timing, payloads, toolResults: toolResults.length };
-    await writeFile(test.info().outputPath("latency-evidence.json"), JSON.stringify(evidence, null, 2));
+    await writeFile(
+      test.info().outputPath("latency-evidence.json"),
+      JSON.stringify(evidence, null, 2),
+    );
     console.log("LATENCY_EVIDENCE", JSON.stringify(evidence));
     // Local vision-helper latency on a real frame: cold start and warm call.
-    const { defaultVisionAnalyzer, VISION_DESCRIPTION_PROMPT } = await import(
-      "@pi-gui/pi-sdk-driver/vision-helper"
-    );
+    const { defaultVisionAnalyzer, VISION_DESCRIPTION_PROMPT } =
+      await import("@pi-gui/pi-sdk-driver/vision-helper");
     process.env.PI_GUI_VISION_DIR = join(auth.sourceDir, "vision-helper");
     const analyze = defaultVisionAnalyzer(auth.sourceDir);
     const helper = resolve(__dirname, "../../build/native/pi-computer-use-windows.exe");
@@ -170,7 +177,10 @@ test("real provider round-trip and Computer Use phases for one native action", a
       visionTimings.push(Math.round((performance.now() - started) * 10) / 10);
     }
     const visionEvidence = { visionTimings, descriptionBytes: description.length };
-    await writeFile(test.info().outputPath("vision-evidence.json"), JSON.stringify(visionEvidence, null, 2));
+    await writeFile(
+      test.info().outputPath("vision-evidence.json"),
+      JSON.stringify(visionEvidence, null, 2),
+    );
     console.log("VISION_EVIDENCE", JSON.stringify(visionEvidence));
     expect(description.trim().length).toBeGreaterThan(0);
 
@@ -184,18 +194,26 @@ test("real provider round-trip and Computer Use phases for one native action", a
         (entry) => typeof entry.requestToMessageMs === "number" && entry.requestToMessageMs > 0,
       ),
     ).toBe(true);
-    const phases = timing.filter((entry) => entry.kind === "phases" && typeof entry.action === "string");
+    const phases = timing.filter(
+      (entry) => entry.kind === "phases" && typeof entry.action === "string",
+    );
     expect(phases.length).toBeGreaterThanOrEqual(1);
     const batchPhase = phases.find((entry) => String(entry.action).startsWith("batch"));
-    console.log("LATENCY_SUMMARY", JSON.stringify({
-      providerRounds: providerPhase.length,
-      toolCalls: toolResults.length,
-      phases: phases.map((entry) => ({ action: entry.action, totalMs: entry.totalMs })),
-      batchPhase,
-    }));
+    console.log(
+      "LATENCY_SUMMARY",
+      JSON.stringify({
+        providerRounds: providerPhase.length,
+        toolCalls: toolResults.length,
+        phases: phases.map((entry) => ({ action: entry.action, totalMs: entry.totalMs })),
+        batchPhase,
+      }),
+    );
     expect(batchPhase, "Model must use action=batch for click+type").toBeTruthy();
     const actionStarts = timing.filter((entry) => entry.kind === "tool" && entry.phase === "start");
-    console.log("LATENCY_ROUNDS", JSON.stringify(providerPhase.map((entry) => entry.requestToMessageMs)));
+    console.log(
+      "LATENCY_ROUNDS",
+      JSON.stringify(providerPhase.map((entry) => entry.requestToMessageMs)),
+    );
     expect(payloads.length).toBeGreaterThanOrEqual(3);
     expect(payloads.some((payload) => Array.isArray(payload.changedElements))).toBe(true);
     expect(payloads.every((payload) => !("image" in payload))).toBe(true);

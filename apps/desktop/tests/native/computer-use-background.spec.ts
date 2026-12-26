@@ -92,7 +92,11 @@ test("drives a covered unfocused application window in background mode without m
       x: edit.x,
       y: edit.y,
     });
-    await nativeComputerRequest(helper, { ...base, action: "type", text: "Background input verified" });
+    await nativeComputerRequest(helper, {
+      ...base,
+      action: "type",
+      text: "Background input verified",
+    });
     await expect
       .poll(async () => readFile(target.output, "utf8").catch(() => ""))
       .toBe("Background input verified");
@@ -115,7 +119,10 @@ test("drives a covered unfocused application window in background mode without m
     expect(after.foreground, "Background input must keep the user's foreground window.").toBe(
       before.foreground,
     );
-    expect({ x: after.x, y: after.y }, "Background input must not move the system pointer.").toEqual({
+    expect(
+      { x: after.x, y: after.y },
+      "Background input must not move the system pointer.",
+    ).toEqual({
       x: before.x,
       y: before.y,
     });

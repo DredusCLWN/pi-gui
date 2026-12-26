@@ -16,9 +16,9 @@ test("cropped capture bounds the screenshot, keeps full-frame geometry and maps 
   test.setTimeout(90_000);
   const fixture = await launchNativeWindowFixture();
   try {
-    const target = (
-      await listNativeComputerWindows(helper, "Pi any-window fixture")
-    ).find((window) => window.app === "PiAnyWindowFixture");
+    const target = (await listNativeComputerWindows(helper, "Pi any-window fixture")).find(
+      (window) => window.app === "PiAnyWindowFixture",
+    );
     expect(target).toBeTruthy();
     const base = {
       handle: nativeComputerHandle(target!),

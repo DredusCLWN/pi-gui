@@ -103,10 +103,8 @@ export function computerUseResult(
     imageAvailable: includeImage && Boolean(frame.image),
     ...(verification ? { verification } : {}),
   };
-  if (frame.fullWidth && frame.fullWidth !== frame.width)
-    payload.fullWidth = frame.fullWidth;
-  if (frame.fullHeight && frame.fullHeight !== frame.height)
-    payload.fullHeight = frame.fullHeight;
+  if (frame.fullWidth && frame.fullWidth !== frame.width) payload.fullWidth = frame.fullWidth;
+  if (frame.fullHeight && frame.fullHeight !== frame.height) payload.fullHeight = frame.fullHeight;
   if (frame.crop) payload.crop = frame.crop;
   if (baseline) {
     const previous = compactElements(baseline.elements).items;

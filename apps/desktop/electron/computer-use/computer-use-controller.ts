@@ -82,7 +82,9 @@ const MAX_EDGE_MAX = 2048;
 function validateCrop(crop: ComputerCrop, width: number, height: number): void {
   if (
     !crop ||
-    ![crop.x, crop.y, crop.width, crop.height].every((n) => typeof n === "number" && Number.isFinite(n)) ||
+    ![crop.x, crop.y, crop.width, crop.height].every(
+      (n) => typeof n === "number" && Number.isFinite(n),
+    ) ||
     crop.x < 0 ||
     crop.y < 0 ||
     crop.width < CROP_MIN ||
@@ -414,17 +416,11 @@ export class ComputerUseController {
       validateCrop(crop, 4096, 4096);
     }
     const inspectStarted = performance.now();
-    const observation = await this.backend.inspect(
-      lease.target,
-      lease.abort.signal,
-      includeImage,
-      {
-        ...(crop ? { crop } : {}),
-        ...(capture?.maxEdge !== undefined ? { maxEdge: capture.maxEdge } : {}),
-      },
-    );
-    if (timings)
-      timings.inspectMs = Math.round((performance.now() - inspectStarted) * 10) / 10;
+    const observation = await this.backend.inspect(lease.target, lease.abort.signal, includeImage, {
+      ...(crop ? { crop } : {}),
+      ...(capture?.maxEdge !== undefined ? { maxEdge: capture.maxEdge } : {}),
+    });
+    if (timings) timings.inspectMs = Math.round((performance.now() - inspectStarted) * 10) / 10;
     this.current(lease.owner);
     if (observation.target.identity !== lease.target.identity)
       throw new Error("Window identity changed; Computer Use must stop.");
@@ -904,12 +900,7 @@ export class ComputerUseController {
               "Significant window action declined. Do not retry via another tool.",
             );
           if (step.input_mode === "system")
-            await this.backend.waitUntilReady?.(
-              lease.target,
-              lease.abort.signal,
-              step,
-              frame,
-            );
+            await this.backend.waitUntilReady?.(lease.target, lease.abort.signal, step, frame);
           const recheckStarted = performance.now();
           preflight = await this.backend.inspect(
             lease.target,
@@ -919,10 +910,7 @@ export class ComputerUseController {
           );
           timings.inspectMs += Math.round((performance.now() - recheckStarted) * 10) / 10;
           this.current(owner);
-          if (
-            preflight.geometry !== frame.geometry ||
-            !targetIsCurrent(frame, preflight, step)
-          ) {
+          if (preflight.geometry !== frame.geometry || !targetIsCurrent(frame, preflight, step)) {
             lease.frame = undefined;
             throw new StaleComputerTargetError(
               "Window target changed during approval. Observe again.",
@@ -1052,10 +1040,11 @@ export function batchSteps(batch: ComputerBatchAction): ComputerAction[] {
       typeof (step as { action?: unknown }).action !== "string"
     )
       throw new Error(`Batch step ${index + 1} has an invalid action.`);
+    const typed = step as ComputerBatchStepAction;
     return {
-      ...step,
+      ...typed,
       frame: batch.frame,
-      input_mode: step.input_mode ?? batch.input_mode,
+      input_mode: typed.input_mode ?? batch.input_mode,
     } as ComputerAction;
   });
 }
@@ -1065,7 +1054,11 @@ function resolveBatchStepFrame(step: ComputerBatchStepAction, batch: ComputerBat
     throw new Error("Stale frame. Observe the selected window again.");
 }
 export function validateComputerAction(action: ComputerAction, frame: ComputerFrame): void {
-  if (action.input_mode !== undefined && action.input_mode !== "background" && action.input_mode !== "system")
+  if (
+    action.input_mode !== undefined &&
+    action.input_mode !== "background" &&
+    action.input_mode !== "system"
+  )
     throw new Error("input_mode must be background or system.");
   const point = (x: unknown, y: unknown) => {
     if (

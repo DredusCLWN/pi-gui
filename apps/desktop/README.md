@@ -78,7 +78,7 @@ compact elements and request the local vision helper only when an image is neede
 Use `action: "batch"` with `steps` (1–8 input steps: click, drag, type, key, scroll) to
 run sequential inputs in one tool call and one provider round-trip. Every step is validated
 against the captured frame before the first input and significant steps still request
-approval; only the final frame and element delta are returned. For a batch of *different*
+approval; only the final frame and element delta are returned. For a batch of _different_
 actions the provider round-trips drop from one per action to one per call.
 Only the current observation image reaches the model; saved transcripts retain
 the original results. This reduces repeated local vision work but does not impose

@@ -110,9 +110,9 @@ export function targetIsCurrent(
     );
     return Boolean(
       current &&
-        current.value === element.value &&
-        current.enabled !== false &&
-        (!(action.action === "key" || action.action === "type") || current.focused),
+      current.value === element.value &&
+      current.enabled !== false &&
+      (!(action.action === "key" || action.action === "type") || current.focused),
     );
   }
   if (!before.visual || !now.visual) return before.image === now.image;

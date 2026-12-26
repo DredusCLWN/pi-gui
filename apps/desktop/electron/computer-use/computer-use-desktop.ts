@@ -273,7 +273,10 @@ export class ComputerUseDesktop {
       const fullHeight = Math.max(1, Math.round(size.height * fullScale));
       const crop = options?.crop;
       const maxEdge = options?.maxEdge ?? 768;
-      const cropScale = Math.min(1, maxEdge / Math.max(crop?.width ?? fullWidth, crop?.height ?? fullHeight));
+      const cropScale = Math.min(
+        1,
+        maxEdge / Math.max(crop?.width ?? fullWidth, crop?.height ?? fullHeight),
+      );
       const outputWidth = Math.max(1, Math.round((crop?.width ?? fullWidth) * cropScale));
       const outputHeight = Math.max(1, Math.round((crop?.height ?? fullHeight) * cropScale));
       // Crop in the native image pixel space before resizing, so the image and
@@ -305,8 +308,16 @@ export class ComputerUseDesktop {
       const mapped = Array.isArray(elements)
         ? elements.map((raw: Record<string, unknown>) => ({
             ...raw,
-            x: Math.round(((Number(raw.x) * zoom) / bounds.width - originX / fullWidth) * fullWidth * (outputWidth / (crop?.width ?? fullWidth))),
-            y: Math.round(((Number(raw.y) * zoom) / bounds.height - originY / fullHeight) * fullHeight * (outputHeight / (crop?.height ?? fullHeight))),
+            x: Math.round(
+              ((Number(raw.x) * zoom) / bounds.width - originX / fullWidth) *
+                fullWidth *
+                (outputWidth / (crop?.width ?? fullWidth)),
+            ),
+            y: Math.round(
+              ((Number(raw.y) * zoom) / bounds.height - originY / fullHeight) *
+                fullHeight *
+                (outputHeight / (crop?.height ?? fullHeight)),
+            ),
           }))
         : [];
       return {

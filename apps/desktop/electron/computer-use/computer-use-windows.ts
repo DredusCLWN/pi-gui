@@ -123,9 +123,15 @@ class NativeComputerSession {
       if (next.settled) return;
       next.signal?.removeEventListener("abort", abort);
       next.settled = true;
-      this.settle(next, new Error(`Computer Use stopped: ${String(next.signal?.reason ?? "cancelled")}`));
+      this.settle(
+        next,
+        new Error(`Computer Use stopped: ${String(next.signal?.reason ?? "cancelled")}`),
+      );
       if (!this.child.stdin.destroyed) this.child.stdin.write("cancel\n", () => {});
-      next.cancelTimer = setTimeout(() => this.fail(new Error("Native helper did not cancel.")), CANCEL_GRACE_MS);
+      next.cancelTimer = setTimeout(
+        () => this.fail(new Error("Native helper did not cancel.")),
+        CANCEL_GRACE_MS,
+      );
       next.cancelTimer.unref?.();
     };
     next.abortHandler = abort;
@@ -241,7 +247,9 @@ class NativeComputerSession {
     this.closed = true;
     sessions.delete(this.helper);
     if (this.idleTimer) clearTimeout(this.idleTimer);
-    const pending = [this.current, ...this.queue].filter((item): item is PendingRequest => Boolean(item));
+    const pending = [this.current, ...this.queue].filter((item): item is PendingRequest =>
+      Boolean(item),
+    );
     this.current = undefined;
     this.queue.length = 0;
     for (const item of pending) {

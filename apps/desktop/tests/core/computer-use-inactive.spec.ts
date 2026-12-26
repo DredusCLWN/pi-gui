@@ -56,7 +56,11 @@ test("PiGUI agent types into its own inactive window while the user keeps anothe
     if (step === 5)
       return {
         tool: "computer_use",
-        args: { action: "type", frame: (lastTool(request) as { frame: string }).frame, text: "inactive window input" },
+        args: {
+          action: "type",
+          frame: (lastTool(request) as { frame: string }).frame,
+          text: "inactive window input",
+        },
       };
     if (step === 6)
       return {
@@ -111,17 +115,15 @@ test("PiGUI agent types into its own inactive window while the user keeps anothe
     await expect.poll(() => step).toBeGreaterThanOrEqual(4);
     // The user works in the composer of the same PiGUI window while the agent types into it.
     await window.getByTestId("composer").focus();
-    const before = await harness.electronApp.evaluate(
-      ({ BrowserWindow, screen: display }) => {
-        const own = BrowserWindow.getAllWindows().find((w) =>
-          w.webContents.getURL().startsWith("file:"),
-        );
-        return {
-          focused: own?.isFocused() ?? false,
-          pointer: display.getCursorScreenPoint(),
-        };
-      },
-    );
+    const before = await harness.electronApp.evaluate(({ BrowserWindow, screen: display }) => {
+      const own = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().startsWith("file:"),
+      );
+      return {
+        focused: own?.isFocused() ?? false,
+        pointer: display.getCursorScreenPoint(),
+      };
+    });
     expect(before.focused).toBe(true);
     await expect.poll(() => step, { timeout: 30_000 }).toBeGreaterThanOrEqual(8);
     await expect(window.getByTestId("composer")).toHaveValue("inactive window input");

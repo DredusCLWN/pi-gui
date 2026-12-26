@@ -71,9 +71,7 @@ test("background input is the default and system mode requires explicit opt-in",
     y: 10,
     input_mode: "system",
   });
-  expect(f.prepared).toEqual([
-    expect.objectContaining({ action: "click", input_mode: "system" }),
-  ]);
+  expect(f.prepared).toEqual([expect.objectContaining({ action: "click", input_mode: "system" })]);
   expect(f.readyActions).toEqual([expect.objectContaining({ input_mode: "system" })]);
   expect(f.performed.at(-1)).toMatchObject({ input_mode: "system" });
 
