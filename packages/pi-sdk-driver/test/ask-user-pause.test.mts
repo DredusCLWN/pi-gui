@@ -8,6 +8,7 @@ async function setup() {
   const hooks = new Map<string, Handler[]>();
   const tools = new Map<string, ToolDefinition>();
   const entries: { type: string; data: unknown }[] = [];
+  const sent: { message: unknown; options: unknown }[] = [];
   await askUserExtension({
     on(name: string, handler: Handler) {
       const list = hooks.get(name) ?? [];
@@ -19,6 +20,9 @@ async function setup() {
     },
     appendEntry(type: string, data: unknown) {
       entries.push({ type, data });
+    },
+    sendMessage(message: unknown, options?: unknown) {
+      sent.push({ message, options });
     },
   } as unknown as Parameters<ExtensionFactory>[0]);
   const call = (name: string, event: unknown) => {
@@ -42,6 +46,7 @@ async function setup() {
     hooks,
     tools,
     entries,
+    sent,
     call,
     input,
     tool,
@@ -76,7 +81,7 @@ await test("ask_user is sequential and pauses the run until the next user messag
     options: ["Yes"],
   })) as { terminate?: boolean; content: { text?: string }[] };
   assert.equal(duplicate.terminate, true);
-  assert.match(duplicate.content[0]?.text ?? "", /already waiting/i);
+  assert.match(duplicate.content[0]?.text ?? "", /not shown/i);
   assert.equal(h.entries.length, 1, "the duplicate question does not add a card");
   h.call("before_agent_start", { messageType: "custom" });
   assert.equal(
@@ -126,6 +131,47 @@ await test("a steered user reply clears the pending question and unblocks tools"
   assert.match(next.content[0]?.text ?? "", /question is shown/i);
   assert.equal(h.entries.length, 3);
   assert.equal(h.call("tool_call", { toolName: "ask_user", toolCallId: "ask-next" }), undefined);
+});
+
+await test("a batched ask_user is marked not asked and the model is told to ask the rest", async () => {
+  const h = await setup();
+  const first = (await h.execute("ask-b1", {
+    question: "Which color?",
+    options: ["Gray", "Red"],
+  })) as { isError?: boolean; content: { text?: string }[]; terminate?: boolean };
+  assert.notEqual(first.isError, true);
+  const duplicate = (await h.execute("ask-b2", {
+    question: "Which size?",
+    options: ["Small", "Large"],
+  })) as { isError?: boolean; content: { text?: string }[]; terminate?: boolean };
+  assert.equal(h.entries.length, 1, "only the first question becomes a card");
+  assert.equal(duplicate.isError, true, "a skipped question must not look like a shown one");
+  assert.match(duplicate.content[0]?.text ?? "", /not shown|was not asked/i);
+  assert.match(duplicate.content[0]?.text ?? "", /one at a time/i);
+  assert.match(duplicate.content[0]?.text ?? "", /after the user answers/i);
+  const third = (await h.execute("ask-b3", {
+    question: "Which font?",
+    options: ["A", "B"],
+  })) as { isError?: boolean };
+  assert.equal(third.isError, true);
+  assert.equal(h.entries.length, 1);
+  // After the user answers, a hidden nudge reminds the model about the questions it did not ask.
+  h.call("before_agent_start", { messageType: "user", prompt: "Gray" });
+  assert.equal(h.entries.length, 2, "the answer card is appended once");
+  const nudge = h.sent.find(
+    (entry) => (entry.message as { customType?: string }).customType === "pi-gui.ask-user-skipped",
+  ) as { message: { display?: boolean; content?: string } } | undefined;
+  assert.ok(nudge, "a hidden nudge is sent to the model");
+  assert.equal(nudge.message.display, false);
+  assert.match(nudge.message.content ?? "", /2 questions/);
+  assert.match(nudge.message.content ?? "", /one at a time/i);
+  // The nudge is sent once; the next answer does not repeat it.
+  h.input({ type: "input", text: "Large", source: "interactive" });
+  h.call("before_agent_start", { messageType: "user", prompt: "Large" });
+  const nudges = h.sent.filter(
+    (entry) => (entry.message as { customType?: string }).customType === "pi-gui.ask-user-skipped",
+  );
+  assert.equal(nudges.length, 1);
 });
 
 await test("an extension-originated input does not answer a pending question", async () => {

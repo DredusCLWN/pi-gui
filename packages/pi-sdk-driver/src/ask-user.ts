@@ -13,6 +13,9 @@ type PendingQuestion = {
   readonly options: readonly string[];
 };
 
+/** Hidden nudge kind sent after the user answers when the model had batched skipped questions. */
+export const ASK_USER_SKIPPED_TYPE = "pi-gui.ask-user-skipped";
+
 /**
  * Lets the model ask the user a question with clickable answers. The question is drawn as an
  * interactive card in the chat (`pi-gui.card` with a `question` action); each answer the user
@@ -29,9 +32,13 @@ type PendingQuestion = {
 export const askUserExtension: ExtensionFactory = (pi) => {
   let questionPending = false;
   let pendingQuestion: PendingQuestion | undefined;
+  // Questions the model asked in the same batch while another was pending. They were never shown
+  // to the user, so the model is told about them once the user answers the shown one.
+  let skippedQuestions = 0;
   const resetQuestion = () => {
     questionPending = false;
     pendingQuestion = undefined;
+    skippedQuestions = 0;
   };
   const PENDING_REASON =
     "A question is waiting for the user's answer. Do not run tools or change files until the user replies; end your turn and wait.";
@@ -41,11 +48,20 @@ export const askUserExtension: ExtensionFactory = (pi) => {
   // originated input is not a user answer.
   const recordAnswer = (text: string) => {
     const pending = pendingQuestion;
+    const skipped = skippedQuestions;
     questionPending = false;
     pendingQuestion = undefined;
+    skippedQuestions = 0;
     if (!pending) return;
     const selected = text.trim();
     if (selected) pi.appendEntry("pi-gui.card", questionCard(pending, selected));
+    if (skipped > 0) {
+      pi.sendMessage({
+        customType: ASK_USER_SKIPPED_TYPE,
+        display: false,
+        content: `You called ask_user ${skipped} more time(s) in the same batch, but only one question is shown at a time, so ${skipped} questions were never shown to the user. Ask the remaining ones now, one at a time: call ask_user for the next question and wait for the answer before asking another.`,
+      });
+    }
   };
   pi.on("before_agent_start", (event) => {
     if (event.messageType !== "user") return;
@@ -90,11 +106,13 @@ export const askUserExtension: ExtensionFactory = (pi) => {
       const question = validateQuestion(params);
       const options = validateOptions(params);
       if (questionPending) {
+        skippedQuestions += 1;
         return {
+          isError: true,
           content: [
             {
               type: "text",
-              text: "A question is already waiting for the user. Questions are shown one at a time: end your turn and ask this one after the user answers.",
+              text: "This question was not shown to the user: another ask_user question is already on screen and questions are shown one at a time. Keep this question in mind and ask it ONLY after the user answers the shown one.",
             },
           ],
           details: undefined,
