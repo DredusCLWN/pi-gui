@@ -51,7 +51,6 @@ import {
   DiffIcon,
   FileIcon,
   ForkIcon,
-  InfoIcon,
   PencilIcon,
   RefreshIcon,
   SkillIcon,
@@ -202,50 +201,50 @@ const COMPLETION_GATE_CUSTOM_TYPE = "pi-gui.completion-gate";
 /** An extension message, drawn like terminal pi: its customType labels the markdown. */
 function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCustomMessage }) {
   const { t } = useTranslation();
+  if (item.customType === COMPLETION_GATE_CUSTOM_TYPE) {
+    // The gate is a step the agent is taking, not a card: one quiet status line like the
+    // working/turn markers, with the service text kept for the technical details view.
+    return (
+      <article
+        className="timeline-item timeline-item--custom timeline-item--completion-gate"
+        data-custom-type={item.customType}
+        data-testid="timeline-custom-message"
+        title={item.text}
+      >
+        <div className="timeline-activity timeline-activity--completion-gate" role="status">
+          <span className="timeline-activity__label">{t("completionGate.label")}</span>
+        </div>
+      </article>
+    );
+  }
   if (
     item.customType === GOAL_CONTINUATION_CUSTOM_TYPE ||
-    item.customType === GOAL_TIME_UP_CUSTOM_TYPE ||
-    item.customType === COMPLETION_GATE_CUSTOM_TYPE
+    item.customType === GOAL_TIME_UP_CUSTOM_TYPE
   ) {
-    const completionGate = item.customType === COMPLETION_GATE_CUSTOM_TYPE;
     const timeUp = item.customType === GOAL_TIME_UP_CUSTOM_TYPE;
     return (
       <article
-        className={`timeline-item timeline-item--custom ${completionGate ? "timeline-item--completion-gate" : timeUp ? "timeline-item--goal-time-up" : "timeline-item--goal-continuation"}`}
+        className={`timeline-item timeline-item--custom ${timeUp ? "timeline-item--goal-time-up" : "timeline-item--goal-continuation"}`}
         data-custom-type={item.customType}
         data-testid="timeline-custom-message"
         title={item.customType}
       >
         <div className="timeline-item__goal-continuation-head">
           <span className="timeline-item__goal-continuation-chip">
-            {completionGate ? <InfoIcon /> : <TargetIcon />}
-            <span>
-              {t(
-                completionGate
-                  ? "completionGate.label"
-                  : timeUp
-                    ? "goal.timeUp.label"
-                    : "goal.continuation.label",
-              )}
-            </span>
+            <TargetIcon />
+            <span>{t(timeUp ? "goal.timeUp.label" : "goal.continuation.label")}</span>
           </span>
           <span className="timeline-item__goal-continuation-summary">
-            {t(
-              completionGate
-                ? "completionGate.summary"
-                : timeUp
-                  ? "goal.timeUp.summary"
-                  : "goal.continuation.summary",
-            )}
+            {t(timeUp ? "goal.timeUp.summary" : "goal.continuation.summary")}
           </span>
         </div>
         <details className="timeline-item__goal-continuation-details">
           <summary>
             <span className="timeline-item__goal-continuation-summary-closed">
-              {t(completionGate ? "completionGate.showDetails" : "goal.continuation.showDetails")}
+              {t("goal.continuation.showDetails")}
             </span>
             <span className="timeline-item__goal-continuation-summary-open">
-              {t(completionGate ? "completionGate.hideDetails" : "goal.continuation.hideDetails")}
+              {t("goal.continuation.hideDetails")}
             </span>
           </summary>
           <div className="timeline-item__goal-continuation-body">

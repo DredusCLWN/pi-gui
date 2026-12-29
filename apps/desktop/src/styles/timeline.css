@@ -173,21 +173,51 @@
   background: color-mix(in srgb, var(--surface) 72%, transparent);
 }
 
-.timeline-item--goal-time-up .timeline-item__goal-continuation-chip,
-.timeline-item--completion-gate .timeline-item__goal-continuation-chip {
+.timeline-item--goal-time-up .timeline-item__goal-continuation-chip {
   border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
   background: color-mix(in srgb, var(--status-warning) 12%, transparent);
 }
 
-.timeline-item--goal-time-up .timeline-item__goal-continuation-chip svg,
-.timeline-item--completion-gate .timeline-item__goal-continuation-chip svg {
+.timeline-item--goal-time-up .timeline-item__goal-continuation-chip svg {
   color: var(--status-warning);
 }
 
-/* The completion gate means work is not finished yet: a warning-tinted edge marks it. */
-.timeline-item--completion-gate {
-  border-color: color-mix(in srgb, var(--status-warning) 30%, transparent);
-  background: color-mix(in srgb, var(--status-warning) 6%, transparent);
+/* The completion gate is a working step, not a card: one quiet line with a pulse. */
+.timeline-activity--completion-gate {
+  color: var(--muted-strong);
+}
+
+.timeline-activity--completion-gate .timeline-activity__label {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    90deg,
+    var(--muted-strong) 0%,
+    var(--text-strong) 50%,
+    var(--muted-strong) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: timeline-completion-gate-shimmer 2.4s linear infinite;
+}
+
+@keyframes timeline-completion-gate-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-activity--completion-gate .timeline-activity__label {
+    animation: none;
+    -webkit-text-fill-color: currentColor;
+    background: none;
+  }
 }
 
 .timeline-item__goal-continuation-head {

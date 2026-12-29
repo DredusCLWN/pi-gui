@@ -13,7 +13,7 @@ import { sessionFilePathFromCatalog } from "../helpers/session-file";
 const CONTENT =
   "You changed source files without a successful check after the last edit. Run one targeted standalone test, build, typecheck, or executable probe now and report its command and result.";
 
-test("pi-gui.completion-gate renders as a localized warning chip, not the raw i18n key", async () => {
+test("pi-gui.completion-gate renders as a quiet localized status line, not the raw i18n key", async () => {
   test.setTimeout(120_000);
   const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const profile = await makeUserDataDir();
@@ -45,28 +45,20 @@ test("pi-gui.completion-gate renders as a localized warning chip, not the raw i1
     const row = page.getByTestId("timeline-custom-message");
     await expect(row).toHaveCount(1);
     await expect(row).toHaveAttribute("data-custom-type", "pi-gui.completion-gate");
-    await expect(row).toHaveAttribute("title", "pi-gui.completion-gate");
     await expect(row).toHaveClass(/timeline-item--completion-gate/);
-    const chip = row.locator(".timeline-item__goal-continuation-chip");
-    await expect(chip).toHaveText("Check required");
-    await expect(chip.locator("svg")).toHaveCount(1);
-    await expect(row.locator(".timeline-item__goal-continuation-summary")).toHaveText(
-      "The agent changed source files and must run a real check before it can finish.",
-    );
+    // One quiet status line, like the working/turn markers: no chip, card, or details toggle.
+    const line = row.locator(".timeline-activity--completion-gate .timeline-activity__label");
+    await expect(line).toHaveText("Checking requirements");
+    await expect(row.locator(".timeline-item__goal-continuation-chip")).toHaveCount(0);
+    await expect(row.locator(".timeline-item__goal-continuation-details")).toHaveCount(0);
+    // The service text stays on the title tooltip, never as a chat paragraph.
+    await expect(row).toHaveAttribute("title", CONTENT);
+    await expect(row).not.toContainText("Run one targeted standalone test");
     // A raw key or raw customType fallback must never reach the chat.
     await expect(row.locator(".timeline-item__custom-type")).toHaveCount(0);
     await expect(row).not.toContainText("pi-gui.completion-gate");
     await expect(row).not.toContainText("completionGate.label");
-
-    const details = row.locator(".timeline-item__goal-continuation-details");
-    const summary = details.locator("summary");
-    await expect(details).not.toHaveAttribute("open");
-    await expect(details.locator(".timeline-item__goal-continuation-body")).toBeHidden();
-    await summary.click();
-    await expect(details).toHaveAttribute("open");
-    await expect(details.locator(".timeline-item__goal-continuation-body")).toContainText(
-      "Run one targeted standalone test",
-    );
+    await expect(row).not.toContainText("completionGate.summary");
     await page.screenshot({ path: test.info().outputPath("completion-gate.png") });
   } finally {
     await second.close();
