@@ -2158,11 +2158,30 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* Long or many options stay reachable: the list scrolls instead of pushing the
+     question form off screen or clipping the option text. */
+  max-height: min(280px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
 }
 
 .extension-card__question-option {
+  align-items: flex-start;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
   text-align: left;
+  white-space: normal;
   cursor: pointer;
+}
+
+.extension-card__question-option .extension-card__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.4;
 }
 
 .extension-card__question-option:disabled {

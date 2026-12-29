@@ -12,6 +12,104 @@ import {
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 import { chooseAgentPermissionMode } from "../helpers/host-command-approval";
 
+test("long question options wrap and the option list scrolls", async () => {
+  test.setTimeout(120_000);
+  const options = Array.from({ length: 8 }, (_, index) =>
+    `Вариант ${index + 1}: ${"длинное описание последствия выбора с подробностями и числами 1234567890 ".repeat(3)}`.slice(
+      0,
+      200,
+    ),
+  );
+  const server = await startScriptedOpenAiServer((request) => {
+    const hasAnswer = request.messages.some(
+      (message) => message.role === "user" && JSON.stringify(message.content).includes("Вариант 8"),
+    );
+    if (hasAnswer) return { text: "ЛОНГ-ОПШЕН ПРИНЯТ" };
+    return {
+      tool: "ask_user",
+      args: { question: "Выбери один из длинных вариантов", options },
+    };
+  });
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("ask-user-long-options");
+  await writeFile(
+    join(userDataDir, "ui-state.json"),
+    JSON.stringify({ composerSuggestionsEnabled: false }),
+  );
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "lmstudio",
+      defaultModel: "scripted",
+      enabledModels: ["lmstudio/scripted"],
+    }),
+  );
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        lmstudio: {
+          baseUrl: server.baseUrl,
+          api: "openai-completions",
+          apiKey: "unused",
+          models: [{ id: "scripted", contextWindow: 32768, maxTokens: 4096 }],
+        },
+      },
+    }),
+  );
+  const run = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    scrubProviderEnv: true,
+    envOverrides: { PI_GUI_LOCAL_ONLY: "1" },
+    testMode: "foreground",
+  });
+  try {
+    const window = await run.firstWindow();
+    await createNamedThread(window, "Ask user long options");
+    await chooseAgentPermissionMode(window, "Full access");
+    const composer = window.getByTestId("composer");
+    await composer.fill("Спроси и дай длинные варианты.");
+    await composer.press("Enter");
+
+    const card = window.getByTestId("extension-card");
+    await expect(card).toHaveCount(1);
+    const list = card.locator(".extension-card__question-options");
+    const buttons = list.locator(".extension-card__question-option");
+    await expect(buttons).toHaveCount(8);
+    const listStyle = await list.evaluate((element) => ({
+      overflowY: getComputedStyle(element).overflowY,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+    }));
+    expect(listStyle.overflowY).toBe("auto");
+    expect(listStyle.scrollHeight).toBeGreaterThan(listStyle.clientHeight);
+    for (const index of [0, 7]) {
+      const option = await buttons.nth(index).evaluate((element) => ({
+        overflow: element.scrollWidth - element.clientWidth,
+        lines: Math.round(
+          element.getBoundingClientRect().height /
+            parseFloat(getComputedStyle(element).lineHeight || "16"),
+        ),
+      }));
+      expect(option.overflow).toBeLessThanOrEqual(1);
+    }
+    const cardOverflow = await card.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    );
+    expect(cardOverflow).toBeLessThanOrEqual(1);
+
+    await buttons.nth(7).click();
+    await expect(window.getByText("ЛОНГ-ОПШЕН ПРИНЯТ")).toBeVisible();
+    await expect(window.getByTestId("question-answer")).toHaveText(`Выбрано: ${options[7]}`);
+  } finally {
+    await run.close();
+    await server.close();
+  }
+});
+
 test("answered question cards become Выбрано records and persist after reopen", async () => {
   test.setTimeout(120_000);
   const longOption =
