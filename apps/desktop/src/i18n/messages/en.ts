@@ -58,6 +58,11 @@ export const en = {
   "goal.timeUp.label": "Time is up",
   "goal.timeUp.status": "Time is up · agent is wrapping up",
   "goal.timeUp.summary": "The goal time limit is reached; the agent is wrapping up.",
+  "completionGate.label": "Check required",
+  "completionGate.summary":
+    "The agent changed source files and must run a real check before it can finish.",
+  "completionGate.showDetails": "Show service text",
+  "completionGate.hideDetails": "Hide service text",
   "checks.title": "Task checks",
   "checks.count": "{verified}/{total} verified",
   "checks.pending": "pending",

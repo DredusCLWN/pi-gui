@@ -52,6 +52,11 @@ export const ru = {
   "goal.timeUp.label": "Время вышло",
   "goal.timeUp.status": "Время вышло · агент завершает работу",
   "goal.timeUp.summary": "Лимит времени цели истёк — агент подводит итог.",
+  "completionGate.label": "Нужна проверка",
+  "completionGate.summary":
+    "Агент изменил исходники и должен выполнить реальную проверку, прежде чем завершить работу.",
+  "completionGate.showDetails": "Показать служебный текст",
+  "completionGate.hideDetails": "Скрыть служебный текст",
   "checks.title": "Проверки задачи",
   "checks.count": "Проверено: {verified}/{total}",
   "checks.pending": "ожидает проверки",

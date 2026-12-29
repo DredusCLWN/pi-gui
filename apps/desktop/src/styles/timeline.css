@@ -173,13 +173,21 @@
   background: color-mix(in srgb, var(--surface) 72%, transparent);
 }
 
-.timeline-item--goal-time-up .timeline-item__goal-continuation-chip {
+.timeline-item--goal-time-up .timeline-item__goal-continuation-chip,
+.timeline-item--completion-gate .timeline-item__goal-continuation-chip {
   border-color: color-mix(in srgb, var(--status-warning) 35%, transparent);
   background: color-mix(in srgb, var(--status-warning) 12%, transparent);
 }
 
-.timeline-item--goal-time-up .timeline-item__goal-continuation-chip svg {
+.timeline-item--goal-time-up .timeline-item__goal-continuation-chip svg,
+.timeline-item--completion-gate .timeline-item__goal-continuation-chip svg {
   color: var(--status-warning);
+}
+
+/* The completion gate means work is not finished yet: a warning-tinted edge marks it. */
+.timeline-item--completion-gate {
+  border-color: color-mix(in srgb, var(--status-warning) 30%, transparent);
+  background: color-mix(in srgb, var(--status-warning) 6%, transparent);
 }
 
 .timeline-item__goal-continuation-head {
