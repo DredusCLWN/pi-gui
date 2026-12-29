@@ -196,23 +196,37 @@ function unhandledTimelineItem(item: never): null {
 
 const GOAL_CONTINUATION_CUSTOM_TYPE = "pi-gui.goal-continuation";
 const GOAL_TIME_UP_CUSTOM_TYPE = "pi-gui.goal-time-up";
-const COMPLETION_GATE_CUSTOM_TYPE = "pi-gui.completion-gate";
+
+/**
+ * Service notes from pi-gui's own gates and guards: they are steps the agent is taking, not
+ * cards, so each is one quiet status line (the raw service text stays in the row tooltip).
+ */
+const STATUS_LINE_CUSTOM_TYPES: Readonly<
+  Record<string, { readonly key: Parameters<Translate>[0]; readonly tone: "working" | "warning" }>
+> = {
+  "pi-gui.completion-gate": { key: "completionGate.label", tone: "working" },
+  "pi-gui.review-gate": { key: "reviewGate.label", tone: "working" },
+  "pi-gui.verification-ledger": { key: "verificationLedger.label", tone: "warning" },
+  "pi-gui.run-stopped": { key: "runStopped.label", tone: "warning" },
+};
 
 /** An extension message, drawn like terminal pi: its customType labels the markdown. */
 function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCustomMessage }) {
   const { t } = useTranslation();
-  if (item.customType === COMPLETION_GATE_CUSTOM_TYPE) {
-    // The gate is a step the agent is taking, not a card: one quiet status line like the
-    // working/turn markers, with the service text kept for the technical details view.
+  const statusLine = STATUS_LINE_CUSTOM_TYPES[item.customType];
+  if (statusLine) {
     return (
       <article
-        className="timeline-item timeline-item--custom timeline-item--completion-gate"
+        className={`timeline-item timeline-item--custom timeline-item--status-line timeline-item--status-line-${statusLine.tone}`}
         data-custom-type={item.customType}
         data-testid="timeline-custom-message"
         title={item.text}
       >
-        <div className="timeline-activity timeline-activity--completion-gate" role="status">
-          <span className="timeline-activity__label">{t("completionGate.label")}</span>
+        <div
+          className={`timeline-activity timeline-activity--status-line timeline-activity--status-line-${statusLine.tone}`}
+          role="status"
+        >
+          <span className="timeline-activity__label">{t(statusLine.key)}</span>
         </div>
       </article>
     );

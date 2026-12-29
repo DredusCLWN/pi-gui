@@ -182,12 +182,13 @@
   color: var(--status-warning);
 }
 
-/* The completion gate is a working step, not a card: one quiet line with a pulse. */
-.timeline-activity--completion-gate {
+/* Service notes (gates, failed checks, stopped runs) are steps the agent is taking, not cards:
+ * one quiet line each. Working notes shimmer; warning notes read in the warning tone. */
+.timeline-activity--status-line {
   color: var(--muted-strong);
 }
 
-.timeline-activity--completion-gate .timeline-activity__label {
+.timeline-activity--status-line-working .timeline-activity__label {
   position: relative;
   overflow: hidden;
   background: linear-gradient(
@@ -200,10 +201,14 @@
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: timeline-completion-gate-shimmer 2.4s linear infinite;
+  animation: timeline-status-line-shimmer 2.4s linear infinite;
 }
 
-@keyframes timeline-completion-gate-shimmer {
+.timeline-activity--status-line-warning {
+  color: var(--status-warning);
+}
+
+@keyframes timeline-status-line-shimmer {
   from {
     background-position: 200% 0;
   }
@@ -213,7 +218,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .timeline-activity--completion-gate .timeline-activity__label {
+  .timeline-activity--status-line-working .timeline-activity__label {
     animation: none;
     -webkit-text-fill-color: currentColor;
     background: none;
