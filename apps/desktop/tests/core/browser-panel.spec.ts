@@ -1,5 +1,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { expect, test } from "@playwright/test";
 import {
   createNamedThread,
@@ -7,7 +10,11 @@ import {
   makeUserDataDir,
   makeWorkspace,
   selectSidePanel,
+  stubNextOpenDialog,
 } from "../helpers/electron-app";
+
+const ANNOTATE_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZUlEQVR42u3QQREAAAQAMEnkFFErcjh7rMAiq+ezECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAu5b1+fSLOJPN7QAAAAASUVORK5CYII=";
 
 /** Each load gets a fresh token so a reload is observable in the guest page. */
 const TOKEN_SCRIPT = `<script>document.getElementById("token").textContent = String(Math.random());</script>`;
@@ -179,6 +186,92 @@ test("browser follows links with back/forward/reload and walks history", async (
     await selectSidePanel(window, "Browser");
     expect(await guestScript(harness, "location.pathname")).toBe("/b");
     await expect(window.getByTestId("browser-url")).toHaveValue(/\/b$/);
+  } finally {
+    await harness.close();
+    await server.close();
+  }
+});
+
+async function browserViewVisibility(
+  harness: Awaited<ReturnType<typeof launchDesktop>>,
+): Promise<
+  { visible: boolean; bounds: { x: number; y: number; width: number; height: number } }[]
+> {
+  return harness.electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const children = ((win?.contentView as unknown as { children?: Electron.View[] })?.children ??
+      []) as Array<{
+      getVisible?: () => boolean;
+      getBounds?: () => { x: number; y: number; width: number; height: number };
+    }>;
+    return children.map((child) => ({
+      visible: child.getVisible?.() ?? false,
+      bounds: child.getBounds?.() ?? { x: 0, y: 0, width: 0, height: 0 },
+    }));
+  });
+}
+
+test("modal dialogs over the side panel are not blocked by the native browser view", async () => {
+  test.setTimeout(120_000);
+  const server = await openLocalServer();
+  const localUrl = `http://127.0.0.1:${server.port}/`;
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("browser-modal-overlay");
+  const imageDir = await mkdtemp(join(tmpdir(), "pi-gui-browser-modal-"));
+  const imagePath = join(imageDir, "shot.png");
+  await writeFile(imagePath, Buffer.from(ANNOTATE_PNG_BASE64, "base64"));
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await harness.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(1100, 760);
+    });
+    await createNamedThread(window, "Browser modal");
+    await selectSidePanel(window, "Browser");
+    await window.getByTestId("browser-url").fill(localUrl);
+    await window.getByTestId("browser-go").click();
+    await expect
+      .poll(() => guestScript(harness, "document.body.innerText"))
+      .toContain("Browser body");
+    await expect.poll(async () => (await browserViewVisibility(harness))[0]?.visible).toBe(true);
+
+    await stubNextOpenDialog(harness, [imagePath]);
+    await window.getByRole("button", { name: "Attach files" }).click();
+    await window.getByRole("button", { name: "View shot.png" }).click();
+    await window.getByTestId("image-draw-open").click();
+    const frame = window.locator(".image-annotate__frame");
+    await expect(frame).toBeVisible();
+    const box = await frame.boundingBox();
+    if (!box) throw new Error("The annotation frame has no box");
+    await window.mouse.move(box.x + 10, box.y + 10);
+    await window.mouse.down();
+    await window.mouse.move(box.x + 35, box.y + 35);
+    await window.mouse.up();
+    const apply = window.getByTestId("image-annotate-apply");
+    await expect(apply).toBeEnabled();
+    const applyBox = await apply.boundingBox();
+    if (!applyBox) throw new Error("The Apply button has no box");
+    const stage = await window.getByTestId("browser-stage").boundingBox();
+    if (!stage) throw new Error("The browser stage has no box");
+    // The native page covers the side panel, which overlaps the centered Apply button:
+    // leaving the view visible would swallow the click before the dialog receives it.
+    expect(
+      applyBox.x + applyBox.width > stage.x &&
+        applyBox.x < stage.x + stage.width &&
+        applyBox.y + applyBox.height > stage.y &&
+        applyBox.y < stage.y + stage.height,
+    ).toBe(true);
+
+    await expect.poll(async () => (await browserViewVisibility(harness))[0]?.visible).toBe(false);
+    await apply.click();
+    await expect(window.getByTestId("image-annotate")).toHaveCount(0);
+    await expect
+      .poll(() => guestScript(harness, "document.body.innerText"))
+      .toContain("Browser body");
+    await expect.poll(async () => (await browserViewVisibility(harness))[0]?.visible).toBe(true);
   } finally {
     await harness.close();
     await server.close();

@@ -10,6 +10,11 @@ export interface BrowserPickedElement {
   readonly url: string;
 }
 
+function hasOpenModal(): boolean {
+  // Same modal markers the app's Escape/command gates treat as blocking dialogs.
+  return document.querySelector("[aria-modal='true'], .extension-dialog-backdrop") !== null;
+}
+
 /**
  * The Browser panel: a full page in the side panel, driven by main through a
  * WebContentsView. The same page is visible to the user and drivable by the agent; any
@@ -51,10 +56,22 @@ export function BrowserPanel({
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return undefined;
-    const sync = () => {
+    let lastKey: string | undefined;
+    let frame: number | undefined;
+    const applyBounds = () => {
+      frame = undefined;
       const rect = stage.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) {
-        api.browserSetBounds(null).catch(() => undefined);
+      // The native WebContentsView paints above DOM and swallows clicks, so any modal
+      // dialog over the side panel would be unreachable. Hide the page while a modal
+      // is open and restore it when the dialog closes.
+      const hidden = rect.width < 1 || rect.height < 1 || hasOpenModal();
+      const key = hidden
+        ? "hidden"
+        : `${Math.round(rect.left)}:${Math.round(rect.top)}:${Math.round(rect.width)}:${Math.round(rect.height)}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      if (hidden) {
+        void api.browserSetBounds(null).catch(() => undefined);
         return;
       }
       void api
@@ -66,14 +83,27 @@ export function BrowserPanel({
         })
         .catch(() => undefined);
     };
-    sync();
-    const observer = new ResizeObserver(sync);
+    const schedule = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(applyBounds);
+    };
+    applyBounds();
+    const observer = new ResizeObserver(schedule);
     observer.observe(stage);
-    window.addEventListener("resize", sync);
+    window.addEventListener("resize", schedule);
+    const dialogs = new MutationObserver(schedule);
+    dialogs.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["aria-modal"],
+    });
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", sync);
-      api.browserSetBounds(null).catch(() => undefined);
+      dialogs.disconnect();
+      window.removeEventListener("resize", schedule);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      void api.browserSetBounds(null).catch(() => undefined);
     };
   }, [api]);
 
