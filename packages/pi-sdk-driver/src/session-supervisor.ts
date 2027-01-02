@@ -749,7 +749,12 @@ export class SessionSupervisor {
           {
             name: "pi-gui-procedures",
             hidden: true,
-            factory: procedureNotesExtension(workspace.path),
+            factory: procedureNotesExtension(
+              workspace.path,
+              Date.now,
+              () => this.isLessonFactsEnabled(),
+              (sessionId, note) => this.reportMicroSkill(workspace, sessionId, "recording", note),
+            ),
           },
           {
             // Deterministic micro-skill facts: "this command failed, that variant worked".

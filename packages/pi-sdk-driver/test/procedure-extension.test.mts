@@ -15,8 +15,11 @@ interface Tool {
   ) => Promise<{ content: Array<{ text?: string }>; details?: Record<string, unknown> }>;
 }
 
-function register(root: string, now: () => number): Tool {
+type Handler = (event: unknown, ctx: unknown) => Promise<void> | void;
+
+function register(root: string, now: () => number) {
   let tool: Tool | undefined;
+  const handlers = new Map<string, Handler[]>();
   procedureNotesExtension(
     root,
     now,
@@ -24,15 +27,20 @@ function register(root: string, now: () => number): Tool {
     registerTool(value: Tool) {
       tool = value;
     },
+    on(name: string, handler: Handler) {
+      const list = handlers.get(name) ?? [];
+      list.push(handler);
+      handlers.set(name, list);
+    },
   } as never);
   assert.ok(tool);
-  return tool;
+  return { tool, handlers };
 }
 
 test("procedures are recorded only on explicit request and replayed explicitly", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-proc-ext-"));
   const at = Date.parse("2027-01-02T00:00:00.000Z");
-  const tool = register(root, () => at);
+  const { tool } = register(root, () => at);
   try {
     const empty = await tool.execute("t0", { action: "list" });
     assert.match(empty.content[0]?.text ?? "", /No stored procedures/);
@@ -79,6 +87,86 @@ test("procedures are recorded only on explicit request and replayed explicitly",
       explicit: true,
     });
     assert.equal(afterFailure.details?.matched, true, "one failure is not a drop");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a request closed by a passing verification compiles one procedure automatically", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-proc-auto-"));
+  const at = Date.parse("2027-01-02T00:00:00.000Z");
+  const { tool, handlers } = register(root, () => at);
+  const saved: string[] = [];
+  const emit = async (branch: unknown[]) => {
+    for (const handler of handlers.get("agent_end") ?? []) {
+      await handler({}, { sessionManager: { getBranch: () => branch, getSessionId: () => "s-1" } });
+    }
+  };
+  const branch = [
+    {
+      type: "message",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: "Fix the cart discount and make tests pass" }],
+      },
+    },
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call_1",
+            name: "project_verify",
+            arguments: { check: "test" },
+          },
+        ],
+      },
+    },
+    {
+      type: "message",
+      timestamp: new Date(at).toISOString(),
+      message: {
+        role: "toolResult",
+        toolCallId: "call_1",
+        toolName: "project_verify",
+        isError: false,
+        details: {
+          verification: { success: true, check: "test", command: "pnpm test", exitCode: 0 },
+        },
+        content: [{ type: "text", text: "passed" }],
+      },
+    },
+  ];
+  try {
+    const before = await tool.execute("a0", { action: "list" });
+    assert.match(before.content[0]?.text ?? "", /No stored procedures/);
+
+    await emit(branch);
+    const listed = await tool.execute("a1", { action: "list" });
+    const text = listed.content[0]?.text ?? "";
+    assert.match(text, /Verified checks \(/);
+    assert.match(text, /project_verify test/);
+
+    // A second identical verification recounts the same procedure instead of duplicating it.
+    await emit(branch);
+    const again = await tool.execute("a2", { action: "list" });
+    const lines = (again.content[0]?.text ?? "")
+      .split("\n")
+      .filter((line) => /Verified checks/.test(line));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? "", /confidence=100%/);
+
+    // The select requires the exact intent and stays explicit even for auto-compiled procedures.
+    const selected = await tool.execute("a3", {
+      action: "select",
+      intent: (text.match(/Verified checks \([^)]*\)/) ?? [""])[0],
+      explicit: true,
+    });
+    assert.equal(selected.details?.matched, true);
+    assert.match(selected.content[0]?.text ?? "", /project_verify test/);
+    void saved;
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

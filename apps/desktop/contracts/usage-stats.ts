@@ -23,6 +23,9 @@ export interface UsageDayEntry {
   /** Cache-weighted tokens: input 1x, cache read 0.2x, cache write 1x, output 4x. */
   readonly weightedTokens: number;
   readonly cacheReadTokens: number;
+  /** Raw input/output tokens for the day, separate from cache reads. */
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
 }
 
 export interface UsageStatsSnapshot {

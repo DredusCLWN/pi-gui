@@ -1,30 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planDag, validateDag } from "../dist/context-dag.js";
 import { extractContextAnchors, resolveContextAnchor } from "../dist/context-anchors.js";
-
-test("dag keeps order for dependencies and reports a cycle", () => {
-  const steps = [
-    { id: "a", dependsOn: [] },
-    { id: "b", dependsOn: ["a"] },
-    { id: "c", dependsOn: ["a", "b"] },
-    { id: "d", dependsOn: [] },
-  ];
-  assert.deepEqual(validateDag(steps).issues, []);
-  const levels = planDag(steps, 2);
-  assert.deepEqual(levels, [
-    { level: 0, steps: ["a", "d"] },
-    { level: 1, steps: ["b"] },
-    { level: 2, steps: ["c"] },
-  ]);
-  const cycle = validateDag([
-    { id: "a", dependsOn: ["b"] },
-    { id: "b", dependsOn: ["a"] },
-  ]);
-  assert.equal(cycle.ok, false);
-  assert.match(cycle.issues.map((issue) => issue.detail).join(" "), /cycle/i);
-  assert.equal(planDag([{ id: "b", dependsOn: ["missing"] }], 2).length, 0);
-});
 
 test("anchors point at native history entries and resolve within the branch", () => {
   const branch = [

@@ -90,6 +90,8 @@ const expectedDays = [
     byModel: { "model-a": 1005 },
     weightedTokens: 1020,
     cacheReadTokens: 0,
+    inputTokens: 1000,
+    outputTokens: 5,
   },
   {
     date: nov22.key,
@@ -97,6 +99,8 @@ const expectedDays = [
     byModel: { "model-b": 355 },
     weightedTokens: 370,
     cacheReadTokens: 0,
+    inputTokens: 350,
+    outputTokens: 5,
   },
   {
     date: nov25.key,
@@ -104,6 +108,8 @@ const expectedDays = [
     byModel: { "model-a": 7025 },
     weightedTokens: 7040,
     cacheReadTokens: 0,
+    inputTokens: 7020,
+    outputTokens: 5,
   },
 ];
 
@@ -150,6 +156,8 @@ test("fixture and unattributed usage never reaches the snapshot totals", async (
         byModel: { "model-a": 1005 },
         weightedTokens: 1020,
         cacheReadTokens: 0,
+        inputTokens: 1000,
+        outputTokens: 5,
       },
     ]);
   } finally {
@@ -183,6 +191,8 @@ test("a repeated sync changes nothing and re-reads only files that changed", asy
       byModel: { "model-a": 1110 },
       weightedTokens: 1140,
       cacheReadTokens: 0,
+      inputTokens: 1100,
+      outputTokens: 10,
     },
     ...expectedDays.slice(1),
   ]);
@@ -252,6 +262,8 @@ test("a missing session folder, foreign files and a truncated last line are tole
       byModel: { "model-a": 1005 },
       weightedTokens: 1020,
       cacheReadTokens: 0,
+      inputTokens: 1000,
+      outputTokens: 5,
     },
   ]);
 });
@@ -352,6 +364,8 @@ test("usage statistics snapshot exposes cache-weighted totals and cache-read sha
         byModel: { "model-a": 3600 },
         weightedTokens: 2300,
         cacheReadTokens: 2000,
+        inputTokens: 1500,
+        outputTokens: 100,
       },
     ]);
     expect(snapshot.totalTokens).toBe(3600);

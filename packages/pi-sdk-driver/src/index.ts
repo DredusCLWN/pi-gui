@@ -48,14 +48,6 @@ export {
   type ContextAnchorInput,
   type ResolvedContextAnchor,
 } from "./context-anchors.js";
-export {
-  planDag,
-  validateDag,
-  type DagIssue,
-  type DagPlanStep,
-  type DagStep,
-  type DagValidation,
-} from "./context-dag.js";
 export { procedureNotesExtension } from "./procedure-extension.js";
 export {
   buildContextPack,

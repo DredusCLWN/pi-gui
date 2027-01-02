@@ -1,7 +1,7 @@
 /**
- * Deterministic orchestration plan: a DAG of child threads with explicit
- * dependencies, bounded by the parallel slot limit. Pure module: no runtime
- * imports, so it can be tested without the Electron app or the SDK.
+ * Deterministic orchestration plan (desktop side): a DAG of child threads with
+ * explicit dependencies, bounded by the parallel slot limit. Pure module: no
+ * runtime imports, so Electron code and unit tests share one implementation.
  */
 export interface OrchestrationPlanStep {
   readonly id: string;

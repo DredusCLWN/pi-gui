@@ -4,11 +4,13 @@ import {
   PROCEDURE_FRESHNESS_MS,
   compileProcedure,
   procedureConfidence,
+  procedureIntentKey,
   procedureIsFresh,
   recordProcedureReplay,
   selectProcedure,
   type ProcedureRecord,
 } from "./harness-procedures.js";
+import { extractRecipeFacts } from "./recipe-facts.js";
 import { ProjectNoteStore } from "./project-notes.js";
 import { readProcedures, saveProcedure } from "./procedure-notes.js";
 
@@ -21,9 +23,48 @@ import { readProcedures, saveProcedure } from "./procedure-notes.js";
 export function procedureNotesExtension(
   root: string,
   now: () => number = Date.now,
+  isEnabled: () => boolean = () => true,
+  onSaved?: (sessionId: string, note: string) => void,
 ): ExtensionFactory {
   return (pi) => {
     const store = new ProjectNoteStore(root);
+    // Deterministic compilation: a request closed by a real passing verification
+    // records its commands as a procedure. No model call, no command is executed
+    // here; replay still requires an explicit `select` from the agent.
+    pi.on("agent_end", async (_event, ctx) => {
+      if (!isEnabled()) return;
+      if (process.env.PI_GUI_PROCEDURES === "0") return;
+      try {
+        const branch = ctx.sessionManager.getBranch();
+        const fact = extractRecipeFacts(branch)[0];
+        if (!fact) return;
+        const sessionId =
+          typeof ctx.sessionManager.getSessionId === "function"
+            ? ctx.sessionManager.getSessionId()
+            : "";
+        const spec = `Verified checks (${fact.intentKey.replace(/^recipe:/, "")})`.slice(0, 180);
+        const records = await readProcedures(store);
+        const existing = records.find((record) => record.intentKey === fact.intentKey);
+        const stamp = new Date(now()).toISOString();
+        let next: ProcedureRecord;
+        if (existing) {
+          next = recordProcedureReplay(existing, true, fact.checkedAt);
+        } else {
+          const compiled = compileProcedure({
+            intent: spec,
+            commands: fact.commands,
+            tags: ["auto"],
+            checkedAt: fact.checkedAt,
+          });
+          next = { ...compiled, intentKey: fact.intentKey };
+        }
+        void stamp;
+        await saveProcedure(store, next);
+        onSaved?.(sessionId, next.intent);
+      } catch {
+        // Learning must never break a run.
+      }
+    });
     pi.registerTool({
       name: "procedure_notes",
       label: "Procedures",

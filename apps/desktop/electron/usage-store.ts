@@ -60,6 +60,7 @@ export class UsageStatsStore {
       outputTokens: number;
       hasBreakdown: boolean;
       breakdownComplete: boolean;
+      rawComplete: boolean;
     }
     const days = new Map<string, AggregateDay>();
     let longestSessionMs = 0;
@@ -76,6 +77,7 @@ export class UsageStatsStore {
           outputTokens: 0,
           hasBreakdown: false,
           breakdownComplete: true,
+          rawComplete: true,
         };
         let dayTokens = 0;
         for (const [model, tokens] of Object.entries(day.byModel)) {
@@ -87,14 +89,14 @@ export class UsageStatsStore {
           const hasBreakdown = typeof weighted === "number" && typeof cacheRead === "number";
           total.weightedTokens += hasBreakdown ? weighted : tokens;
           total.cacheReadTokens += hasBreakdown ? cacheRead : 0;
-          // Raw split: input and output stay apart from cache reads. Sessions whose
-          // source file has no split contribute their tokens to input conservatively.
+          // Raw split: input and output stay apart from cache reads. Days whose
+          // contributing sessions lack the split are reported without it.
           const raw = day.rawByModel?.[model];
           if (raw && typeof raw.input === "number" && typeof raw.output === "number") {
             total.inputTokens += raw.input;
             total.outputTokens += raw.output;
           } else {
-            total.inputTokens += tokens - (hasBreakdown ? cacheRead : 0);
+            total.rawComplete = false;
           }
           if (hasBreakdown) total.hasBreakdown = true;
           else total.breakdownComplete = false;
@@ -116,19 +118,23 @@ export class UsageStatsStore {
       byModel: { ...day.byModel },
       weightedTokens: day.weightedTokens,
       cacheReadTokens: day.cacheReadTokens,
+      ...(day.rawComplete ? { inputTokens: day.inputTokens, outputTokens: day.outputTokens } : {}),
     }));
     const totalTokens = allDays.reduce((sum, d) => sum + d.tokens, 0);
     const totalWeightedTokens = allDays.reduce((sum, d) => sum + d.weightedTokens, 0);
     const cacheReadTokens = allDays.reduce((sum, d) => sum + d.cacheReadTokens, 0);
     const split: UsageCostSplit = [...days.values()].reduce(
       (sum, day) =>
-        addCostSplit(sum, {
-          inputTokens: day.inputTokens,
-          outputTokens: day.outputTokens,
-          cacheReadTokens: day.cacheReadTokens,
-        }),
+        day.rawComplete
+          ? addCostSplit(sum, {
+              inputTokens: day.inputTokens,
+              outputTokens: day.outputTokens,
+              cacheReadTokens: day.cacheReadTokens,
+            })
+          : sum,
       { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
     );
+    const rawSplitAvailable = [...days.values()].every((day) => day.rawComplete);
     void cacheSharePercent(split);
     const cacheBreakdownAvailable =
       days.size > 0 && [...days.values()].every((day) => day.hasBreakdown && day.breakdownComplete);
@@ -166,8 +172,9 @@ export class UsageStatsStore {
       totalTokens,
       totalWeightedTokens,
       cacheReadTokens,
-      inputTokens: split.inputTokens,
-      outputTokens: split.outputTokens,
+      ...(rawSplitAvailable
+        ? { inputTokens: split.inputTokens, outputTokens: split.outputTokens }
+        : {}),
       cacheBreakdownAvailable,
       peakDailyTokens,
       peakDailyDate,

@@ -36,6 +36,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { summarizeReps } from "../flake.mjs";
 import { formatCostSummary, summarizeCost } from "../cost-summary.mjs";
+import { countProcedureOutcomes } from "../session-procedures.mjs";
 import { cellStatus, harnessHash } from "../status.mjs";
 import { TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
 
@@ -155,7 +156,15 @@ function parseSession(sessionDir) {
   const calls = [];
   const toolErrors = [];
   const toolNames = [];
-  if (!existsSync(sessionDir)) return { calls, toolErrors, toolNames, tokens: 0 };
+  if (!existsSync(sessionDir))
+    return {
+      calls,
+      toolErrors,
+      toolNames,
+      tokens: 0,
+      procedureHits: 0,
+      procedureFallbacks: 0,
+    };
   const files = [];
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {
@@ -164,9 +173,15 @@ function parseSession(sessionDir) {
       else if (name.endsWith(".jsonl")) files.push(path);
     }
   };
+  let procedureHits = 0;
+  let procedureFallbacks = 0;
   walk(sessionDir);
   for (const file of files) {
-    for (const line of readFileSync(file, "utf8").split("\n")) {
+    const lines = readFileSync(file, "utf8").split("\n");
+    const outcomes = countProcedureOutcomes(lines);
+    procedureHits += outcomes.hits;
+    procedureFallbacks += outcomes.fallbacks;
+    for (const line of lines) {
       if (!line.trim()) continue;
       let entry;
       try {
@@ -191,7 +206,7 @@ function parseSession(sessionDir) {
     }
   }
   const tokens = calls.reduce((sum, call) => sum + call.input + call.cacheRead + call.output, 0);
-  return { calls, toolErrors, toolNames, tokens };
+  return { calls, toolErrors, toolNames, tokens, procedureHits, procedureFallbacks };
 }
 
 async function runCell(task, rep, config) {
@@ -296,6 +311,8 @@ async function runCell(task, rep, config) {
     cacheRead: parsed.calls.reduce((sum, call) => sum + call.cacheRead, 0),
     output: parsed.calls.reduce((sum, call) => sum + call.output, 0),
     wallMs,
+    procedureHits: parsed.procedureHits,
+    procedureFallbacks: parsed.procedureFallbacks,
     stdoutTail: run.stdout.trim().split("\n").slice(-4).join("\n"),
   };
   // Keep the session transcript as evidence, then drop the disposable sandbox.
