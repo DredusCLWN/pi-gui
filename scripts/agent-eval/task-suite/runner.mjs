@@ -305,7 +305,7 @@ async function runCell(task, rep, config) {
   else rmSync(sandbox, { recursive: true, force: true });
   appendFileSync(config.resultsFile, `${JSON.stringify(row)}\n`);
   console.log(
-    `${passed ? "PASS" : "FAIL"} ${task.id} rep=${rep} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} wall=${Math.round(wallMs / 1000)}s (${detail.slice(0, 160)})`,
+    `${passed ? "PASS" : "FAIL"} ${task.id} rep=${rep} calls=${row.calls} tools=${row.toolCalls} errors=${row.toolErrors} tokens=${row.tokens} input=${row.input} cacheRead=${row.cacheRead} output=${row.output} wallMs=${row.wallMs} (${detail.slice(0, 160)})`,
   );
 }
 
@@ -384,14 +384,20 @@ console.log(
       hung: rows.filter((row) => row.hung).length,
       medianWallMs: median(rows.map((row) => row.wallMs)),
       medianTokens: median(rows.map((row) => row.tokens)),
+      medianInput: median(rows.map((row) => row.input)),
+      medianCacheRead: median(rows.map((row) => row.cacheRead)),
+      medianOutput: median(rows.map((row) => row.output)),
       medianCalls: median(rows.map((row) => row.calls)),
       toolErrors: rows.reduce((sum, row) => sum + row.toolErrors, 0),
       flake: summarizeReps(rows),
       perTask: rows.map((row) => ({
         task: row.task,
         passed: row.passed,
-        wallS: Math.round(row.wallMs / 1000),
+        wallMs: row.wallMs,
         tokens: row.tokens,
+        input: row.input,
+        cacheRead: row.cacheRead,
+        output: row.output,
       })),
     },
     null,

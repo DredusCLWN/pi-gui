@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
+import { summarizeReps as summarizeRows } from "../flake.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = resolve(here, "..", "fixtures");
@@ -52,4 +53,14 @@ test("the clean cart baseline has no unrelated failing cart test", () => {
   const source = readFileSync(join(root, "src", "cart.js"), "utf8");
   assert.doesNotMatch(source, /\*\s*2\s*;/);
   assert.match(source, /price\s*-\s*price\s*\*\s*rate\s*;/);
+});
+
+test("suite report keeps input, cacheRead, output and wallMs separate", () => {
+  const source = readFileSync(join(here, "runner.mjs"), "utf8");
+  assert.match(source, /input=\$\{row\.input\} cacheRead=\$\{row\.cacheRead\} output=\$\{row\.output\} wallMs=\$\{row\.wallMs\}/);
+  assert.match(source, /medianCacheRead: median\(rows\.map\(\(row\) => row\.cacheRead\)\)/);
+  assert.match(source, /perTask: rows\.map\(\(row\) => \(\{[\s\S]*?input: row\.input,[\s\S]*?cacheRead: row\.cacheRead,[\s\S]*?output: row\.output,/);
+  const rows = [{ task: "T01", status: "pass", passed: true, tokens: 10, input: 2, cacheRead: 5, output: 3, wallMs: 100 }];
+  const summary = summarizeRows(rows);
+  assert.equal(summary.tasks[0].outcome, "stable");
 });
