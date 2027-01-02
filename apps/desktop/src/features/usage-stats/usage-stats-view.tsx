@@ -295,6 +295,15 @@ export function UsageStatsView() {
                 ...(cacheBreakdownAvailable && totalTokens > 0
                   ? [t("usage.weighted.cacheShare", { percent: cacheSharePercent })]
                   : []),
+                ...(snapshot?.inputTokens !== undefined && snapshot.outputTokens !== undefined
+                  ? [
+                      t("usage.weighted.split", {
+                        input: formatTokens(snapshot.inputTokens),
+                        output: formatTokens(snapshot.outputTokens),
+                        cache: formatTokens(cacheReadTokens),
+                      }),
+                    ]
+                  : []),
               ],
             }}
           />

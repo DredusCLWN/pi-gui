@@ -29,6 +29,9 @@ export interface UsageStatsSnapshot {
   readonly totalTokens: number;
   readonly totalWeightedTokens: number;
   readonly cacheReadTokens: number;
+  /** Raw input/output tokens, separate from cache reads; absent in legacy snapshots. */
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
   /** True only when every counted model/day had cache breakdown data. */
   readonly cacheBreakdownAvailable: boolean;
   readonly peakDailyTokens: number;

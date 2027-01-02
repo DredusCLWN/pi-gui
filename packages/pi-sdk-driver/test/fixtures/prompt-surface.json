@@ -324,6 +324,54 @@
       }
     },
     {
+      "name": "procedure_notes",
+      "source": "pigui",
+      "exposure": "deferred",
+      "defaultActive": false,
+      "description": "List, select or record deterministic procedures compiled from confirmed verification runs. action:\"select\" requires explicit:true and returns commands to run with project_verify or bash; procedures never run commands on their own and fall back to the ordinary agent when nothing fresh matches. action:\"record\" stores a confirmed replay; action:\"list\" shows stored procedures with confidence and freshness.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "select",
+              "record"
+            ]
+          },
+          "intent": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "commands": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "explicit": {
+            "type": "boolean",
+            "description": "Must be true to replay: replay is never automatic"
+          },
+          "succeeded": {
+            "type": "boolean",
+            "description": "Outcome of an explicit replay, recorded via action:record"
+          }
+        }
+      }
+    },
+    {
       "name": "project_docs",
       "source": "pigui",
       "exposure": "active",

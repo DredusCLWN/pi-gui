@@ -13,6 +13,7 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
+import { buildContextPack } from "@pi-gui/pi-sdk-driver";
 import type {
   DesktopAppState,
   OrchestrationEvidenceRecord,
@@ -66,6 +67,19 @@ const DEFAULT_SUPERVISION_INTERVAL_MS = 60_000;
 const MIN_SUPERVISION_INTERVAL_MS = 250;
 const CHILD_START_TIMEOUT_MS = 10_000;
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
+
+/** Deterministic child-thread prompt: bounded phase card around the caller's text. */
+export function withChildThreadPack(prompt: string): string {
+  return buildContextPack({
+    phase: "child-thread",
+    goal: prompt,
+    constraints: [
+      "keep changes inside the delegated task",
+      "report verification commands actually run",
+    ],
+    reportFormat: "summary of changes, checks run, and any blocker",
+  });
+}
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const execFileAsync = promisify(execFile);
 
@@ -236,6 +250,9 @@ async function createChildThreadRecord(
   if (!prompt) {
     throw new Error("Child thread prompt cannot be empty.");
   }
+  // Role/phase context pack: the child receives a bounded deterministic card
+  // (phase, goal, constraints, report format) instead of the parent transcript.
+  const childPrompt = withChildThreadPack(prompt);
 
   const parent = store.sessionFromState({
     workspaceId: input.parentWorkspaceId,
@@ -264,7 +281,7 @@ async function createChildThreadRecord(
     await store.ensureSessionReady(childRef);
     return {
       child: existing,
-      deliveryStatus: requireInitialPromptRun(store, childRef, prompt),
+      deliveryStatus: requireInitialPromptRun(store, childRef, childPrompt),
     };
   }
 
@@ -351,7 +368,7 @@ async function createChildThreadRecord(
 
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
-      deliveryStatus = await launchInitialChildPrompt(store, childRef, prompt);
+      deliveryStatus = await launchInitialChildPrompt(store, childRef, childPrompt);
     } catch (error) {
       markInitialPromptDeliveryFailed(store, child.id, error);
       await store.persistUiState();

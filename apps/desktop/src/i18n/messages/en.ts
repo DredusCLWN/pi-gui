@@ -523,6 +523,7 @@ export const en = {
   "usage.weighted.hint": "cache 0.2× · output 4×",
   "usage.weighted.formula": "input 1× · cache read 0.2× · cache write 1× · output 4×",
   "usage.weighted.cacheShare": "{percent}% of tokens were cache reads",
+  "usage.weighted.split": "input {input} · output {output} · cache read {cache}",
   "usage.card.peak": "Peak tokens",
   "usage.card.longest": "Longest session",
   "usage.card.currentStreak": "Current streak",

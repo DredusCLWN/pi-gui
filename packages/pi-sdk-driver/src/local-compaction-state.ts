@@ -1,4 +1,5 @@
 import { messageText } from "./session-supervisor-utils.js";
+import { extractContextAnchors } from "./context-anchors.js";
 import { isSmallContextWindow, summaryExcerptChars } from "./context-policy.js";
 import { DeadEndTracker, searchLiterals } from "./local-dead-end.js";
 import { toolFailureLesson } from "./local-workflow-checkpoint.js";
@@ -38,6 +39,11 @@ export function protectCompactionSummary(
       }
     | undefined;
   const checks: string[] = [];
+  // Addressable anchors: ids only (no bodies) so the summary can reference originals
+  // and the agent can dereference one on demand instead of copying tool output.
+  const anchors = extractContextAnchors(branch.slice(0, cutoff + 1))
+    .slice(-8)
+    .map((anchor) => `${anchor.kind}=${anchor.ref} (${anchor.chars} chars)`);
   const failureLessons: string[] = [];
   const files = new Set<string>();
   const repeated = new Map<string, number>();
@@ -249,6 +255,10 @@ export function protectCompactionSummary(
             ),
         ),
       ].join(" | "),
+    ],
+    [
+      "Addressable originals (dereference by id instead of repeating the content)",
+      anchors.join(", ").slice(0, limit),
     ],
     files.size > 0 && [
       "Files touched (not proof of completion)",

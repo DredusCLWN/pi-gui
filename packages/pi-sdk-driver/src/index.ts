@@ -56,6 +56,7 @@ export {
   type DagStep,
   type DagValidation,
 } from "./context-dag.js";
+export { procedureNotesExtension } from "./procedure-extension.js";
 export {
   buildContextPack,
   clampSubagentMaxParallel,

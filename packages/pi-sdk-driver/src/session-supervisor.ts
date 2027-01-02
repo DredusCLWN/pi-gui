@@ -51,6 +51,7 @@ import {
   type AgentPermissionOptions,
 } from "./agent-permissions.js";
 import { projectNotesExtension } from "./project-notes-extension.js";
+import { procedureNotesExtension } from "./procedure-extension.js";
 import { lessonFactsExtension } from "./lesson-facts.js";
 import { recipeFactsExtension } from "./recipe-facts.js";
 import { projectDocsExtension } from "./project-docs.js";
@@ -740,6 +741,11 @@ export class SessionSupervisor {
                 this.reportMicroSkill(workspace, sessionId, "applying", count > 0 ? note : ""),
               () => this.isNoEgressEnabled(),
             ),
+          },
+          {
+            name: "pi-gui-procedures",
+            hidden: true,
+            factory: procedureNotesExtension(workspace.path),
           },
           {
             // Deterministic micro-skill facts: "this command failed, that variant worked".

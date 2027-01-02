@@ -506,6 +506,7 @@ export const ru = {
   "usage.weighted.hint": "кэш 0,2× · вывод 4×",
   "usage.weighted.formula": "ввод 1× · чтение кэша 0,2× · запись кэша 1× · вывод 4×",
   "usage.weighted.cacheShare": "{percent}% токенов — чтение кэша",
+  "usage.weighted.split": "ввод {input} · вывод {output} · чтение кэша {cache}",
   "usage.card.peak": "Пиковое число токенов",
   "usage.card.longest": "Самая долгая сессия",
   "usage.card.currentStreak": "Текущая серия",

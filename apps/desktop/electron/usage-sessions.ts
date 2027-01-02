@@ -10,6 +10,8 @@ export interface DayUsage {
   weightedByModel?: Record<string, number>;
   /** Cache-read tokens per model; absent in legacy saved data. */
   cacheReadByModel?: Record<string, number>;
+  /** Raw input/output split per model; absent in legacy saved data. */
+  rawByModel?: Record<string, { input: number; output: number }>;
 }
 
 /** One saved chat: its usage per local day, dated by the entries that spent it. */
@@ -161,6 +163,10 @@ function add(
   day.weightedByModel[model] = (day.weightedByModel[model] ?? 0) + weighted;
   day.cacheReadByModel ??= {};
   day.cacheReadByModel[model] = (day.cacheReadByModel[model] ?? 0) + cacheRead;
+  day.rawByModel ??= {};
+  const raw = (day.rawByModel[model] ??= { input: 0, output: 0 });
+  raw.input += input + cacheWrite;
+  raw.output += output;
   usage.startAt = usage.startAt ? Math.min(usage.startAt, time) : time;
   usage.endAt = Math.max(usage.endAt, time);
 }

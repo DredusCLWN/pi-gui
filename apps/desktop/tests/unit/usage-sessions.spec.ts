@@ -47,6 +47,7 @@ test("usage spent outside an assistant message belongs to the model the chat las
         byModel: { "real-model": 330 },
         weightedByModel: { "real-model": 420 },
         cacheReadByModel: { "real-model": 0 },
+        rawByModel: { "real-model": { input: 300, output: 30 } },
       },
     });
   } finally {
@@ -99,6 +100,7 @@ test("usage buckets produce cache-weighted totals and keep legacy totals readabl
         byModel: { "real-model": 3600 },
         weightedByModel: { "real-model": 2300 },
         cacheReadByModel: { "real-model": 2000 },
+        rawByModel: { "real-model": { input: 1500, output: 100 } },
       },
     });
   } finally {
