@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -134,8 +134,9 @@ test("review prompt is bounded and carries goal, criteria and changed files", ()
 
 test("review_diff also shows untracked new files to the reviewer", async () => {
   const { root } = gitWorkspace();
+  const untrackedPath = join(root, "new-file.js");
   try {
-    writeFileSync(join(root, "new-file.js"), "export const fresh = true;\n");
+    writeFileSync(untrackedPath, "export const fresh = true;\n");
     const prompts: string[] = [];
     const { pi, tools } = makePi();
     await reviewDelegateExtension({
@@ -160,6 +161,8 @@ test("review_diff also shows untracked new files to the reviewer", async () => {
         dispose: async () => {},
       }),
     })(pi as never);
+    // The file is untracked: `git diff HEAD` alone would not show it.
+    assert.equal(existsSync(untrackedPath), true, "untracked file exists before review");
     const result = await tools
       .find((tool) => tool.name === "review_diff")!
       .execute("review-3", {
@@ -167,9 +170,16 @@ test("review_diff also shows untracked new files to the reviewer", async () => {
       });
     assert.equal(prompts.length, 1);
     assert.match(prompts[0]!, /new-file\.js/);
+    assert.match(prompts[0]!, /\+\+\+ new file: new-file\.js/);
     assert.match(prompts[0]!, /fresh = true/);
     assert.equal(result.details?.reviewed, true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+  assert.equal(
+    existsSync(untrackedPath),
+    false,
+    "temporary untracked file is removed after the test",
+  );
+  assert.equal(existsSync(root), false, "temporary workspace is removed after the test");
 });

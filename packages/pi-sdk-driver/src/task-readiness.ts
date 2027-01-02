@@ -1879,6 +1879,11 @@ function installTaskReadinessExtension(
   let tsEditedForLastUser = false;
   let typecheckSatisfiedForLastUser = false;
   let typecheckGatedForLastUser = false;
+  /** A GUI action changed the window (computer_use mutated) without a passing GUI
+   * verification after it: the completion gate reminds once, question form only. */
+  let guiActionSinceCheckForLastUser = false;
+  let guiVerifiedSinceActionForLastUser = false;
+  let guiCheckNudgedForLastUser = false;
   let completionNudgedForLastUser = false;
   let checklistNudgedForLastUser = false;
   let mutationClaim = false;
@@ -1955,6 +1960,9 @@ function installTaskReadinessExtension(
         tsEditedForLastUser = false;
         typecheckSatisfiedForLastUser = false;
         typecheckGatedForLastUser = false;
+        guiActionSinceCheckForLastUser = false;
+        guiVerifiedSinceActionForLastUser = false;
+        guiCheckNudgedForLastUser = false;
         assistantToolCalls.clear();
         continue;
       }
@@ -1992,6 +2000,18 @@ function installTaskReadinessExtension(
           const resultPath = typeof call?.arguments?.path === "string" ? call.arguments.path : "";
           const command =
             typeof call?.arguments?.command === "string" ? call.arguments.command : "";
+          if (
+            toolName === "computer_use" &&
+            object(object(message.details)?.computerUse)?.mutated === true
+          ) {
+            guiActionSinceCheckForLastUser = true;
+            guiVerifiedSinceActionForLastUser = false;
+          }
+          if (
+            toolName === "computer_use" &&
+            object(object(message.details)?.verification)?.success === true
+          )
+            guiVerifiedSinceActionForLastUser = true;
           if (sourceTool && !(resultPath && isTemporaryVerificationPath(resultPath))) {
             sourcesChangedForLastUser = true;
             checkSatisfiedForLastUser = false;
@@ -2167,6 +2187,32 @@ function installTaskReadinessExtension(
             display: true,
             content:
               'You changed TypeScript files and this project declares a `typecheck` script. Run `typecheck` once (for example `project_verify` with check:"typecheck" or the declared script) and report its result. If it fails for reasons unrelated to your edit (missing toolchain, dependencies or a pre-existing baseline error), do not install packages or chase it: state that the typecheck could not be run or failed for those baseline reasons and stop.',
+          },
+        ],
+      };
+    }
+    // GUI completion reminder (SkyCUA idea 1): a window action changed the GUI and the
+    // turn ended without a passing `computer_use` verification afterwards. One advisory
+    // question per request; GUI input is not proof the task goal is finished.
+    if (
+      event.outcome === "completed" &&
+      (event.context.canContinue || completedAssistantReply) &&
+      verificationReachable &&
+      guiActionSinceCheckForLastUser &&
+      !guiVerifiedSinceActionForLastUser &&
+      !guiCheckNudgedForLastUser &&
+      ctx.model
+    ) {
+      guiCheckNudgedForLastUser = true;
+      return {
+        continue: true,
+        entries: [
+          {
+            type: "custom_message" as const,
+            customType: "pi-gui.gui-check-reminder",
+            display: true,
+            content:
+              "You changed the GUI window with computer_use and the turn ended without a passing computer_use verification after that change. If the task goal is complete, confirm it with computer_use verify (or finish) and report the result; if the change was only a step and the result is unverified, say so plainly instead of claiming success.",
           },
         ],
       };

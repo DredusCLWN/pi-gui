@@ -215,3 +215,85 @@ await test("typecheck gate does not fire without a declared typecheck script or 
     rmSync(withScript, { recursive: true, force: true });
   }
 });
+
+function guiCall(id: string, mutated: boolean) {
+  return {
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id, name: "computer_use", arguments: { action: "click" } }],
+    },
+  };
+}
+function guiResult(id: string, mutated: boolean, verification?: { success: boolean }) {
+  return {
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolName: "computer_use",
+      toolCallId: id,
+      isError: false,
+      details: {
+        action: "pi_gui_computer_use",
+        ...(mutated ? { computerUse: { mutated: true } } : {}),
+        ...(verification ? { verification } : {}),
+      },
+    },
+  };
+}
+
+await test("a GUI action without a passing computer_use check gets one advisory reminder", async () => {
+  const { hooks } = await hooksFor();
+  const ctx = {
+    ...model("https://api.example.com/v1"),
+    sessionManager: { getBranch: () => [] as unknown[] },
+  };
+  const branch: unknown[] = [user, guiCall("cu-1", true), guiResult("cu-1", true, undefined), done];
+  const ctxWithBranch = { ...ctx, sessionManager: { getBranch: () => branch } };
+  const result = hooks.get("agent_before_settle")!(completed, ctxWithBranch) as
+    { continue?: boolean; entries?: { customType?: string; content?: string }[] } | undefined;
+  assert.equal(result?.continue, true, "unverified GUI change triggers the reminder");
+  assert.equal(result?.entries?.[0]?.customType, "pi-gui.gui-check-reminder");
+  assert.match(result?.entries?.[0]?.content ?? "", /computer_use verification/);
+  assert.match(
+    result?.entries?.[0]?.content ?? "",
+    /if the change was only a step and the result is unverified, say so/i,
+  );
+  assert.equal(
+    hooks.get("agent_before_settle")!(completed, ctxWithBranch),
+    undefined,
+    "only one reminder per request",
+  );
+});
+
+await test("a passing computer_use verification after the action satisfies the reminder", async () => {
+  const { hooks } = await hooksFor();
+  const branch: unknown[] = [
+    user,
+    guiCall("cu-1", true),
+    guiResult("cu-1", true, undefined),
+    guiResult("cu-1", false, { success: true }),
+    done,
+  ];
+  const ctx = { ...model("http://127.0.0.1:1234/v1"), sessionManager: { getBranch: () => branch } };
+  assert.equal(
+    hooks.get("agent_before_settle")!(completed, ctx),
+    undefined,
+    "verified GUI change needs no reminder",
+  );
+});
+
+await test("a read-only computer_use action does not trigger a verification reminder", async () => {
+  const { hooks } = await hooksFor();
+  const branch: unknown[] = [
+    user,
+    guiCall("cu-1", false),
+    guiResult("cu-1", false, undefined),
+    done,
+  ];
+  const ctx = {
+    ...model("https://api.example.com/v1"),
+    sessionManager: { getBranch: () => branch },
+  };
+  assert.equal(hooks.get("agent_before_settle")!(completed, ctx), undefined);
+});

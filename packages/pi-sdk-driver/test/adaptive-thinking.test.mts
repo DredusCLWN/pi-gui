@@ -222,3 +222,37 @@ await test("adaptive thinking escalates on nested codemode failures even when th
   });
   assert.equal(f.level, "high", "nested failure raises one supported thinking step");
 });
+
+await test("adaptive thinking escalates on a computer_use stall signal but not on a clean action", async () => {
+  const f = await install("high", true);
+  f.userStart();
+  assert.equal(f.level, "medium");
+  f.emit("tool_result", {
+    type: "tool_result",
+    toolName: "computer_use",
+    toolCallId: "cu-ok",
+    input: { action: "click" },
+    content: [{ type: "text", text: "{}" }],
+    details: {
+      action: "pi_gui_computer_use",
+      computerUse: { mutated: true },
+      computerUseProgress: { changed: true, unchangedStreak: 0, repeatCount: 1 },
+    },
+    isError: false,
+  });
+  assert.equal(f.level, "medium", "a changing screen does not escalate");
+  f.emit("tool_result", {
+    type: "tool_result",
+    toolName: "computer_use",
+    toolCallId: "cu-stall",
+    input: { action: "click" },
+    content: [{ type: "text", text: "{}" }],
+    details: {
+      action: "pi_gui_computer_use",
+      computerUse: { mutated: true },
+      computerUseProgress: { changed: false, unchangedStreak: 2, repeatCount: 2 },
+    },
+    isError: false,
+  });
+  assert.equal(f.level, "high", "a stall signal raises one supported step");
+});

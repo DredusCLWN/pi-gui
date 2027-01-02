@@ -61,6 +61,16 @@ function object(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** A computer_use result carrying the advisory stall signal from the controller. */
+function stallSignal(event: unknown): boolean {
+  const result = object(event);
+  if (result?.toolName !== "computer_use") return false;
+  const progress = object(object(result.details)?.computerUseProgress);
+  const streak = typeof progress?.unchangedStreak === "number" ? progress.unchangedStreak : 0;
+  const repeat = typeof progress?.repeatCount === "number" ? progress.repeatCount : 0;
+  return streak >= 2 || repeat >= 2;
+}
+
 /** A codemode script can complete while nested tool calls failed or were cancelled. */
 function nestedFailure(event: unknown): boolean {
   const result = object(event);
@@ -154,7 +164,7 @@ export const adaptiveThinkingExtension: ExtensionFactory = (pi) => {
     if (
       pi.getFlag("adaptive-thinking") !== true ||
       !ctx.model ||
-      (!event.isError && !nestedFailure(event))
+      (!event.isError && !nestedFailure(event) && !stallSignal(event))
     )
       return;
     const levels = adaptiveThinkingLevels(ctx.model);

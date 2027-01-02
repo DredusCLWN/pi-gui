@@ -18,6 +18,37 @@ export interface ComputerTarget {
   readonly app?: string;
   readonly minimized?: boolean;
 }
+/** Frame-change threshold for the stall signal; distinct from goal-check threshold (0.08). */
+const STALL_CHANGE_THRESHOLD = 0.02;
+
+function frameChangedForStall(before: ComputerObservation, after: ComputerObservation): boolean {
+  const left = before.visual ?? before.image;
+  const right = after.visual ?? after.image;
+  // Unknown fingerprints: do not claim a stall (conservative).
+  if (!left || !right) return true;
+  return visualChange(left, right) >= STALL_CHANGE_THRESHOLD;
+}
+
+/**
+ * Advisory stall signal after an action: the screen did not change and/or the
+ * action signature repeats. Never blocks the action and never changes the goal
+ * check (`targetIsCurrent`); it only reports what the controller observed.
+ */
+function progressAfterAction(
+  budget: RunBudget,
+  before: ComputerObservation,
+  after: ComputerObservation,
+  signature: string,
+): ComputerProgress {
+  const changed = frameChangedForStall(before, after);
+  budget.unchangedStreak = changed ? 0 : budget.unchangedStreak + 1;
+  return {
+    changed,
+    unchangedStreak: budget.unchangedStreak,
+    repeatCount: budget.history.filter((item) => item === signature).length,
+  };
+}
+
 export interface ComputerWatchOptions {
   /** change: wait for the frame to differ; liveness: sample several frames and report change. */
   readonly mode?: "change" | "liveness";
@@ -41,6 +72,15 @@ export interface ComputerCrop {
   width: number;
   height: number;
 }
+export interface ComputerProgress {
+  /** Whether the visible frame changed after the action (threshold 0.02, separate from goal checks). */
+  readonly changed: boolean;
+  /** Consecutive actions that left the screen unchanged; resets when the screen changes or a new run starts. */
+  readonly unchangedStreak: number;
+  /** How many times the same action signature occurred in this run (including this action). */
+  readonly repeatCount: number;
+}
+
 export interface ComputerObservation {
   readonly target: ComputerTarget;
   readonly geometry: string;
@@ -60,6 +100,8 @@ export interface ComputerObservation {
   readonly imageIncluded?: boolean;
   /** Observation before the last action; lets the tool result carry a compact element delta. */
   readonly previous?: ComputerObservation;
+  /** Stall signal after an action: screen unchanged and/or repeated signature. Advisory only. */
+  readonly progress?: ComputerProgress;
 }
 export interface ComputerFrame extends ComputerObservation {
   readonly id: string;
@@ -176,6 +218,8 @@ interface RunBudget {
   timer?: ReturnType<typeof setTimeout>;
   abortRun?: () => void;
   history: string[];
+  /** Consecutive completed actions whose post-action frame did not change. */
+  unchangedStreak: number;
   verification?: { success: boolean; check: string };
   expected?: ComputerExpectation;
 }
@@ -242,6 +286,7 @@ export class ComputerUseController {
       actions: 0,
       remaining: this.limits.activeMs ?? 600_000,
       history: [],
+      unchangedStreak: 0,
       abortRun,
     });
   }
@@ -772,7 +817,11 @@ export class ComputerUseController {
         settleSamples: actTimings.samples,
         settled: actTimings.settled,
       });
-      return { ...next, previous: frame };
+      return {
+        ...next,
+        previous: frame,
+        progress: progressAfterAction(budget, frame, next, budget.history.at(-1)!),
+      };
     } catch (error) {
       // Geometry changes are recoverable by observing; failures during input are not replayed.
       if (
@@ -982,7 +1031,11 @@ export class ComputerUseController {
         settleSamples: timings.samples,
         settled: timings.settled,
       });
-      return { ...next, previous: frame };
+      return {
+        ...next,
+        previous: frame,
+        progress: progressAfterAction(budget, frame, next, budget.history.at(-1)!),
+      };
     } catch (error) {
       if (
         !(error instanceof ComputerUsePausedError) &&
