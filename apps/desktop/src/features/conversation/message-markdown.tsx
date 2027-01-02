@@ -20,6 +20,7 @@ import { MarkdownDiff } from "./markdown-diff";
 import { MarkdownImage, MarkdownMediaPlayer } from "./markdown-image";
 import { MarkdownMermaid } from "./markdown-mermaid";
 import { parseWorkspaceMediaPath, type PreviewKind } from "./markdown-media";
+import { separateOrderedLists } from "./markdown-lists";
 import { MarkdownPreview } from "./markdown-preview";
 import { MessageLinkMenu, type MessageLinkMenuTarget } from "./message-link-menu";
 import { rehypeStreamingWords } from "./streaming-words";
@@ -248,17 +249,18 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
 }) {
+  const markdown = useMemo(() => separateOrderedLists(text), [text]);
   // A mounted/reopened partial answer is already visible. Only subsequent appends fade.
-  const previousText = useRef(text);
-  const previousLength = text.startsWith(previousText.current)
+  const previousText = useRef(markdown);
+  const previousLength = markdown.startsWith(previousText.current)
     ? previousText.current.length
-    : text.length;
+    : markdown.length;
   useLayoutEffect(() => {
-    previousText.current = text;
-  }, [text]);
+    previousText.current = markdown;
+  }, [markdown]);
   const rehypePlugins = useMemo(
-    () => [...MATH_PLUGINS, ...(streaming ? [rehypeStreamingWords(text, previousLength)] : [])],
-    [streaming, text, previousLength],
+    () => [...MATH_PLUGINS, ...(streaming ? [rehypeStreamingWords(markdown, previousLength)] : [])],
+    [streaming, markdown, previousLength],
   );
   const [linkMenu, setLinkMenu] = useState<MessageLinkMenuTarget | null>(null);
   const openLinkMenu = useCallback((target: MessageLinkMenuTarget) => setLinkMenu(target), []);
@@ -286,7 +288,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}
       >
-        {text}
+        {markdown}
       </ReactMarkdown>
       {linkMenu ? <MessageLinkMenu target={linkMenu} onClose={() => setLinkMenu(null)} /> : null}
     </div>

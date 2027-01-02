@@ -136,6 +136,65 @@ test("renders markdown formatting in assistant responses", async () => {
   }
 });
 
+test("renders a numbered list that follows a label line without a blank line", async () => {
+  test.setTimeout(60_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("message-markdown-numbered-list-workspace");
+  const firstRun = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  let workspaceId = "";
+  let sessionId = "";
+  try {
+    const window = await firstRun.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Numbered list thread");
+    await expect.poll(async () => (await getDesktopState(window)).selectedSessionId).toBeTruthy();
+    const state = await getDesktopState(window);
+    workspaceId = state.selectedWorkspaceId;
+    sessionId = state.selectedSessionId;
+    expect(workspaceId).toBeTruthy();
+    expect(sessionId).toBeTruthy();
+  } finally {
+    await firstRun.close();
+  }
+
+  const sessionFilePath = await sessionFilePathFromCatalog(userDataDir, { workspaceId, sessionId });
+  await appendMessagesToSessionFile(sessionFilePath, [
+    { role: "user", text: "List the new tasks." },
+    {
+      role: "assistant",
+      text: [
+        "**New T22–T31 (Core, suite version 9)**",
+        "22. **T22** — Python: filter stock > 0 in total_in_stock (py-inventory)",
+        "23. **T23** — Rust: median for an even count of values (ruststats)",
+        "24. **T24** — terminal: finish git-merge with a conflict in termconflict",
+      ].join("\n"),
+    },
+  ]);
+
+  const secondRun = await launchDesktop(userDataDir, { testMode: "background" });
+  try {
+    const window = await secondRun.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    const messageRow = window.locator(".timeline-item--assistant", {
+      hasText: "New T22–T31 (Core, suite version 9)",
+    });
+    await expect(messageRow).toBeVisible();
+    const list = messageRow.locator("ol");
+    await expect(list).toHaveCount(1);
+    await expect(list).toHaveAttribute("start", "22");
+    await expect(list.locator(":scope > li")).toHaveText([
+      "T22 — Python: filter stock > 0 in total_in_stock (py-inventory)",
+      "T23 — Rust: median for an even count of values (ruststats)",
+      "T24 — terminal: finish git-merge with a conflict in termconflict",
+    ]);
+  } finally {
+    await secondRun.close();
+  }
+});
+
 test("keeps compact GFM tables content-sized and scrolls wide tables locally", async () => {
   test.setTimeout(60_000);
   const userDataDir = await makeUserDataDir();

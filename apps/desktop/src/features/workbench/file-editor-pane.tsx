@@ -12,6 +12,7 @@ import { useTranslation } from "../../i18n";
 import { HighlightedLine } from "../../ui/highlighted-line";
 import { WorkspaceFileIcon } from "./workspace-file-icon";
 import { isWorkspaceImagePath } from "../conversation/markdown-media";
+import { separateOrderedLists } from "../conversation/markdown-lists";
 import {
   isWorkspaceAudioPath,
   isWorkspaceVideoPath,
@@ -365,7 +366,7 @@ const FileMarkdown = memo(function FileMarkdown({ text }: { readonly text: strin
   return (
     <div className="file-editor__markdown message__content" data-testid="file-workbench-preview">
       <ReactMarkdown remarkPlugins={FILE_MARKDOWN_PLUGINS} components={FILE_MARKDOWN_COMPONENTS}>
-        {text}
+        {separateOrderedLists(text)}
       </ReactMarkdown>
     </div>
   );
