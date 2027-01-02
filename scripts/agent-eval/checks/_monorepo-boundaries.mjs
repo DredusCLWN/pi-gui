@@ -60,7 +60,8 @@ export function checkLayerImports(layer, specifiers, filePath) {
     if (!specifier.startsWith(".")) continue;
     const target = resolve(dirname(filePath), specifier);
     const rel = relative(process.cwd(), target).replace(/\\/g, "/");
-    const targetLayer = layerOf(rel) ?? layerOf(`${rel}/index.js`) ?? layerOf(rel.split("/").slice(0, 4).join("/"));
+    const targetLayer =
+      layerOf(rel) ?? layerOf(`${rel}/index.js`) ?? layerOf(rel.split("/").slice(0, 4).join("/"));
     if (!targetLayer) continue;
     if (!ALLOWED[layer].includes(targetLayer))
       issues.push(`${filePath}: ${layer} must not import ${targetLayer} (${specifier})`);
@@ -81,13 +82,16 @@ export function checkTree(root, allowed = ALLOWED) {
         if (!layer) continue;
         for (const specifier of importsOf(source)) {
           if (specifier.startsWith("node:") || NODE_BUILTINS.has(specifier)) {
-            if (layer !== "driver") issues.push(`${rel}: ${layer} must not import Node built-in "${specifier}"`);
+            if (layer !== "driver")
+              issues.push(`${rel}: ${layer} must not import Node built-in "${specifier}"`);
             continue;
           }
           if (!specifier.startsWith(".")) continue;
           const target = resolve(dirname(full), specifier).replace(/\\/g, "/");
           const targetRel = target.slice(resolve(root).replace(/\\/g, "/").length + 1);
-          const targetLayer = layerOf(targetRel) ?? (targetRel.includes("/packages/driver/src") ? "driver" : undefined);
+          const targetLayer =
+            layerOf(targetRel) ??
+            (targetRel.includes("/packages/driver/src") ? "driver" : undefined);
           if (!targetLayer) continue;
           if (!(allowed[layer] ?? []).includes(targetLayer))
             issues.push(`${rel}: ${layer} must not import ${targetLayer} (${specifier})`);

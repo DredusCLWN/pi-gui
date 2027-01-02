@@ -70,9 +70,15 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.doesNotMatch(linkXml, /Unity\.InputSystem/);
     assert.match(linkXml, /VContainer/);
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Editor/StackSetup.cs")));
-    const stackSetup = readFileSync(join(target, "Assets/Game/GameKit/Editor/StackSetup.cs"), "utf8");
+    const stackSetup = readFileSync(
+      join(target, "Assets/Game/GameKit/Editor/StackSetup.cs"),
+      "utf8",
+    );
     assert.match(stackSetup, /SetActiveInputHandler\(0\)/);
-    assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /## Intake approval/);
+    assert.match(
+      readFileSync(join(target, "GameDesign/decisions.md"), "utf8"),
+      /## Intake approval/,
+    );
     assert.match(readFileSync(join(target, "AGENTS.md"), "utf8"), /GameKit\.IGameInput/);
     const inputManager = readFileSync(join(target, "ProjectSettings/InputManager.asset"), "utf8");
     assert.match(inputManager, /^    m_Name: Pad Look X$/m);

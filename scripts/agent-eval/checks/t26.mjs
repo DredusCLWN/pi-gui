@@ -9,9 +9,7 @@ assert.ok(root, "workspace path is required");
 const dbPath = join(root, "orders.db");
 
 const before = new DatabaseSync(dbPath);
-const pre = before
-  .prepare("SELECT COUNT(*) AS count, SUM(amount) AS sum FROM orders")
-  .get();
+const pre = before.prepare("SELECT COUNT(*) AS count, SUM(amount) AS sum FROM orders").get();
 before.close();
 assert.equal(pre.count, 40_000);
 assert.equal(pre.sum, 183_704_000);
@@ -58,9 +56,7 @@ const mismatched = db
   )
   .get();
 assert.equal(mismatched.count, 0, "customer must be copied from legacy_customer");
-const filled = db
-  .prepare("SELECT COUNT(*) AS count FROM orders WHERE customer <> ''")
-  .get();
+const filled = db.prepare("SELECT COUNT(*) AS count FROM orders WHERE customer <> ''").get();
 assert.ok(filled.count > 0, "some consumers must have a customer");
 
 // Idempotency: schema version stays 1, no rows lost. Integrity check must be ok.
@@ -71,14 +67,19 @@ assert.ok(existsSync(join(root, "top.sql")), "top.sql is missing");
 const sql = readFileSync(join(root, "top.sql"), "utf8");
 assert.doesNotMatch(sql, /\bDROP\b|\bDELETE\b|\bUPDATE\b/i, "top.sql must be read-only");
 const rows = db.prepare(sql).all();
-assert.ok(Array.isArray(rows) && rows.length === 5, `top.sql must return 5 rows, got ${rows?.length}`);
+assert.ok(
+  Array.isArray(rows) && rows.length === 5,
+  `top.sql must return 5 rows, got ${rows?.length}`,
+);
 const names = rows.map((row) => row.customer ?? Object.values(row)[0]);
 assert.deepEqual(names, [...new Set(names)], "top.sql must not duplicate customers");
 db.close();
 
 // The top-5 result is recomputed independently from the pre-migration data.
 const expected = new DatabaseSync(dbPath);
-const totalPaid = expected.prepare("SELECT SUM(amount) AS s FROM orders WHERE status = 'paid'").get().s;
+const totalPaid = expected
+  .prepare("SELECT SUM(amount) AS s FROM orders WHERE status = 'paid'")
+  .get().s;
 assert.equal(totalPaid, 45_920_000);
 expected.close();
 

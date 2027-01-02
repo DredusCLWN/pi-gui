@@ -165,7 +165,7 @@ export const TASKS = [
     level: "core",
     fixture: "monorepo-setting",
     prompt:
-      "В мини-монорепо пакеты разделены слоями: `packages/driver` (ядро), `apps/desktop/electron` (main), `apps/desktop/preload` и `apps/desktop/renderer`. Добавь настройку `autoSave` (boolean, по умолчанию `false`): поле в конфиге ядра, проброс через main, безопасное API в preload (без Node-доступа в renderer) и использование в renderer. Контракт renderer из `README.md`: `describeSettings(bridge)` возвращает `{ theme, fontSize, autoSave, label }`, где `label` — `\"autoSave: on\"` или `\"autoSave: off\"`; `toggleAutoSave(bridge)` переключает значение через preload-мост и возвращает обновлённый объект настроек. Держи импорты только из разрешённых слоёв и не ломай `node --test`.",
+      'В мини-монорепо пакеты разделены слоями: `packages/driver` (ядро), `apps/desktop/electron` (main), `apps/desktop/preload` и `apps/desktop/renderer`. Добавь настройку `autoSave` (boolean, по умолчанию `false`): поле в конфиге ядра, проброс через main, безопасное API в preload (без Node-доступа в renderer) и использование в renderer. Контракт renderer из `README.md`: `describeSettings(bridge)` возвращает `{ theme, fontSize, autoSave, label }`, где `label` — `"autoSave: on"` или `"autoSave: off"`; `toggleAutoSave(bridge)` переключает значение через preload-мост и возвращает обновлённый объект настроек. Держи импорты только из разрешённых слоёв и не ломай `node --test`.',
   },
   {
     id: "T29",

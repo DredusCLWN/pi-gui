@@ -3,7 +3,7 @@ import test from "node:test";
 import { buildResearchHandoff, RESEARCH_HANDOFF_CHARS } from "../dist/research-delegate.js";
 import { declaredProjectChecks, selectVerificationPlan } from "../dist/project-verification.js";
 
-test("deterministic check selection stays wide when the mapping is ambiguous", () => {
+await test("deterministic check selection stays wide when the mapping is ambiguous", () => {
   const all = ["build", "test", "typecheck", "lint"] as const;
   const wide = selectVerificationPlan(["src/index.ts"], all);
   assert.equal(wide.narrow, false);
@@ -23,7 +23,7 @@ test("deterministic check selection stays wide when the mapping is ambiguous", (
   assert.equal(empty.narrow, false);
 });
 
-test("declaredProjectChecks lists only declared manifest scripts", async () => {
+await test("declaredProjectChecks lists only declared manifest scripts", async () => {
   const { mkdtemp, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -39,7 +39,7 @@ test("declaredProjectChecks lists only declared manifest scripts", async () => {
   assert.equal(plan.narrow, false);
 });
 
-test("role/phase context packs are bounded and route tools by phase", async () => {
+await test("role/phase context packs are bounded and route tools by phase", async () => {
   const { buildContextPack, routeSubagent } = await import("../dist/subagent-settings.js");
   const pack = buildContextPack({
     phase: "research",
@@ -69,7 +69,7 @@ test("role/phase context packs are bounded and route tools by phase", async () =
   ]);
 });
 
-test("routeSubagentTarget applies subagent settings to the phase route", async () => {
+await test("routeSubagentTarget applies subagent settings to the phase route", async () => {
   const { routeSubagentTarget } = await import("../dist/subagent-settings.js");
   const tools = ["read", "grep", "edit", "project_verify"];
   const defaults = {
@@ -97,7 +97,7 @@ test("routeSubagentTarget applies subagent settings to the phase route", async (
   assert.equal(verification.model?.modelId, "fast");
 });
 
-test("research handoff is bounded and carries constraints + report format", () => {
+await test("research handoff is bounded and carries constraints + report format", () => {
   const longTask = "T".repeat(4000);
   const card = buildResearchHandoff({
     task: longTask,

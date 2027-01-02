@@ -6,23 +6,23 @@
 
 ## 1. Маршрутизатор «задача → документ»
 
-| Задача / вопрос | Куда идти |
-| --- | --- |
-| Что вообще в стеке и какие версии | `agent-stack.md` §1 «Стек (фиксировано)» + «Точные UPM-пины» |
-| Новый проект с нуля | `SKILL.md` «Start a new game project» → `bootstrap-unity-project.mjs` → чек-лист §6 ниже |
-| Ввод (клавиатура/мышь/геймпад), legacy vs Input System | `agent-stack.md` §1 «Ввод» + `docs/unity-stack-input-and-di.md` в проекте |
-| DI-scopes, VContainer, где хранить состояние | `agent-stack.md` §5 «Архитектура» + §2 ниже |
-| UI, локализация, TMP-атласы | `agent-stack.md` §5 «UI и локализация» |
-| Сейвы, MemoryPack, GamePush ServerTime | `agent-stack.md` §5 «Сейвы», «GamePush» |
-| Рендер, URP, текстуры, память | `agent-stack.md` §4, §5 «Ресурсы, рендер, память», skill `game-visuals` |
-| Аудио, миксер, SFX | `agent-stack.md` §5, skill `audio-design` |
-| Ассеты, лицензии, provenance | `asset-policy.md` + `sources-catalog.md` |
-| Стиль, палитра, UI-контракт | `style-continuity.md` |
-| Тесты и доказательства (EditMode/PlayMode, build) | `agent-stack.md` §3.3 + §4 этого файла + `docs/unity-cli.md` в проекте |
-| Сборка WebGL, размер билда | `agent-stack.md` §4 + skill `unity-build-size` |
-| Что запрещено | `agent-stack.md` §8 |
-| `GameDesign/*`, intake, гейты | `contracts.md` (режим A, §3 ниже) |
-| Старые проекты и legacy-исключения | `agent-stack.md` «Связь с автоматизацией» |
+| Задача / вопрос                                        | Куда идти                                                                                |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Что вообще в стеке и какие версии                      | `agent-stack.md` §1 «Стек (фиксировано)» + «Точные UPM-пины»                             |
+| Новый проект с нуля                                    | `SKILL.md` «Start a new game project» → `bootstrap-unity-project.mjs` → чек-лист §6 ниже |
+| Ввод (клавиатура/мышь/геймпад), legacy vs Input System | `agent-stack.md` §1 «Ввод» + `docs/unity-stack-input-and-di.md` в проекте                |
+| DI-scopes, VContainer, где хранить состояние           | `agent-stack.md` §5 «Архитектура» + §2 ниже                                              |
+| UI, локализация, TMP-атласы                            | `agent-stack.md` §5 «UI и локализация»                                                   |
+| Сейвы, MemoryPack, GamePush ServerTime                 | `agent-stack.md` §5 «Сейвы», «GamePush»                                                  |
+| Рендер, URP, текстуры, память                          | `agent-stack.md` §4, §5 «Ресурсы, рендер, память», skill `game-visuals`                  |
+| Аудио, миксер, SFX                                     | `agent-stack.md` §5, skill `audio-design`                                                |
+| Ассеты, лицензии, provenance                           | `asset-policy.md` + `sources-catalog.md`                                                 |
+| Стиль, палитра, UI-контракт                            | `style-continuity.md`                                                                    |
+| Тесты и доказательства (EditMode/PlayMode, build)      | `agent-stack.md` §3.3 + §4 этого файла + `docs/unity-cli.md` в проекте                   |
+| Сборка WebGL, размер билда                             | `agent-stack.md` §4 + skill `unity-build-size`                                           |
+| Что запрещено                                          | `agent-stack.md` §8                                                                      |
+| `GameDesign/*`, intake, гейты                          | `contracts.md` (режим A, §3 ниже)                                                        |
+| Старые проекты и legacy-исключения                     | `agent-stack.md` «Связь с автоматизацией»                                                |
 
 ---
 
@@ -81,6 +81,7 @@
 ### 5.1. `GameDesign/decisions.md` (режим A; в режиме B — эквивалент проекта)
 
 Гейты распознают записи по словам (см. `check-game-contracts.mjs`):
+
 - подтверждение intake: в тексте есть `intake`/`userConfirmed`/`user confirmed`/`входн`/`пользовател` **и** `confirm`/`approv`/`подтвержд`/`соглас`;
 - отклонение по бюджету: в тексте есть точная строка `deviationReason` из `perf-report.json` **или** слова `deviation`/`отклонен`/`исключен` **и** `approv`/`confirm`/`подтвержд`/`соглас`.
 
@@ -88,17 +89,21 @@
 # <Project> decisions
 
 ## Intake approval
+
 - 2026-01-01, intake подтверждён пользователем: "«точная цитата пользователя»" (userConfirmed: true).
 - Ответы: GameDesign/intake-answers.json; контракты: GameDesign/contracts.json.
 
 ## Deviations
+
 - deviationReason: "avgFrameMs 18.2 > budget 16.6 on WebGL release: heavy zombie count; approved by user 2026-01-02 (confirm)".
   (строка с причиной дословно совпадает с полем deviationReason в perf-report.json; рядом — слово подтверждения)
 
 ## Packages / input provenance
+
 - pack: Low Poly Shooter Pack v1.0.0, license: <license>, source: <url>, uses Input System: yes, adapter: Assets/Game/Scripts/Runtime/Player/LegacyPlayerInputDriver.cs (Proof: адаптер поверх IGameInput, пакет не протекает в gameplay).
 
 ## Decisions
+
 - 2026-01-01, <решение>: выбрано <X> вместо <Y>, потому что <причина>; evidence: <команда/файл>.
 - Отклонение от стека: <что>, причина: <почему>, подтверждение пользователя: <дата/цитата>, статус: подтверждено.
 ```
@@ -109,10 +114,24 @@
 {
   "version": 1,
   "generatedAt": "2026-01-01T12:00:00.000Z",
-  "editMode": { "command": "./Tools/unity-cli.ps1 editor tests --mode EditMode --wait 60", "passed": 12, "failed": 0 },
-  "playMode": { "command": "./Tools/unity-cli.ps1 editor tests --mode PlayMode --wait 120", "passed": 8, "failed": 0 },
+  "editMode": {
+    "command": "./Tools/unity-cli.ps1 editor tests --mode EditMode --wait 60",
+    "passed": 12,
+    "failed": 0
+  },
+  "playMode": {
+    "command": "./Tools/unity-cli.ps1 editor tests --mode PlayMode --wait 120",
+    "passed": 8,
+    "failed": 0
+  },
   "build": { "target": "WebGL", "outputPath": "Builds/WebGL", "stripping": "High" },
-  "metrics": { "avgFrameMs": 11.4, "p95FrameMs": 14.2, "drawCalls": 84, "triangles": 120000, "heapMB": 310.5 }
+  "metrics": {
+    "avgFrameMs": 11.4,
+    "p95FrameMs": 14.2,
+    "drawCalls": 84,
+    "triangles": 120000,
+    "heapMB": 310.5
+  }
 }
 ```
 

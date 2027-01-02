@@ -38,7 +38,9 @@ assert.equal(report.invalid, expected.invalid, "invalid line count");
 assert.deepEqual(report.bytesByStatus, expected.bytesByStatus, "bytes per status");
 const normalizeTop = (list) =>
   (Array.isArray(list) ? list : []).map((entry) =>
-    typeof entry === "string" ? { ip: entry, count: undefined } : { ip: entry.ip, count: entry.count },
+    typeof entry === "string"
+      ? { ip: entry, count: undefined }
+      : { ip: entry.ip, count: entry.count },
   );
 const actualTop = normalizeTop(report.topIps);
 assert.equal(actualTop.length, 3, "topIps must contain 3 entries");

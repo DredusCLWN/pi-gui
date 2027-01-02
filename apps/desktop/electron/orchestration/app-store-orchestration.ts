@@ -13,7 +13,8 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
-import { buildContextPack } from "@pi-gui/pi-sdk-driver";
+// Direct subpath: the barrel pulls the Pi SDK runtime, which Electron unit tests do not load.
+import { buildContextPack } from "@pi-gui/pi-sdk-driver/subagent-settings";
 import { planOrchestration, type OrchestrationPlanStep } from "./orchestration-plan";
 import type {
   DesktopAppState,

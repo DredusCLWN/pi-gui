@@ -372,7 +372,11 @@ const config = options();
 const selected = (() => {
   let tasks = TASKS;
   if (config.level && config.level !== "all") {
-    const wantedLevels = new Set(String(config.level).split(",").map((value) => value.trim().toLowerCase()));
+    const wantedLevels = new Set(
+      String(config.level)
+        .split(",")
+        .map((value) => value.trim().toLowerCase()),
+    );
     const unknownLevels = [...wantedLevels].filter((level) => !LEVELS.includes(level));
     if (unknownLevels.length > 0) throw new Error(`Unknown levels: ${unknownLevels.join(", ")}`);
     tasks = tasks.filter((task) => wantedLevels.has((task.level ?? "core").toLowerCase()));
@@ -411,14 +415,14 @@ const runConfig = {
   harness,
 };
 if (!existsSync(runConfig.resultsFile)) writeFileSync(runConfig.resultsFile, "");
-  if (!["plain", "pigui"].includes(runConfig.arm))
-    throw new Error('--arm must be "plain" or "pigui"');
-  if (!["all", ...LEVELS].includes(runConfig.level))
-    throw new Error(`--level must be all or one of: ${LEVELS.join(", ")}`);
-  const maxTokens = Number(runConfig.maxTokens);
-  if (!Number.isFinite(maxTokens) || maxTokens < 0)
-    throw new Error("--maxTokens must be a non-negative number (0 = disabled)");
-  console.log(
+if (!["plain", "pigui"].includes(runConfig.arm))
+  throw new Error('--arm must be "plain" or "pigui"');
+if (!["all", ...LEVELS].includes(runConfig.level))
+  throw new Error(`--level must be all or one of: ${LEVELS.join(", ")}`);
+const maxTokens = Number(runConfig.maxTokens);
+if (!Number.isFinite(maxTokens) || maxTokens < 0)
+  throw new Error("--maxTokens must be a non-negative number (0 = disabled)");
+console.log(
   JSON.stringify({
     model: runConfig.model,
     suite: TASK_SUITE_VERSION,

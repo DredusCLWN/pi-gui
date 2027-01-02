@@ -21,29 +21,29 @@
 
 ## 1. Стек (фиксировано)
 
-| Слой            | Технология                                                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Engine          | Unity 6000.x LTS pinned патч. Для автоматизации — `6000.3.24f1`; fallback `2022.3 LTS` только при блокере совместимости/памяти                   |
-| Render          | URP `17.3.0`: Renderer2D для 2D-проектов, Forward + RenderGraph для 3D. Shader Graph + HLSL; Built-in `Standard` не использовать в новом коде    |
-| Lighting        | baked lightmaps + 1 realtime directional light; каскады 1–2; realtime GI off                                                                     |
-| Post-processing | URP Volume по минимуму (bloom/color adjust/vignette осторожно); по умолчанию off                                                                 |
-| UI              | uGUI + TextMeshPro (в составе `com.unity.ugui 2.0.0`), статические атласы TMP; MVP: View → Presenter (VContainer) → Model; `StandaloneInputModule` |
+| Слой            | Технология                                                                                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine          | Unity 6000.x LTS pinned патч. Для автоматизации — `6000.3.24f1`; fallback `2022.3 LTS` только при блокере совместимости/памяти                                                            |
+| Render          | URP `17.3.0`: Renderer2D для 2D-проектов, Forward + RenderGraph для 3D. Shader Graph + HLSL; Built-in `Standard` не использовать в новом коде                                             |
+| Lighting        | baked lightmaps + 1 realtime directional light; каскады 1–2; realtime GI off                                                                                                              |
+| Post-processing | URP Volume по минимуму (bloom/color adjust/vignette осторожно); по умолчанию off                                                                                                          |
+| UI              | uGUI + TextMeshPro (в составе `com.unity.ugui 2.0.0`), статические атласы TMP; MVP: View → Presenter (VContainer) → Model; `StandaloneInputModule`                                        |
 | Ввод            | legacy Input Manager: `activeInputHandler: 0`, `com.unity.inputsystem` не ставится; адаптер `GameKit.IGameInput` (`LegacyGameInput`), геймпад — оси/кнопки `Pad *` в `InputManager.asset` |
-| UI-частицы      | `com.coffee.ui-particle` `4.13.0`                                                                                                                |
-| Tween           | LitMotion `v2.0.2` (LitMotion.Animation — opt-in)                                                                                                |
-| Async           | UniTask `2.5.11`; корутины в runtime не используем                                                                                               |
-| DI              | VContainer `1.19.0`, ровно 2 scope: `ProjectLifetimeScope` → `SceneLifetimeScope`; `ApplicationEntryPoint` создаёт root; SourceGenerator обязателен |
-| Сейвы           | GamePush Player + Sync + MemoryPack `1.21.4` → Base64 в непубличном строковом поле `saveDataBase64`; Editor — изолированный файл, не PlayerPrefs |
-| Строки          | ZString `2.6.0` для динамического текста; `TMP.SetText`                                                                                          |
-| Камера          | своя MonoBehaviour (follow/look/collision); Cinemachine запрещён                                                                                 |
-| Ввод            | old Input Manager (`Input.GetAxis/GetKey`), `activeInputHandler: 0`; new Input System запрещён                                                   |
-| Аудио           | Unity Audio + AudioMixer (Master/Music/SFX/UI, snapshots, ducking при рекламе)                                                                   |
-| Пулинг          | `UnityEngine.Pool.ObjectPool<T>` + обёртка `PoolService`                                                                                         |
-| Платформа       | GamePush SDK `2.02.0`: GameReady/GameplayStart, Ads, Player/Sync/Login, Pause/Resume, Server.Time                                                |
-| Моделинг        | ProBuilder                                                                                                                                       |
-| Качество кода   | Microsoft.Unity.Analyzers `1.27.0` (Roslyn)                                                                                                      |
-| Тесты           | Unity Test Framework `1.6.0` (EditMode + PlayMode)                                                                                               |
-| MCP (dev)       | Coplay `com.coplaydev.unity-mcp` `v10.3.0`, live Editor через официальный CLI                                                                    |
+| UI-частицы      | `com.coffee.ui-particle` `4.13.0`                                                                                                                                                         |
+| Tween           | LitMotion `v2.0.2` (LitMotion.Animation — opt-in)                                                                                                                                         |
+| Async           | UniTask `2.5.11`; корутины в runtime не используем                                                                                                                                        |
+| DI              | VContainer `1.19.0`, ровно 2 scope: `ProjectLifetimeScope` → `SceneLifetimeScope`; `ApplicationEntryPoint` создаёт root; SourceGenerator обязателен                                       |
+| Сейвы           | GamePush Player + Sync + MemoryPack `1.21.4` → Base64 в непубличном строковом поле `saveDataBase64`; Editor — изолированный файл, не PlayerPrefs                                          |
+| Строки          | ZString `2.6.0` для динамического текста; `TMP.SetText`                                                                                                                                   |
+| Камера          | своя MonoBehaviour (follow/look/collision); Cinemachine запрещён                                                                                                                          |
+| Ввод            | old Input Manager (`Input.GetAxis/GetKey`), `activeInputHandler: 0`; new Input System запрещён                                                                                            |
+| Аудио           | Unity Audio + AudioMixer (Master/Music/SFX/UI, snapshots, ducking при рекламе)                                                                                                            |
+| Пулинг          | `UnityEngine.Pool.ObjectPool<T>` + обёртка `PoolService`                                                                                                                                  |
+| Платформа       | GamePush SDK `2.02.0`: GameReady/GameplayStart, Ads, Player/Sync/Login, Pause/Resume, Server.Time                                                                                         |
+| Моделинг        | ProBuilder                                                                                                                                                                                |
+| Качество кода   | Microsoft.Unity.Analyzers `1.27.0` (Roslyn)                                                                                                                                               |
+| Тесты           | Unity Test Framework `1.6.0` (EditMode + PlayMode)                                                                                                                                        |
+| MCP (dev)       | Coplay `com.coplaydev.unity-mcp` `v10.3.0`, live Editor через официальный CLI                                                                                                             |
 
 ### Точные UPM-пины
 

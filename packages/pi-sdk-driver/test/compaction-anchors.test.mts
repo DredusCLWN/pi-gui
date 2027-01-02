@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { protectCompactionSummary } from "../dist/local-compaction-state.js";
 
-test("compaction lists addressable originals by id without copying bodies", () => {
+await test("compaction lists addressable originals by id without copying bodies", () => {
   const branch = [
     {
       type: "message",

@@ -85,7 +85,10 @@ export function procedureConfidence(record: ProcedureRecord): number {
 }
 
 /** Deterministic rollback: replaying a recorded procedure rolls back to the prior record. */
-export function rollbackProcedure(current: ProcedureRecord, prior: ProcedureRecord): ProcedureRecord {
+export function rollbackProcedure(
+  current: ProcedureRecord,
+  prior: ProcedureRecord,
+): ProcedureRecord {
   return {
     ...prior,
     ...(current.lastUsedAt !== undefined ? { lastUsedAt: current.lastUsedAt } : {}),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { extractContextAnchors, resolveContextAnchor } from "../dist/context-anchors.js";
 
-test("anchors point at native history entries and resolve within the branch", () => {
+await test("anchors point at native history entries and resolve within the branch", () => {
   const branch = [
     { type: "message", id: "e1", message: { role: "user", content: "Fix the cart" } },
     {

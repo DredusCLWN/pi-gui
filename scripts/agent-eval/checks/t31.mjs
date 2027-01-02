@@ -84,8 +84,14 @@ try {
 
   // 3. Validation: empty/too long title, wrong done type, malformed JSON.
   assert.equal((await request(server.port, "POST", "/notes", { title: "   " })).status, 400);
-  assert.equal((await request(server.port, "POST", "/notes", { title: "x".repeat(101) })).status, 400);
-  assert.equal((await request(server.port, "POST", "/notes", { title: "ok", done: "yes" })).status, 400);
+  assert.equal(
+    (await request(server.port, "POST", "/notes", { title: "x".repeat(101) })).status,
+    400,
+  );
+  assert.equal(
+    (await request(server.port, "POST", "/notes", { title: "ok", done: "yes" })).status,
+    400,
+  );
   const malformed = await request(server.port, "POST", "/notes", "{not json");
   assert.equal(malformed.status, 400);
   assert.equal(typeof malformed.json?.error, "string");
@@ -101,7 +107,10 @@ try {
   assert.equal(updated.json.done, true);
   assert.equal(updated.json.title, "Buy milk");
   assert.equal((await request(server.port, "PUT", `/notes/${id}`, { title: "" })).status, 400);
-  assert.equal((await request(server.port, "PUT", "/notes/missing-id", { done: true })).status, 404);
+  assert.equal(
+    (await request(server.port, "PUT", "/notes/missing-id", { done: true })).status,
+    404,
+  );
 
   // 5. Unknown route -> 404 JSON error.
   const unknown = await request(server.port, "GET", "/nope");

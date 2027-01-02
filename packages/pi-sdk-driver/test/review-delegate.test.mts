@@ -44,7 +44,7 @@ function gitWorkspace() {
   return { root, git };
 }
 
-test("review_diff is deferred, only on explicit call, read-only and returns findings to the parent", async () => {
+await test("review_diff is deferred, only on explicit call, read-only and returns findings to the parent", async () => {
   const { root, git } = gitWorkspace();
   try {
     const prompts: string[] = [];
@@ -96,7 +96,7 @@ test("review_diff is deferred, only on explicit call, read-only and returns find
   }
 });
 
-test("review_diff on a clean tree does not spawn a reviewer", async () => {
+await test("review_diff on a clean tree does not spawn a reviewer", async () => {
   const { root, git } = gitWorkspace();
   try {
     git(["checkout", "--", "app.js"]);
@@ -118,7 +118,7 @@ test("review_diff on a clean tree does not spawn a reviewer", async () => {
   }
 });
 
-test("review prompt is bounded and carries goal, criteria and changed files", () => {
+await test("review prompt is bounded and carries goal, criteria and changed files", () => {
   const prompt = buildReviewPrompt({
     goal: "Fix the cart total",
     criteria: ["discount applied once"],
@@ -132,7 +132,7 @@ test("review prompt is bounded and carries goal, criteria and changed files", ()
   assert.match(prompt, /\[diff truncated\]/);
 });
 
-test("review_diff also shows untracked new files to the reviewer", async () => {
+await test("review_diff also shows untracked new files to the reviewer", async () => {
   const { root } = gitWorkspace();
   const untrackedPath = join(root, "new-file.js");
   try {

@@ -4,8 +4,24 @@ import { formatCostSummary, median, summarizeCost } from "./cost-summary.mjs";
 
 test("cost summary keeps input, cacheRead, output and wallMs separate", () => {
   const rows = [
-    { task: "T01", passed: true, input: 3172, cacheRead: 10240, output: 771, wallMs: 15004, procedureHits: 1 },
-    { task: "T02", passed: false, input: 1000, cacheRead: 0, output: 200, wallMs: 5000, procedureFallbacks: 1 },
+    {
+      task: "T01",
+      passed: true,
+      input: 3172,
+      cacheRead: 10240,
+      output: 771,
+      wallMs: 15004,
+      procedureHits: 1,
+    },
+    {
+      task: "T02",
+      passed: false,
+      input: 1000,
+      cacheRead: 0,
+      output: 200,
+      wallMs: 5000,
+      procedureFallbacks: 1,
+    },
   ];
   const summary = summarizeCost(rows);
   assert.equal(summary.totalInput, 4172);

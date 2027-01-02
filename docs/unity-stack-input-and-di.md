@@ -13,18 +13,18 @@ New projects:
 
 Gamepad in legacy-v1 is read through named entries in `ProjectSettings/InputManager.asset` (shipped by the template `templates/unity-project/ProjectSettings/InputManager.asset`):
 
-| Entry | Type | Reads |
-| --- | --- | --- |
-| `Horizontal`, `Vertical` | keyboard + joystick axis (left stick) | `Move` |
-| `Mouse X`, `Mouse Y` | mouse delta | `Look` (mouse part) |
-| `Pad Look X`, `Pad Look Y` | joystick axis 3 / 4 (right stick) | `Look` (gamepad part) |
-| `Pad Fire` | joystick button 5 | `GameInputAction.Fire` |
-| `Pad Aim` | joystick button 4 | `GameInputAction.Aim` |
-| `Pad Reload` | joystick button 2 | `GameInputAction.Reload` |
-| `Pad Interact` | joystick button 0 | `GameInputAction.Interact` |
-| `Pad Jump` | joystick button 3 | `GameInputAction.Jump` |
-| `Pad Sprint` | joystick button 8 | `GameInputAction.Sprint` |
-| `Submit`, `Cancel` | `return`/`enter`/`space`/`joystick button 0`; `escape`/`joystick button 1` | `Confirm`, `Cancel` |
+| Entry                      | Type                                                                       | Reads                      |
+| -------------------------- | -------------------------------------------------------------------------- | -------------------------- |
+| `Horizontal`, `Vertical`   | keyboard + joystick axis (left stick)                                      | `Move`                     |
+| `Mouse X`, `Mouse Y`       | mouse delta                                                                | `Look` (mouse part)        |
+| `Pad Look X`, `Pad Look Y` | joystick axis 3 / 4 (right stick)                                          | `Look` (gamepad part)      |
+| `Pad Fire`                 | joystick button 5                                                          | `GameInputAction.Fire`     |
+| `Pad Aim`                  | joystick button 4                                                          | `GameInputAction.Aim`      |
+| `Pad Reload`               | joystick button 2                                                          | `GameInputAction.Reload`   |
+| `Pad Interact`             | joystick button 0                                                          | `GameInputAction.Interact` |
+| `Pad Jump`                 | joystick button 3                                                          | `GameInputAction.Jump`     |
+| `Pad Sprint`               | joystick button 8                                                          | `GameInputAction.Sprint`   |
+| `Submit`, `Cancel`         | `return`/`enter`/`space`/`joystick button 0`; `escape`/`joystick button 1` | `Confirm`, `Cancel`        |
 
 Default keyboard/mouse bindings in `LegacyGameInput`: Fire — mouse button 0, Aim — mouse button 1, Reload — `R`, Interact — `E`/`F`, Jump — `Space`, Sprint — `LeftShift`, Confirm — `Return`/`KeypadEnter`, Cancel — `Escape`. Tests substitute `ILegacyInputSource` instead of hardware.
 

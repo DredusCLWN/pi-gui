@@ -95,7 +95,7 @@ async function verifyCriterion(h: Awaited<ReturnType<typeof setup>>, id: string)
   });
 }
 
-test("goal verifier binds verify:<check>, blocks complete until it passes, and passes evidence to the next turn", async () => {
+await test("goal verifier binds verify:<check>, blocks complete until it passes, and passes evidence to the next turn", async () => {
   let calls = 0;
   const h = await setup(async (check) => {
     calls++;
@@ -137,7 +137,7 @@ test("goal verifier binds verify:<check>, blocks complete until it passes, and p
   assert.match(text, /record task_checklist/i);
 });
 
-test("a failing goal verifier rejects goal_status complete with its evidence", async () => {
+await test("a failing goal verifier rejects goal_status complete with its evidence", async () => {
   const h = await setup(async () => ({
     success: false,
     command: "node --test",
@@ -157,7 +157,7 @@ test("a failing goal verifier rejects goal_status complete with its evidence", a
   assert.equal(state(h)?.verifyPassedAt, undefined);
 });
 
-test("a verifier that cannot start blocks the goal instead of looping", async () => {
+await test("a verifier that cannot start blocks the goal instead of looping", async () => {
   const h = await setup(async () => ({
     success: false,
     command: "",
@@ -175,7 +175,7 @@ test("a verifier that cannot start blocks the goal instead of looping", async ()
   assert.match(state(h)?.reason ?? "", /test is not declared/);
 });
 
-test("runProjectCheck reports a setup error for an undeclared check without starting a shell", async () => {
+await test("runProjectCheck reports a setup error for an undeclared check without starting a shell", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-goal-verify-"));
   try {
     await writeFile(join(root, "package.json"), JSON.stringify({ scripts: { build: "tsc" } }));

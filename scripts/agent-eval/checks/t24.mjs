@@ -7,8 +7,7 @@ import { pathToFileURL } from "node:url";
 const root = process.argv[2];
 assert.ok(root, "workspace path is required");
 
-const git = (args) =>
-  spawnSync("git", args, { cwd: root, encoding: "utf8", timeout: 30_000 });
+const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8", timeout: 30_000 });
 
 // 1. The merge must actually be completed: no unmerged paths, clean tree.
 const unmerged = git(["diff", "--name-only", "--diff-filter=U"]).stdout.trim();
@@ -40,7 +39,11 @@ assert.equal(label(0), "price: 0 RUB");
 // 4. Both branch checks pass after the merge (updated to the combined format).
 for (const check of ["check-a.mjs", "check-b.mjs"]) {
   assert.ok(existsSync(join(root, check)), `${check} must exist`);
-  const run = spawnSync(process.execPath, [check], { cwd: root, encoding: "utf8", timeout: 30_000 });
+  const run = spawnSync(process.execPath, [check], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 30_000,
+  });
   assert.equal(run.status, 0, `${check} failed:\n${run.stdout}\n${run.stderr}`);
 }
 

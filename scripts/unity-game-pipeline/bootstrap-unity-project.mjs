@@ -267,7 +267,9 @@ export function bootstrapProject({
   settings = settings.replace(/^  companyName:.*$/m, "  companyName: PIGUI");
   settings = settings.replace(/^  runInBackground:.*$/m, "  runInBackground: 0");
   if (!/^  activeInputHandler:.*$/m.test(settings)) {
-    fail("ProjectSettings.asset has no activeInputHandler field; the stack requires legacy input (0)");
+    fail(
+      "ProjectSettings.asset has no activeInputHandler field; the stack requires legacy input (0)",
+    );
   }
   settings = settings.replace(/^  activeInputHandler:.*$/m, "  activeInputHandler: 0");
   writeFileSync(settingsPath, settings, "utf8");
@@ -281,7 +283,10 @@ export function bootstrapProject({
   if (!manifest.dependencies || !manifest.dependencies["jp.hadashikick.vcontainer"]) {
     fail("Packages/manifest.json is missing the VContainer dependency for the stack DI scopes");
   }
-  const inputManager = readFileSync(join(projectRoot, "ProjectSettings", "InputManager.asset"), "utf8");
+  const inputManager = readFileSync(
+    join(projectRoot, "ProjectSettings", "InputManager.asset"),
+    "utf8",
+  );
   if (!inputManager.includes("m_Name: Pad Look X")) {
     fail("ProjectSettings/InputManager.asset is missing the stack gamepad axes (Pad Look X/Y)");
   }

@@ -43,6 +43,9 @@ export default [
         ].map((directory) => `${root}${directory}/**`),
       ),
       "**/*.d.{ts,mts,cts}",
+      // Task-suite fixtures are deliberately broken inputs (merge markers, buggy CSS/JS)
+      // for the evaluated agent, not repository source.
+      "scripts/agent-eval/fixtures/**",
       ".pnpm-store/**",
       ".cursor/**",
       ".worktrees/**",

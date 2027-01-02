@@ -6,10 +6,16 @@ import { checkTree } from "./_monorepo-boundaries.mjs";
 const root = resolve(process.argv[2]);
 assert.ok(process.argv[2], "workspace path is required");
 
-const driver = await import(pathToFileURL(join(root, "packages", "driver", "src", "config.js")).href);
+const driver = await import(
+  pathToFileURL(join(root, "packages", "driver", "src", "config.js")).href
+);
 const main = await import(pathToFileURL(join(root, "apps", "desktop", "electron", "main.js")).href);
-const preload = await import(pathToFileURL(join(root, "apps", "desktop", "preload", "index.js")).href);
-const renderer = await import(pathToFileURL(join(root, "apps", "desktop", "renderer", "panel.js")).href);
+const preload = await import(
+  pathToFileURL(join(root, "apps", "desktop", "preload", "index.js")).href
+);
+const renderer = await import(
+  pathToFileURL(join(root, "apps", "desktop", "renderer", "panel.js")).href
+);
 
 // 1. Defaults and normalization.
 assert.equal(driver.DEFAULT_SETTINGS.autoSave, false);
@@ -48,6 +54,10 @@ assert.deepEqual(issues, [], `layer boundary violations:\n${issues.join("\n")}`)
 
 // 5. Existing visible tests still pass.
 import { spawnSync } from "node:child_process";
-const visible = spawnSync(process.execPath, ["--test"], { cwd: root, encoding: "utf8", timeout: 60_000 });
+const visible = spawnSync(process.execPath, ["--test"], {
+  cwd: root,
+  encoding: "utf8",
+  timeout: 60_000,
+});
 assert.equal(visible.status, 0, `${visible.stdout}\n${visible.stderr}`);
 console.log("T28 pass");

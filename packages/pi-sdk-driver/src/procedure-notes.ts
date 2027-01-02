@@ -46,7 +46,8 @@ export function procedureToNote(record: ProcedureRecord): ProjectNote {
 export function noteToProcedure(note: ProjectNote): ProcedureRecord | undefined {
   if (!note.tags.includes(PROCEDURE_TAG)) return undefined;
   if (note.source.kind !== "tool" || note.source.toolName !== "procedure") return undefined;
-  const commands = note.source.workingCommands ?? (note.source.workingCommand ? [note.source.workingCommand] : []);
+  const commands =
+    note.source.workingCommands ?? (note.source.workingCommand ? [note.source.workingCommand] : []);
   if (commands.length === 0) return undefined;
   const match = SUFFIX.exec(note.text);
   const body = match ? note.text.slice(0, match.index) : note.text;

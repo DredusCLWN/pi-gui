@@ -102,7 +102,7 @@ await test("token budget accumulates Pi usage and gives exactly one wrap-up turn
     h.ctx,
   );
   // 400 (input+cacheWrite) + 100 output + 200 cacheRead = 700 used.
-  h.hooks.get("message_end")!(usageMessage(400, 100, 200), h.ctx);
+  await h.hooks.get("message_end")!(usageMessage(400, 100, 200), h.ctx);
   assert.equal(h.state()?.tokensUsed, 700);
   assert.equal(h.state()?.tokensFromCache, 200);
   const first = await settle(h);
@@ -110,7 +110,7 @@ await test("token budget accumulates Pi usage and gives exactly one wrap-up turn
   assert.equal(first?.entries?.[0]?.customType, "pi-gui.goal-continuation");
 
   // Exhausts the budget: 700 + 400 = 1100 >= 1000.
-  h.hooks.get("message_end")!(usageMessage(300, 50, 50), h.ctx);
+  await h.hooks.get("message_end")!(usageMessage(300, 50, 50), h.ctx);
   assert.equal(h.state()?.tokensUsed, 1100);
   const wrapUp = await settle(h);
   assert.equal(wrapUp?.continue, true);
@@ -185,7 +185,7 @@ await test("system prompt stays byte-identical across turns of an unchanged acti
       };
       await h.hooks.get("before_agent_start")!(event, h.ctx);
       prompts.push(event.systemPromptOptions.appendSystemPrompt);
-      h.hooks.get("message_end")!(usageMessage(100 + turn, 10, 5), h.ctx);
+      await h.hooks.get("message_end")!(usageMessage(100 + turn, 10, 5), h.ctx);
       now += 5_000;
       const settled = await settle(h);
       assert.equal(settled?.continue, true);
@@ -207,7 +207,7 @@ await test("goal without budgets never auto-completes and keeps timer behavior",
   await h.commands.get("goal")!.handler("Plain goal", h.ctx);
   assert.equal(h.state()?.tokenBudget, undefined);
   assert.equal(h.state()?.deadlineAt, undefined);
-  h.hooks.get("message_end")!(usageMessage(5000, 500, 0), h.ctx);
+  await h.hooks.get("message_end")!(usageMessage(5000, 500, 0), h.ctx);
   assert.equal(h.state()?.tokensUsed, undefined);
   const continued = await settle(h);
   assert.equal(continued?.continue, true);

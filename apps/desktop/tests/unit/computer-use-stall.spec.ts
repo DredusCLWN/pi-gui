@@ -109,7 +109,8 @@ test("computerUseResult exposes an advisory stall hint only after two unchanged 
     },
     false,
   );
-  const payloadQuiet = JSON.parse(quiet.content[0]!.text) as {
+  const quietText = (quiet.content[0] as { text?: string } | undefined)?.text ?? "";
+  const payloadQuiet = JSON.parse(quietText) as {
     progress?: unknown;
     stall?: unknown;
   };
@@ -127,7 +128,8 @@ test("computerUseResult exposes an advisory stall hint only after two unchanged 
     },
     false,
   );
-  const payloadStalled = JSON.parse(stalled.content[0]!.text) as { stall?: string };
+  const stalledText = (stalled.content[0] as { text?: string } | undefined)?.text ?? "";
+  const payloadStalled = JSON.parse(stalledText) as { stall?: string };
   expect(payloadStalled.stall ?? "").toMatch(/Stall signal/);
   expect(payloadStalled.stall ?? "").toMatch(/did not change for 2 actions/);
   expect(payloadStalled.stall ?? "").toMatch(/same action already ran 2 times/);

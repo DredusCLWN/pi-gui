@@ -18,29 +18,35 @@ interface Tool {
 type Handler = (event: unknown, ctx: unknown) => Promise<void> | void;
 
 function register(root: string, now: () => number) {
-  let tool: Tool | undefined;
-  const handlers = new Map<string, Handler[]>();
-  procedureNotesExtension(
-    root,
-    now,
-  )({
-    registerTool(value: Tool) {
-      tool = value;
-    },
-    on(name: string, handler: Handler) {
-      const list = handlers.get(name) ?? [];
-      list.push(handler);
-      handlers.set(name, list);
-    },
-  } as never);
-  assert.ok(tool);
-  return { tool, handlers };
+  return (async () => {
+    let tool: Tool | undefined;
+    const handlers = new Map<string, Handler[]>();
+    await procedureNotesExtension(
+      root,
+      now,
+    )({
+      registerTool(value: Tool) {
+        tool = value;
+      },
+      on(name: string, handler: Handler) {
+        const list = handlers.get(name) ?? [];
+        list.push(handler);
+        handlers.set(name, list);
+      },
+    } as never);
+    assert.ok(tool);
+    return {
+      tool,
+      handlers,
+      now,
+    };
+  })();
 }
 
-test("procedures are recorded only on explicit request and replayed explicitly", async () => {
+await test("procedures are recorded only on explicit request and replayed explicitly", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-proc-ext-"));
   const at = Date.parse("2027-01-02T00:00:00.000Z");
-  const { tool } = register(root, () => at);
+  const { tool } = await register(root, () => at);
   try {
     const empty = await tool.execute("t0", { action: "list" });
     assert.match(empty.content[0]?.text ?? "", /No stored procedures/);
@@ -92,10 +98,10 @@ test("procedures are recorded only on explicit request and replayed explicitly",
   }
 });
 
-test("a request closed by a passing verification compiles one procedure automatically", async () => {
+await test("a request closed by a passing verification compiles one procedure automatically", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-proc-auto-"));
   const at = Date.parse("2027-01-02T00:00:00.000Z");
-  const { tool, handlers } = register(root, () => at);
+  const { tool, handlers } = await register(root, () => at);
   const saved: string[] = [];
   const emit = async (branch: unknown[]) => {
     for (const handler of handlers.get("agent_end") ?? []) {

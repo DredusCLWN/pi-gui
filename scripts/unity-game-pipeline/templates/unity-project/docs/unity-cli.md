@@ -20,22 +20,22 @@
 
 ## Команды (по `--help` установленного 10.3.0)
 
-| Задача | Команда |
-| --- | --- |
-| Жив ли сервер / редактор | `./Tools/unity-cli.ps1 status` |
-| Список/выбор инстанса | `instance list`, `instance set <hash>`, `instances` |
-| Консоль | `editor console --type error --count 20` |
-| Обновить ассеты/скрипты | `editor refresh --compile` |
-| Play Mode | `editor play`, `editor stop`, `editor pause` |
-| Тесты асинхронно | `editor tests --mode EditMode --async` → `editor poll-test <job> --wait 60 --failed-only` |
-| Тесты с ожиданием | `editor tests --mode PlayMode --wait 60 --failed-only` |
-| C# через Editor | `code execute "return Application.unityVersion;"`, `code execute -f Tools/GamePipeline/reset-editor-settings.cs` |
-| Пункт меню | `editor menu "File/Save"` |
-| Сборка | `build run --target webgl -o Builds/WebGL`, `build status`, `build cancel` |
-| Настройки сборки | `build scenes`, `build settings`, `build platform`, `build profiles` |
-| Сцены/префабы/объекты | `scene ..., prefab ..., gameobject ...` |
-| Сырой вызов | `raw manage_scene '{"action": "get_hierarchy"}'` |
-| Свои C#-инструменты | `editor custom-tool ...`, `tool ...` |
+| Задача                   | Команда                                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Жив ли сервер / редактор | `./Tools/unity-cli.ps1 status`                                                                                   |
+| Список/выбор инстанса    | `instance list`, `instance set <hash>`, `instances`                                                              |
+| Консоль                  | `editor console --type error --count 20`                                                                         |
+| Обновить ассеты/скрипты  | `editor refresh --compile`                                                                                       |
+| Play Mode                | `editor play`, `editor stop`, `editor pause`                                                                     |
+| Тесты асинхронно         | `editor tests --mode EditMode --async` → `editor poll-test <job> --wait 60 --failed-only`                        |
+| Тесты с ожиданием        | `editor tests --mode PlayMode --wait 60 --failed-only`                                                           |
+| C# через Editor          | `code execute "return Application.unityVersion;"`, `code execute -f Tools/GamePipeline/reset-editor-settings.cs` |
+| Пункт меню               | `editor menu "File/Save"`                                                                                        |
+| Сборка                   | `build run --target webgl -o Builds/WebGL`, `build status`, `build cancel`                                       |
+| Настройки сборки         | `build scenes`, `build settings`, `build platform`, `build profiles`                                             |
+| Сцены/префабы/объекты    | `scene ..., prefab ..., gameobject ...`                                                                          |
+| Сырой вызов              | `raw manage_scene '{"action": "get_hierarchy"}'`                                                                 |
+| Свои C#-инструменты      | `editor custom-tool ...`, `tool ...`                                                                             |
 
 Справка по любой ветке: `./Tools/unity-cli.ps1 <command> --help`.
 
@@ -48,8 +48,8 @@
 2. Результат проверки — код возврата процесса и его вывод. В PowerShell не передавать вывод
    CLI в `Select-Object/Format-Table` внутри проверки: пайп меняет `$LASTEXITCODE`.
 3. Длинные прогоны (тесты, сборка) запускать с `--async` и опрашивать `editor poll-test
-   <job>` / `build status <job>`, пока статус не станет финальным; либо `editor tests
-   --wait 60` (ждать до N секунд).
+<job>` / `build status <job>`, пока статус не станет финальным; либо `editor tests
+--wait 60` (ждать до N секунд).
 4. Изменения `*.unity`/`*.prefab` — через CLI (это тот же сервер, что и у MCP), вне
    Play Mode. Перед правками: `editor stop` → правка/refresh → дождаться компиляции →
    `editor console --type error` пуст → тесты.
@@ -70,11 +70,11 @@
 - `./Tools/unity-cli.ps1 --version` → `unity-mcp, version 1.0.0`, exit 0.
 - `./Tools/unity-cli.ps1 --help` → exit 0; `./Tools/unity-cli.ps1 editor tests --help` → exit 0.
 - `./Tools/unity-cli.ps1 status` → exit 1, `Cannot connect to Unity MCP server at
-  127.0.0.1:8080` — Unity Editor не запущен, порт 8080 никто не слушает.
+127.0.0.1:8080` — Unity Editor не запущен, порт 8080 никто не слушает.
   Это ожидаемое состояние: живой прогон возможен после открытия Editor.
 - `./Tools/unity-cli.ps1 --port 8099 status` → exit 1, `Cannot connect ... at
-  127.0.0.1:8099` — глобальные опции обёрткой пробрасываются.
+127.0.0.1:8099` — глобальные опции обёрткой пробрасываются.
 - `./Tools/unity-cli.ps1 status --format json` → exit 2 `Usage: unity-mcp status
-  [OPTIONS]` — глобальные опции после подкоманды не работают (см. правило 1).
+[OPTIONS]` — глобальные опции после подкоманды не работают (см. правило 1).
 - `unity-mcp.exe` из PATH → `mcpforunityserver 10.1.0`; для проекта не использовать.
 - Против живого Editor команды из таблицы выше ещё не запускались.

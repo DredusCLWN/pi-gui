@@ -12,7 +12,7 @@ import {
 } from "../dist/procedure-notes.js";
 import { ProjectNoteStore } from "../dist/project-notes.js";
 
-test("procedure maps onto a project note and back", () => {
+await test("procedure maps onto a project note and back", () => {
   const record = compileProcedure({
     intent: "Fix cart discount",
     commands: ["pnpm test", "pnpm typecheck"],
@@ -31,7 +31,7 @@ test("procedure maps onto a project note and back", () => {
   assert.equal(noteToProcedure({ ...note, tags: ["lesson"] }), undefined);
 });
 
-test("procedures round-trip through the existing project-notes store", async () => {
+await test("procedures round-trip through the existing project-notes store", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-procedure-notes-"));
   const store = new ProjectNoteStore(root);
   const record = compileProcedure({

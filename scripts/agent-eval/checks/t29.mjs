@@ -63,7 +63,9 @@ try {
   });
   const ring =
     focus.outlineVisible ||
-    (typeof focus.boxShadow === "string" && focus.boxShadow !== "none" && focus.boxShadow.includes("rgb"));
+    (typeof focus.boxShadow === "string" &&
+      focus.boxShadow !== "none" &&
+      focus.boxShadow.includes("rgb"));
   assert.equal(ring, true, `focused input has no visible ring: ${JSON.stringify(focus)}`);
   const horizontal = await narrow.page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -86,7 +88,9 @@ try {
       missing: undefined,
       whiteSpace: style.whiteSpace,
       lines: Math.round(hint.getBoundingClientRect().height / parseFloat(style.lineHeight || "20")),
-      sameRow: cards.length >= 2 && Math.abs(cards[0].getBoundingClientRect().top - shortCard.getBoundingClientRect().top) < 2,
+      sameRow:
+        cards.length >= 2 &&
+        Math.abs(cards[0].getBoundingClientRect().top - shortCard.getBoundingClientRect().top) < 2,
     };
   });
   assert.equal(short.missing, undefined, `short card must exist: ${short.missing}`);

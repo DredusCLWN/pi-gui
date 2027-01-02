@@ -58,12 +58,12 @@ const reply = (text: string) => ({
   message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text }] },
 });
 
-test("three identical tool-free replies block the goal instead of looping", async () => {
+await test("three identical tool-free replies block the goal instead of looping", async () => {
   const h = await setup();
   await h.commands.get("goal")!.handler("Fix the build", h.ctx);
   const settle = () => h.hooks.get("agent_before_settle")!({ outcome: "completed" }, h.ctx);
   for (let turn = 0; turn < 3; turn++) {
-    h.hooks.get("message_end")!(reply("I have finished the task."), h.ctx);
+    await h.hooks.get("message_end")!(reply("I have finished the task."), h.ctx);
     const result = (await settle()) as Result | undefined;
     if (turn < 2) {
       assert.equal(result?.continue, true, `turn ${turn} continues`);
@@ -76,27 +76,27 @@ test("three identical tool-free replies block the goal instead of looping", asyn
   }
 });
 
-test("changing or tool-using replies are not treated as repeats", async () => {
+await test("changing or tool-using replies are not treated as repeats", async () => {
   const h = await setup();
   await h.commands.get("goal")!.handler("Fix the build", h.ctx);
   const settle = () => h.hooks.get("agent_before_settle")!({ outcome: "completed" }, h.ctx);
   // A passing verification counts as progress and resets the no-progress counter,
   // so this test isolates the repeated-reply detector.
-  const progress = () =>
+  const progress = async () =>
     h.hooks.get("tool_result")!({ toolName: "project_verify", isError: false }, h.ctx);
   // Three short but different replies: no threshold on length, no false positive.
   for (const text of ["A", "B", "C"]) {
-    h.hooks.get("message_end")!(reply(text), h.ctx);
+    await h.hooks.get("message_end")!(reply(text), h.ctx);
     const result = (await settle()) as Result | undefined;
     assert.equal(result?.continue, true, `reply ${text} is not a repeat`);
-    progress();
+    await progress();
   }
   // An identical reply twice, then a tool-calling turn breaks the streak.
-  h.hooks.get("message_end")!(reply("Working on it."), h.ctx);
-  progress();
-  h.hooks.get("message_end")!(reply("Working on it."), h.ctx);
-  progress();
-  h.hooks.get("message_end")!(
+  await h.hooks.get("message_end")!(reply("Working on it."), h.ctx);
+  await progress();
+  await h.hooks.get("message_end")!(reply("Working on it."), h.ctx);
+  await progress();
+  await h.hooks.get("message_end")!(
     {
       message: {
         role: "assistant",
@@ -106,7 +106,7 @@ test("changing or tool-using replies are not treated as repeats", async () => {
     },
     h.ctx,
   );
-  h.hooks.get("message_end")!(reply("Working on it."), h.ctx);
+  await h.hooks.get("message_end")!(reply("Working on it."), h.ctx);
   const result = (await settle()) as Result | undefined;
   assert.equal(result?.continue, true);
   assert.equal(h.state()?.status, "active");

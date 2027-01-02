@@ -13,10 +13,14 @@ const number = (value) => (typeof value === "number" && Number.isFinite(value) ?
 
 /** Median of numeric values (even count → mean of the middle two); 0 when empty. */
 export function median(values) {
-  const sorted = values.filter((value) => typeof value === "number" && Number.isFinite(value)).sort((a, b) => a - b);
+  const sorted = values
+    .filter((value) => typeof value === "number" && Number.isFinite(value))
+    .sort((a, b) => a - b);
   if (sorted.length === 0) return 0;
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? Math.round((sorted[middle - 1] + sorted[middle]) / 2) : sorted[middle];
+  return sorted.length % 2 === 0
+    ? Math.round((sorted[middle - 1] + sorted[middle]) / 2)
+    : sorted[middle];
 }
 
 /**
@@ -53,7 +57,8 @@ export function summarizeCost(rows) {
     procedureHits,
     procedureFallbacks,
     /** True only when every row carried an explicit cacheRead field. */
-    cacheBreakdownAvailable: rows.length > 0 && rows.every((row) => typeof row.cacheRead === "number"),
+    cacheBreakdownAvailable:
+      rows.length > 0 && rows.every((row) => typeof row.cacheRead === "number"),
   };
 }
 

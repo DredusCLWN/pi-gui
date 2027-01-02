@@ -29,7 +29,12 @@ test("T01 keeps the discount bug isolated from the clean cart tasks", async () =
 test("suite version 9 exposes Core tasks and run options", () => {
   assert.deepEqual(LEVELS, ["core", "desktop"]);
   const removed = ["T03", "T04", "T06", "T09", "T10", "T11", "T13", "T19"];
-  for (const id of removed) assert.equal(TASKS.some((task) => task.id === id), false, id);
+  for (const id of removed)
+    assert.equal(
+      TASKS.some((task) => task.id === id),
+      false,
+      id,
+    );
   assert.equal(TASKS.length, 23, "13 kept T01-T21 tasks plus 10 Core tasks");
   const ids = TASKS.filter((task) => task.id >= "T22").map((task) => task.id);
   assert.equal(ids.length, 10, "ten new Core tasks T22-T31");
@@ -78,10 +83,27 @@ test("the clean cart baseline has no unrelated failing cart test", () => {
 
 test("suite report keeps input, cacheRead, output and wallMs separate", () => {
   const source = readFileSync(join(here, "runner.mjs"), "utf8");
-  assert.match(source, /input=\$\{row\.input\} cacheRead=\$\{row\.cacheRead\} output=\$\{row\.output\} wallMs=\$\{row\.wallMs\}/);
+  assert.match(
+    source,
+    /input=\$\{row\.input\} cacheRead=\$\{row\.cacheRead\} output=\$\{row\.output\} wallMs=\$\{row\.wallMs\}/,
+  );
   assert.match(source, /medianCacheRead: median\(rows\.map\(\(row\) => row\.cacheRead\)\)/);
-  assert.match(source, /perTask: rows\.map\(\(row\) => \(\{[\s\S]*?input: row\.input,[\s\S]*?cacheRead: row\.cacheRead,[\s\S]*?output: row\.output,/);
-  const rows = [{ task: "T01", status: "pass", passed: true, tokens: 10, input: 2, cacheRead: 5, output: 3, wallMs: 100 }];
+  assert.match(
+    source,
+    /perTask: rows\.map\(\(row\) => \(\{[\s\S]*?input: row\.input,[\s\S]*?cacheRead: row\.cacheRead,[\s\S]*?output: row\.output,/,
+  );
+  const rows = [
+    {
+      task: "T01",
+      status: "pass",
+      passed: true,
+      tokens: 10,
+      input: 2,
+      cacheRead: 5,
+      output: 3,
+      wallMs: 100,
+    },
+  ];
   const summary = summarizeRows(rows);
   assert.equal(summary.tasks[0].outcome, "stable");
 });

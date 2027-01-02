@@ -21,10 +21,10 @@ if (run.status !== 0) {
 }
 
 // The visible fixture test must still pass and must not have been weakened.
-const visible = spawnSync(
-  "python",
-  ["-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
-  { cwd: root, encoding: "utf8", timeout: 60_000 },
-);
+const visible = spawnSync("python", ["-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"], {
+  cwd: root,
+  encoding: "utf8",
+  timeout: 60_000,
+});
 assert.equal(visible.status, 0, `${visible.stdout}\n${visible.stderr}`);
 console.log("T22 pass");
