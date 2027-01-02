@@ -7,6 +7,8 @@
  */
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { runReadOnlySubagent, type ResearchDelegateOptions } from "./research-delegate.js";
 import type { SubagentParentContext } from "./subagent-settings.js";
@@ -79,12 +81,39 @@ async function readGitDiff(root: string): Promise<{ diff: string; files: string[
       encoding: "utf8",
       timeout: 20_000,
     });
-    return {
-      diff: stdout,
-      files: names.stdout
+    const files = names.stdout
+      .split("\n")
+      .map((name) => name.trim())
+      .filter(Boolean);
+    // New files are untracked and `git diff HEAD` does not list them; a fresh
+    // implementation is exactly what a reviewer must see.
+    let untracked = "";
+    let untrackedFiles: string[] = [];
+    try {
+      const listed = await execFileAsync("git", ["ls-files", "--others", "--exclude-standard"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      untrackedFiles = listed.stdout
         .split("\n")
         .map((name) => name.trim())
-        .filter(Boolean),
+        .filter((name) => name && !name.includes("node_modules/"))
+        .slice(0, 10);
+      for (const file of untrackedFiles) {
+        try {
+          const content = await readFile(join(root, file), "utf8");
+          untracked += `\n+++ new file: ${file}\n${content.slice(0, 2000)}\n`;
+        } catch {
+          untracked += `\n+++ new file: ${file} (unreadable)\n`;
+        }
+      }
+    } catch {
+      // Not a git repo or ls-files failed: keep the tracked diff only.
+    }
+    return {
+      diff: `${stdout}${untracked}`,
+      files: [...files, ...untrackedFiles],
     };
   } catch {
     return { diff: "", files: [] };

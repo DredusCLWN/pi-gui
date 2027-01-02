@@ -88,7 +88,8 @@ for (const baseUrl of ["http://127.0.0.1:1234/v1", "https://api.example.com/v1"]
         { continue?: boolean; entries?: { customType?: string; content?: string }[] } | undefined;
       assert.equal(result?.continue, true, "tests alone must not satisfy the typecheck gate");
       assert.equal(result?.entries?.[0]?.customType, "pi-gui.typecheck-gate");
-      assert.match(result?.entries?.[0]?.content ?? "", /typecheck/i);
+      assert.match(result?.entries?.[0]?.content ?? "", /Run `typecheck` once/);
+      assert.match(result?.entries?.[0]?.content ?? "", /do not install packages or chase it/i);
       // Bounded: a second settle for the same request does not loop.
       assert.equal(hooks.get("agent_before_settle")!(completed, ctx), undefined);
     } finally {

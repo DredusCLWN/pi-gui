@@ -2166,7 +2166,7 @@ function installTaskReadinessExtension(
             customType: "pi-gui.typecheck-gate",
             display: true,
             content:
-              'You changed TypeScript files and this project declares a `typecheck` script. Run `typecheck` (for example `project_verify` with check:"typecheck" or the declared script) before finishing and report its result.',
+              'You changed TypeScript files and this project declares a `typecheck` script. Run `typecheck` once (for example `project_verify` with check:"typecheck" or the declared script) and report its result. If it fails for reasons unrelated to your edit (missing toolchain, dependencies or a pre-existing baseline error), do not install packages or chase it: state that the typecheck could not be run or failed for those baseline reasons and stop.',
           },
         ],
       };

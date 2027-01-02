@@ -131,3 +131,45 @@ test("review prompt is bounded and carries goal, criteria and changed files", ()
   assert.match(prompt, /src\/cart\.js/);
   assert.match(prompt, /\[diff truncated\]/);
 });
+
+test("review_diff also shows untracked new files to the reviewer", async () => {
+  const { root } = gitWorkspace();
+  try {
+    writeFileSync(join(root, "new-file.js"), "export const fresh = true;\n");
+    const prompts: string[] = [];
+    const { pi, tools } = makePi();
+    await reviewDelegateExtension({
+      root,
+      createReviewerRuntime: async () => ({
+        session: {
+          prompt: async (text: string) => {
+            prompts.push(text);
+          },
+          sessionManager: {
+            getBranch: () => [
+              {
+                type: "message",
+                message: {
+                  role: "assistant",
+                  content: [{ type: "text", text: "- new-file.js:1 new untracked file" }],
+                },
+              },
+            ],
+          },
+        },
+        dispose: async () => {},
+      }),
+    })(pi as never);
+    const result = await tools
+      .find((tool) => tool.name === "review_diff")!
+      .execute("review-3", {
+        goal: "check the new file",
+      });
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0]!, /new-file\.js/);
+    assert.match(prompts[0]!, /fresh = true/);
+    assert.equal(result.details?.reviewed, true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
