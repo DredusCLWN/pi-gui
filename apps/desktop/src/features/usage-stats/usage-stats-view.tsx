@@ -59,18 +59,24 @@ function weekKey(dateKey: string): string {
 
 function buildHeatmapCells(days: readonly UsageDayEntry[], maxTokens: number) {
   const byDate = new Map(days.map((d) => [d.date, d.tokens]));
+  const cacheByDate = new Map(days.map((d) => [d.date, d.cacheReadTokens]));
   const today = localDateKey(Date.now());
   const end = new Date(localDateParts(today));
   const endDow = (end.getDay() + 6) % 7;
   const start = new Date(end);
   start.setDate(start.getDate() - (endDow + HEATMAP_WEEKS * 7 - 1));
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-  const cells: { date: string; tokens: number; intensity: number }[] = [];
+  const cells: { date: string; tokens: number; cacheReadTokens: number; intensity: number }[] = [];
   const cursor = new Date(start);
   while (cursor <= end) {
     const date = localDateKey(cursor.getTime());
     const tokens = byDate.get(date) ?? 0;
-    cells.push({ date, tokens, intensity: tokens / maxTokens });
+    cells.push({
+      date,
+      tokens,
+      cacheReadTokens: cacheByDate.get(date) ?? 0,
+      intensity: tokens / maxTokens,
+    });
     cursor.setDate(cursor.getDate() + 1);
   }
   const weeks: { label: string; firstIndex: number }[] = [];
@@ -404,6 +410,13 @@ export function UsageStatsView() {
                         <p className="usage-stats__radix-tooltip-line">
                           {`${formatTokens(cell.tokens)} ${t("usage.tooltip.tokens").toLowerCase()}`}
                         </p>
+                        {cell.cacheReadTokens > 0 ? (
+                          <p className="usage-stats__radix-tooltip-line">
+                            {t("usage.weighted.cacheShare", {
+                              percent: Math.round((cell.cacheReadTokens / cell.tokens) * 100),
+                            })}
+                          </p>
+                        ) : null}
                       </Tooltip.Content>
                     </Tooltip.Portal>
                   </Tooltip.Root>

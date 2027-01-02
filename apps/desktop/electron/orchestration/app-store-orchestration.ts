@@ -14,6 +14,7 @@ import type {
 } from "@pi-gui/session-driver";
 import type { PiSdkDriver } from "@pi-gui/pi-sdk-driver";
 import { buildContextPack } from "@pi-gui/pi-sdk-driver";
+import { planOrchestration, type OrchestrationPlanStep } from "./orchestration-plan";
 import type {
   DesktopAppState,
   OrchestrationEvidenceRecord,
@@ -80,6 +81,12 @@ export function withChildThreadPack(prompt: string): string {
     reportFormat: "summary of changes, checks run, and any blocker",
   });
 }
+
+/**
+ * Persisted batch plan: a DAG of child threads with explicit dependencies.
+ * Re-exported from the pure plan module so Electron code and tests share it.
+ */
+export { planOrchestration, type OrchestrationPlanStep };
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const execFileAsync = promisify(execFile);
 

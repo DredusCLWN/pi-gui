@@ -57,7 +57,11 @@ import { recipeFactsExtension } from "./recipe-facts.js";
 import { projectDocsExtension } from "./project-docs.js";
 import { sessionSearchExtension } from "./session-search.js";
 import { researchDelegateExtension, researcherToolLimiter } from "./research-delegate.js";
-import { resolveSubagentTarget, type SubagentParentContext } from "./subagent-settings.js";
+import {
+  routeSubagentTarget,
+  type SubagentParentContext,
+  type SubagentPhase,
+} from "./subagent-settings.js";
 import { createPathRulesExtension } from "./path-rules.js";
 import { access, realpath, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -901,9 +905,17 @@ export class SessionSupervisor {
     workspace: WorkspaceRef,
     sessionManager: SessionManager,
     parent: SubagentParentContext = {},
+    phase: SubagentPhase = "research",
   ): Promise<AgentSessionRuntime> {
     const base = this.baseCreateOptions(workspace, sessionManager, undefined);
-    const target = resolveSubagentTarget(this.getSubagentSettings(workspace), parent);
+    const target = routeSubagentTarget(this.getSubagentSettings(workspace), parent, phase, [
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "project_pointers",
+      "project_verify",
+    ]);
     const createOptions: PiCreateAgentSessionOptions = {
       ...base,
       ...(target.model

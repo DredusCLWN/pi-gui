@@ -63,6 +63,7 @@ export {
   phaseAllowedTools,
   resolveSubagentTarget,
   routeSubagent,
+  routeSubagentTarget,
   type ContextPackInput,
   type ResolvedSubagentOptions,
   type SubagentParentContext,

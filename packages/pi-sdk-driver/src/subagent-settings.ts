@@ -63,7 +63,10 @@ const CONTEXT_PACK_CHARS = 2400;
 const PHASE_RULES: Record<SubagentPhase, readonly string[]> = {
   research: ["read-only: no edits, no shell, no nested delegation", "cite file:line evidence"],
   "child-thread": ["may edit only inside the workspace", "return a short report and changed files"],
-  verification: ["run the declared check only", "report command, exit code and the verifier Check ID"],
+  verification: [
+    "run the declared check only",
+    "report command, exit code and the verifier Check ID",
+  ],
 };
 
 export function buildContextPack(input: ContextPackInput): string {
@@ -99,7 +102,9 @@ export function buildContextPack(input: ContextPackInput): string {
     lines.push(`- ${input.verificationCommand.slice(0, 200)}`);
   }
   lines.push("## Report format");
-  lines.push((input.reportFormat ?? "short report with file:line evidence and changed files").slice(0, 200));
+  lines.push(
+    (input.reportFormat ?? "short report with file:line evidence and changed files").slice(0, 200),
+  );
   if (input.budgetTokens !== undefined && Number.isFinite(input.budgetTokens)) {
     lines.push(`## Budget\n- about ${Math.max(100, Math.floor(input.budgetTokens))} tokens`);
   }
@@ -112,8 +117,16 @@ export function buildContextPack(input: ContextPackInput): string {
 /** Tools a phase may use (order matches pi's stable prompt surface). */
 export function phaseAllowedTools(phase: SubagentPhase, available: readonly string[]): string[] {
   const allowed = new Set(available);
-  if (phase === "research") return available.filter((tool) => ["read", "grep", "find", "ls", "project_pointers"].includes(tool));
-  if (phase === "verification") return available.filter((tool) => tool === "project_verify" || allowed.has(tool) && ["read", "grep", "find", "ls"].includes(tool));
+  if (phase === "research")
+    return available.filter((tool) =>
+      ["read", "grep", "find", "ls", "project_pointers"].includes(tool),
+    );
+  if (phase === "verification")
+    return available.filter(
+      (tool) =>
+        tool === "project_verify" ||
+        (allowed.has(tool) && ["read", "grep", "find", "ls"].includes(tool)),
+    );
   return [...available].filter((tool) => tool !== "delegate_research");
 }
 
@@ -133,5 +146,28 @@ export function routeSubagent(
     phase,
     ...(phase === "verification" ? { thinkingLevel: parentThinkingLevel ?? "low" } : {}),
     allowedTools: phaseAllowedTools(phase, availableTools),
+  };
+}
+
+/**
+ * Applies the configured subagent target to a phase route. Verification runs
+ * with a low-effort default; research and child threads inherit the parent's
+ * thinking level unless the settings fix one explicitly.
+ */
+export function routeSubagentTarget(
+  settings: SubagentSettings,
+  parent: SubagentParentContext,
+  phase: SubagentPhase,
+  availableTools: readonly string[],
+): ResolvedSubagentOptions & SubagentRoute {
+  const target = resolveSubagentTarget(settings, parent);
+  const routed = routeSubagent(phase, availableTools, parent.thinkingLevel);
+  return {
+    ...target,
+    ...(target.thinkingLevel === undefined && routed.thinkingLevel !== undefined
+      ? { thinkingLevel: routed.thinkingLevel }
+      : {}),
+    phase,
+    allowedTools: routed.allowedTools,
   };
 }

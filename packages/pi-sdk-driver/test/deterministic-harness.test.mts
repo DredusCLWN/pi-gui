@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildResearchHandoff, RESEARCH_HANDOFF_CHARS } from "../dist/research-delegate.js";
-import {
-  declaredProjectChecks,
-  selectVerificationPlan,
-} from "../dist/project-verification.js";
+import { declaredProjectChecks, selectVerificationPlan } from "../dist/project-verification.js";
 
 test("deterministic check selection stays wide when the mapping is ambiguous", () => {
   const all = ["build", "test", "typecheck", "lint"] as const;
@@ -59,8 +56,45 @@ test("role/phase context packs are bounded and route tools by phase", async () =
   assert.match(pack, /about 300 tokens/);
   const tools = ["read", "grep", "edit", "delegate_research", "project_verify"];
   assert.deepEqual(routeSubagent("research", tools).allowedTools, ["read", "grep"]);
-  assert.deepEqual(routeSubagent("verification", tools).allowedTools, ["read", "grep", "project_verify"]);
-  assert.deepEqual(routeSubagent("child-thread", tools).allowedTools, ["read", "grep", "edit", "project_verify"]);
+  assert.deepEqual(routeSubagent("verification", tools).allowedTools, [
+    "read",
+    "grep",
+    "project_verify",
+  ]);
+  assert.deepEqual(routeSubagent("child-thread", tools).allowedTools, [
+    "read",
+    "grep",
+    "edit",
+    "project_verify",
+  ]);
+});
+
+test("routeSubagentTarget applies subagent settings to the phase route", async () => {
+  const { routeSubagentTarget } = await import("../dist/subagent-settings.js");
+  const tools = ["read", "grep", "edit", "project_verify"];
+  const defaults = {
+    modelMode: "inherit",
+    provider: "",
+    modelId: "",
+    effort: "inherit",
+  };
+  const research = routeSubagentTarget(
+    { ...defaults } as never,
+    { model: { provider: "p", modelId: "m" }, thinkingLevel: "high" },
+    "research",
+    tools,
+  );
+  assert.equal(research.model?.modelId, "m");
+  assert.equal(research.thinkingLevel, "high");
+  assert.deepEqual(research.allowedTools, ["read", "grep"]);
+  const verification = routeSubagentTarget(
+    { ...defaults, modelMode: "model", provider: "p", modelId: "fast", effort: "default" } as never,
+    {},
+    "verification",
+    tools,
+  );
+  assert.equal(verification.thinkingLevel, "low");
+  assert.equal(verification.model?.modelId, "fast");
 });
 
 test("research handoff is bounded and carries constraints + report format", () => {
