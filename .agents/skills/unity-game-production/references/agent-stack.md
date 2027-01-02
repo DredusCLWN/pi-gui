@@ -27,11 +27,12 @@
 | Render          | URP `17.3.0`: Renderer2D для 2D-проектов, Forward + RenderGraph для 3D. Shader Graph + HLSL; Built-in `Standard` не использовать в новом коде    |
 | Lighting        | baked lightmaps + 1 realtime directional light; каскады 1–2; realtime GI off                                                                     |
 | Post-processing | URP Volume по минимуму (bloom/color adjust/vignette осторожно); по умолчанию off                                                                 |
-| UI              | uGUI + TextMeshPro (в составе `com.unity.ugui 2.0.0`), статические атласы TMP; MVP: View → Presenter (VContainer) → Model                        |
+| UI              | uGUI + TextMeshPro (в составе `com.unity.ugui 2.0.0`), статические атласы TMP; MVP: View → Presenter (VContainer) → Model; `StandaloneInputModule` |
+| Ввод            | legacy Input Manager: `activeInputHandler: 0`, `com.unity.inputsystem` не ставится; адаптер `GameKit.IGameInput` (`LegacyGameInput`), геймпад — оси/кнопки `Pad *` в `InputManager.asset` |
 | UI-частицы      | `com.coffee.ui-particle` `4.13.0`                                                                                                                |
 | Tween           | LitMotion `v2.0.2` (LitMotion.Animation — opt-in)                                                                                                |
 | Async           | UniTask `2.5.11`; корутины в runtime не используем                                                                                               |
-| DI              | VContainer `1.19.0`, ровно 2 scope: `ProjectLifetimeScope` → `SceneLifetimeScope`; SourceGenerator обязателен                                    |
+| DI              | VContainer `1.19.0`, ровно 2 scope: `ProjectLifetimeScope` → `SceneLifetimeScope`; `ApplicationEntryPoint` создаёт root; SourceGenerator обязателен |
 | Сейвы           | GamePush Player + Sync + MemoryPack `1.21.4` → Base64 в непубличном строковом поле `saveDataBase64`; Editor — изолированный файл, не PlayerPrefs |
 | Строки          | ZString `2.6.0` для динамического текста; `TMP.SetText`                                                                                          |
 | Камера          | своя MonoBehaviour (follow/look/collision); Cinemachine запрещён                                                                                 |
@@ -67,6 +68,8 @@
 
 **Bootstrap PIGUI** создаёт базовый каркас (`Unity 6000.3.24f1`, MCP, Test Framework, glTFast, URP/uGUI, `Tools/GamePipeline`, `GameDesign/`, `GameKit`, skill + этот документ + `AGENTS.md`). Он **не** заменяет stack activation checklist ниже: MemoryPack/GamePush/URP-assets/аудио-миксер/сцены настраиваются до начала gameplay.
 
+**Ввод (общее правило стека):** новые проекты — только legacy `UnityEngine.Input` (`activeInputHandler: 0`, `com.unity.inputsystem` отсутствует в `Packages/manifest.json`, `Unity.InputSystem` отсутствует в asmdef и `link.xml`); UI — `StandaloneInputModule`, не `InputSystemUIInputModule`. Геймпад в legacy-v1 — через именованные оси/кнопки в `ProjectSettings/InputManager.asset`: `Horizontal`/`Vertical` (левая палка) и `Pad Look X`/`Pad Look Y` + `Pad Fire`/`Pad Aim`/`Pad Reload`/`Pad Interact`/`Pad Jump`/`Pad Sprint` (шаблон `unity-project` содержит их). Ввод идёт через адаптер `GameKit.IGameInput` → `LegacyGameInput` (probe, шаблон `unity-starter`): имена клавиш/осей — только в нём, геймплей вызывает `Move`/`Look`/`IsHeld`/`WasPressed`/`WasReleased`; тесты подменяют `ILegacyInputSource`. **Существующие проекты** (уже на Input System или Both), включая Zombie Incremental и legacy-примеры автоматизации, остаются на текущем вводе: это правило их не мигрирует, перевод — только отдельной явной задачей. **Сторонние паки на Input System** для новых проектов допустимы только с адаптером (свой слой `IGameInput`, пакет не протекает в остальной код) и записью в provenance (`GameDesign/decisions.md` + `GameDesign/asset-manifest.json`: пакет/версия/лицензия и адаптер). Правка `Assets/ThirdParty/**` на месте по умолчанию запрещена.
+
 ---
 
 ## 2. Stack activation checklist для нового проекта
@@ -74,8 +77,8 @@
 1. Прочитать `AGENTS.md`, `.agents/skills/unity-game-production/references/agent-stack.md`, `asset-policy.md`; создать/утвердить `GameDesign/style-bible.json`.
 2. Зафиксировать тип проекта: 2D → URP Renderer2D; 3D → URP Forward RenderGraph. Создать/назначить URP pipeline asset; не использовать Built-in Standard.
 3. Подключить точные UPM-пины из раздела 1; проверить `.meta` source generators (`RoslynAnalyzer`, Any Platform off, Editor/Standalone off). MemoryPack DLL и GamePush SDK `2.02.0` подключить до кода сейвов/платформы.
-4. Ввод: `activeInputHandler: 0`, `com.unity.inputsystem` отсутствует; только `Input.GetAxis/GetKey`.
-5. Настроить uGUI + TMP static atlas (Cyrillic + Latin + цифры + символы), Canvas static/dynamic, AudioMixer, пулы, `ProjectLifetimeScope` → `SceneLifetimeScope`.
+4. Ввод: `activeInputHandler: 0`, `com.unity.inputsystem` отсутствует; только legacy `Input` через `GameKit.IGameInput`/`LegacyGameInput` (без прямых `Input.GetKey` в геймплее); геймпад — оси/кнопки `Pad *` в `InputManager.asset` (legacy-v1); паки на Input System — только с адаптером и provenance.
+5. Настроить uGUI + TMP static atlas (Cyrillic + Latin + цифры + символы), Canvas static/dynamic, AudioMixer, пулы, `ApplicationEntryPoint` → `ProjectLifetimeScope` → `SceneLifetimeScope` (каркас и адаптер уже в `GameKit` starter).
 6. Применить WebGL-настройки из раздела 4 (или `StackSetup`/аналог) и проверить release WebGL build до объявления фичи готовой.
 7. Только после этого запускать asset pipeline/gameplay и писать runtime-код по правилам раздела 5.
 
@@ -149,7 +152,7 @@
 
 - Mutable state — только в scope; статики для состояния запрещены.
 - Синглтон один — `ApplicationEntryPoint` (bootstrap); сервисы не на UI-панелях и не на выключаемых GameObject; bootstrap — всегда-живой GO или `RuntimeInitializeOnLoadMethod`.
-- VContainer: `ProjectLifetimeScope` → `SceneLifetimeScope`; третий scope — только при реальной нужде. Конфиги — ScriptableObjects через DI.
+- VContainer: `ApplicationEntryPoint` (единственный composition root, `[RuntimeInitializeOnLoadMethod(BeforeSceneLoad)]`, создаёт always-alive root с `ProjectLifetimeScope`) → `ProjectLifetimeScope` (сервисы на всю сессию) → `SceneLifetimeScope` (сцена; `FindParent()` возвращает `ProjectLifetimeScope`); третий scope — только при реальной нужде. Конфиги — ScriptableObjects через DI. Готовый каркас — в `GameKit` starter.
 - `GetComponent`/`Find`/`FindObjectOfType` — только в `Awake`/`Start`, кешировать.
 - Ноль GC-аллокаций в `Update`/`FixedUpdate`: без LINQ в hot paths, без string interpolation в HUD, без `Debug.Log` в release.
 - Потоки запрещены: `Task.Run`/`Parallel`/`System.Threading` (WebGL однопоточный). Тяжёлая CPU-работа — chunk'ами по кадрам.
@@ -233,7 +236,7 @@ R3, ObservableCollections, UniState, LitMotion.Animation, In-game Debug Console 
 
 ## 8. Запрещено
 
-Newtonsoft JSON (конфликт с High stripping) · DOTween · Cinemachine · new Input System · Addressables · Entities/DOTS · Zenject/Extenject · FMOD · Odin · корутины в runtime · Unity Localization · `Task.Run`/`Parallel`/потоки · `GameObject.Find`/`FindObjectOfType` вне `Awake`/`Start` · `Debug.Log` в release-коде · PlayerPrefs для сейвов стека · UI Toolkit для runtime HUD/меню новых stack-проектов.
+Newtonsoft JSON (конфликт с High stripping) · DOTween · Cinemachine · new Input System (в новых проектах; существующие проекты на нём не мигрируются принудительно) · `InputSystemUIInputModule` · Addressables · Entities/DOTS · Zenject/Extenject · FMOD · Odin · корутины в runtime · Unity Localization · `Task.Run`/`Parallel`/потоки · `GameObject.Find`/`FindObjectOfType` вне `Awake`/`Start` · `Debug.Log` в release-коде · PlayerPrefs для сейвов стека · UI Toolkit для runtime HUD/меню новых stack-проектов · прямые `Input.GetKey/GetAxis` в геймплее в обход `IGameInput` · пакеты на Input System без адаптера и provenance.
 
 ## 9. Связь с автоматизацией: что делать агенту
 
@@ -245,4 +248,4 @@ Newtonsoft JSON (конфликт с High stripping) · DOTween · Cinemachine �
 6. Сделать release WebGL build с High stripping, запустить, снять доказательства, измерить бюджеты; только потом сообщать о готовности.
 7. Обновить `GameDesign/decisions.md` при отклонениях; не менять `.ai-memory/STACK.md` проекта Noobik.
 
-**Legacy-исключения автоматизации (не копировать в новые проекты):** `AgentArenaSlice` и `LumenMemory` показывают свободный ассет-пайплайн, live-MCP тесты и capture-драйвер, но используют устаревшие для нового стека `Unity.InputSystem`, UI Toolkit, `IEnumerator`-корутины, Built-in Standard и Windows-сборку как финальное доказательство.
+**Legacy-исключения автоматизации (не копировать в новые проекты):** `AgentArenaSlice` и `LumenMemory` показывают свободный ассет-пайплайн, live-MCP тесты и capture-драйвер, но используют устаревшие для нового стека `Unity.InputSystem`, UI Toolkit, `IEnumerator`-корутины, Built-in Standard и Windows-сборку как финальное доказательство. Они относятся к «существующим проектам»: их ввод остаётся как есть, правило legacy-ввода на них не распространяется.

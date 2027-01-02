@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -36,6 +44,21 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.equal(manifest.dependencies["com.unity.render-pipelines.universal"], "17.3.0");
     assert.equal(manifest.dependencies["com.unity.ugui"], "2.0.0");
     assert.equal(manifest.dependencies["com.unity.test-framework"], "1.6.0");
+    assert.match(
+      manifest.dependencies["jp.hadashikick.vcontainer"],
+      /VContainer\.git\?path=VContainer\/Assets\/VContainer#1\.19\.0/,
+    );
+    const inputManager = readFileSync(join(target, "ProjectSettings/InputManager.asset"), "utf8");
+    assert.match(inputManager, /^    m_Name: Pad Look X$/m);
+    assert.match(inputManager, /^    m_Name: Pad Look Y$/m);
+    assert.match(inputManager, /^    m_Name: Pad Fire$/m);
+    assert.match(inputManager, /^    m_Name: Pad Aim$/m);
+    assert.match(inputManager, /^    m_Name: Pad Reload$/m);
+    assert.match(inputManager, /^    m_Name: Pad Interact$/m);
+    assert.match(inputManager, /^    m_Name: Pad Jump$/m);
+    assert.match(inputManager, /^    m_Name: Pad Sprint$/m);
+    assert.match(inputManager, /^    m_Name: Horizontal$/m);
+    assert.match(inputManager, /^    m_Name: Mouse X$/m);
     assert.match(
       readFileSync(join(target, "ProjectSettings/EditorBuildSettings.asset"), "utf8"),
       /m_Scenes: \[\]/,
@@ -94,6 +117,33 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
     assert.ok(existsSync(join(target, "Tools/GamePipeline/reset-editor-settings.cs")));
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameProgress.cs")));
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Runtime/GameSettings.cs")));
+    for (const file of [
+      "Assets/Game/GameKit/Runtime/IGameInput.cs",
+      "Assets/Game/GameKit/Runtime/LegacyGameInput.cs",
+      "Assets/Game/GameKit/Runtime/GameInputAction.cs",
+      "Assets/Game/GameKit/Runtime/ILegacyInputSource.cs",
+      "Assets/Game/GameKit/Runtime/UnityLegacyInputSource.cs",
+      "Assets/Game/GameKit/Runtime/ApplicationEntryPoint.cs",
+      "Assets/Game/GameKit/Runtime/ProjectLifetimeScope.cs",
+      "Assets/Game/GameKit/Runtime/SceneLifetimeScope.cs",
+      "Assets/Game/GameKit/Tests/EditMode/GameInputTests.cs",
+    ]) {
+      assert.ok(existsSync(join(target, file)), `starter file ${file}`);
+    }
+    const listFiles = (dir) =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = join(dir, entry.name);
+        return entry.isDirectory() ? listFiles(full) : [full];
+      });
+    const starterCode = listFiles(join(target, "Assets/Game/GameKit"))
+      .filter((path) => path.endsWith(".cs") || path.endsWith(".asmdef"))
+      .map((path) => readFileSync(path, "utf8"))
+      .join("\n");
+    assert.doesNotMatch(starterCode, /UnityEngine\.InputSystem|\bInputAction\b|\bPlayerInput\b/);
+    assert.match(
+      readFileSync(join(target, "Assets/Game/GameKit/Runtime/GameKit.Runtime.asmdef"), "utf8"),
+      /"VContainer"/,
+    );
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Editor/GameBuild.cs")));
     assert.ok(existsSync(join(target, "Assets/Game/GameKit/Tests/EditMode/GameProgressTests.cs")));
     assert.ok(existsSync(join(target, "Tools/GamePipeline/check-unity-evidence.mjs")));

@@ -11,7 +11,7 @@ Use this skill for agent-driven Unity game work where the result must stay free,
 
 All new projects use the combined PIGUI agent stack in `references/agent-stack.md`: the optimized Noobik WebGL/GamePush stack plus our free-asset/QA automation. Read it before bootstrap or gameplay changes. Existing projects with their own `.ai-memory/STACK.md` keep their local stack (never edit Noobik VS Monsters from here).
 
-The agent stack fixes: Unity `6000.3.24f1`, URP `17.3.0` (Renderer2D for 2D, Forward for 3D), uGUI + TMP static atlases, LitMotion `2.0.2`, UniTask `2.5.11` (no runtime coroutines), VContainer `1.19.0` with Project → Scene scopes, ZString `2.6.0`, MemoryPack `1.21.4` + GamePush save field `saveDataBase64`, old Input Manager (`activeInputHandler: 0`, no Input System), custom camera, Unity Audio + AudioMixer, `UnityEngine.Pool.ObjectPool<T>`, GamePush SDK `2.02.0`, ProBuilder. WebGL High-stripping release build is the required proof; Windows capture is dev-only.
+The agent stack fixes: Unity `6000.3.24f1`, URP `17.3.0` (Renderer2D for 2D, Forward for 3D), uGUI + TMP static atlases, LitMotion `2.0.2`, UniTask `2.5.11` (no runtime coroutines), VContainer `1.19.0` with `ApplicationEntryPoint` → `ProjectLifetimeScope` → `SceneLifetimeScope` (starter card in `GameKit`), ZString `2.6.0`, MemoryPack `1.21.4` + GamePush save field `saveDataBase64`, old Input Manager (`activeInputHandler: 0`, no Input System; `GameKit.IGameInput`/`LegacyGameInput` adapter, gamepad via `Pad *` axes/buttons in `InputManager.asset`), custom camera, Unity Audio + AudioMixer, `UnityEngine.Pool.ObjectPool<T>`, GamePush SDK `2.02.0`, ProBuilder. New projects use legacy input; existing projects keep their current input (no forced migration); third-party Input System packages are allowed only with an adapter and provenance. WebGL High-stripping release build is the required proof; Windows capture is dev-only.
 
 ## Imported craft skills (Apache-2.0)
 
@@ -37,7 +37,7 @@ node scripts/unity-game-pipeline/bootstrap-unity-project.mjs `
   --git-init
 ```
 
-It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. If planning files (`GameDesign/TZ.md`, `references/`, `intake-answers.json`) already exist, pass `--allow-planning` to preserve them. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, storage-agnostic `GameSettings`, `SceneQuality`, `GameBuild`, and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
+It resolves packages once in batchmode during creation (so the project opens cleanly), then the Editor is opened live and packages are never resolved with batchmode again. If planning files (`GameDesign/TZ.md`, `references/`, `intake-answers.json`) already exist, pass `--allow-planning` to preserve them. The starter `Assets/Game/GameKit/` has its own asmdef folders: `GameProgress`, storage-agnostic `GameSettings`, `SceneQuality`, `GameBuild`, the probe input adapter (`IGameInput`/`LegacyGameInput`/`ILegacyInputSource`), the DI card (`ApplicationEntryPoint` + `ProjectLifetimeScope` + `SceneLifetimeScope`), and `GameKit` tests. Put game-specific code in `Assets/Game/Scripts/Runtime`, `Assets/Game/Editor`, and `Assets/Game/Tests/...` with the game's own asmdefs — never put two asmdef files in one folder.
 
 ## Sources and style continuity
 

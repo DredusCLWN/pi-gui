@@ -1,7 +1,9 @@
 {
   "name": "GameKit.Runtime",
   "rootNamespace": "GameKit",
-  "references": [],
+  "references": [
+    "VContainer"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

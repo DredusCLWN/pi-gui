@@ -262,8 +262,25 @@ export function bootstrapProject({
   settings = settings.replace(/^  productName:.*$/m, `  productName: ${title}`);
   settings = settings.replace(/^  companyName:.*$/m, "  companyName: PIGUI");
   settings = settings.replace(/^  runInBackground:.*$/m, "  runInBackground: 0");
+  if (!/^  activeInputHandler:.*$/m.test(settings)) {
+    fail("ProjectSettings.asset has no activeInputHandler field; the stack requires legacy input (0)");
+  }
   settings = settings.replace(/^  activeInputHandler:.*$/m, "  activeInputHandler: 0");
   writeFileSync(settingsPath, settings, "utf8");
+
+  // Legacy stack input: the new Input System must not be installed for new projects.
+  const manifestPath = join(projectRoot, "Packages", "manifest.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  if (manifest.dependencies && "com.unity.inputsystem" in manifest.dependencies) {
+    fail("Packages/manifest.json must not include com.unity.inputsystem (legacy input stack)");
+  }
+  if (!manifest.dependencies || !manifest.dependencies["jp.hadashikick.vcontainer"]) {
+    fail("Packages/manifest.json is missing the VContainer dependency for the stack DI scopes");
+  }
+  const inputManager = readFileSync(join(projectRoot, "ProjectSettings", "InputManager.asset"), "utf8");
+  if (!inputManager.includes("m_Name: Pad Look X")) {
+    fail("ProjectSettings/InputManager.asset is missing the stack gamepad axes (Pad Look X/Y)");
+  }
 
   const buildSettingsPath = join(projectRoot, "ProjectSettings", "EditorBuildSettings.asset");
   let buildSettings = readFileSync(buildSettingsPath, "utf8");
