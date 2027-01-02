@@ -537,6 +537,15 @@
               "maxLength": 512
             },
             "description": "Directories whose files must exactly match the listed files (recursive)"
+          },
+          "changedFiles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "Optional changed workspace-relative files used for deterministic check selection"
           }
         }
       }
