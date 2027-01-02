@@ -1,0 +1,69 @@
+# SkyCUA: что из проекта уже есть в PIGUI и что переносимо
+
+Источник: репозиторий `Accio-org/SkyCUA` (Apache-2.0, `README.md:254`), статья arXiv 2612.48821 (`README.md:10`). Сверено по локальной копии `main` в `.artifacts/research-skycua/SkyCUA-main` (папка `.artifacts/` в `.gitignore`) и коду PIGUI в `apps/desktop/electron/computer-use` и `packages/pi-sdk-driver/src`. Все пути ниже указаны относительно корня соответствующего дерева: `src/...`, `examples/...`, `tests/...`, `README.md` — это SkyCUA; `apps/...`, `packages/...`, `docs/...` — это PIGUI.
+
+## Принципы SkyCUA (из README и кода)
+
+- Это не харнесс агента, а **обученная модель для computer-use плюс движок инференса**: SkyCUA-27B на базе Qwen3.8-27B и SkyCUA-9B (`README.md:104`, `README.md:125`).
+- Один backbone обслуживает два маршрута: **fast** (действие координатным токеном за один prefill, без генерации текста) и **slow** (обычная генерация с рассуждением). Движок «shares one resident backbone between the fast action path and vLLM generation» и передаёт план slow-пути обратно в fast (`README.md:141`).
+- Маршрутизацией slow-пути управляет `policy.py`: бюджет эскалаций `_budget` резервирует последний шаг под проверку завершения (`src/skycua/serving/policy.py:343-349`), `direct_slow` форсирует slow при «залипании» (`src/skycua/serving/policy.py:413-421`), выбор причины slow — в `_act` (`src/skycua/serving/policy.py:562-581`).
+- Публичные цифры — из их собственных бенчмарков: SkyCUA-27B OSWorld-50 57.62% → 65.62%, скорость ×4.04 (`README.md:116`), но WebGames-22 63.64% → 54.55%, то есть −9.09 п.п. (`README.md:119`). У 9B та же картина: WebGames-22 45.45% → 40.91% (`README.md:132`).
+- Запуск движка требует Linux x86-64 и CUDA-тулчейна (`README.md:143`).
+
+## Что уже есть в PIGUI (инструмент `computer_use`)
+
+| Механизм SkyCUA                          | Где в PIGUI                                                                                                                                                                                                                               | Оценка                                                            |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Быстрый путь действий одной моделью      | Наш `computer_use` — один инструмент с действиями `click`, `drag`, `type`, `key`, `scroll` (`apps/desktop/electron/computer-use/computer-use-runtime.ts:60-77`)                                                                           | есть, но без разделения на fast/slow головы                       |
+| Батч действий за один round-trip         | `action=batch`, 1–8 шагов (`apps/desktop/electron/computer-use/computer-use-runtime.ts:182-188`), проверка `batchSteps` (`apps/desktop/electron/computer-use/computer-use-controller.ts:1032-1034`)                                       | есть                                                              |
+| Проверка завершения перед терминалом     | `verify` (`apps/desktop/electron/computer-use/computer-use-runtime.ts:410-419`, `computer-use-controller.ts:613-628`); `finish` без условия возвращает «unverified» (`computer-use-controller.ts:630-640`, `computer-use-runtime.ts:446`) | есть, детерминированная проверка кадра, а не второй проход модели |
+| Учёт того, что GUI менял состояние       | `computerUse.mutated` в результате вызова (`computer-use-runtime.ts:488`), в `task-readiness` такие вызовы считаются правками (`packages/pi-sdk-driver/src/task-readiness.ts:908-911`)                                                    | есть                                                              |
+| GUI-проверка как доказательство критерия | `latestGuiChecks` (`packages/pi-sdk-driver/src/task-readiness.ts:887-889`), устаревание и провал проверки (`task-readiness.ts:1123`, `task-readiness.ts:1131`)                                                                            | есть                                                              |
+| Наблюдение «изменилось ли» для `watch`   | `visualChange`/`regionChange` (`apps/desktop/electron/computer-use/computer-use-observation.ts:66-97`), порог в `watch` (`computer-use-controller.ts:545-605`, порог по умолчанию 0.02 на `:549`)                                         | есть, но только для `watch` и проверки цели                       |
+| Защита от повтора действия               | Ровно та же сигнатура действия 3 раза в истории — стоп (`computer-use-controller.ts:706-711`, `:882-886`), история ограничена 32 (`:742-743`, `:951-952`)                                                                                 | есть, но только по совпадению сигнатуры                           |
+| Один свежий кадр в контексте модели      | `limitComputerUseImages` оставляет картинки только последнего инструмента (`apps/desktop/electron/computer-use/computer-use-context.ts:72-82`)                                                                                            | есть, строже, чем у SkyCUA                                        |
+| Компактный дифф элементов                | `changedElements`/`removedElements`/`unchangedElements` (`computer-use-context.ts:89`, `:126-127`, лимит `MAX_ELEMENTS` на `:6`)                                                                                                          | есть                                                              |
+| Повышение уровня рассуждения по событию  | `adaptive-thinking` — опциональное расширение (`packages/pi-sdk-driver/src/adaptive-thinking.ts:100-102`), но поднимает уровень только после ошибки инструмента (`adaptive-thinking.ts:153-169`)                                          | есть, один триггер; регистрируется в `session-supervisor.ts:682`  |
+
+## Переносимое: идеи маршрутизации fast/slow
+
+Это отдельная группа идей — про то, **когда думать дольше** (выбор маршрута/бюджета рассуждения), а не про обнаружение застоя.
+
+1. **«Завершение доказывает медленный путь».** В SkyCUA fast-действие `finished` не исполняется как терминал: `verify_finish` переводит решение на slow-путь с отдельным промптом проверки (`src/skycua/serving/policy.py:562-571`), а если зарезервированный шаг проверки израсходован — возвращается `unsupported_action` с «Finish verification budget exhausted» (`src/skycua/serving/policy.py:572-573`). Резерв закреплён в `_budget` (`src/skycua/serving/policy.py:348`).
+   - У нас: `finish` без условия уже отдаёт «do not claim task success» (`computer-use-runtime.ts:446`), а гейт `task-readiness` напоминает о непроверенной правке (`task-readiness.ts:2140`). Но если модель после действий в GUI завершает ход, вообще не вызвав `verify`/`finish`, готовность к завершению это не проверяет.
+   - Что можно взять: при `event.outcome === "completed"` и последнем `computerUse.mutated === true` без успешной GUI-проверки после него возвращать одно напоминание (как устроен typecheck-гейт в `task-readiness.ts:2145-2160`).
+   - Риск: GUI-действие не всегда означает, что задача завершена в этом же ходу (пользователь мог попросить только кликнуть). Поэтому напоминание должно спрашивать «если задача выполнена, подтверди условием `verify`/`finish` или скажи, что не проверено», а не блокировать навсегда; проверять на loopback и облачной модели.
+2. **Больше сигналов для повышения «уровня думания».** В SkyCUA признаки гейта: `op_entropy`, `is_loop`, `loop_count_norm`, `step_ratio`, `screen_unchanged` и производные `steps_since_last_progress`, `recent_slow_failure_rate` (`src/skycua/routing_features.py:12-27`), сборка вектора — `routing_features.py:115-160`, правило порога — `routing_features.py:52`.
+   - У нас `adaptive-thinking` реагирует только на `event.isError`/`nestedFailure` (`adaptive-thinking.ts:155-162`). Два переносимых без ML признака: неизменный экран после действия и повтор сигнатуры действия; оба уже вычисляются (`actionSignature` в `computer-use-observation.ts:139`, история в контроллере `:706`).
+   - Проверка: тест на расширение — после двух действий подряд с неизменным экраном следующий шаг поднимает thinking-уровень на один (в пределах поддерживаемых моделью), routine-ход не меняет. Пользовательский выключатель остаётся флагом `adaptive-thinking`.
+3. **Честная деградация при исчерпании бюджета.** В `src/skycua/serving/policy.py:572-573` при отсутствии бюджета проверки SkyCUA не исполняет непроверенный терминал, а возвращает отказ (`unsupported_action`, «Finish verification budget exhausted»). Наш аналог для офлайн-моделей: при недоступном vision-хелпере или исчерпанном лимите `computer_use` результат должен оставаться «unverified» (`apps/desktop/electron/computer-use/computer-use-runtime.ts:446`), а не превращаться в успешный.
+
+## Переносимое: защита от застоя
+
+Это вторая отдельная группа идей — про **обнаружение того, что агент топчется на месте**, без изменения того, кто думает.
+
+1. **Признак «экран не изменился» как самостоятельный сигнал.** SkyCUA получает его в `RoutingState.stall_detected`/`stall_count`/`same_frame_count` вместе с `repeat_action_count` (`src/skycua/serving/types.py:125-136`) и использует как причину slow-маршрута `reason = "stall"` (`src/skycua/serving/policy.py:576-581`).
+   - Важное ограничение: **сам детектор в репозитории отсутствует.** Флаги приходят снаружи: валидация полей в `src/skycua/serving/wire.py:152`, пример `stall_detected=stall` в `examples/decide.py:20`, в `examples/predict.py:28` `predict(..., stall=False)` — параметр, а история заполняется только после исполнения (`predict.py:38-43`), тест подставляет `stall=i == 0` (`tests/test_serve.py:60`, сам тест `tests/test_serve.py:48`). То есть это идея сигнала, а не готовый алгоритм порогов.
+   - У нас: `visualChange` считает долю изменённых ячеек 32×24 (`computer-use-observation.ts:91-97`) и используется только в `targetIsCurrent` (`computer-use-observation.ts:98-137`, порог 0.08 на `:122` и `:137`) и в `watch`; в `act`/`actBatch` факт изменения экрана после действия не записывается. После исполнения действия в историю попадает только сигнатура (`computer-use-controller.ts:742-743`, `:951-952`).
+   - Что можно взять: в `act`/`actBatch` сравнивать визуальный отпечаток до и после действия и считать `unchangedStreak`; после 2–3 действий подряд с нулевым/минимальным изменением сообщать об этом в результате вызова и предлагать `observe` полного кадра. Это ловит то, что не ловит текущая проверка «3 одинаковые сигнатуры»: разные координаты и «дрожание» между двумя кнопками.
+   - Риск: анимации, видео и карусели постоянно меняют кадр (ложное «прогресс»), а модальные окна и загрузка дают ложное «нет прогресса». Порог разумно взять из `watch` (0.02, `computer-use-controller.ts:549`) отдельно от порога проверки цели 0.08, и не блокировать действие жёстко, а только сигнализировать/повышать thinking.
+2. **Сравнение состояния после действия не должно быть частью проверки цели.** Сейчас `targetIsCurrent` отвечает на вопрос «тот ли объект всё ещё под курсором», а не «помогло ли действие» (`computer-use-observation.ts:98-137`). Для детектора застоя нужен отдельный счётчик, не связанный с исключением `StaleComputerTargetError`.
+3. **Повторять нельзя.** В SkyCUA повторы и застой — входные данные маршрутизатора, а не приговор; у нас третья одинаковая сигнатура `stop()`-ит прогон жёстко (`computer-use-controller.ts:706-711`, `:882-886`). Если брать один элемент, то сигнальный счётчик, а не копирование slow-маршрута.
+
+## Мелочи из протокола действий SkyCUA
+
+- Поддержаны `double_click`, `right_click`, `triple_click`, `long_press`, `hover`, `open_app`, `navigate_back` (`src/skycua/native_protocol.py:746`, `:675`, `:770`, список для game на `:488`).
+- Координаты нормализуются в пространство `unified_0_999` (`native_protocol.py:278`, `:299-301`).
+- У нас модель действий — только `click`, `drag`, `type`, `key`, `scroll` (`computer-use-runtime.ts:60-77`, `:182-188`), клавиши — фиксированный `COMPUTER_KEYS` (`computer-use-controller.ts:1011-1029`), диспетчер — `case "click"` … `case "scroll"` (`apps/desktop/electron/computer-use/computer-use-desktop.ts:536`, `:557`, `:587`, `:591`, `:600`).
+- Что взять: двойной и правый клик (контекстные меню, таблицы) и, при желании, нормализованные координаты 0–999 для устойчивости к разным разрешениям. `open_app`/`navigate_back` — не нужны, наша граница — одно окно.
+
+## Что не переносить
+
+- Модель, веса и fast/slow-головы: `Qwen35VllmUnifiedEngine` (`src/skycua/serving/vllm_unified/qwen35_engine.py:98`), `Qwen35Fast` (`src/skycua/serving/vllm_unified/vllm_overlay/qwen35_fast.py:39`). Это обучение на GPU, а наши фичи не должны зависеть от конкретной модели.
+- Сервис `skycua-serve` и HTTP-протокол: у нас инструмент уже в процессе Electron; отдельный сервис — лишний слой, тем более требует Linux/CUDA (`README.md:143`).
+- Их промпты и XML/координатные форматы действий (`src/skycua/native_protocol.py:488` и далее): специфичны для их модели.
+- `prefix_cache` (`src/skycua/serving/prefix_cache.py`): кэш префиксов — уровень провайдера модели.
+
+## Итог
+
+У нас уже закрыта большая часть «универсального»: быстрый инструмент с батчем, детерминированная проверка завершения, учёт GUI-действий как изменений, один свежий кадр, компактный дифф и базовый стоп на повторе. Из SkyCUA переносимы три небольшие вещи: (а) сигнал «экран не изменился после действия» как счётчик застоя рядом с проверкой сигнатур, (б) подсказка о непроверенном GUI-результате в существующем гейте завершения, (в) события-триггеры для `adaptive-thinking` (неизменный экран, повтор сигнатуры). Остальное — обучение модели и сервер — не наш слой. Цифры SkyCUA — из их собственных бенчмарков, независимо не повторялись.

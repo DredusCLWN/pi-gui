@@ -626,6 +626,30 @@
       }
     },
     {
+      "name": "review_diff",
+      "source": "pigui",
+      "exposure": "deferred",
+      "defaultActive": false,
+      "description": "Optional fresh-eyes review of the current git diff by a read-only subagent. Call only when the user explicitly asks for a review of the changes; it never edits files or runs the suite. Returns a findings list for the parent to handle.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "Optional goal or spec the change should satisfy"
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional acceptance criteria to check the diff against"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "session_handoff",
       "source": "pigui",
       "exposure": "deferred",

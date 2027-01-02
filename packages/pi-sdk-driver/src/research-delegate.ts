@@ -142,60 +142,76 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
             : {}),
           ...(ctx?.thinkingLevel ? { thinkingLevel: ctx.thinkingLevel } : {}),
         };
-        const releaseSlot = options.acquireSubagentSlot?.();
-        if (options.acquireSubagentSlot && !releaseSlot) {
-          throw new Error(
-            "Parallel subagent limit reached. Wait for a running subagent to finish or raise the limit in Settings → Subagents.",
-          );
-        }
-        researchRunDepth += 1;
-        let scratch: string | undefined;
-        let runtime: AgentSessionRuntime | undefined;
-        let deadline: ReturnType<typeof setTimeout> | undefined;
-        try {
-          scratch = await mkdtemp(join(tmpdir(), "pi-research-"));
-          deadline = setTimeout(() => {
-            runtime?.session.abort().catch(() => {});
-          }, RESEARCH_DEADLINE_MS);
-          runtime = await options.createResearcherRuntime(
-            SessionManager.create(options.root, scratch),
-            parent,
-          );
-          await runtime.session.prompt(
-            `Research task (read-only; report findings with file:line evidence, no changes):\n${buildResearchHandoff(
-              {
-                task,
-                evidence: Array.isArray(params.evidence)
-                  ? params.evidence.filter((item): item is string => typeof item === "string")
-                  : [],
-                ...(typeof params.reportFormat === "string"
-                  ? { reportFormat: params.reportFormat }
-                  : {}),
-                ...(typeof params.budgetTokens === "number"
-                  ? { budgetTokens: params.budgetTokens }
-                  : {}),
-              },
-            )}`,
-            { source: "interactive" },
-          );
-          return {
-            content: [{ type: "text", text: boundedReport(lastAssistantText(runtime.session)) }],
-            details: { delegated: true },
-          };
-        } finally {
-          if (deadline) clearTimeout(deadline);
-          researchRunDepth -= 1;
-          releaseSlot?.();
-          try {
-            await runtime?.dispose();
-          } catch {
-            // A dispose problem must not mask the research result or failure.
-          }
-          if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => {});
-        }
+        const promptText = `Research task (read-only; report findings with file:line evidence, no changes):\n${buildResearchHandoff(
+          {
+            task,
+            evidence: Array.isArray(params.evidence)
+              ? params.evidence.filter((item): item is string => typeof item === "string")
+              : [],
+            ...(typeof params.reportFormat === "string"
+              ? { reportFormat: params.reportFormat }
+              : {}),
+            ...(typeof params.budgetTokens === "number"
+              ? { budgetTokens: params.budgetTokens }
+              : {}),
+          },
+        )}`;
+        const report = await runReadOnlySubagent(options, promptText, parent);
+        return {
+          content: [{ type: "text", text: boundedReport(report) }],
+          details: { delegated: true },
+        };
       },
     });
   };
+}
+
+/**
+ * Runs one read-only nested session with the shared slot limiter, temp session dir
+ * and deadline. Exported so other opt-in tools (for example review_diff) compose the
+ * same runner instead of growing their own copy.
+ */
+export async function runReadOnlySubagent(
+  options: Pick<
+    ResearchDelegateOptions,
+    "root" | "createResearcherRuntime" | "acquireSubagentSlot"
+  >,
+  promptText: string,
+  parent: SubagentParentContext = {},
+  deadlineMs = RESEARCH_DEADLINE_MS,
+): Promise<string> {
+  const releaseSlot = options.acquireSubagentSlot?.();
+  if (options.acquireSubagentSlot && !releaseSlot) {
+    throw new Error(
+      "Parallel subagent limit reached. Wait for a running subagent to finish or raise the limit in Settings → Subagents.",
+    );
+  }
+  researchRunDepth += 1;
+  let scratch: string | undefined;
+  let runtime: AgentSessionRuntime | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    scratch = await mkdtemp(join(tmpdir(), "pi-research-"));
+    deadline = setTimeout(() => {
+      runtime?.session.abort().catch(() => {});
+    }, deadlineMs);
+    runtime = await options.createResearcherRuntime(
+      SessionManager.create(options.root, scratch),
+      parent,
+    );
+    await runtime.session.prompt(promptText, { source: "interactive" });
+    return lastAssistantText(runtime.session);
+  } finally {
+    if (deadline) clearTimeout(deadline);
+    researchRunDepth -= 1;
+    releaseSlot?.();
+    try {
+      await runtime?.dispose();
+    } catch {
+      // A dispose problem must not mask the research result or failure.
+    }
+    if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 /**

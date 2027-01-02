@@ -57,7 +57,12 @@ import { lessonFactsExtension } from "./lesson-facts.js";
 import { recipeFactsExtension } from "./recipe-facts.js";
 import { projectDocsExtension } from "./project-docs.js";
 import { sessionSearchExtension } from "./session-search.js";
-import { researchDelegateExtension, researcherToolLimiter } from "./research-delegate.js";
+import {
+  researchDelegateExtension,
+  researcherToolLimiter,
+  runReadOnlySubagent,
+} from "./research-delegate.js";
+import { reviewDelegateExtension } from "./review-delegate.js";
 import {
   routeSubagentTarget,
   type SubagentParentContext,
@@ -825,6 +830,16 @@ export class SessionSupervisor {
             factory: researchDelegateExtension({
               root: workspace.path,
               createResearcherRuntime: (sessionManager, parent) =>
+                this.createResearcherRuntime(workspace, sessionManager, parent),
+              acquireSubagentSlot: () => this.tryAcquireSubagentSlot(workspace),
+            }),
+          },
+          {
+            name: "pi-gui-review-delegate",
+            hidden: true,
+            factory: reviewDelegateExtension({
+              root: workspace.path,
+              createReviewerRuntime: (sessionManager, parent) =>
                 this.createResearcherRuntime(workspace, sessionManager, parent),
               acquireSubagentSlot: () => this.tryAcquireSubagentSlot(workspace),
             }),

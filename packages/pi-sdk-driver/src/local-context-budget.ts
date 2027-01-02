@@ -601,6 +601,14 @@ const CUSTOM_TOOL_COMPACT: Record<
       "Read-only subagent (read/grep/ls only; no writes or shell) returns a focused report. One question per call; results are evidence, not conclusions. Requires research-delegate flag.",
     parameters: { task: "Focused research question" },
   },
+  review_diff: {
+    description:
+      "Optional fresh-eyes review of the current git diff by a read-only subagent. Call only when the user explicitly asks to review the changes; it never edits files or runs the suite and returns a findings list.",
+    parameters: {
+      goal: "Optional goal/spec the change should satisfy",
+      criteria: "Optional acceptance criteria",
+    },
+  },
   build_state: {
     description:
       "Which build serves this chat (dev bundle or packaged), build time and process start. Call before claiming a desktop/UI change is done: source edits/builds do not prove the running app changed.",

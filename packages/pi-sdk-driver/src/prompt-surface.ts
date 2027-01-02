@@ -12,6 +12,9 @@ import { buildLocalToolGuidance } from "./local-tool-guidance.js";
 import { projectCodeExtension } from "./project-code.js";
 import { projectDocsExtension } from "./project-docs.js";
 import { procedureNotesExtension } from "./procedure-extension.js";
+// review_diff is opt-in: the surface snapshot lists tools that an explicit request
+// can activate, so the review tool stays discoverable without being always active.
+import { reviewDelegateExtension } from "./review-delegate.js";
 import { projectNotesExtension } from "./project-notes-extension.js";
 import { projectPointersExtension } from "./project-pointers.js";
 import { projectVerificationExtension } from "./project-verification.js";
@@ -98,6 +101,12 @@ export function collectPromptSurface(): PromptSurface {
     projectDocsExtension(PROMPT_SURFACE_CWD),
     projectNotesExtension(PROMPT_SURFACE_CWD),
     procedureNotesExtension(PROMPT_SURFACE_CWD),
+    reviewDelegateExtension({
+      root: PROMPT_SURFACE_CWD,
+      createReviewerRuntime: async () => {
+        throw new Error("prompt surface capture must not create a reviewer runtime");
+      },
+    }),
     projectVerificationExtension(PROMPT_SURFACE_CWD),
     askUserExtension,
     taskReadinessExtension,

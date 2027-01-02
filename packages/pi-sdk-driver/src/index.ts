@@ -65,8 +65,15 @@ export {
 export {
   buildResearchHandoff,
   RESEARCH_HANDOFF_CHARS,
+  runReadOnlySubagent,
   type ResearchHandoff,
 } from "./research-delegate.js";
+export {
+  buildReviewPrompt,
+  reviewDelegateExtension,
+  REVIEW_REPORT_CHARS,
+  type ReviewDelegateOptions,
+} from "./review-delegate.js";
 export {
   PROCEDURE_FRESHNESS_MS,
   compileProcedure,

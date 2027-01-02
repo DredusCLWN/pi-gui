@@ -1875,6 +1875,10 @@ function installTaskReadinessExtension(
   let taskActiveForLastUser = false;
   let sourcesChangedForLastUser = false;
   let checkSatisfiedForLastUser = false;
+  /** TS/TSX source edited since the last green typecheck in this request. */
+  let tsEditedForLastUser = false;
+  let typecheckSatisfiedForLastUser = false;
+  let typecheckGatedForLastUser = false;
   let completionNudgedForLastUser = false;
   let checklistNudgedForLastUser = false;
   let mutationClaim = false;
@@ -1914,6 +1918,23 @@ function installTaskReadinessExtension(
       isBuildOrVerificationScript(command)
     );
   };
+  // Typecheck gate (Modulator idea 1): when the workspace declares a `typecheck`
+  // script and the agent edited .ts/.tsx, a passing test/build is not enough.
+  const typescriptFile = (path: unknown): boolean =>
+    typeof path === "string" && /\.(?:ts|tsx|mts|cts)$/i.test(path.trim());
+  const declaresTypecheck = (workspace: unknown): boolean => {
+    if (typeof workspace !== "string" || !workspace) return false;
+    try {
+      const manifest = JSON.parse(readFileSync(join(workspace, "package.json"), "utf8")) as {
+        scripts?: Record<string, unknown>;
+      };
+      return typeof manifest.scripts?.typecheck === "string" && !!manifest.scripts.typecheck.trim();
+    } catch {
+      return false;
+    }
+  };
+  const isTypecheckCommand = (command: string): boolean =>
+    /\b(?:typecheck|tsc\b[^\n]*--noEmit)\b/i.test(command);
   pi.on("agent_before_settle", (event, ctx) => {
     if (awaitingUser) return;
     const cwd = (ctx as { cwd?: unknown }).cwd;
@@ -1931,6 +1952,9 @@ function installTaskReadinessExtension(
         completionNudgedForLastUser = false;
         checklistNudgedForLastUser = false;
         mutationClaim = false;
+        tsEditedForLastUser = false;
+        typecheckSatisfiedForLastUser = false;
+        typecheckGatedForLastUser = false;
         assistantToolCalls.clear();
         continue;
       }
@@ -1966,14 +1990,31 @@ function installTaskReadinessExtension(
           const sourceTool =
             toolName === "write" || toolName === "edit" || toolName === "apply_patch";
           const resultPath = typeof call?.arguments?.path === "string" ? call.arguments.path : "";
+          const command =
+            typeof call?.arguments?.command === "string" ? call.arguments.command : "";
           if (sourceTool && !(resultPath && isTemporaryVerificationPath(resultPath))) {
             sourcesChangedForLastUser = true;
             checkSatisfiedForLastUser = false;
+            if (typescriptFile(resultPath)) {
+              tsEditedForLastUser = true;
+              typecheckSatisfiedForLastUser = false;
+            }
           } else if (isFreshCheckResult(toolName, message, call, requiresFinalGate, cwd)) {
             checkSatisfiedForLastUser = true;
+            const verifiedCheck =
+              toolName === "project_verify"
+                ? String(
+                    object(object(message.details)?.verification)?.check ??
+                      call?.arguments?.check ??
+                      "",
+                  )
+                : command;
+            if (isTypecheckCommand(verifiedCheck)) typecheckSatisfiedForLastUser = true;
           } else if (!sourceTool && toolConfirmedSourceChange(entry.message.details)) {
             sourcesChangedForLastUser = true;
             checkSatisfiedForLastUser = false;
+            tsEditedForLastUser = false;
+            typecheckSatisfiedForLastUser = false;
           }
         }
         continue;
@@ -2097,6 +2138,35 @@ function installTaskReadinessExtension(
             content: requiresFinalGate
               ? `You changed source files in a PIGUI game project (GameDesign/contracts.json). Run a real fresh final gate after the last edit and report its command and result: from the project root run \`npm run game:final\` (or \`node Tools/GamePipeline/gameflow.mjs final\`), or from a parent folder use \`cd <project>; npm run game:final\` (or \`node <project>/Tools/GamePipeline/gameflow.mjs --project <project> final\`). Shell chaining that hides failure (\`|| true\`) and partial checks are NOT final evidence; do not finish until the final gate is green.`
               : "You changed source files without a successful check after the last edit. Run one targeted standalone test, build, typecheck, or executable probe now and report its command and result. Do not finish on an unchecked change or merely restate it.",
+          },
+        ],
+      };
+    }
+    // Typecheck gate (Modulator idea 1): TS/TSX edits need a green project
+    // `typecheck`; a passing test or build alone does not cover type errors.
+    // Only when the workspace declares a `typecheck` script, and bounded to one
+    // reminder per user request so a pre-existing type error cannot loop.
+    if (
+      event.outcome === "completed" &&
+      (event.context.canContinue || completedAssistantReply) &&
+      verificationReachable &&
+      sourcesChangedForLastUser &&
+      tsEditedForLastUser &&
+      !typecheckSatisfiedForLastUser &&
+      !typecheckGatedForLastUser &&
+      declaresTypecheck(cwd) &&
+      ctx.model
+    ) {
+      typecheckGatedForLastUser = true;
+      return {
+        continue: true,
+        entries: [
+          {
+            type: "custom_message" as const,
+            customType: "pi-gui.typecheck-gate",
+            display: true,
+            content:
+              'You changed TypeScript files and this project declares a `typecheck` script. Run `typecheck` (for example `project_verify` with check:"typecheck" or the declared script) before finishing and report its result.',
           },
         ],
       };
