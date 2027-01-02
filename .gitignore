@@ -30,8 +30,11 @@ apps/desktop/tests/core/error-card-*.png
 !/apps/**/*.css
 !/packages/**/*.js
 !/packages/**/*.css
+!/scripts/agent-eval/fixtures/**/*.js
+!/scripts/agent-eval/fixtures/**/*.css
 index.html
 !apps/**/index.html
+!/scripts/agent-eval/fixtures/**/index.html
 
 # Vite hashed build output (anywhere)
 *-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9].js

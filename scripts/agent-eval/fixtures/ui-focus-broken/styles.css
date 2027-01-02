@@ -1,0 +1,62 @@
+:root {
+  --bg: #f6f7fb;
+  --card: #ffffff;
+  --text: #1e2430;
+  --muted: #667085;
+  --border: #d7dce5;
+  --accent: #2f6fed;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+.board {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 720px;
+}
+
+.card {
+  flex: 1 1 220px;
+  min-width: 200px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.card__title {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.card__hint {
+  margin: 0;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card--settings .field input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+/* Bug: the focus outline is removed and no replacement is provided. */
+.card--settings .field input:focus {
+  outline: none;
+}

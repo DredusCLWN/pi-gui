@@ -38,7 +38,7 @@ import { summarizeReps } from "../flake.mjs";
 import { formatCostSummary, summarizeCost } from "../cost-summary.mjs";
 import { countProcedureOutcomes } from "../session-procedures.mjs";
 import { cellStatus, harnessHash } from "../status.mjs";
-import { TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
+import { LEVELS, TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..", "..");
@@ -53,6 +53,19 @@ const resultsFile = join(resultsRoot, "results.jsonl");
 const sandboxRoot = join(tmpdir(), "pi-gui-eval", "task-suite");
 
 const DEFAULT_MODEL = "strata/qwen4-35b-a3b-ud-q6_k_xl";
+
+/**
+ * Arms: `plain` runs the bare agent, `pigui` loads the shipped driver extensions
+ * (procedures, goal tools, context helpers) so the suite can compare the product
+ * against its own baseline. The arm is part of the cell key. */
+function armArguments(arm, sandbox) {
+  if (arm === "pigui") {
+    const probe = join(here, "arms", "pigui-arm.mjs");
+    return ["--extension", probe];
+  }
+  return ["--no-extensions"];
+}
+
 const AGENT_TIMEOUT_MS = 420_000;
 const GRADER_TIMEOUT_MS = 240_000;
 
@@ -65,6 +78,9 @@ function options() {
     out: resultsRoot,
     keep: "",
     "exclude-flaky": "",
+    level: "all",
+    arm: "plain",
+    maxTokens: "0",
   };
   const argv = process.argv.slice(2);
   for (let index = 0; index < argv.length; index += 2) {
@@ -210,7 +226,7 @@ function parseSession(sessionDir) {
 }
 
 async function runCell(task, rep, config) {
-  const key = `${task.id}|${config.model}|${config.harness}|${rep}`;
+  const key = `${task.id}|${config.model}|${config.harness}|${config.arm ?? "plain"}|${rep}`;
   const recorded = existsSync(config.resultsFile)
     ? readFileSync(config.resultsFile, "utf8")
         .split("\n")
@@ -229,10 +245,25 @@ async function runCell(task, rep, config) {
   }
 
   const sandbox = join(sandboxRoot, `${task.id}-${rep}-${Date.now()}`);
+  // The session transcript lives OUTSIDE the agent's workspace: otherwise reading
+  // `sessions/` burns 20–30k tokens per turn on the agent's own history.
+  const sessionDir = join(sandboxRoot, `${task.id}-${rep}-${Date.now()}-sessions`);
   rmSync(sandbox, { recursive: true, force: true });
-  mkdirSync(join(sandbox, "sessions"), { recursive: true });
+  rmSync(sessionDir, { recursive: true, force: true });
+  mkdirSync(sessionDir, { recursive: true });
   cpSync(join(fixtures, task.fixture), sandbox, { recursive: true });
+  // Generated fixtures (large DB/logs) are built on demand so no binaries live in git.
+  if (task.setup) {
+    const setupRun = await spawnRun(
+      process.execPath,
+      [join(fixtures, task.fixture, task.setup), sandbox],
+      { cwd: repoRoot, timeoutMs: 120_000 },
+    );
+    if (setupRun.code !== 0)
+      throw new Error(`fixture setup failed for ${task.id}: ${setupRun.stderr.slice(-400)}`);
+  }
 
+  const armArgs = armArguments(config.arm, sandbox);
   const started = Date.now();
   const run = await spawnRun(
     process.execPath,
@@ -241,13 +272,13 @@ async function runCell(task, rep, config) {
       "-p",
       "--model",
       config.model,
-      "--no-extensions",
+      ...armArgs,
       "--no-context-files",
       "--no-skills",
       "--append-system-prompt",
       join(here, "agent-guidance.md"),
       "--session-dir",
-      join(sandbox, "sessions"),
+      sessionDir,
       "--tools",
       "read,bash,powershell,edit,write",
       task.prompt,
@@ -255,7 +286,7 @@ async function runCell(task, rep, config) {
     { cwd: sandbox, timeoutMs: config.agentTimeout },
   );
   const wallMs = Date.now() - started;
-  const parsed = parseSession(join(sandbox, "sessions"));
+  const parsed = parseSession(sessionDir);
 
   let passed = false;
   let detail = "";
@@ -264,8 +295,14 @@ async function runCell(task, rep, config) {
   let graderAsserted = false;
   // An infra failure (agent timed out with no output) still counts as 0 in the denominator.
   const infraError = run.timedOut && run.stdout.trim().length === 0;
+  const tokenBudget = Number(config.maxTokens ?? 0);
+  const overBudget = tokenBudget > 0 && parsed.tokens > tokenBudget;
   if (infraError) {
     detail = "infra error";
+  } else if (overBudget) {
+    // Over-budget cells are failures: the task must fit the declared budget.
+    passed = false;
+    detail = `token budget exceeded: ${parsed.tokens} > ${tokenBudget}`;
   } else {
     const graded = await spawnRun(
       process.execPath,
@@ -287,6 +324,7 @@ async function runCell(task, rep, config) {
     fixture: task.fixture,
     model: config.model,
     harness: config.harness,
+    arm: config.arm ?? "plain",
     rep,
     status: cellStatus({
       passed,
@@ -317,7 +355,8 @@ async function runCell(task, rep, config) {
   };
   // Keep the session transcript as evidence, then drop the disposable sandbox.
   const sessions = join(config.out, "sessions", `${task.id}-${rep}-${Date.now()}`);
-  cpSync(join(sandbox, "sessions"), sessions, { recursive: true });
+  cpSync(sessionDir, sessions, { recursive: true });
+  rmSync(sessionDir, { recursive: true, force: true });
   row.session = relative(repoRoot, sessions);
   if (config.keep) console.log(`kept ${sandbox}`);
   else rmSync(sandbox, { recursive: true, force: true });
@@ -330,6 +369,12 @@ async function runCell(task, rep, config) {
 const config = options();
 const selected = (() => {
   let tasks = TASKS;
+  if (config.level && config.level !== "all") {
+    const wantedLevels = new Set(String(config.level).split(",").map((value) => value.trim().toLowerCase()));
+    const unknownLevels = [...wantedLevels].filter((level) => !LEVELS.includes(level));
+    if (unknownLevels.length > 0) throw new Error(`Unknown levels: ${unknownLevels.join(", ")}`);
+    tasks = tasks.filter((task) => wantedLevels.has((task.level ?? "core").toLowerCase()));
+  }
   if (config["exclude-flaky"] === "1") {
     const flakyFile = join(resolve(config.out), "flaky.json");
     const flaky = existsSync(flakyFile)
@@ -364,11 +409,21 @@ const runConfig = {
   harness,
 };
 if (!existsSync(runConfig.resultsFile)) writeFileSync(runConfig.resultsFile, "");
-console.log(
+  if (!["plain", "pigui"].includes(runConfig.arm))
+    throw new Error('--arm must be "plain" or "pigui"');
+  if (!["all", ...LEVELS].includes(runConfig.level))
+    throw new Error(`--level must be all or one of: ${LEVELS.join(", ")}`);
+  const maxTokens = Number(runConfig.maxTokens);
+  if (!Number.isFinite(maxTokens) || maxTokens < 0)
+    throw new Error("--maxTokens must be a non-negative number (0 = disabled)");
+  console.log(
   JSON.stringify({
     model: runConfig.model,
     suite: TASK_SUITE_VERSION,
     harness: runConfig.harness.slice(0, 12),
+    arm: runConfig.arm,
+    level: runConfig.level,
+    maxTokens,
     tasks: selected.map((task) => task.id),
     reps,
     agentTimeoutMs: runConfig.agentTimeout,
@@ -387,6 +442,7 @@ const rows = readFileSync(runConfig.resultsFile, "utf8")
     (row) =>
       row.model === runConfig.model &&
       row.harness === runConfig.harness &&
+      (row.arm ?? "plain") === runConfig.arm &&
       selected.some((task) => task.id === row.task),
   );
 const median = (values) => {

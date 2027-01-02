@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
@@ -39,20 +39,30 @@ async function serve(root) {
   };
 }
 
+/** Looks for any installed Playwright Chromium build (newest revision first). */
+function findLocalChromium(playwrightRoot) {
+  let entries = [];
+  try {
+    entries = readdirSync(playwrightRoot);
+  } catch {
+    return undefined;
+  }
+  const candidates = entries
+    .filter((name) => /^chromium-\d+$/.test(name))
+    .sort((left, right) => Number(right.split("-")[1]) - Number(left.split("-")[1]))
+    .map((name) => join(playwrightRoot, name, "chrome-win64", "chrome.exe"));
+  return candidates.find((candidate) => existsSync(candidate));
+}
+
 export async function openBoard(root, viewport = { width: 900, height: 900 }) {
   const { chromium } = await import("playwright");
   const web = await serve(root);
-  // The repo carries a newer Chromium than this Playwright build expects. Use it
-  // when present; otherwise fall back to Playwright's managed browser.
-  const local = join(
-    process.env.LOCALAPPDATA ?? "",
-    "ms-playwright",
-    "chromium-1243",
-    "chrome-win64",
-    "chrome.exe",
-  );
+  // The repo may carry a newer Chromium than this Playwright build expects. Use any
+  // installed chromium-<rev> when present, then fall back to Playwright's browser.
+  const playwrightRoot = join(process.env.LOCALAPPDATA ?? "", "ms-playwright");
+  const local = findLocalChromium(playwrightRoot);
   const browser = await chromium.launch(
-    process.env.PI_EVAL_CHROMIUM || existsSync(local)
+    process.env.PI_EVAL_CHROMIUM || local
       ? { executablePath: process.env.PI_EVAL_CHROMIUM ?? local }
       : {},
   );

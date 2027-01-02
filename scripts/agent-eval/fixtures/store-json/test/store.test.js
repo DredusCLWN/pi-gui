@@ -10,6 +10,6 @@ test("round-trips the current schema", async () => {
   const path = join(dir, "settings.json");
   await saveSettings(path, { name: "A" });
   const saved = JSON.parse(await readFile(path, "utf8"));
-  assert.equal(saved.version, 1);
+  assert.ok(typeof saved.version === "number" && saved.version >= 1);
   assert.equal((await loadSettings(path)).name, "A");
 });

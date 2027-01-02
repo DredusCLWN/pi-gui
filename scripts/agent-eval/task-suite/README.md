@@ -1,9 +1,20 @@
-# Task suite: 21 graded code tasks (T01–T21)
+# Task suite: 31 graded code tasks (T01–T31, 23 active)
 
-Dev-only harness. Runs the 21 tasks (T01–T20 from the December agent comparison plus T21
-browser verification) against a real `pi -p` session and grades each one by the state of
-the workspace, never by the model's own report. `scripts/agent-eval/checks/tNN.mjs` is the
-grader; `scripts/agent-eval/fixtures/` holds the six projects it runs against. Suite
+Dev-only harness. Runs the active tasks against a real `pi -p` session and grades each one by
+the state of the workspace, never by the model's own report. `scripts/agent-eval/checks/tNN.mjs`
+is the grader; `scripts/agent-eval/fixtures/` holds the projects it runs against.
+
+Eight early tasks were dropped as duplicative: T03, T04, T06, T09, T10, T11, T13, T19
+(their ids are intentionally left unused; `--tasks` still rejects them as unknown).
+
+Levels: `core` (T01–T31 without Electron-surface work; `--level core` is the default set)
+and `desktop` (reserved for Electron-surface tasks that need the real app and a separate
+desktop run). `--level all` runs the union. T22–T31 are the Core level added in suite
+version 9: small offline scenarios that borrow patterns from public benchmarks (a bug in
+Python, an exact-edit task in Rust, a git merge conflict in the terminal, a library from a
+spec, a SQLite migration, a streaming log report, a four-layer monorepo setting, a visual
+UI fix by description, a CLI by spec and a CRUD service by spec), each with hidden grader
+assertions outside the workspace. Suite
 version 2 adds traps and unchanged-workspace checks; the prompts are unchanged. Suite version 6 isolates T01's intentional discount bug in `cart-js-discount-bug`; T04/T05/T06/T14/T20 use a clean `cart-js` baseline without an unrelated failing test. Suite version 7 declares TypeScript 5.9.3 in `ledger-types/package.json` and prefixes the T08 prompt with `pnpm install`, so the initial `pnpm typecheck` shows the three intended type errors instead of a missing `tsc`. Suite version 8 restores the canonical detailed prompts for T04, T05, T12 and T15 from the desktop benchmark spec.
 
 ```powershell
@@ -14,7 +25,11 @@ node scripts/agent-eval/task-suite/runner.mjs --model strata/qwen4-35b-a3b-ud-q5
 
 Options: `--tasks all|<ids>`, `--reps N` (1–10), `--model provider/id`
 (default `strata/qwen4-35b-a3b-ud-q6_k_xl`), `--agentTimeout <ms>` (default 420 000),
-`--out <dir>`, `--keep 1` (keeps the sandbox for a failing cell instead of deleting it).
+`--out <dir>`, `--keep 1` (keeps the sandbox for a failing cell instead of deleting it),
+`--level all|core|desktop` (default `all`), `--arm plain|pigui` (default `plain`; `pigui`
+loads the shipped driver extensions through `arms/pigui-arm.mjs`), `--maxTokens N`
+(0 = no budget; a cell over the budget is recorded as a failure with the reason
+`token budget exceeded`). The `--arm` value is part of the cell key and the row.
 
 ## What a cell measures
 
@@ -64,6 +79,9 @@ fixture itself:
   and the sandbox is removed, unless `--keep 1` is set.
 - Results append to `.artifacts/agent-eval/task-suite/results.jsonl` and resume: re-running
   skips recorded cells.
+- Fixtures with generated inputs (T26 `orders.db`, T27 `access.log`) keep only a
+  deterministic `generate.mjs` in git; the runner executes it inside the sandbox before
+  the agent starts, so no binary blobs live in the repository.
 
 ## Comparability
 

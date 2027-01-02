@@ -1,0 +1,8 @@
+{
+  "name": "notes-crud-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

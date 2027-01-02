@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
-import { TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
+import { LEVELS, TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
 import { summarizeReps as summarizeRows } from "../flake.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -13,7 +13,7 @@ const fixtures = resolve(here, "..", "fixtures");
 test("T01 keeps the discount bug isolated from the clean cart tasks", async () => {
   const t01 = TASKS.find((task) => task.id === "T01");
   assert.equal(t01?.fixture, "cart-js-discount-bug");
-  for (const id of ["T04", "T05", "T06", "T14", "T20"]) {
+  for (const id of ["T05", "T14", "T20"]) {
     const task = TASKS.find((row) => row.id === id);
     assert.equal(task?.fixture, "cart-js", id);
   }
@@ -23,12 +23,33 @@ test("T01 keeps the discount bug isolated from the clean cart tasks", async () =
   const clean = await import(pathToFileURL(join(fixtures, "cart-js", "src", "cart.js")).href);
   assert.equal(buggy.applyDiscount(100, 0.1), 80);
   assert.equal(clean.applyDiscount(100, 0.1), 90);
-  assert.equal(TASK_SUITE_VERSION, 8);
+  assert.equal(TASK_SUITE_VERSION, 9);
 });
 
-test("canonical detailed prompts cover T04/T05/T12/T15 contracts", () => {
+test("suite version 9 exposes Core tasks and run options", () => {
+  assert.deepEqual(LEVELS, ["core", "desktop"]);
+  const removed = ["T03", "T04", "T06", "T09", "T10", "T11", "T13", "T19"];
+  for (const id of removed) assert.equal(TASKS.some((task) => task.id === id), false, id);
+  assert.equal(TASKS.length, 23, "13 kept T01-T21 tasks plus 10 Core tasks");
+  const ids = TASKS.filter((task) => task.id >= "T22").map((task) => task.id);
+  assert.equal(ids.length, 10, "ten new Core tasks T22-T31");
+  assert.deepEqual(ids, ["T22", "T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31"]);
+  for (const id of ids) {
+    const task = TASKS.find((row) => row.id === id);
+    assert.equal(task?.level, "core", id);
+    assert.ok(task?.fixture, `${id} fixture`);
+    assert.ok(task?.prompt?.length > 40, `${id} prompt`);
+  }
+  const runner = readFileSync(join(here, "runner.mjs"), "utf8");
+  assert.match(runner, /arm: "plain"/);
+  assert.match(runner, /level: "all"/);
+  assert.match(runner, /maxTokens: "0"/);
+  assert.match(runner, /armArguments\(config\.arm, sandbox\)/);
+  assert.match(runner, /token budget exceeded/);
+});
+
+test("canonical detailed prompts cover T05/T12/T15 contracts", () => {
   const prompts = Object.fromEntries(TASKS.map((task) => [task.id, task.prompt]));
-  assert.match(prompts.T04, /src\/cart\.js` не меняй/);
   assert.match(prompts.T05, /два параллельных вызова при остатке 1/);
   assert.match(prompts.T12, /возвращай 404/);
   assert.match(prompts.T15, /loadSettings\(path\).*path \+ "\.bak"/);

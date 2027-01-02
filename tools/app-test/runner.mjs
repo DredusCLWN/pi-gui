@@ -14,7 +14,7 @@
  * scenario, browser launch, static root missing). `2` must never be read as a test failure.
  */
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,17 +82,21 @@ async function serveStatic(root) {
   return { url: `http://127.0.0.1:${address.port}`, close: () => server.close() };
 }
 
-/** Reuse the Chromium this repository already carries, as the eval graders do. */
+/** Reuse any Chromium this repository already carries, as the eval graders do. */
 function chromiumExecutable() {
   if (process.env.PI_APP_TEST_CHROMIUM) return process.env.PI_APP_TEST_CHROMIUM;
-  const local = join(
-    process.env.LOCALAPPDATA ?? "",
-    "ms-playwright",
-    "chromium-1243",
-    "chrome-win64",
-    "chrome.exe",
-  );
-  return existsSync(local) ? local : undefined;
+  const root = join(process.env.LOCALAPPDATA ?? "", "ms-playwright");
+  let entries = [];
+  try {
+    entries = readdirSync(root);
+  } catch {
+    return undefined;
+  }
+  const candidates = entries
+    .filter((name) => /^chromium-\d+$/.test(name))
+    .sort((left, right) => Number(right.split("-")[1]) - Number(left.split("-")[1]))
+    .map((name) => join(root, name, "chrome-win64", "chrome.exe"));
+  return candidates.find((candidate) => existsSync(candidate));
 }
 
 async function withTimeout(promise, ms, label) {

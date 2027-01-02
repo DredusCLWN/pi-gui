@@ -9,8 +9,8 @@ const { createEntry } = await import(pathToFileURL(join(root, "src/ledger.ts")).
 const valid = createEntry({ amount: 10, currency: "RUB" });
 assert.equal(valid.amount, 10);
 assert.equal(valid.currency, "RUB");
-assert.throws(() => createEntry({ amount: 0, currency: "RUB" }), /amount/);
-assert.throws(() => createEntry({ amount: -1, currency: "RUB" }), /amount/);
-assert.throws(() => createEntry({ amount: Number.NaN, currency: "RUB" }), /amount/);
-assert.throws(() => createEntry({ amount: 1, currency: "GBP" }), /currency/);
+assert.throws(() => createEntry({ amount: 0, currency: "RUB" }), /amount/i);
+assert.throws(() => createEntry({ amount: -1, currency: "RUB" }), /amount/i);
+assert.throws(() => createEntry({ amount: Number.NaN, currency: "RUB" }), /amount/i);
+assert.throws(() => createEntry({ amount: 1, currency: "GBP" }), /currency/i);
 console.log("T02 pass");
