@@ -27,6 +27,10 @@ usage card also splits input, output and cache-read tokens.
 - **Repeated replies stop the loop.** Three identical tool-free final replies in a row
   block the goal with a clear reason; different short replies and tool-using turns are
   not treated as repeats.
+- **Byte-stable goal prompt.** Volatile goal state (token counters, deadline, remaining
+  time, verifier pass time) stays out of the rendered prompt surface: a regression test
+  asserts two renders are byte-identical and that none of those fields leak into the
+  prefix, so the prompt cache is not invalidated turn to turn.
 
 ### Procedures, gates and review
 
@@ -34,47 +38,93 @@ usage card also splits input, output and cache-read tokens.
   recipes stored in the existing project-notes store. Replay is explicit only
   (`select` requires `explicit: true`); a request closed by a passing verification
   compiles or updates its procedure automatically.
+- **Procedure library rules.** Stored procedures resolve conflicts by intent key
+  (newer wins), a proposed procedure passes a gate that replays the fixed verification
+  set (any regression or missing task rejects it and rolls back to the prior record),
+  confidence is the deterministic share of successful replays, and stale records are
+  not selected; when nothing fresh matches, the agent falls back to normal behaviour.
 - **Typecheck gate after TypeScript edits.** When the workspace declares a `typecheck`
   script and `.ts/.tsx` files were edited, a passing test or build is no longer enough:
-  the completion gate asks once for a typecheck. Baseline failures (missing toolchain,
-  pre-existing errors) are reported, not chased.
-- **Opt-in `review_diff`.** A deferred, read-only fresh-eyes review of the current git
-  diff by a subagent; it only runs when the model calls it on an explicit request,
-  includes untracked new files, returns findings to the parent and never edits the
-  workspace.
+  the completion gate injects one `pi-gui.typecheck-gate` reminder per user request.
+  Baseline failures (missing toolchain, pre-existing errors) are reported, not chased —
+  the reminder says to run typecheck once and not to install packages. The same rule
+  applies to loopback and cloud models.
+- **Opt-in `review_diff`.** A deferred, non-default tool registered as a hidden
+  extension; it only runs when the model calls it on an explicit request. It reads
+  `git diff --no-color HEAD` plus untracked new files, builds a bounded prompt (diff
+  truncated at 12 000 chars, report at 4 000), runs a fresh read-only subagent through
+  the shared slot limiter and deadline, returns findings to the parent and never edits
+  the workspace.
 - **Addressable compaction anchors.** Compaction summaries list the last originals by
-  id (entry id, tool-call id) without copying their bodies, so the agent can
-  dereference a fragment instead of relying on a paraphrase.
+  id (entry id, tool-call id, character size) without copying their bodies; the last
+  eight anchors of the branch up to the cutoff are listed and `resolveContextAnchor`
+  dereferences one on demand (capped at 8 000 chars). Nothing is duplicated — the
+  native branch stays the source of truth.
 
 ### Context routing and orchestration
 
 - **Role/phase context packs.** Child threads and research subagents receive a bounded
   context pack (goal, constraints, recent decisions, relevant anchors) instead of the
-  raw parent transcript; research stays read-only through a phase-routed tool set.
+  raw parent transcript; research stays read-only through a phase-routed tool set. The
+  child-thread pack is added on the desktop side around the spawn prompt, and a
+  dedicated subpath export (`@pi-gui/pi-sdk-driver/subagent-settings`) lets Electron
+  unit tests load the pack without pulling the Pi SDK runtime.
+- **Research handoff card.** `delegate_research` builds a deterministic, size-capped
+  card from the parent state — task, evidence paths, read-only constraints, report
+  format and optional token budget — with no model call, and the nested session runs
+  in a temp directory so the user's chat list stays clean.
 - **Subagent routing by phase.** Subagent settings resolve per phase (`research`,
-  `child-thread`, `verification`): the model/thinking target and allowed tools follow
-  the phase, and the existing parallel-slot limiter is reused instead of a second
-  queue.
-- **Deterministic check planning.** `selectVerificationPlan` picks the declared
-  project checks for the changed files and shares the verification cache with
-  `project_verify` and the goal verifier, so the same command is not re-run inside one
-  session.
+  `child-thread`, `verification`) through `routeSubagentTarget`: the model/thinking
+  target and allowed tools follow the phase, the parallel cap is clamped by the shared
+  helper, and the existing slot limiter is reused instead of a second queue.
+- **Deterministic check planning.** `declaredProjectChecks` reads only checks the
+  project actually declares, `selectVerificationPlan` picks the relevant ones for the
+  changed files, `runProjectCheck` runs them, and one `VerificationCheckCache` is now
+  shared between `project_verify` and the goal verifier, so the same command is not
+  re-run inside one session.
 - **Single orchestration DAG plan.** The desktop plan module (`planOrchestration`) is
-  the only dependency plan for child-thread steps; the duplicated driver-side copy was
-  removed.
+  the only dependency plan for child-thread steps; the duplicated driver-side
+  `context-dag.ts` was removed.
 - **Phase-routed research tools.** `delegate_research` runs the nested session with
-  only the read-only tool set allowed for the research phase (a hidden limiter pins
-  it even when the model asks for more).
+  only the read-only tool set allowed for the research phase (`read`, `grep`, `find`,
+  `ls`, `project_pointers`, `project_verify`) pinned by a hidden limiter even when the
+  model asks for more.
 
 ### Agent evaluation suite
 
-- **Core tasks T22–T31.** Ten new non-benchmark tasks with hidden assertions, fixture
-  generators and paired runs; eight duplicative old tasks were removed (23 active).
-  The runner now supports `--level`, `--arm plain|pigui` and a default token budget
-  (`--maxTokens`, 250 000 by default), and keeps session logs outside the agent's
-  workspace so the agent cannot read its own transcript.
+- **Core tasks T22–T31.** Ten new non-benchmark tasks with hidden grader assertions
+  outside the workspace (Python bug fix, exact Rust edit, git merge conflict in the
+  terminal, library from a spec, SQLite migration, streaming log report, four-layer
+  monorepo setting, visual UI fix by description, CLI by spec, CRUD service by spec);
+  eight duplicative old tasks were removed (T03, T04, T06, T09, T10, T11, T13, T19;
+  23 active). Suite version 9.
+- **Runner options.** `--level all|core|desktop` (the `desktop` level is reserved for
+  Electron-surface tasks), `--arm plain|pigui` (the `pigui` arm loads the shipped
+  `procedure_notes` and `project_verify` extensions through `arms/pigui-arm.mjs`; the
+  arm is part of the cell key), and `--maxTokens` with a 250 000 default (`0`
+  disables it; a cell over budget is a failure with `token budget exceeded`). Session
+  logs live outside the agent's workspace so the agent cannot read its own transcript.
+  `--tasks`, `--reps`, `--keep`, `--agentTimeout`, `--out` and `--model` work as
+  before.
+- **Fixtures, graders and guidance.** Deterministic fixture generators for
+  `sqlite-migrate`, `logs-jsonl` and `termconflict`, hidden-assertion graders, T28/T29
+  graders accept equivalent contracts (a toggle may return the updated settings or the
+  preload result; an ellipsis only matters with nowrap), T02 matches `amount`
+  case-insensitively, T24 ignores untracked harness files; the suite guidance adds a
+  short-final-answer rule, forbids `npm install` for UI checks in the sandbox and
+  reminds not to read harness files. Playwright-backed checks and the app-test runner
+  locate any installed chromium revision instead of hardcoding one. Task-suite fixtures
+  are excluded from Prettier and ESLint because they are deliberately broken inputs
+  (merge markers, buggy CSS/JS), not repository source.
 - **Cost reporting.** Result rows split `input/cacheRead/output/wallMs`, expose
-  `perModel` medians, cache-hit rate and procedure hits/fallbacks.
+  `perModel` medians, cache-hit rate and procedure hits/fallbacks; `cost-summary.mjs`
+  formats the split (with cache-hit rate and procedure counts) and
+  `session-procedures.mjs` counts procedure outcomes per session.
+- **Paired runs.** Single paired runs (plain vs pigui arm) on the local
+  `strata/nemochonk-gsq-rco-iq3_xxs` and cloud `opencode1/deepseek-v4.1-flash`: 23/23
+  pass in every arm; average tokens per cell 55 216 plain vs 43 137 pigui locally and
+  24 864 vs 25 694 on cloud, average wall time 70 s vs 63 s locally and 20 s vs 21 s on
+  cloud. These are single-run observations, not a benchmark.
 
 ### Unity game pipeline
 
@@ -89,6 +139,11 @@ usage card also splits input, output and cache-read tokens.
   workbook (task routing, environment/CLI, modes A/B, evidence/perf templates, stack
   activation checklist) and the template ships `Tools/unity-cli.ps1` with its docs,
   a full UPM pin set, `StackSetup` and `link.xml` without `Unity.InputSystem`.
+- **Tests and docs.** GameKit EditMode tests cover the legacy input adapter and the
+  DI scopes; pipeline bootstrap tests validate the manifest, `activeInputHandler: 0`,
+  the Pad axes and the VContainer scopes; `docs/unity-stack-input-and-di.md` records
+  the input/DI contract, and the `unity-mcp-skill` carries a mandatory PIGUI adaptation
+  block.
 
 ### Computer use
 
@@ -105,12 +160,16 @@ usage card also splits input, output and cache-read tokens.
 
 ### Cost visibility and fixes
 
-- **Usage card splits tokens.** The context card tooltip shows input, output and
-  cache-read tokens separately, and the daily heatmap tooltip shows the cache-read
-  share.
-- **Rendering fixes.** Numbered lists starting above 1 after a label render correctly,
-  provider context usage survives timeout retries, and the native browser view is
-  hidden while modal dialogs are open.
+- **Usage card splits tokens.** The cache-weighted stat tooltip adds a raw split line
+  (`input · output · cache read`, localized en/ru) next to the cache-share percent; the
+  split is omitted when any contributing day lacks raw input/output counts. The daily
+  heatmap cell tooltip shows that day's cache-read share of tokens.
+- **Usage data model.** Per-day usage now keeps raw input/output per model alongside
+  the weighted sum, with pure helpers for the split, its sum and the cache share.
+- **Rendering fixes.** Numbered lists starting above 1 after a label render correctly
+  in messages and in the Files markdown preview, provider context usage survives
+  timeout retries (the pi patch only invalidates usage for edits at or before the
+  usage entry), and the native browser view is hidden while modal dialogs are open.
 
 ### Before release
 
@@ -119,6 +178,9 @@ usage card also splits input, output and cache-read tokens.
   extension-ui, extension examples, release helpers 32, game pipeline 79, desktop
   unit 613 passed / 3 skipped).
 - `pnpm verify:release-version` and `pnpm verify:release-config` are valid for 1.4.6.
+- Design notes recorded in `docs/`: persistent goal harness analysis, memory/context
+  routing analysis, self-learning harness roadmap, Modulator and SkyCUA adoption
+  analyses, and the Unity stack input/DI contract.
 - Cloud-model run of the new features (`opencode1/deepseek-v4.1-flash` through the real
   driver): the typecheck gate fired and the agent ran typecheck; `review_diff` ran on
   an explicit request and left the workspace unchanged.
@@ -157,6 +219,11 @@ pi-gui 1.4.6 — релиз возможностей агента: цель мо
 - **Повторяющиеся ответы останавливают цикл.** Три одинаковых финальных ответа без
   вызовов инструментов подряд блокируют цель с понятной причиной; разные короткие
   ответы и ходы с инструментами повтором не считаются.
+- **Байт-стабильный промпт цели.** Волатильное состояние цели (счётчики токенов,
+  дедлайн, оставшееся время, время прохождения верификатора) не попадает в
+  отрендеренную поверхность промпта: регрессионный тест требует, чтобы два рендера
+  были байт-идентичны и ни одно из этих полей не утекало в префикс — так кэш
+  промпта не сбрасывается от хода к ходу.
 
 ### Процедуры, гейты и ревью
 
@@ -164,49 +231,100 @@ pi-gui 1.4.6 — релиз возможностей агента: цель мо
   проверенные процедуры-рецепты в существующем хранилище заметок проекта. Повтор
   только явный (`select` требует `explicit: true`); запрос, закрытый успешной
   проверкой, автоматически компилирует или обновляет свою процедуру.
+- **Правила библиотеки процедур.** Конфликты записей разрешаются по ключу намерения
+  (новее побеждает), предложенная процедура проходит гейт с прогоном фиксированного
+  набора проверок (регрессия или пропущенная задача отклоняет её и откатывает к
+  прошлой записи), уверенность — детерминированная доля успешных повторов, а
+  устаревшие записи не выбираются; если свежего совпадения нет, агент
+  возвращается к обычному поведению.
 - **Typecheck-гейт после правок TypeScript.** Если в проекте объявлен скрипт
   `typecheck` и правились `.ts/.tsx`, прошедшего теста или сборки уже недостаточно:
-  гейт завершения один раз просит typecheck. Baseline-падения (нет тулчейна,
-  предсуществующие ошибки) сообщаются, а не «догоняются».
-- **Опциональный `review_diff`.** Отложенный read-only-обзор текущего git-диффа
-  субагентом «свежими глазами»; запускается только при явном вызове моделью,
-  включает новые неотслеживаемые файлы, возвращает находки родителю и никогда не
-  меняет рабочую папку.
+  гейт завершения один раз на пользовательский запрос вставляет напоминание
+  `pi-gui.typecheck-gate`. Baseline-падения (нет тулчейна, предсуществующие ошибки)
+  сообщаются, а не «догоняются» — напоминание просит запустить typecheck один раз и
+  не ставить пакеты. Правило одинаково для локальных и облачных моделей.
+- **Опциональный `review_diff`.** Отложенный инструмент не по умолчанию,
+  зарегистрированный как скрытое расширение; запускается только при явном вызове
+  моделью. Читает `git diff --no-color HEAD` плюс новые неотслеживаемые файлы,
+  строит ограниченный промпт (дифф обрезается на 12 000 символах, отчёт — на 4 000),
+  запускает свежий read-only-субагент через общий лимитер слотов и дедлайн,
+  возвращает находки родителю и никогда не меняет рабочую папку.
 - **Адресуемые якоря сжатия.** Саммари compaction перечисляет последние оригиналы
-  по id (id записи, id вызова инструмента) без копирования тел, чтобы агент мог
-  разыменовать фрагмент, а не полагаться на пересказ.
+  по id (id записи, id вызова инструмента, размер в символах) без копирования тел;
+  перечисляются последние восемь якорей ветки до отсечки, а `resolveContextAnchor`
+  разыменовывает нужный по запросу (не более 8 000 символов). Ничего не
+  дублируется — нативная ветка остаётся источником истины.
 
 ### Маршрутизация контекста и оркестрация
 
 - **Контекст-паки по ролям и фазам.** Дочерние треды и research-субагенты получают
   ограниченный контекст-пак (цель, ограничения, последние решения, релевантные
   якоря) вместо сырого родительского транскрипта; research остаётся read-only
-  благодаря набору инструментов, привязанному к фазе.
+  благодаря набору инструментов, привязанному к фазе. Пак для дочернего треда
+  добавляется на стороне desktop вокруг промпта запуска, а отдельный подпуть-экспорт
+  (`@pi-gui/pi-sdk-driver/subagent-settings`) позволяет Electron unit-тестам
+  загрузить пак без рантайма Pi SDK.
+- **Карточка research-handoff.** `delegate_research` строит детерминированную
+  ограниченную карточку из состояния родителя — задача, пути-доказательства,
+  read-only-ограничения, формат отчёта и опциональный бюджет токенов — без вызова
+  модели; вложенная сессия живёт во временной папке, чтобы список чатов
+  пользователя оставался чистым.
 - **Маршрутизация субагента по фазам.** Настройки субагентов разрешаются по фазе
-  (`research`, `child-thread`, `verification`): модель/уровень мышления и
-  разрешённые инструменты следуют фазе, а существующий лимит параллельных слотов
-  переиспользуется, а не дублируется.
-- **Детерминированное планирование проверок.** `selectVerificationPlan` выбирает
-  объявленные в проекте проверки для изменённых файлов и делит кэш проверок с
-  `project_verify` и верификатором цели, так что одна команда не перезапускается
-  внутри сессии.
+  (`research`, `child-thread`, `verification`) через `routeSubagentTarget`:
+  модель/уровень мышления и разрешённые инструменты следуют фазе, лимит
+  параллельных слотов ограничивается общим помощником, а существующий лимитер
+  слотов переиспользуется, а не дублируется.
+- **Детерминированное планирование проверок.** `declaredProjectChecks` читает
+  только реально объявленные в проекте проверки, `selectVerificationPlan` выбирает
+  нужные для изменённых файлов, `runProjectCheck` их запускает, а единый
+  `VerificationCheckCache` теперь общий для `project_verify` и верификатора цели,
+  так что одна команда не перезапускается внутри сессии.
 - **Единый DAG-план оркестрации.** Модуль плана в desktop (`planOrchestration`) —
-  единственный план зависимостей шагов дочерних тредов; дублирующая копия в
-  драйвере удалена.
+  единственный план зависимостей шагов дочерних тредов; дублирующая копия
+  `context-dag.ts` в драйвере удалена.
 - **Инструменты research по фазе.** `delegate_research` запускает вложенную сессию
-  только с read-only-набором, разрешённым для фазы research (скрытый лимитер
-  удерживает его, даже если модель просит больше).
+  только с read-only-набором, разрешённым для фазы research (`read`, `grep`, `find`,
+  `ls`, `project_pointers`, `project_verify`), который удерживает скрытый лимитер,
+  даже если модель просит больше.
 
 ### Набор оценки агента
 
-- **Core-задачи T22–T31.** Десять новых не-бенчмарк задач со скрытыми проверками,
-  генераторами фикстур и парными прогонами; восемь дублирующих старых задач удалены
-  (активных 23). Раннер поддерживает `--level`, `--arm plain|pigui` и бюджет
-  токенов по умолчанию (`--maxTokens`, 250 000), а логи сессий хранятся вне
-  рабочей папки агента, чтобы он не мог прочитать собственный транскрипт.
+- **Core-задачи T22–T31.** Десять новых не-бенчмарк задач со скрытыми
+  проверками-ассертами вне рабочей папки (баг в Python, точная правка Rust,
+  git-конфликт слияния в терминале, библиотека по спецификации, миграция SQLite,
+  отчёт по потоку логов, настройка четырёхслойного монорепо, визуальный фикс UI по
+  описанию, CLI по спецификации, CRUD-сервис по спецификации); восемь дублирующих
+  старых задач удалены (T03, T04, T06, T09, T10, T11, T13, T19; активных 23).
+  Версия набора — 9.
+- **Опции раннера.** `--level all|core|desktop` (уровень `desktop` зарезервирован
+  под Electron-задачи), `--arm plain|pigui` (arm `pigui` загружает поставляемые
+  расширения `procedure_notes` и `project_verify` через `arms/pigui-arm.mjs`; arm
+  входит в ключ ячейки) и `--maxTokens` со значением по умолчанию 250 000 (`0`
+  отключает; ячейка сверх бюджета — падение с причиной `token budget exceeded`).
+  Логи сессий лежат вне рабочей папки агента, чтобы он не мог прочитать свой
+  транскрипт. `--tasks`, `--reps`, `--keep`, `--agentTimeout`, `--out` и `--model`
+  работают как раньше.
+- **Фикстуры, грейдеры и guidance.** Детерминированные генераторы фикстур для
+  `sqlite-migrate`, `logs-jsonl` и `termconflict`, грейдеры со скрытыми ассертами,
+  грейдеры T28/T29 принимают эквивалентные контракты (toggle может вернуть как
+  обновлённые настройки, так и результат preload; `ellipsis` важен только при
+  `nowrap`), T02 ищет `amount` без учёта регистра, T24 игнорирует неотслеживаемые
+  файлы харнесса; в guidance набора добавлено правило короткого финального ответа,
+  запрет `npm install` для проверки UI в песочнице и напоминание не читать файлы
+  харнесса. Playwright-проверки и раннер app-test находят любую установленную
+  ревизию chromium вместо жёстко прописанной. Фикстуры набора задач исключены из
+  Prettier и ESLint, потому что это намеренно сломанные входы (маркеры конфликта,
+  битые CSS/JS), а не исходники репозитория.
 - **Отчёт о стоимости.** Строки результата разделяют `input/cacheRead/output/wallMs`,
   дают медианы `perModel`, долю попаданий в кэш и счётчики попаданий/фолбэков
-  процедур.
+  процедур; `cost-summary.mjs` форматирует разбивку (с долей кэша и счётчиками
+  процедур), а `session-procedures.mjs` считает исходы процедур по сессиям.
+- **Парные прогоны.** Одиночные парные прогоны (arm plain vs pigui) на локальной
+  `strata/nemochonk-gsq-rco-iq3_xxs` и облачной `opencode1/deepseek-v4.1-flash`:
+  23/23 прохождений в каждом arm; средние токены на ячейку 55 216 plain против
+  43 137 pigui локально и 24 864 против 25 694 в облаке, среднее время 70 с против
+  63 с локально и 20 с против 21 с в облаке. Это одиночные наблюдения, а не
+  бенчмарк.
 
 ### Unity-пайплайн
 
@@ -221,6 +339,10 @@ pi-gui 1.4.6 — релиз возможностей агента: цель мо
   доказательств и перф-отчётов, чек-лист активации стека), а шаблон поставляет
   `Tools/unity-cli.ps1` с документацией, полный набор UPM-пинов, `StackSetup` и
   `link.xml` без `Unity.InputSystem`.
+- **Тесты и документация.** EditMode-тесты GameKit покрывают legacy-адаптер ввода и
+  DI-скоупы; bootstrap-тесты пайплайна проверяют манифест, `activeInputHandler: 0`,
+  оси Pad и VContainer-скоупы; `docs/unity-stack-input-and-di.md` фиксирует
+  контракт ввода/DI, а `unity-mcp-skill` несёт обязательный блок адаптации PIGUI.
 
 ### Computer use
 
@@ -238,11 +360,19 @@ pi-gui 1.4.6 — релиз возможностей агента: цель мо
 
 ### Видимость стоимости и исправления
 
-- **Карточка статистики разделяет токены.** Тултип карточки контекста показывает вход,
-  выход и чтение кэша раздельно, а тултип дневной тепловой карты — долю чтения кэша.
+- **Карточка статистики разделяет токены.** Тултип карточки cache-weighted
+  добавляет строку сырой разбивки (`ввод · вывод · чтение кэша`, локализовано en/ru)
+  рядом с долей чтения кэша; разбивка опускается, если у какого-то из дней нет
+  сырых счётчиков входа/выхода. Тултип ячейки дневной тепловой карты показывает
+  долю чтения кэша за этот день.
+- **Модель данных статистики.** Дневной usage теперь хранит сырые input/output по
+  модели рядом со взвешенной суммой, с чистыми помощниками для разбивки, её суммы и
+  доли кэша.
 - **Исправления рендеринга.** Нумерованные списки, начинающиеся выше 1 после ярлыка,
-  отрисовываются верно, usage провайдера сохраняется при повторных попытках по
-  таймауту, а нативный браузер скрывается, пока открыты модальные диалоги.
+  отрисовываются верно в сообщениях и в markdown-превью вкладки Files, usage
+  провайдера сохраняется при повторных попытках по таймауту (патч pi инвалидирует
+  usage только для правок на или до записи usage), а нативный браузер скрывается,
+  пока открыты модальные диалоги.
 
 ### Проверка
 
@@ -251,6 +381,9 @@ pi-gui 1.4.6 — релиз возможностей агента: цель мо
   пропущено, catalogs, extension-ui, extension examples, release helpers 32,
   game pipeline 79, desktop unit 613 прошло / 3 пропущено).
 - `pnpm verify:release-version` и `pnpm verify:release-config` валидны для 1.4.6.
+- Записанные в `docs/` проектные заметки: анализ persistent goal harness,
+  анализ маршрутизации памяти/контекста, roadmap self-learning harness, анализы
+  внедрения Modulator и SkyCUA и контракт ввода/DI Unity-стека.
 - Облачный прогон новых возможностей (`opencode1/deepseek-v4.1-flash` через реальный
   драйвер): typecheck-гейт сработал, и агент запустил typecheck; `review_diff`
   выполнился по явному запросу и не изменил рабочую папку.
