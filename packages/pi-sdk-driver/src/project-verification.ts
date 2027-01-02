@@ -22,6 +22,161 @@ import {
 const checks = ["build", "test", "typecheck", "lint"] as const;
 type Check = (typeof checks)[number];
 
+/** Result of running a declared project check outside the `project_verify` tool call. */
+export interface ProjectCheckRunResult {
+  readonly success: boolean;
+  readonly command: string;
+  readonly check: Check;
+  readonly output: string;
+  readonly exitCode?: number;
+  readonly fromCache: boolean;
+  /** Set when the check could not be started at all (manifest, approval, sandbox). */
+  readonly setupError?: string;
+}
+
+/**
+ * Runs a declared project check through the same permissions, sandbox and
+ * passing-result cache as `project_verify`. Shared with the goal verifier so
+ * there is a single verification path and no duplicate cache.
+ */
+export async function runProjectCheck(input: {
+  readonly root: string;
+  readonly check: Check;
+  readonly policy?: AgentPermissionPolicy;
+  readonly ctx: unknown;
+  readonly callId: string;
+  readonly signal?: AbortSignal;
+  readonly cache?: VerificationCheckCache;
+  readonly cacheKeyPrefix?: string;
+  readonly timeoutSeconds?: number;
+}): Promise<ProjectCheckRunResult> {
+  const { root, check, policy, ctx, callId, signal } = input;
+  const cache = input.cache ?? goalVerificationCache;
+  let command: string;
+  try {
+    command = await planProjectCheck(root, check);
+  } catch (error) {
+    return {
+      success: false,
+      command: "",
+      check,
+      output: "",
+      fromCache: false,
+      setupError: error instanceof Error ? error.message : String(error),
+    };
+  }
+  const timeout = input.timeoutSeconds ?? 300;
+  const cacheKey = `${input.cacheKeyPrefix ?? "project_verify"}\0${root}\0${check}\0${command}`;
+  const sourceGenerationBefore = policy?.sourceMutationGeneration;
+  let fingerprintBefore: string | undefined;
+  try {
+    fingerprintBefore = policy?.hasToolBeforeWorkspace(callId)
+      ? policy.takeToolBeforeWorkspace(callId)
+      : await workspaceSourceFingerprint(root);
+  } catch {
+    fingerprintBefore = undefined;
+  }
+  if (fingerprintBefore) {
+    const cached = cache.get(cacheKey, fingerprintBefore, sourceGenerationBefore);
+    if (cached) {
+      return {
+        success: true,
+        command,
+        check,
+        output: cached.output,
+        ...(typeof cached.exitCode === "number" ? { exitCode: cached.exitCode } : {}),
+        fromCache: true,
+      };
+    }
+  }
+  try {
+    if (!policy) await approveLocalCommand(ctx as never, command, signal);
+    signal?.throwIfAborted();
+    const host =
+      process.platform === "win32"
+        ? createLocalPowerShellOperations()
+        : createLocalBashOperations();
+    const operations = policy
+      ? {
+          exec: (cmd: string, cwd: string, opts: Parameters<typeof host.exec>[2]) =>
+            policy.execute(cmd, cwd, opts, ctx as never, host),
+        }
+      : process.platform === "win32"
+        ? {
+            exec: (cmd: string, cwd: string, opts: Parameters<typeof host.exec>[2]) =>
+              host.exec(withPowerShellExitPropagation(cmd), cwd, opts),
+          }
+        : undefined;
+    const shell =
+      process.platform === "win32"
+        ? createPowerShellTool(root, { ...(operations ? { operations } : {}) })
+        : createBashTool(root, { ...(operations ? { operations } : {}) });
+    const result = await (
+      shell.execute as unknown as (
+        id: string,
+        args: { command: string; timeout: number },
+        signal: AbortSignal | undefined,
+        onUpdate: undefined,
+        ctx: unknown,
+      ) => Promise<{
+        isError?: boolean;
+        content: { type: string; text?: string }[];
+        structuredContent?: unknown;
+      }>
+    )(callId, { command, timeout }, signal, undefined, ctx);
+    const output = result.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    const exitCode = (result.structuredContent as { exit_code?: unknown } | undefined)?.exit_code;
+    const success = exitCode === 0 && result.isError !== true;
+    if (success) {
+      const fingerprintAfter = policy
+        ? await policy.workspaceAfterFingerprint(callId, root)
+        : await workspaceSourceFingerprint(root);
+      if (
+        fingerprintAfter &&
+        fingerprintBefore === fingerprintAfter &&
+        (!policy || policy.sourceMutationGeneration === sourceGenerationBefore)
+      ) {
+        const truncated = truncateCachedOutput(output);
+        cache.set(cacheKey, {
+          fingerprint: fingerprintBefore,
+          output: truncated.text,
+          literalOutputLength: truncated.literalLength,
+          cachedAt: new Date().toISOString(),
+          exitCode: 0,
+          digest: verificationDigest(output),
+          ...(sourceGenerationBefore !== undefined
+            ? { sourceGeneration: sourceGenerationBefore }
+            : {}),
+        });
+      }
+    } else {
+      cache.delete(cacheKey);
+    }
+    return {
+      success,
+      command,
+      check,
+      output,
+      ...(typeof exitCode === "number" ? { exitCode } : {}),
+      fromCache: false,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      command,
+      check,
+      output: "",
+      fromCache: false,
+      setupError: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+const goalVerificationCache = new VerificationCheckCache();
+
 /** Text assertions (contains, JSON parse, schema) stay bounded like read results. */
 const TEXT_ASSERTION_LIMIT = 1024 * 1024;
 const MAX_EXACT_ENTRIES = 2000;
@@ -398,9 +553,7 @@ export function selectVerificationPlan(
       reason: "no declared checks; falling back to the widest available",
       narrow: false,
     };
-  const changed = changedFiles
-    .map((file) => file.replace(/\\/g, "/").trim())
-    .filter(Boolean);
+  const changed = changedFiles.map((file) => file.replace(/\\/g, "/").trim()).filter(Boolean);
   if (declared.length === 1)
     return { check: declared[0]!, reason: "only one declared check", narrow: false };
   if (changed.length === 0)

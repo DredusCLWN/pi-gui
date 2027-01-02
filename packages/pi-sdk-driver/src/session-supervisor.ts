@@ -1,4 +1,4 @@
-import { goalExtension } from "./goal.js";
+import { createGoalExtension } from "./goal.js";
 import { transitionRunState, type RunState } from "./run-state.js";
 import { withLocalRamGuard, type LocalRamGuardOptions } from "./local-ram-guard.js";
 import {
@@ -35,7 +35,7 @@ import { verificationLedgerExtension } from "./verification-ledger.js";
 import { verificationSummaryExtension } from "./verification-summary.js";
 import { taskRecoveryExtension } from "./task-recovery.js";
 import { executeAgentSelfCheck } from "./agent-self-check.js";
-import { projectVerificationExtension } from "./project-verification.js";
+import { projectVerificationExtension, runProjectCheck } from "./project-verification.js";
 import { localToolGuidanceExtension } from "./local-tool-guidance.js";
 import { richMarkdownGuidanceExtension } from "./rich-markdown-guidance.js";
 import { adaptiveThinkingExtension } from "./adaptive-thinking.js";
@@ -697,7 +697,28 @@ export class SessionSupervisor {
                 this.permissionOptions.getMode?.() ?? (isLocalOnly() ? "ask" : "full"),
             }),
           },
-          { name: "pi-gui-goal", hidden: true, factory: goalExtension },
+          {
+            name: "pi-gui-goal",
+            hidden: true,
+            factory: createGoalExtension({
+              verify: async (check) => {
+                const outcome = await runProjectCheck({
+                  root: workspace.path,
+                  check,
+                  policy: permissionPolicy,
+                  ctx: {},
+                  callId: `goal-verifier-${Date.now()}`,
+                });
+                return {
+                  success: outcome.success,
+                  command: outcome.command,
+                  output: outcome.output,
+                  ...(outcome.fromCache !== undefined ? { fromCache: outcome.fromCache } : {}),
+                  ...(outcome.setupError ? { setupError: outcome.setupError } : {}),
+                };
+              },
+            }),
+          },
           { name: "pi-gui-ask-user", hidden: true, factory: askUserExtension },
           {
             name: "pi-gui-model-behavior",
