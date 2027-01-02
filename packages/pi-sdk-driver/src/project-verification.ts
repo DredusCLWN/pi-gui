@@ -363,6 +363,74 @@ export async function planProjectCheck(root: string, check: Check): Promise<stri
   );
 }
 
+/** Check names that the project manifest or Cargo.toml actually declares. */
+export async function declaredProjectChecks(root: string): Promise<Check[]> {
+  if (await exists(join(root, "package.json"))) {
+    const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
+      scripts?: Record<string, unknown>;
+    };
+    return checks.filter(
+      (check) => typeof manifest.scripts?.[check] === "string" && !!manifest.scripts[check]?.trim(),
+    );
+  }
+  if (await exists(join(root, "Cargo.toml"))) return [...checks];
+  return [];
+}
+
+export interface VerificationPlan {
+  readonly check: Check;
+  readonly reason: string;
+  readonly narrow: boolean;
+}
+
+/**
+ * Deterministic check selection from changed files. When the mapping is not
+ * unambiguous the wider set (every declared check) is returned: a missed check
+ * is more expensive than an extra run. No model call is involved.
+ */
+export function selectVerificationPlan(
+  changedFiles: readonly string[],
+  declared: readonly Check[],
+): VerificationPlan {
+  if (declared.length === 0)
+    return {
+      check: "test",
+      reason: "no declared checks; falling back to the widest available",
+      narrow: false,
+    };
+  const changed = changedFiles
+    .map((file) => file.replace(/\\/g, "/").trim())
+    .filter(Boolean);
+  if (declared.length === 1)
+    return { check: declared[0]!, reason: "only one declared check", narrow: false };
+  if (changed.length === 0)
+    return {
+      check: declared[0]!,
+      reason: "no changed files reported; run the widest check",
+      narrow: false,
+    };
+  // Conservative invariant: narrow only for an unambiguous mapping (test-only
+  // edits → test). Any other change is uncertain and therefore runs wide.
+  const allTestFiles = changed.every((file) => /\.(test|spec)\.[cm]?[jt]sx?$/i.test(file));
+  if (!allTestFiles)
+    return {
+      check: declared.includes("test") ? "test" : declared[0]!,
+      reason: "changed files are not test-only; uncertain mapping → run the widest declared checks",
+      narrow: false,
+    };
+  if (!declared.includes("test"))
+    return {
+      check: declared[0]!,
+      reason: "all changed files are tests but no test script is declared → widest declared check",
+      narrow: false,
+    };
+  return {
+    check: "test",
+    reason: `changed files: ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? "…" : ""} → test-only change`,
+    narrow: true,
+  };
+}
+
 export async function verifyProjectFiles(
   root: string,
   files: readonly VerifyFileSpec[],
@@ -625,6 +693,12 @@ export function projectVerificationExtension(
             items: { type: "string", minLength: 1, maxLength: 512 },
             description: "Directories whose files must exactly match the listed files (recursive)",
           },
+          changedFiles: {
+            type: "array",
+            items: { type: "string", minLength: 1, maxLength: 512 },
+            description:
+              "Optional changed workspace-relative files used for deterministic check selection",
+          },
         },
       },
       async execute(id, input, signal, onUpdate, ctx) {
@@ -634,6 +708,7 @@ export function projectVerificationExtension(
           files?: VerifyFileSpec[];
           absent?: string[];
           only?: string[];
+          changedFiles?: string[];
         };
         if (params.check === "files") {
           const roots = extraRoots ? await extraRoots().catch(() => []) : [];
@@ -687,7 +762,23 @@ export function projectVerificationExtension(
         const timeout = params.timeout ?? 300;
         if (!Number.isInteger(timeout) || timeout < 1 || timeout > 1800)
           throw new Error("timeout must be an integer from 1 to 1800 seconds.");
+        const plan = Array.isArray(params.changedFiles)
+          ? await (async () => {
+              try {
+                return selectVerificationPlan(
+                  params.changedFiles as string[],
+                  await declaredProjectChecks(root),
+                );
+              } catch {
+                return undefined;
+              }
+            })()
+          : undefined;
         const command = await planProjectCheck(root, params.check);
+        if (plan) {
+          // Advisory only: the caller chose the check; the plan annotates why it
+          // would have been wide or narrow for the reported changed files.
+        }
         signal?.throwIfAborted();
         const cacheKey = `project_verify\0${root}\0${params.check}\0${command}`;
         const sourceGenerationBefore = policy?.sourceMutationGeneration;
@@ -713,6 +804,7 @@ export function projectVerificationExtension(
                   hit: true,
                   fingerprint: fingerprintBefore,
                   cachedAt: cached.cachedAt,
+                  reason: "workspace fingerprint is unchanged since the last passing run",
                 },
                 verification: {
                   success: true,
@@ -720,6 +812,8 @@ export function projectVerificationExtension(
                   command,
                   digest: cached.digest ?? verificationDigest(cached.output),
                   exitCode: cached.exitCode,
+                  hit: true,
+                  reason: "cached: workspace fingerprint unchanged",
                 },
               },
             };
@@ -792,11 +886,22 @@ export function projectVerificationExtension(
           ),
           details: {
             ...result.details,
+            piGuiVerificationCache: {
+              hit: false,
+              reason: plan
+                ? `plan suggests ${plan.check} (${plan.narrow ? "narrow" : "wide"}): ${plan.reason}`
+                : "no cached passing run for this fingerprint",
+            },
+            ...(plan ? { piGuiVerificationPlan: plan } : {}),
             verification: {
               success,
               check: params.check,
               command,
               digest: verificationDigest(output),
+              hit: false,
+              reason: success
+                ? "ran the check; result cached for this fingerprint"
+                : "check failed; the cached pass was dropped",
               ...(typeof exitCode === "number" ? { exitCode } : {}),
             },
           },

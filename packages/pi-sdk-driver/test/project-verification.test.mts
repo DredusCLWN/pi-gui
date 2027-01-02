@@ -204,8 +204,16 @@ await test("project checks reuse cached evidence until source or user turn chang
   const first = await run("cache-1");
   assert.notEqual(first.isError, true);
   assert.equal(
-    (first.details as { piGuiVerificationCache?: unknown }).piGuiVerificationCache,
-    undefined,
+    (first.details as { piGuiVerificationCache?: { hit?: boolean; reason?: string } })
+      .piGuiVerificationCache?.hit,
+    false,
+  );
+  assert.match(
+    String(
+      (first.details as { piGuiVerificationCache?: { reason?: string } }).piGuiVerificationCache
+        ?.reason,
+    ),
+    /no cached passing run/,
   );
   const second = await run("cache-2");
   assert.equal(await runs(), 1);

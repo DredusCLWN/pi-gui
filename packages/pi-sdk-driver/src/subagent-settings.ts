@@ -40,3 +40,98 @@ export function clampSubagentMaxParallel(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 1;
   return Math.min(8, Math.max(1, Math.floor(value)));
 }
+
+/**
+ * Role/phase context pack: bounded, deterministic, no LLM call. Parent keeps
+ * the goal and constraints; a child gets only what its phase needs.
+ */
+export type SubagentPhase = "research" | "child-thread" | "verification";
+
+export interface ContextPackInput {
+  readonly phase: SubagentPhase;
+  readonly goal: string;
+  readonly constraints?: readonly string[];
+  readonly decisions?: readonly string[];
+  readonly changedFiles?: readonly string[];
+  readonly entryPoints?: readonly string[];
+  readonly verificationCommand?: string;
+  readonly reportFormat?: string;
+  readonly budgetTokens?: number;
+}
+
+const CONTEXT_PACK_CHARS = 2400;
+const PHASE_RULES: Record<SubagentPhase, readonly string[]> = {
+  research: ["read-only: no edits, no shell, no nested delegation", "cite file:line evidence"],
+  "child-thread": ["may edit only inside the workspace", "return a short report and changed files"],
+  verification: ["run the declared check only", "report command, exit code and the verifier Check ID"],
+};
+
+export function buildContextPack(input: ContextPackInput): string {
+  const lines: string[] = [];
+  lines.push(`## Phase: ${input.phase}`);
+  lines.push("## Goal");
+  lines.push(input.goal.trim().slice(0, 600) || "(no goal provided)");
+  const rules = PHASE_RULES[input.phase];
+  lines.push("## Rules");
+  for (const rule of rules) lines.push(`- ${rule}`);
+  const constraints = (input.constraints ?? []).slice(0, 6);
+  if (constraints.length > 0) {
+    lines.push("## Constraints");
+    for (const item of constraints) lines.push(`- ${item.slice(0, 200)}`);
+  }
+  const decisions = (input.decisions ?? []).slice(0, 6);
+  if (decisions.length > 0) {
+    lines.push("## Decisions");
+    for (const item of decisions) lines.push(`- ${item.slice(0, 200)}`);
+  }
+  const files = (input.changedFiles ?? []).slice(0, 12);
+  if (files.length > 0) {
+    lines.push("## Changed files");
+    for (const file of files) lines.push(`- ${file.slice(0, 200)}`);
+  }
+  const entryPoints = (input.entryPoints ?? []).slice(0, 6);
+  if (entryPoints.length > 0) {
+    lines.push("## Entry points");
+    for (const item of entryPoints) lines.push(`- ${item.slice(0, 160)}`);
+  }
+  if (input.verificationCommand) {
+    lines.push("## Verification");
+    lines.push(`- ${input.verificationCommand.slice(0, 200)}`);
+  }
+  lines.push("## Report format");
+  lines.push((input.reportFormat ?? "short report with file:line evidence and changed files").slice(0, 200));
+  if (input.budgetTokens !== undefined && Number.isFinite(input.budgetTokens)) {
+    lines.push(`## Budget\n- about ${Math.max(100, Math.floor(input.budgetTokens))} tokens`);
+  }
+  const pack = lines.join("\n");
+  return pack.length > CONTEXT_PACK_CHARS
+    ? `${pack.slice(0, CONTEXT_PACK_CHARS)}\n…[context pack truncated]`
+    : pack;
+}
+
+/** Tools a phase may use (order matches pi's stable prompt surface). */
+export function phaseAllowedTools(phase: SubagentPhase, available: readonly string[]): string[] {
+  const allowed = new Set(available);
+  if (phase === "research") return available.filter((tool) => ["read", "grep", "find", "ls", "project_pointers"].includes(tool));
+  if (phase === "verification") return available.filter((tool) => tool === "project_verify" || allowed.has(tool) && ["read", "grep", "find", "ls"].includes(tool));
+  return [...available].filter((tool) => tool !== "delegate_research");
+}
+
+/** Deterministic subagent routing: phase → model/effort target and allowed tools. */
+export interface SubagentRoute {
+  readonly phase: SubagentPhase;
+  readonly thinkingLevel?: string;
+  readonly allowedTools: readonly string[];
+}
+
+export function routeSubagent(
+  phase: SubagentPhase,
+  availableTools: readonly string[],
+  parentThinkingLevel?: string,
+): SubagentRoute {
+  return {
+    phase,
+    ...(phase === "verification" ? { thinkingLevel: parentThinkingLevel ?? "low" } : {}),
+    allowedTools: phaseAllowedTools(phase, availableTools),
+  };
+}

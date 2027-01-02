@@ -35,6 +35,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { summarizeReps } from "../flake.mjs";
+import { formatCostSummary, summarizeCost } from "../cost-summary.mjs";
 import { cellStatus, harnessHash } from "../status.mjs";
 import { TASKS, TASK_SUITE_VERSION } from "./tasks.mjs";
 
@@ -375,6 +376,7 @@ const median = (values) => {
   const sorted = [...values].sort((left, right) => left - right);
   return sorted.length === 0 ? 0 : sorted[Math.floor(sorted.length / 2)];
 };
+const cost = summarizeCost(rows);
 console.log(
   JSON.stringify(
     {
@@ -382,6 +384,7 @@ console.log(
       passed: rows.filter((row) => row.passed).length,
       infraErrors: rows.filter((row) => row.infraError).length,
       hung: rows.filter((row) => row.hung).length,
+      cost,
       medianWallMs: median(rows.map((row) => row.wallMs)),
       medianTokens: median(rows.map((row) => row.tokens)),
       medianInput: median(rows.map((row) => row.input)),
@@ -404,6 +407,8 @@ console.log(
     1,
   ),
 );
+// Cost-aware summary on its own line: split fields, never a single token claim.
+console.log(formatCostSummary(cost));
 // Quarantine list for the next run: tasks whose repetitions disagreed with themselves.
 const flakeReport = summarizeReps(rows);
 writeFileSync(

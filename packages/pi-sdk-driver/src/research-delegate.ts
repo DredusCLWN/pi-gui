@@ -12,8 +12,56 @@ import type { SubagentParentContext } from "./subagent-settings.js";
 const RESEARCH_DEADLINE_MS = 8 * 60_000;
 const RESEARCH_REPORT_CHARS = 6000;
 const RESEARCHER_TOOLS = ["read", "grep", "find", "ls", "project_pointers"];
+/** Bound on the deterministic handoff card; the full parent transcript is never copied. */
+export const RESEARCH_HANDOFF_CHARS = 2000;
 /** Nested delegation is rejected: a researcher must not spawn researchers. */
 let researchRunDepth = 0;
+
+export interface ResearchHandoff {
+  readonly task: string;
+  readonly constraints: readonly string[];
+  readonly decisions: readonly string[];
+  readonly files: readonly string[];
+  readonly entryPoints: readonly string[];
+  readonly verification: readonly string[];
+  readonly reportFormat: string;
+  readonly budgetTokens?: number;
+}
+
+/**
+ * Deterministic card from the parent state: goal, constraints, decisions, files,
+ * verification and the report format. No model call; bounded in size.
+ */
+export function buildResearchHandoff(input: {
+  readonly task: string;
+  readonly evidence?: readonly string[];
+  readonly reportFormat?: string;
+  readonly budgetTokens?: number;
+}): string {
+  const task = input.task.trim().slice(0, 1000);
+  const lines: string[] = [];
+  lines.push("## Task");
+  lines.push(task || "(no task text)");
+  lines.push("## Evidence (paths relative to the workspace)");
+  const evidence = (input.evidence ?? [])
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  if (evidence.length === 0) lines.push("- (none provided; use grep/read to find file:line evidence)");
+  else for (const item of evidence) lines.push(`- ${item.slice(0, 200)}`);
+  lines.push("## Constraints");
+  lines.push("- read-only: no writes, no shell, no nested delegation");
+  lines.push("- cite file:line for every claim; say when evidence is missing");
+  lines.push("## Report format");
+  lines.push((input.reportFormat ?? "short findings list with file:line evidence").slice(0, 300));
+  if (input.budgetTokens !== undefined && Number.isFinite(input.budgetTokens)) {
+    lines.push(`## Budget\n- about ${Math.max(100, Math.floor(input.budgetTokens))} tokens (keep the report short)`);
+  }
+  const card = lines.join("\n");
+  return card.length > RESEARCH_HANDOFF_CHARS
+    ? `${card.slice(0, RESEARCH_HANDOFF_CHARS)}\n…[handoff truncated]`
+    : card;
+}
 
 export interface ResearchDelegateOptions {
   readonly root: string;
@@ -53,10 +101,28 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
             type: "string",
             description: "Focused research question",
           },
+          evidence: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional starting paths or file:line references",
+          },
+          reportFormat: {
+            type: "string",
+            description: "Optional report shape; defaults to short findings with file:line",
+          },
+          budgetTokens: {
+            type: "number",
+            description: "Optional soft token budget for the report",
+          },
         },
       },
       async execute(_callId, input, _signal, _onUpdate, ctx) {
-        const params = input as { task?: string };
+        const params = input as {
+          task?: string;
+          evidence?: unknown;
+          reportFormat?: string;
+          budgetTokens?: number;
+        };
         const task = typeof params.task === "string" ? params.task.trim() : "";
         if (!task || task.length > 2000)
           throw new Error("task must contain 1–2000 characters: one focused research question.");
@@ -91,7 +157,14 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
             parent,
           );
           await runtime.session.prompt(
-            `Research task (read-only; report findings with file:line evidence, no changes): ${task}`,
+            `Research task (read-only; report findings with file:line evidence, no changes):\n${buildResearchHandoff({
+              task,
+              evidence: Array.isArray(params.evidence)
+                ? params.evidence.filter((item): item is string => typeof item === "string")
+                : [],
+              ...(typeof params.reportFormat === "string" ? { reportFormat: params.reportFormat } : {}),
+              ...(typeof params.budgetTokens === "number" ? { budgetTokens: params.budgetTokens } : {}),
+            })}`,
             { source: "interactive" },
           );
           return {

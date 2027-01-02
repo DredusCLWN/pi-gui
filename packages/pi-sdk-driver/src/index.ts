@@ -42,8 +42,35 @@ export type {
 } from "./mcp-config.js";
 export { ProjectNoteStore, type ProjectNote } from "./project-notes.js";
 export {
+  buildContextPack,
   clampSubagentMaxParallel,
+  phaseAllowedTools,
   resolveSubagentTarget,
+  routeSubagent,
+  type ContextPackInput,
   type ResolvedSubagentOptions,
   type SubagentParentContext,
+  type SubagentPhase,
+  type SubagentRoute,
 } from "./subagent-settings.js";
+export {
+  buildResearchHandoff,
+  RESEARCH_HANDOFF_CHARS,
+  type ResearchHandoff,
+} from "./research-delegate.js";
+export {
+  PROCEDURE_FRESHNESS_MS,
+  compileProcedure,
+  gateProcedure,
+  procedureConfidence,
+  procedureIsFresh,
+  recordProcedureReplay,
+  resolveProcedures,
+  rollbackProcedure,
+  selectProcedure,
+  type ProcedureGateDecision,
+  type ProcedureGateInput,
+  type ProcedureRecord,
+  type ProcedureReplay,
+  type ProcedureSource,
+} from "./harness-procedures.js";
