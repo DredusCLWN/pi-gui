@@ -14,9 +14,51 @@ const MAX_CONTINUATIONS = 10;
 const MAX_GOAL_TIME_MINUTES = 24 * 60;
 const TIMER_ROW = "Timer remaining";
 const GOAL_TIME_UP_CUSTOM_TYPE = "pi-gui.goal-time-up";
+const GOAL_BUDGET_UP_CUSTOM_TYPE = "pi-gui.goal-budget-up";
+const GOAL_BUDGET_UP_MESSAGE =
+  "One wrap-up turn: stop starting new steps or tools. Summarize what is done, what remains, and any blockers for the user. Do not call goal_status complete without verified evidence.";
 const GOAL_TIME_UP_MESSAGE =
   "Time is up. Stop working now: do not start new steps or tools. Summarize what is done, what remains, and any blockers for the user.";
-type PauseKind = "user" | "interrupted" | "reopened" | "timeout";
+type PauseKind = "user" | "interrupted" | "reopened" | "timeout" | "budget";
+
+/** Parse `/goal tokens:<n>`: a positive integer token budget. */
+function parseTokenBudget(token: string): number | undefined {
+  const match = /^tokens:(\d+)$/i.exec(token);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+}
+
+/** Parse `/goal deadline:<ISO time | +<n>m | +<n>h>` into an absolute epoch deadline. */
+function parseDeadline(
+  token: string,
+  now: number,
+): { deadlineAt?: number; error?: string } | undefined {
+  const match = /^deadline:(.+)$/i.exec(token);
+  if (!match) return undefined;
+  const raw = match[1]!.trim();
+  const relative = /^\+(\d+)([mh])$/i.exec(raw);
+  if (relative) {
+    const amount = Number(relative[1]);
+    const ms = relative[2]!.toLowerCase() === "h" ? amount * 3_600_000 : amount * 60_000;
+    if (!Number.isFinite(amount) || amount <= 0 || ms > MAX_GOAL_TIME_MINUTES * 60_000)
+      return {
+        error:
+          "Use deadline:+<n>m or deadline:+<n>h (up to 24h), for example /goal deadline:+30m <task>.",
+      };
+    return { deadlineAt: now + ms };
+  }
+  const absolute = Date.parse(raw);
+  if (!Number.isFinite(absolute))
+    return {
+      error:
+        "Use deadline:<ISO time>, deadline:+<n>m or deadline:+<n>h, for example /goal deadline:+30m <task>.",
+    };
+  if (absolute <= now) return { error: "The goal deadline must be in the future." };
+  if (absolute - now > MAX_GOAL_TIME_MINUTES * 60_000)
+    return { error: "Use a goal deadline within 24 hours." };
+  return { deadlineAt: absolute };
+}
 const VERIFY_CHECKS = ["build", "test", "typecheck", "lint"] as const;
 type GoalVerifyCheck = (typeof VERIFY_CHECKS)[number];
 /** Outcome of a harness-run verification; supplied by the runtime, faked in tests. */
@@ -45,6 +87,14 @@ interface Goal {
   /** Optional harness-run verifier bound to the goal; complete requires its pass. */
   verifyCheck?: GoalVerifyCheck;
   verifyPassedAt?: string;
+  /** Optional token budget and usage counters reported by Pi for this goal. */
+  tokenBudget?: number;
+  tokensUsed?: number;
+  tokensFromCache?: number;
+  /** Absolute wall-clock deadline (epoch ms), separate from the active timer. */
+  deadlineAt?: number;
+  /** Set once the single wrap-up turn has been requested. */
+  budgetFinalTurn?: boolean;
 }
 const PAUSE_KINDS = ["user", "interrupted", "reopened", "timeout"] as const;
 
@@ -123,6 +173,27 @@ function currentGoal(ctx: ExtensionContext): Goal | undefined {
           ? { verifyCheck: data.verifyCheck as GoalVerifyCheck }
           : {}),
         ...(typeof data.verifyPassedAt === "string" ? { verifyPassedAt: data.verifyPassedAt } : {}),
+        ...(typeof data.tokenBudget === "number" &&
+        Number.isFinite(data.tokenBudget) &&
+        data.tokenBudget > 0
+          ? { tokenBudget: Math.min(Math.floor(data.tokenBudget), 1_000_000_000) }
+          : {}),
+        ...(typeof data.tokensUsed === "number" &&
+        Number.isFinite(data.tokensUsed) &&
+        data.tokensUsed >= 0
+          ? { tokensUsed: Math.floor(data.tokensUsed) }
+          : {}),
+        ...(typeof data.tokensFromCache === "number" &&
+        Number.isFinite(data.tokensFromCache) &&
+        data.tokensFromCache >= 0
+          ? { tokensFromCache: Math.floor(data.tokensFromCache) }
+          : {}),
+        ...(typeof data.deadlineAt === "number" &&
+        Number.isFinite(data.deadlineAt) &&
+        data.deadlineAt > 0
+          ? { deadlineAt: Math.floor(data.deadlineAt) }
+          : {}),
+        ...(data.budgetFinalTurn === true ? { budgetFinalTurn: true } : {}),
       };
     }
   }
@@ -223,6 +294,12 @@ export function createGoalExtension(
         rows: [
           { label: "Objective", value: goal.objective },
           ...(goal.reason ? [{ label: "Reason", value: goal.reason }] : []),
+          ...(goal.deadlineAt !== undefined
+            ? [{ label: "Deadline", value: new Date(goal.deadlineAt).toISOString() }]
+            : []),
+          ...(goal.tokenBudget !== undefined
+            ? [{ label: "Tokens used", value: `${goal.tokensUsed ?? 0} / ${goal.tokenBudget}` }]
+            : []),
           ...(goal.timeLimitMs !== undefined
             ? [
                 {
@@ -291,6 +368,8 @@ export function createGoalExtension(
         let objective: string;
         let timer: { timeLimitMs: number; timeRemainingMs: number } | undefined;
         let verifyCheck: GoalVerifyCheck | undefined;
+        let tokenBudget: number | undefined;
+        let deadlineAt: number | undefined;
         if (input === "resume") {
           objective = prior!.objective;
           if (prior!.timeLimitMs !== undefined) {
@@ -300,6 +379,8 @@ export function createGoalExtension(
             };
           }
           verifyCheck = prior!.verifyCheck;
+          tokenBudget = prior!.tokenBudget;
+          deadlineAt = prior!.deadlineAt;
         } else {
           let working = input;
           // Optional initial time token.
@@ -332,6 +413,37 @@ export function createGoalExtension(
             verifyCheck = requested as GoalVerifyCheck;
             working = working.replace(verifyMatch[0], " ").trim();
           }
+          // Optional token budget and absolute deadline, independent of the timer.
+          const budgetMatch = /(?:^|\s)tokens:(\d+)(?=\s|$)/i.exec(working);
+          if (budgetMatch) {
+            tokenBudget = parseTokenBudget(budgetMatch[0].trim());
+            working = working.replace(budgetMatch[0], " ").trim();
+            if (tokenBudget === undefined) {
+              ctx.ui.notify(
+                "Use tokens:<positive integer>, for example /goal tokens:50000 <task>.",
+                "error",
+              );
+              return;
+            }
+          }
+          const deadlineMatch = /(?:^|\s)deadline:(\S+)/i.exec(working);
+          if (deadlineMatch) {
+            const parsedDeadline = parseDeadline(deadlineMatch[0].trim(), Date.now());
+            working = working.replace(deadlineMatch[0], " ").trim();
+            if (
+              !parsedDeadline ||
+              parsedDeadline.error ||
+              parsedDeadline.deadlineAt === undefined
+            ) {
+              ctx.ui.notify(
+                parsedDeadline?.error ??
+                  "Use deadline:<ISO time> or deadline:+<n>m, for example /goal deadline:+30m <task>.",
+                "error",
+              );
+              return;
+            }
+            deadlineAt = parsedDeadline.deadlineAt;
+          }
           if (!working) {
             ctx.ui.notify(
               "Add a task after verify:<check>, for example /goal verify:test <task>.",
@@ -350,6 +462,8 @@ export function createGoalExtension(
           status: "active",
           ...(timer ? timer : {}),
           ...(verifyCheck ? { verifyCheck } : {}),
+          ...(tokenBudget !== undefined ? { tokenBudget, tokensUsed: 0, tokensFromCache: 0 } : {}),
+          ...(deadlineAt !== undefined ? { deadlineAt } : {}),
         });
         pi.sendUserMessage(
           `Goal: ${objective}\nContinue until the requested result is verified. Record all acceptance criteria with task_checklist; use goal_status to complete or report a concrete external blocker. Preserve the user's restrictions.${
@@ -359,6 +473,14 @@ export function createGoalExtension(
           }${
             verifyCheck
               ? ` The harness verifier will run \`verify:${verifyCheck}\` on the natural stop point; goal_status complete requires its pass.`
+              : ""
+          }${
+            tokenBudget !== undefined
+              ? ` A token budget of ${tokenBudget} is active; when it runs out you get one wrap-up turn, never an automatic completion.`
+              : ""
+          }${
+            deadlineAt !== undefined
+              ? " A wall-clock deadline is active; when it passes you get one wrap-up turn, never an automatic completion."
               : ""
           }`,
           { deliverAs: "followUp" },
@@ -538,6 +660,27 @@ export function createGoalExtension(
           reason: `Session reopened; use /goal resume. ${goal.reason ?? ""}`.slice(0, 600),
         });
     });
+    pi.on("message_end", (event, ctx) => {
+      // Usage comes from Pi; without usage the goal falls back to turns/time limits.
+      const goal = currentGoal(ctx);
+      if (goal?.status !== "active" || goal.tokenBudget === undefined) return;
+      const message = event.message as unknown as {
+        role?: string;
+        usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+      };
+      if (message?.role !== "assistant" || !message.usage) return;
+      const usage = message.usage;
+      const input = Number(usage.input ?? 0) + Number(usage.cacheWrite ?? 0);
+      const output = Number(usage.output ?? 0);
+      const cacheRead = Number(usage.cacheRead ?? 0);
+      const added = Math.max(0, input) + Math.max(0, output) + Math.max(0, cacheRead);
+      if (!Number.isFinite(added) || added <= 0) return;
+      save({
+        ...goal,
+        tokensUsed: (goal.tokensUsed ?? 0) + added,
+        tokensFromCache: (goal.tokensFromCache ?? 0) + Math.max(0, cacheRead),
+      });
+    });
     pi.on("before_agent_start", (event, ctx) => {
       if (event.messageType !== "custom") {
         noProgress = 0;
@@ -567,7 +710,18 @@ export function createGoalExtension(
     });
     pi.on("tool_call", (_event, ctx) => {
       const goal = currentGoal(ctx);
-      if (goal?.status !== "active" || goal.timeLimitMs === undefined) return;
+      if (goal?.status !== "active") return;
+      if (
+        goal.budgetFinalTurn ||
+        (goal.tokenBudget !== undefined && (goal.tokensUsed ?? 0) >= goal.tokenBudget) ||
+        (goal.deadlineAt !== undefined && Date.now() >= goal.deadlineAt)
+      )
+        return {
+          block: true,
+          reason:
+            "Wrap-up turn: budget or deadline is exhausted. Do not start new steps or tools; summarize what is done, what remains, and any blockers for the user.",
+        };
+      if (goal.timeLimitMs === undefined) return;
       if ((timerRemaining(goal) ?? 0) > 0) return;
       if (goal.timerFinalTurn)
         return {
@@ -632,6 +786,39 @@ export function createGoalExtension(
         };
       }
       if (!ctx.model) return;
+      // Token budget and wall-clock deadline: one wrap-up turn, never auto-complete.
+      const tokensExhausted =
+        goal.tokenBudget !== undefined && (goal.tokensUsed ?? 0) >= goal.tokenBudget;
+      const deadlineExhausted = goal.deadlineAt !== undefined && Date.now() >= goal.deadlineAt;
+      if (tokensExhausted || deadlineExhausted) {
+        if (goal.budgetFinalTurn || !ctx.model) {
+          save({
+            ...goal,
+            status: "paused",
+            pauseKind: "budget",
+            reason: tokensExhausted
+              ? `Token budget exhausted (${goal.tokensUsed ?? 0}/${goal.tokenBudget})`
+              : "Wall-clock deadline reached",
+          });
+          return;
+        }
+        save({ ...goal, status: "active", budgetFinalTurn: true });
+        return {
+          continue: true,
+          entries: [
+            {
+              type: "custom_message" as const,
+              customType: GOAL_BUDGET_UP_CUSTOM_TYPE,
+              display: true,
+              content: `${
+                tokensExhausted
+                  ? `Token budget exhausted (${goal.tokensUsed ?? 0}/${goal.tokenBudget}).`
+                  : "Wall-clock deadline reached."
+              } ${GOAL_BUDGET_UP_MESSAGE}`,
+            },
+          ],
+        };
+      }
       const timed = goal.timeLimitMs !== undefined;
       // Natural stop point: run the goal verifier before asking for another turn.
       let verifierNote = "";

@@ -49,6 +49,13 @@ await test("the prompt surface render is deterministic and machine-independent",
   const first = renderPromptSurfaceJson();
   const second = renderPromptSurfaceJson();
   assert.equal(first, second, "two renders in one process must be byte-identical");
+  // Byte-stable system prefix: the rendered surface carries no volatile fields
+  // (timer remaining, token counters, deadlines, evidence) that would invalidate
+  // the prompt cache turn to turn. Volatile goal data lives in the tail message.
+  assert.equal(
+    /tokenBudget|tokensUsed|deadlineAt|verifyPassedAt|timeRemainingMs/.test(first),
+    false,
+  );
 
   for (const machinePath of [
     process.cwd(),
