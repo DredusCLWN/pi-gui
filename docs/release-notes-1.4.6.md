@@ -46,6 +46,50 @@ usage card also splits input, output and cache-read tokens.
   id (entry id, tool-call id) without copying their bodies, so the agent can
   dereference a fragment instead of relying on a paraphrase.
 
+### Context routing and orchestration
+
+- **Role/phase context packs.** Child threads and research subagents receive a bounded
+  context pack (goal, constraints, recent decisions, relevant anchors) instead of the
+  raw parent transcript; research stays read-only through a phase-routed tool set.
+- **Subagent routing by phase.** Subagent settings resolve per phase (`research`,
+  `child-thread`, `verification`): the model/thinking target and allowed tools follow
+  the phase, and the existing parallel-slot limiter is reused instead of a second
+  queue.
+- **Deterministic check planning.** `selectVerificationPlan` picks the declared
+  project checks for the changed files and shares the verification cache with
+  `project_verify` and the goal verifier, so the same command is not re-run inside one
+  session.
+- **Single orchestration DAG plan.** The desktop plan module (`planOrchestration`) is
+  the only dependency plan for child-thread steps; the duplicated driver-side copy was
+  removed.
+- **Phase-routed research tools.** `delegate_research` runs the nested session with
+  only the read-only tool set allowed for the research phase (a hidden limiter pins
+  it even when the model asks for more).
+
+### Agent evaluation suite
+
+- **Core tasks T22–T31.** Ten new non-benchmark tasks with hidden assertions, fixture
+  generators and paired runs; eight duplicative old tasks were removed (23 active).
+  The runner now supports `--level`, `--arm plain|pigui` and a default token budget
+  (`--maxTokens`, 250 000 by default), and keeps session logs outside the agent's
+  workspace so the agent cannot read its own transcript.
+- **Cost reporting.** Result rows split `input/cacheRead/output/wallMs`, expose
+  `perModel` medians, cache-hit rate and procedure hits/fallbacks.
+
+### Unity game pipeline
+
+- **Legacy input stack for new projects.** New Unity projects use the legacy Input
+  Manager (`activeInputHandler: 0`) without `com.unity.inputsystem`: GameKit ships
+  `IGameInput`/`LegacyGameInput`/`ILegacyInputSource`, Pad `*` axes in `InputManager`,
+  `VContainer` starter scopes and a `StackSetup` editor step. Existing projects keep
+  their current input; the Input System is allowed only with the adapter and
+  provenance. Bootstrap rejects an Input System manifest and missing VContainer/Pad
+  axes.
+- **Agent workbook and CLI entry.** The unity-game-production skill gains an agent
+  workbook (task routing, environment/CLI, modes A/B, evidence/perf templates, stack
+  activation checklist) and the template ships `Tools/unity-cli.ps1` with its docs,
+  a full UPM pin set, `StackSetup` and `link.xml` without `Unity.InputSystem`.
+
 ### Computer use
 
 - **Advisory stall signal.** After an action the controller compares visual
@@ -81,6 +125,10 @@ usage card also splits input, output and cache-read tokens.
 - Not repeated for this release: the full Electron core suite and packaged
   `package:win:dir` / `packaged-smoke` / `packaged-terminal` runs, and runs with a real
   local provider.
+- Release artifacts were built and published locally (`pnpm release:win`) because
+  GitHub Actions are not run on this fork; the release `v1.4.6` carries
+  `pi-gui-1.4.6-x64-setup.exe`, `pi-gui-1.4.6-x64-portable.exe`, both blockmaps and
+  `latest.yml`, with digests matching the local build.
 
 ## Русский
 
@@ -128,6 +176,52 @@ pi-gui 1.4.6 — релиз возможностей агента: цель мо
   по id (id записи, id вызова инструмента) без копирования тел, чтобы агент мог
   разыменовать фрагмент, а не полагаться на пересказ.
 
+### Маршрутизация контекста и оркестрация
+
+- **Контекст-паки по ролям и фазам.** Дочерние треды и research-субагенты получают
+  ограниченный контекст-пак (цель, ограничения, последние решения, релевантные
+  якоря) вместо сырого родительского транскрипта; research остаётся read-only
+  благодаря набору инструментов, привязанному к фазе.
+- **Маршрутизация субагента по фазам.** Настройки субагентов разрешаются по фазе
+  (`research`, `child-thread`, `verification`): модель/уровень мышления и
+  разрешённые инструменты следуют фазе, а существующий лимит параллельных слотов
+  переиспользуется, а не дублируется.
+- **Детерминированное планирование проверок.** `selectVerificationPlan` выбирает
+  объявленные в проекте проверки для изменённых файлов и делит кэш проверок с
+  `project_verify` и верификатором цели, так что одна команда не перезапускается
+  внутри сессии.
+- **Единый DAG-план оркестрации.** Модуль плана в desktop (`planOrchestration`) —
+  единственный план зависимостей шагов дочерних тредов; дублирующая копия в
+  драйвере удалена.
+- **Инструменты research по фазе.** `delegate_research` запускает вложенную сессию
+  только с read-only-набором, разрешённым для фазы research (скрытый лимитер
+  удерживает его, даже если модель просит больше).
+
+### Набор оценки агента
+
+- **Core-задачи T22–T31.** Десять новых не-бенчмарк задач со скрытыми проверками,
+  генераторами фикстур и парными прогонами; восемь дублирующих старых задач удалены
+  (активных 23). Раннер поддерживает `--level`, `--arm plain|pigui` и бюджет
+  токенов по умолчанию (`--maxTokens`, 250 000), а логи сессий хранятся вне
+  рабочей папки агента, чтобы он не мог прочитать собственный транскрипт.
+- **Отчёт о стоимости.** Строки результата разделяют `input/cacheRead/output/wallMs`,
+  дают медианы `perModel`, долю попаданий в кэш и счётчики попаданий/фолбэков
+  процедур.
+
+### Unity-пайплайн
+
+- **Стек legacy-ввода для новых проектов.** Новые Unity-проекты используют legacy
+  Input Manager (`activeInputHandler: 0`) без `com.unity.inputsystem`: GameKit несёт
+  `IGameInput`/`LegacyGameInput`/`ILegacyInputSource`, оси `Pad *` в `InputManager`,
+  стартовые `VContainer`-скоупы и editor-шаг `StackSetup`. Существующие проекты
+  сохраняют текущий ввод; Input System допустим только с адаптером и provenance.
+  Bootstrap отклоняет Input System-манифест и отсутствие VContainer/Pad-осей.
+- **Agent-workbook и CLI-вход.** Skill unity-game-production получает
+  agent-workbook (маршрутизация задач, окружение/CLI, режимы A/B, шаблоны
+  доказательств и перф-отчётов, чек-лист активации стека), а шаблон поставляет
+  `Tools/unity-cli.ps1` с документацией, полный набор UPM-пинов, `StackSetup` и
+  `link.xml` без `Unity.InputSystem`.
+
 ### Computer use
 
 - **Совещательный сигнал застоя.** После действия контроллер сравнивает визуальные
@@ -163,3 +257,7 @@ pi-gui 1.4.6 — релиз возможностей агента: цель мо
 - Для этого релиза не повторялись: полный Electron core-suite, packaged-сборка
   `package:win:dir` / `packaged-smoke` / `packaged-terminal` и прогоны с реальным
   локальным провайдером.
+- Артефакты собраны и опубликованы локально (`pnpm release:win`), потому что GitHub
+  Actions на этом форке не запускаются; в релизе `v1.4.6` лежат
+  `pi-gui-1.4.6-x64-setup.exe`, `pi-gui-1.4.6-x64-portable.exe`, их blockmap'ы и
+  `latest.yml`, digest'ы совпадают с локальной сборкой.
