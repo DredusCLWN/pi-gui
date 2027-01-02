@@ -1,6 +1,6 @@
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { updateTaskReadiness } from "./task-readiness.js";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { toolConfirmedSourceChange } from "./tool-result-freshness.js";
 import { isVerificationCommand } from "./verification-ledger.js";
 
@@ -9,6 +9,8 @@ const READINESS_ENTRY = "pi-gui.readiness.v1";
 /** Consecutive finished turns without a change or a check: a re-read file and the same
  * report again are not progress. */
 const NO_PROGRESS_LIMIT = 3;
+/** Three identical tool-free final replies in a row mean the goal is looping. */
+const REPEATED_REPLY_LIMIT = 3;
 /** Finished turns one goal may be continued on its own; /goal resume starts a fresh count. */
 const MAX_CONTINUATIONS = 10;
 const MAX_GOAL_TIME_MINUTES = 24 * 60;
@@ -226,6 +228,29 @@ function isProgress(event: {
   return toolConfirmedSourceChange(event.details);
 }
 
+/**
+ * Deterministic signature of a tool-free assistant reply: whitespace-collapsed text.
+ * Returns undefined when the message made tool calls, is empty, or is not a final
+ * stop. Short valid replies (even a one-word answer) still produce a signature, so
+ * the check never depends on a token-count threshold.
+ */
+function assistantReplySignature(message: Record<string, unknown>): string | undefined {
+  if (message.role !== "assistant") return undefined;
+  const stopReason = message.stopReason;
+  if (stopReason !== undefined && stopReason !== "stop") return undefined;
+  const content = Array.isArray(message.content) ? message.content : [];
+  const parts: string[] = [];
+  for (const part of content) {
+    if (!part || typeof part !== "object") continue;
+    const record = part as { type?: unknown; text?: unknown };
+    if (record.type === "toolCall" || record.type === "tool_call") return undefined;
+    if (record.type === "text" && typeof record.text === "string") parts.push(record.text);
+  }
+  const text = parts.join("\n").replace(/\s+/g, " ").trim();
+  if (!text) return undefined;
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
 /** Goal state lives in native Pi entries; only an explicit goal enables continuations. */
 export function createGoalExtension(
   options: { readonly verify?: GoalVerifier } = {},
@@ -233,6 +258,8 @@ export function createGoalExtension(
   return (pi) => {
     let noProgress = 0;
     let continuations = 0;
+    let lastReplySignature: string | undefined;
+    let repeatedReplies = 0;
     let addedChecklist = false;
     let timerSegment: { goalId: string; startedAt: number } | undefined;
     let inRun = false;
@@ -455,6 +482,8 @@ export function createGoalExtension(
         }
         noProgress = 0;
         continuations = 0;
+        lastReplySignature = undefined;
+        repeatedReplies = 0;
         save({
           version: 1,
           id: input === "resume" ? prior!.id : randomUUID(),
@@ -661,14 +690,29 @@ export function createGoalExtension(
         });
     });
     pi.on("message_end", (event, ctx) => {
-      // Usage comes from Pi; without usage the goal falls back to turns/time limits.
       const goal = currentGoal(ctx);
-      if (goal?.status !== "active" || goal.tokenBudget === undefined) return;
+      if (goal?.status !== "active") return;
       const message = event.message as unknown as {
         role?: string;
+        stopReason?: string;
+        content?: unknown;
         usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
       };
-      if (message?.role !== "assistant" || !message.usage) return;
+      if (!message) return;
+      // Repeated tool-free replies: identical text in three consecutive completed turns.
+      const signature = assistantReplySignature(message as Record<string, unknown>);
+      if (signature) {
+        if (signature === lastReplySignature) repeatedReplies += 1;
+        else {
+          lastReplySignature = signature;
+          repeatedReplies = 1;
+        }
+      } else {
+        lastReplySignature = undefined;
+        repeatedReplies = 0;
+      }
+      // Usage comes from Pi; without usage the goal falls back to turns/time limits.
+      if (goal.tokenBudget === undefined || !message.usage) return;
       const usage = message.usage;
       const input = Number(usage.input ?? 0) + Number(usage.cacheWrite ?? 0);
       const output = Number(usage.output ?? 0);
@@ -685,6 +729,8 @@ export function createGoalExtension(
       if (event.messageType !== "custom") {
         noProgress = 0;
         continuations = 0;
+        lastReplySignature = undefined;
+        repeatedReplies = 0;
       }
       let goal = currentGoal(ctx);
       // A new user turn is user authorization to continue an automatically interrupted run.
@@ -820,6 +866,15 @@ export function createGoalExtension(
         };
       }
       const timed = goal.timeLimitMs !== undefined;
+      // Repeated identical tool-free final replies: stop instead of looping.
+      if (repeatedReplies >= REPEATED_REPLY_LIMIT) {
+        save({
+          ...goal,
+          status: "blocked",
+          reason: `Repeated identical final reply ${repeatedReplies} turns in a row without tools: the goal is looping. Review the blocker before resuming.`,
+        });
+        return;
+      }
       // Natural stop point: run the goal verifier before asking for another turn.
       let verifierNote = "";
       if (goal.verifyCheck && !goal.verifyPassedAt) {
