@@ -9,6 +9,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { SubagentParentContext } from "./subagent-settings.js";
 
+import { phaseAllowedTools } from "./subagent-settings.js";
+
 const RESEARCH_DEADLINE_MS = 8 * 60_000;
 const RESEARCH_REPORT_CHARS = 6000;
 const RESEARCHER_TOOLS = ["read", "grep", "find", "ls", "project_pointers"];
@@ -47,7 +49,8 @@ export function buildResearchHandoff(input: {
     .map((item) => item.trim())
     .filter(Boolean)
     .slice(0, 8);
-  if (evidence.length === 0) lines.push("- (none provided; use grep/read to find file:line evidence)");
+  if (evidence.length === 0)
+    lines.push("- (none provided; use grep/read to find file:line evidence)");
   else for (const item of evidence) lines.push(`- ${item.slice(0, 200)}`);
   lines.push("## Constraints");
   lines.push("- read-only: no writes, no shell, no nested delegation");
@@ -55,7 +58,9 @@ export function buildResearchHandoff(input: {
   lines.push("## Report format");
   lines.push((input.reportFormat ?? "short findings list with file:line evidence").slice(0, 300));
   if (input.budgetTokens !== undefined && Number.isFinite(input.budgetTokens)) {
-    lines.push(`## Budget\n- about ${Math.max(100, Math.floor(input.budgetTokens))} tokens (keep the report short)`);
+    lines.push(
+      `## Budget\n- about ${Math.max(100, Math.floor(input.budgetTokens))} tokens (keep the report short)`,
+    );
   }
   const card = lines.join("\n");
   return card.length > RESEARCH_HANDOFF_CHARS
@@ -157,14 +162,20 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
             parent,
           );
           await runtime.session.prompt(
-            `Research task (read-only; report findings with file:line evidence, no changes):\n${buildResearchHandoff({
-              task,
-              evidence: Array.isArray(params.evidence)
-                ? params.evidence.filter((item): item is string => typeof item === "string")
-                : [],
-              ...(typeof params.reportFormat === "string" ? { reportFormat: params.reportFormat } : {}),
-              ...(typeof params.budgetTokens === "number" ? { budgetTokens: params.budgetTokens } : {}),
-            })}`,
+            `Research task (read-only; report findings with file:line evidence, no changes):\n${buildResearchHandoff(
+              {
+                task,
+                evidence: Array.isArray(params.evidence)
+                  ? params.evidence.filter((item): item is string => typeof item === "string")
+                  : [],
+                ...(typeof params.reportFormat === "string"
+                  ? { reportFormat: params.reportFormat }
+                  : {}),
+                ...(typeof params.budgetTokens === "number"
+                  ? { budgetTokens: params.budgetTokens }
+                  : {}),
+              },
+            )}`,
             { source: "interactive" },
           );
           return {
@@ -192,7 +203,10 @@ export function researchDelegateExtension(options: ResearchDelegateOptions): Ext
  * tool_search cannot broaden the set mid-run.
  */
 export const researcherToolLimiter: ExtensionFactory = (pi) => {
-  pi.on("before_agent_start", () => pi.setActiveTools([...RESEARCHER_TOOLS]));
+  // Phase-routed tools: research keeps only read-only inspection tools.
+  pi.on("before_agent_start", () =>
+    pi.setActiveTools(phaseAllowedTools("research", [...RESEARCHER_TOOLS])),
+  );
 };
 
 function lastAssistantText(session: AgentSession): string {

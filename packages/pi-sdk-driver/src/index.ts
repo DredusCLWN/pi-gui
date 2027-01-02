@@ -42,6 +42,21 @@ export type {
 } from "./mcp-config.js";
 export { ProjectNoteStore, type ProjectNote } from "./project-notes.js";
 export {
+  extractContextAnchors,
+  resolveContextAnchor,
+  type ContextAnchor,
+  type ContextAnchorInput,
+  type ResolvedContextAnchor,
+} from "./context-anchors.js";
+export {
+  planDag,
+  validateDag,
+  type DagIssue,
+  type DagPlanStep,
+  type DagStep,
+  type DagValidation,
+} from "./context-dag.js";
+export {
   buildContextPack,
   clampSubagentMaxParallel,
   phaseAllowedTools,
