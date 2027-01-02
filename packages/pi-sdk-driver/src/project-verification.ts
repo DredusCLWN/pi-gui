@@ -778,9 +778,10 @@ export function projectVerificationExtension(
   root: string,
   policy?: AgentPermissionPolicy,
   extraRoots?: () => Promise<readonly string[]>,
+  sharedCache?: VerificationCheckCache,
 ): ExtensionFactory {
   return (pi) => {
-    const verificationCache = new VerificationCheckCache();
+    const verificationCache = sharedCache ?? new VerificationCheckCache();
     if (typeof pi.on === "function") {
       pi.on("before_agent_start", (event) => {
         if (event.messageType === "custom") return;

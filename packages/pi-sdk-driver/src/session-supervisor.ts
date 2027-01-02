@@ -36,6 +36,7 @@ import { verificationSummaryExtension } from "./verification-summary.js";
 import { taskRecoveryExtension } from "./task-recovery.js";
 import { executeAgentSelfCheck } from "./agent-self-check.js";
 import { projectVerificationExtension, runProjectCheck } from "./project-verification.js";
+import { VerificationCheckCache } from "./verification-check-cache.js";
 import { localToolGuidanceExtension } from "./local-tool-guidance.js";
 import { richMarkdownGuidanceExtension } from "./rich-markdown-guidance.js";
 import { adaptiveThinkingExtension } from "./adaptive-thinking.js";
@@ -555,6 +556,9 @@ export class SessionSupervisor {
     extensionFlagValues: ExtensionFlagValues | undefined,
   ): PiCreateAgentSessionOptions {
     const permissionPolicy = createAgentPermissionPolicy(workspace.path, this.permissionOptions);
+    // One verification cache per session, shared by `project_verify` and the goal
+    // verifier so a passing check is never run twice for the same fingerprint.
+    const verificationCache = new VerificationCheckCache();
     // One recovery state per session, shared by the guard extension and the checkpoint.
     const recovery = new RecoveryTracker();
     const deferredSkills: DeferredSkillRecord[] = [];
@@ -708,6 +712,7 @@ export class SessionSupervisor {
                   policy: permissionPolicy,
                   ctx: {},
                   callId: `goal-verifier-${Date.now()}`,
+                  cache: verificationCache,
                 });
                 return {
                   success: outcome.success,
@@ -750,12 +755,17 @@ export class SessionSupervisor {
           {
             name: "pi-gui-project-verification",
             hidden: true,
-            factory: projectVerificationExtension(workspace.path, permissionPolicy, async () => {
-              const listing = await this.catalogs.workspaces.listWorkspaces();
-              return listing.workspaces
-                .map((entry) => entry.path)
-                .filter((path) => path !== workspace.path);
-            }),
+            factory: projectVerificationExtension(
+              workspace.path,
+              permissionPolicy,
+              async () => {
+                const listing = await this.catalogs.workspaces.listWorkspaces();
+                return listing.workspaces
+                  .map((entry) => entry.path)
+                  .filter((path) => path !== workspace.path);
+              },
+              verificationCache,
+            ),
           },
           {
             name: "pi-gui-project-notes",
