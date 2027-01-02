@@ -86,6 +86,8 @@
 
 ## 3. Автоматизация PIGUI (обязательная часть стека)
 
+> **Только режим A** (пайплайн с гейтами; по умолчанию для новых проектов). Режим B — plain Unity + git без `Tools/GamePipeline`/`GameDesign`-гейтов (существующие проекты, например Zombie Incremental) — описан в `references/agent-workbook.md` §3; маршрутизатор задач, окружение/CLI, шаблоны артефактов и формат отчёта — там же.
+
 ### 3.1. Bootstrap и структура проекта
 
 - Создание проекта: `node scripts/unity-game-pipeline/bootstrap-unity-project.mjs --target "<path>" --title "<Title>" --unity "<Unity.exe>" --git-init`.
@@ -240,7 +242,7 @@ Newtonsoft JSON (конфликт с High stripping) · DOTween · Cinemachine �
 
 ## 9. Связь с автоматизацией: что делать агенту
 
-1. Прочитать `AGENTS.md`, этот документ и `asset-policy.md` до изменений.
+1. Прочитать `AGENTS.md`, этот документ, `asset-policy.md` и `agent-workbook.md` (§1 — маршрутизатор, §3 — режим A/B, §4 — CLI, §7 — формат отчёта) до изменений.
 2. Создать/проверить `GameDesign/style-bible.json`; зафиксировать бюджет и палитру.
 3. Пройти stack activation checklist; при отсутствии пакета/плагина сначала сообщить пользователю стоимость/альтернативу, не тащить DLL/плагин самостоятельно без разрешения.
 4. Найти/сгенерировать ассеты через `Tools/GamePipeline` (поиск до generate, placeholder-генераторы только для прототипа), проверить `check-assets` / `check-production-assets` / `check-ui-contract` / `check-visuals` / `contact-sheet` / `license-report`.

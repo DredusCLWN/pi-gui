@@ -48,6 +48,32 @@ test("bootstrap creates a self-contained Unity project with pinned packages and 
       manifest.dependencies["jp.hadashikick.vcontainer"],
       /VContainer\.git\?path=VContainer\/Assets\/VContainer#1\.19\.0/,
     );
+    for (const [name, pin] of [
+      ["com.annulusgames.lit-motion", "LitMotion#v2.0.2"],
+      ["com.coffee.ui-particle", "ParticleEffectForUGUI.git#4.13.0"],
+      ["com.cysharp.unitask", "UniTask#2.5.11"],
+      ["com.cysharp.zstring", "ZString.git?path=src/ZString.Unity/Assets/Scripts/ZString#2.6.0"],
+      ["com.cysharp.memorypack", "MemoryPack.Unity#1.21.4"],
+      ["com.github-glitchenzo.nugetforunity", "NuGetForUnity#v4.5.0"],
+    ]) {
+      assert.ok(manifest.dependencies[name]?.includes(pin), `stack pin ${name} -> ${pin}`);
+    }
+    assert.equal("com.unity.inputsystem" in manifest.dependencies, false);
+    assert.ok(existsSync(join(target, "Tools/unity-cli.ps1")), "CLI wrapper copied");
+    assert.ok(existsSync(join(target, "docs/unity-cli.md")), "CLI doc copied");
+    assert.ok(
+      existsSync(join(target, ".agents/skills/unity-game-production/references/agent-workbook.md")),
+      "agent workbook copied with the skill",
+    );
+    assert.ok(existsSync(join(target, "Assets/link.xml")), "link.xml copied from starter");
+    const linkXml = readFileSync(join(target, "Assets/link.xml"), "utf8");
+    assert.doesNotMatch(linkXml, /Unity\.InputSystem/);
+    assert.match(linkXml, /VContainer/);
+    assert.ok(existsSync(join(target, "Assets/Game/GameKit/Editor/StackSetup.cs")));
+    const stackSetup = readFileSync(join(target, "Assets/Game/GameKit/Editor/StackSetup.cs"), "utf8");
+    assert.match(stackSetup, /SetActiveInputHandler\(0\)/);
+    assert.match(readFileSync(join(target, "GameDesign/decisions.md"), "utf8"), /## Intake approval/);
+    assert.match(readFileSync(join(target, "AGENTS.md"), "utf8"), /GameKit\.IGameInput/);
     const inputManager = readFileSync(join(target, "ProjectSettings/InputManager.asset"), "utf8");
     assert.match(inputManager, /^    m_Name: Pad Look X$/m);
     assert.match(inputManager, /^    m_Name: Pad Look Y$/m);

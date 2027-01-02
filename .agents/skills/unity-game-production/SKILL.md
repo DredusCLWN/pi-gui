@@ -75,19 +75,18 @@ It resolves packages once in batchmode during creation (so the project opens cle
 
 ## Keep the Editor open during local tests and builds
 
-Use the official Unity MCP CLI against the already-open Editor instead of closing it or launching `Unity.exe -batchmode` on the same project:
+Use the official Unity MCP CLI against the already-open Editor instead of closing it or launching `Unity.exe -batchmode` on the same project. In a bootstrapped project the wrapper is `./Tools/unity-cli.ps1 ...` (see `docs/unity-cli.md`, command table and rules in `references/agent-workbook.md` §4); global options go before the subcommand:
 
 ```powershell
-uvx --from mcpforunityserver==10.3.0 unity-mcp status
-uvx --from mcpforunityserver==10.3.0 unity-mcp editor console --clear
-uvx --from mcpforunityserver==10.3.0 unity-mcp editor tests --mode EditMode --async --failed-only
-uvx --from mcpforunityserver==10.3.0 unity-mcp editor tests --mode PlayMode --async --failed-only
+./Tools/unity-cli.ps1 --format json status
+./Tools/unity-cli.ps1 editor console --type error --count 20
+./Tools/unity-cli.ps1 editor tests --mode EditMode --async --failed-only
+./Tools/unity-cli.ps1 editor tests --mode PlayMode --async --failed-only
 # read job_id from the JSON output, then poll until resultState is Passed/Failed:
-uvx --from mcpforunityserver==10.3.0 unity-mcp -f json editor poll-test <job_id> --failed-only
-uvx --from mcpforunityserver==10.3.0 unity-mcp editor console --type error --count 10
-uvx --from mcpforunityserver==10.3.0 unity-mcp build run --target windows64 --output "<Project>/Builds/Windows/Game.exe"
-uvx --from mcpforunityserver==10.3.0 unity-mcp build status <build-job-id>
-uvx --from mcpforunityserver==10.3.0 unity-mcp code execute -f Tools/GamePipeline/reset-editor-settings.cs
+./Tools/unity-cli.ps1 -f json editor poll-test <job_id> --failed-only
+./Tools/unity-cli.ps1 build run --target webgl -o Builds/WebGL
+./Tools/unity-cli.ps1 build status <build-job-id>
+./Tools/unity-cli.ps1 code execute -f Tools/GamePipeline/reset-editor-settings.cs
 ```
 
 Rules learned on this host:

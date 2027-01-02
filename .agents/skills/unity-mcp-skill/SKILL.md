@@ -7,6 +7,15 @@ description: Orchestrate Unity Editor via MCP (Model Context Protocol) tools and
 
 This skill helps you effectively use the Unity Editor with MCP tools and resources.
 
+## PIGUI adaptation (mandatory override)
+
+- Project entry point is the **official CLI**, not MCP tools in the agent session: `./Tools/unity-cli.ps1 ...` from the project root (wraps `uvx --from mcpforunityserver==10.3.0 unity-mcp`, pinned to `com.coplaydev.unity-mcp v10.3.0`). Full command table: `docs/unity-cli.md` (bootstrapped into the project) and `references/agent-workbook.md` §4 in `unity-game-production`.
+- The skill's MCP tool names and resources map to CLI subcommands: tests `editor tests --mode ... --async` + `editor poll-test <job>`, console `editor console --type error`, scripts `code execute -f <file>` / `script ...`, scenes/prefabs `scene ...` / `prefab ...` / `gameobject ...`, build `build run --target webgl` + `build status`. Use `./Tools/unity-cli.ps1 <command> --help` for options.
+- Global options (`--host --port --timeout --format --instance --verbose`) go BEFORE the subcommand; Python-`uvx` CLI, not the older global `unity-mcp.exe` (10.1.0) from PATH.
+- `mcpforunity://...` resources are not readable from the CLI; read state via `scene hierarchy`, `editor console`, `code execute "return ...;"`. Screenshots come back as a path/JSON and are inspected from disk.
+- `.pi/mcp.json` stays for optional MCP use, but nothing depends on it; never assume MCP tools exist in the current session.
+- Project `AGENTS.md`, `docs/unity-cli.md` and the Unity stack override any conflicting upstream advice below.
+
 ## Template Notice
 
 Examples in `references/workflows.md` and `references/tools-reference.md` are reusable templates. They may be inaccurate across Unity versions, package setups (UGUI/TMP/Input System), and project-specific conventions. Please check console, compilation errors, or use screenshot after implementation.

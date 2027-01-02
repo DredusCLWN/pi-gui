@@ -1,0 +1,12 @@
+<linker>
+  <assembly fullname="GamePush" preserve="all"/>
+  <assembly fullname="GamePush.Data" preserve="all"/>
+  <assembly fullname="VContainer" preserve="all"/>
+  <assembly fullname="MemoryPack" preserve="all"/>
+  <assembly fullname="MemoryPack.Unity" preserve="all"/>
+  <assembly fullname="UniTask" preserve="all"/>
+  <assembly fullname="LitMotion" preserve="all"/>
+  <assembly fullname="ZString" preserve="all"/>
+  <assembly fullname="UnityEngine.UI" preserve="all"/>
+  <assembly fullname="Unity.TextMeshPro" preserve="all"/>
+</linker>
