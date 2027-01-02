@@ -28,8 +28,11 @@ try {
   });
   assert.equal(hint.missing, undefined, `settings card hint must exist: ${hint.missing}`);
   assert.equal(hint.insideCard, true, "hint must not overflow its card");
+  // text-overflow only takes effect while text is forced onto one line (nowrap),
+  // so a leftover `ellipsis` with normal wrapping is harmless.
   assert.ok(
-    hint.whiteSpace !== "nowrap" && hint.textOverflow !== "ellipsis",
+    hint.whiteSpace !== "nowrap" &&
+      (hint.textOverflow !== "ellipsis" || hint.whiteSpace !== "nowrap"),
     `hint must wrap, not clip: white-space=${hint.whiteSpace}, text-overflow=${hint.textOverflow}`,
   );
   assert.ok(

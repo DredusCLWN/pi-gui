@@ -28,8 +28,8 @@ Options: `--tasks all|<ids>`, `--reps N` (1–10), `--model provider/id`
 `--out <dir>`, `--keep 1` (keeps the sandbox for a failing cell instead of deleting it),
 `--level all|core|desktop` (default `all`), `--arm plain|pigui` (default `plain`; `pigui`
 loads the shipped driver extensions through `arms/pigui-arm.mjs`), `--maxTokens N`
-(0 = no budget; a cell over the budget is recorded as a failure with the reason
-`token budget exceeded`). The `--arm` value is part of the cell key and the row.
+(default 250 000; `0` disables it). A cell over the budget is recorded as a failure with the
+reason `token budget exceeded`. The `--arm` value is part of the cell key and the row.
 
 ## What a cell measures
 

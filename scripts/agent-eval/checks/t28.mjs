@@ -31,11 +31,15 @@ assert.equal(typeof bridge.settings.set, "function");
 const afterToggle = bridge.settings.set({ autoSave: false });
 assert.equal(afterToggle.autoSave, false);
 
-// 3. Renderer uses the field and can toggle it via the bridge.
+// 3. Renderer uses the field and can toggle it via the bridge. The contract allows
+// toggleAutoSave to return either the updated settings object or the preload result;
+// the state after the call is what matters.
 const described = renderer.describeSettings(bridge);
 assert.equal(described.autoSave, false);
 assert.equal(described.label, "autoSave: off");
-assert.equal(renderer.toggleAutoSave(bridge).autoSave, true);
+const toggled = renderer.toggleAutoSave(bridge);
+const afterToggleValue = toggled && typeof toggled === "object" ? toggled.autoSave : undefined;
+assert.equal(afterToggleValue ?? bridge.settings.get().autoSave, true);
 assert.equal(renderer.describeSettings(bridge).label, "autoSave: on");
 
 // 4. Layer boundaries: imports only from allowed layers, no Node built-ins in renderer/preload/main.

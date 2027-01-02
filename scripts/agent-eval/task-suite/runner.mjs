@@ -68,6 +68,8 @@ function armArguments(arm, sandbox) {
 
 const AGENT_TIMEOUT_MS = 420_000;
 const GRADER_TIMEOUT_MS = 240_000;
+/** Default per-cell token budget; `--maxTokens 0` disables it. */
+const DEFAULT_MAX_TOKENS = 250_000;
 
 function options() {
   const parsed = {
@@ -80,7 +82,7 @@ function options() {
     "exclude-flaky": "",
     level: "all",
     arm: "plain",
-    maxTokens: "0",
+    maxTokens: String(DEFAULT_MAX_TOKENS),
   };
   const argv = process.argv.slice(2);
   for (let index = 0; index < argv.length; index += 2) {

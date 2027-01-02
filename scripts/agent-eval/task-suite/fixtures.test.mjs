@@ -43,7 +43,7 @@ test("suite version 9 exposes Core tasks and run options", () => {
   const runner = readFileSync(join(here, "runner.mjs"), "utf8");
   assert.match(runner, /arm: "plain"/);
   assert.match(runner, /level: "all"/);
-  assert.match(runner, /maxTokens: "0"/);
+  assert.match(runner, /maxTokens: String\(DEFAULT_MAX_TOKENS\)/);
   assert.match(runner, /armArguments\(config\.arm, sandbox\)/);
   assert.match(runner, /token budget exceeded/);
 });
